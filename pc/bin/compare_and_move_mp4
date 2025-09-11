@@ -1,0 +1,97 @@
+#!/bin/bash
+
+# Usage: ./compare_and_move_mp4_fuzzy.sh /path/to/source/folder /path/to/target/folder
+# Compares mp4 files in source folder to mp4 files anywhere under target folder recursively using fuzzy matching of filenames.
+# If fuzzy match found between source and target files, compares sizes and prompts user to delete the smaller.
+# If larger is in source directory, deletes smaller and moves larger to target directory root.
+
+if [ $# -ne 2 ]; then
+    echo "Usage: $0 /path/to/source/folder /path/to/target/folder"
+    exit 1
+fi
+
+SRC_DIR="$1"
+TGT_DIR="$2"
+
+if [ ! -d "$SRC_DIR" ]; then
+    echo "Source directory does not exist: $SRC_DIR"
+    exit 1
+fi
+
+if [ ! -d "$TGT_DIR" ]; then
+    echo "Target directory does not exist: $TGT_DIR"
+    exit 1
+fi
+
+# Helper function to get filename without extension and convert to lowercase
+filename_no_ext() {
+    local filename=$(basename "$1")
+    filename="${filename%.*}"    # Remove extension
+    echo "${filename,,}"         # to lowercase
+}
+
+# Get all mp4 files recursively in target directory into an array
+mapfile -t all_target_files < <(find "$TGT_DIR" -type f -iname "*.mp4")
+
+shopt -s nullglob
+for src_file in "$SRC_DIR"/*.mp4; do
+    src_base=$(filename_no_ext "$src_file")
+
+    # Search for fuzzy matches in target
+    matches=()
+    for tgt_file in "${all_target_files[@]}"; do
+        tgt_base=$(filename_no_ext "$tgt_file")
+
+        # Simple fuzzy matching logic:
+        # Consider as match if src_base is substring of tgt_base or tgt_base is substring of src_base
+        if [[ "$tgt_base" == *"$src_base"* ]] || [[ "$src_base" == *"$tgt_base"* ]]; then
+            matches+=("$tgt_file")
+        fi
+    done
+
+    if [ ${#matches[@]} -eq 0 ]; then
+        # No fuzzy match found, continue to next source file
+        continue
+    fi
+
+    for tgt_file in "${matches[@]}"; do
+        src_size=$(stat -c%s "$src_file")
+        tgt_size=$(stat -c%s "$tgt_file")
+
+        echo "Fuzzy match found:"
+        echo "  Source file: $src_file ($src_size bytes)"
+        echo "  Target file: $tgt_file ($tgt_size bytes)"
+
+        if [ "$src_size" -eq "$tgt_size" ]; then
+            echo "Sizes are equal. No action taken."
+            echo "-----------------------------"
+            continue
+        elif [ "$src_size" -gt "$tgt_size" ]; then
+            larger_file="$src_file"
+            smaller_file="$tgt_file"
+            larger_in_src=true
+        else
+            larger_file="$tgt_file"
+            smaller_file="$src_file"
+            larger_in_src=false
+        fi
+
+        read -p "Delete smaller file ($smaller_file)? (y/n): " answer
+        case "$answer" in
+            [Yy]* )
+                echo "Deleting smaller file: $smaller_file"
+                rm -f "$smaller_file"
+                if $larger_in_src; then
+                    echo "Moving larger file from source to target directory root: $larger_file"
+                    mv -f "$larger_file" "$TGT_DIR/"
+                fi
+                ;;
+            * )
+                echo "No action taken."
+                ;;
+        esac
+        echo "-----------------------------"
+    done
+done
+
+echo "Operation complete."

@@ -1,0 +1,61 @@
+#!/bin/bash
+
+# Define the path to the scrcpy executable and version file
+SCRCPY_PATH="$HOME/.local/share/scrcpy/scrcpy"
+VERSION_FILE="$HOME/.local/share/scrcpy/version.txt"
+ADB_IP="$1"
+
+# Function to check for updates
+check_for_updates() {
+    echo "Checking for updates..."
+    REPO="https://api.github.com/repos/Genymobile/scrcpy/releases/latest"
+    LATEST_RELEASE=$(curl -s $REPO)
+    LATEST_VERSION=$(echo $LATEST_RELEASE | jq -r '.tag_name')
+
+    # Get the current version from the version file, or set to empty if not found
+    if [ -f "$VERSION_FILE" ]; then
+        CURRENT_VERSION=$(cat "$VERSION_FILE")
+    else
+        CURRENT_VERSION=""
+    fi
+
+    # Check if the current version is different from the latest version
+    if [ "$CURRENT_VERSION" != "$LATEST_VERSION" ]; then
+        echo "A new version ($LATEST_VERSION) is available. Updating..."
+        # Call the download script to update, suppressing output
+        bash "$HOME/.local/bin/myScripts/download_scrcpy" > /dev/null 2>&1
+
+        # Update the version file with the new version
+        echo "$LATEST_VERSION" > "$VERSION_FILE"
+    else
+        echo "You are using the latest version ($CURRENT_VERSION)."
+    fi
+}
+
+# Function to check ADB connection
+check_adb_connection() {
+    if adb connect $ADB_IP; then
+        echo "Successfully connected to $ADB_IP."
+    else
+        echo "Failed to connect to $ADB_IP. Please check your device and network."
+        exit 1
+    fi
+}
+
+# Check for updates
+check_for_updates
+
+# Check ADB connection
+if ! adb devices | grep -q "$ADB_IP"; then
+    echo "ADB is not connected to $ADB_IP. Attempting to connect..."
+    check_adb_connection
+fi
+
+# Launch scrcpy with optimizations if the IP is "192.168.15.9"
+if [ "$ADB_IP" == "192.168.15.9" ]; then
+    echo "Launching scrcpy with optimizations for speed..."
+    exec "$SCRCPY_PATH" -s "$ADB_IP" --video-bit-rate 2M --max-size 1280 --max-fps 30 --render-driver=opengl --no-mipmaps
+else
+    echo "Launching scrcpy..."
+    exec "$SCRCPY_PATH" -s "$ADB_IP"
+fi

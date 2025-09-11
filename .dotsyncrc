@@ -8,13 +8,37 @@ DOTFILES=.dotfiles
 
 # Dotfiles to symlink globally (shared across all hosts)
 [files]
-common/*
-zshenv.sh:.zshenv
+common/bin/folder-watcher:$HOME/.local/bin/folder-watcher
+common/bin/nanox:$HOME/.local/bin/nanox
+common/bin/rcw:$HOME/.local/bin/rcw
+common/bin/send_command.sh:$HOME/.local/bin/send_command
+common/bin/compressPDF:$HOME/.local/bin/compressPDF
+common/bin/mkbak:$HOME/.local/bin/mkbak
+common/bin/renamr:$HOME/.local/bin/renamr
+common/bin/mycli-functions.zsh:$HOME/.local/bin/mycli-functions
+common/completions/_mycli:$HOME/.local/share/zinit/completions/_mycli
+common/completions/_mycli_backup:$HOME/.local/share/zinit/completions/_mycli_backup
+common/completions/_mycli_replace:$HOME/.local/share/zinit/completions/_mycli_replace
+common/completions/_fd:$HOME/.local/share/zinit/completions/_fd
+common/completions/_mycli_edit:$HOME/.local/share/zinit/completions/_mycli_edit
+common/completions/_procs:$HOME/.local/share/zinit/completions/_procs
+common/completions/_erd:$HOME/.local/share/zinit/completions/_erd
+common/completions/_bat:$HOME/.local/share/zinit/completions/_bat
+common/completions/_mycli_compress:$HOME/.local/share/zinit/completions/_mycli_compress
+common/completions/_mycli_cliprun:$HOME/.local/share/zinit/completions/_mycli_cliprun
+common/completions/_folder-watcher:$HOME/.local/share/zinit/completions/_folder-watcher
+common/completions/_dust:$HOME/.local/share/zinit/completions/_dust
+common/completions/_btm:$HOME/.local/share/zinit/completions/_btm
+common/aliases.sh:$HOME/.common-env/aliases.sh
+common/functions.sh:$HOME/.common-env/functions.sh
+common/exports.sh:$HOME/.common-env/exports.sh
+common/mycli/mycli-functions.zsh:$HOME/.common-env/mycli/mycli-functions.zsh
+common/mycli/mycli_installer.zsh:$HOME/.common-env/mycli/mycli_installer.zsh
 [endfiles]
 
 # Host-specific configurations
 [hosts]
-mike-550XDA      git=NONE    files=common/*,common/bin/*,common/mycli/*,pc/*,pc/completion/*
-termux           git=NONE    files=common/*,common/bin/*,common/mycli/*,termux/*,termux/completion/*
-chroot-env       git=NONE    files=common/*,common/bin/*,common/mycli/*,chroot/*,chroot/completion/*
+mike-550XDA git=NONE files=pc/*,pc/completions/yazi.nu:$HOME/.local/share/zinit/completions/yazi.nu,pc/completions/ya.fish:$HOME/.local/share/zinit/completions/ya.fish,pc/completions/ya.elv:$HOME/.local/share/zinit/completions/ya.elv,pc/completions/yazi.fish:$HOME/.local/share/zinit/completions/yazi.fish,pc/completions/yazi.elv:$HOME/.local/share/zinit/completions/yazi.elv,pc/completions/_ya.ps1:$HOME/.local/share/zinit/completions/_ya.ps1,pc/completions/_rcw:$HOME/.local/share/zinit/completions/_rcw,pc/completions/_semail:$HOME/.local/share/zinit/completions/_semail,pc/completions/ya.bash:$HOME/.local/share/zinit/completions/ya.bash,pc/completions/_ya:$HOME/.local/share/zinit/completions/_ya,pc/completions/yazi.bash:$HOME/.local/share/zinit/completions/yazi.bash,pc/completions/_yazi.ps1:$HOME/.local/share/zinit/completions/_yazi.ps1,pc/completions/ya.ts:$HOME/.local/share/zinit/completions/ya.ts,pc/completions/ya.nu:$HOME/.local/share/zinit/completions/ya.nu,pc/completions/yazi.ts:$HOME/.local/share/zinit/completions/yazi.ts,pc/completions/_yazi:$HOME/.local/share/zinit/completions/_yazi
+termux git=NONE files=termux/*,termux/completions/_rclone:$HOME/.local/share/zinit/completions/_rclone
+chroot-env git=NONE files=chroot/*
 [endhosts]

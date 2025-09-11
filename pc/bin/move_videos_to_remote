@@ -1,0 +1,100 @@
+#!/bin/bash
+
+# Check if required arguments are provided
+if [ "$#" -ne 2 ]; then
+    echo "Usage: $0 <source_directory> <rclone_remote>"
+    echo "Example: $0 /home/user/videos gdrive:backups/videos"
+    exit 1
+fi
+
+SOURCE_DIR="$1"
+RCLONE_REMOTE="$2"
+LOG_FILE="$(dirname "$0")/video_mover.log"
+SLEEP_INTERVAL=60  # Check every 60 seconds
+
+# Video file extensions to process
+VIDEO_EXTS=("mp4" "mkv" "avi" "mov" "wmv" "flv" "webm" "m4v" "mpg" "mpeg")
+
+# Function to log messages with timestamp
+log_message() {
+    local message="$(date '+%Y-%m-%d %H:%M:%S') - $1"
+    echo "$message" | tee -a "$LOG_FILE"
+}
+
+# Function to check if a file is a video
+is_video_file() {
+    local file="$1"
+    local ext="${file##*.}"
+    for video_ext in "${VIDEO_EXTS[@]}"; do
+        if [ "${ext,,}" = "${video_ext,,}" ]; then
+            return 0
+        fi
+    done
+    return 1
+}
+
+# Function to check if a file is in use
+is_file_in_use() {
+    local file="$1"
+
+    # Check if file is open by any process
+    if lsof "$file" >/dev/null 2>&1; then
+        return 0
+    fi
+
+    # Additional checks can be added here
+    return 1
+}
+
+# Function to process files in the source directory
+process_files() {
+    # Rename all videos in the directory with YYYY-MM-DD format (year 2018)
+    log_message "Running rename_videos_with_date on $SOURCE_DIR"
+    if ! rename_videos_with_date "$SOURCE_DIR" '2018' -y >/dev/null 2>&1; then
+        log_message "Failed to rename files in directory: $SOURCE_DIR"
+        return 1
+    fi
+
+    while IFS= read -r -d $'\0' file; do
+        if ! is_video_file "$file"; then
+            continue
+        fi
+
+        if is_file_in_use "$file"; then
+            log_message "File in use, skipping: $file"
+            continue
+        fi
+
+        # Get just the filename (no path)
+        filename=$(basename "$file")
+
+        # Check if the filename starts with YYYY-MM-DD format (e.g., 2018-05-12)
+        if [[ ! "$filename" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2} ]]; then
+            log_message "File does not start with YYYY-MM-DD format, skipping: $file"
+            continue
+        fi
+
+        # Construct clean remote path without double slashes
+        remote_path="${RCLONE_REMOTE%/}/$filename"
+
+        log_message "Moving file: $file to $remote_path"
+
+        # Move file using rclone
+        if rclone move "$file" "$remote_path"; then
+            log_message "Successfully moved: $file"
+        else
+            log_message "Failed to move: $file"
+        fi
+    done < <(find "$SOURCE_DIR" -type f -print0)
+}
+
+# Main loop
+log_message "Starting video file mover script"
+log_message "Source directory: $SOURCE_DIR"
+log_message "Rclone remote: $RCLONE_REMOTE"
+
+while true; do
+    process_files
+    log_message "Sleeping for $SLEEP_INTERVAL seconds..."
+    sleep "$SLEEP_INTERVAL"
+done

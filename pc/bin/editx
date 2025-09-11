@@ -1,0 +1,50 @@
+#!/bin/bash
+
+# Function to modify XML files
+modify_xml_file() {
+    local file_path="$1"
+
+    # Check if xmlstarlet is installed
+    if ! command -v xmlstarlet &> /dev/null; then
+        echo "xmlstarlet is not installed. Please install it using 'sudo apt install xmlstarlet'."
+        exit 1
+    fi
+
+    # Check if <recharges> exists, if not, add it
+    if xmlstarlet sel -t -m "//power/recharges" -v "." "$file_path" | grep -q .; then
+        # Modify existing <recharges>
+        xmlstarlet ed -u "//power/recharges" -v "10" "$file_path" > temp.xml && mv temp.xml "$file_path"
+        echo "Modified <recharges> in $file_path"
+    else
+        # Add <recharges>
+        xmlstarlet ed -s "//power" -t elem -n "recharges" -v "5" "$file_path" > temp.xml && mv temp.xml "$file_path"
+        echo "Added <recharges> to $file_path"
+    fi
+
+    # Check if <rechargetime> exists, if not, add it
+    if xmlstarlet sel -t -m "//power/rechargetime" -v "." "$file_path" | grep -q .; then
+        # Modify existing <rechargetime>
+        xmlstarlet ed -u "//power/rechargetime" -v "150" "$file_path" > temp.xml && mv temp.xml "$file_path"
+        echo "Modified <rechargetime> in $file_path"
+    else
+        # Add <rechargetime>
+        xmlstarlet ed -s "//power" -t elem -n "rechargetime" -v "120" "$file_path" > temp.xml && mv temp.xml "$file_path"
+        echo "Added <rechargetime> to $file_path"
+    fi
+}
+
+# Function to traverse the directory
+traverse_directory() {
+    local directory="$1"
+    find "$directory" -type f -name "*.xml" | while read -r file; do
+        modify_xml_file "$file"
+    done
+}
+
+# Main script execution
+if [ "$#" -ne 1 ]; then
+    echo "Usage: $0 <directory_path>"
+    exit 1
+fi
+
+traverse_directory "$1"

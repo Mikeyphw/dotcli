@@ -1,0 +1,49 @@
+#!/bin/bash
+
+CONFIG_FILE="/home/mike/.config/rclone/servers.conf"
+RCLONE_BIN="/home/mike/.local/bin/rclone"
+RCLONE_CONFIG="/home/mike/.config/rclone/rclone.conf"
+
+while IFS= read -r LINE; do
+    # Extract REMOTEPATH (everything before the last :)
+    REMOTEPATH=$(echo "$LINE" | rev | cut -d: -f2- | rev)
+    # Extract PORT (last part after :)
+    PORT=$(echo "$LINE" | rev | cut -d: -f1 | rev)
+
+    # Sanity check
+    if [ -z "$REMOTEPATH" ] || [ -z "$PORT" ]; then
+        echo "Invalid line: $LINE (skipping)"
+        continue
+    fi
+
+    SERVICE_NAME="rclone-webdav-${REMOTEPATH//[:.]/-}-$PORT"  # Replace :/. with - for valid service names
+    SYSTEMD_SERVICE_FILE="/etc/systemd/system/$SERVICE_NAME.service"
+
+    echo "[Unit]
+Description=Rclone WebDAV Service for $REMOTEPATH:$PORT
+After=network.target
+
+[Service]
+Type=simple
+User=mike
+ExecStart=$RCLONE_BIN serve webdav $REMOTEPATH \\
+  --addr :$PORT \\
+  --user mike \\
+  --pass a741852 \\
+  --vfs-cache-mode full \\
+  --buffer-size 64M \\
+  --no-checksum \\
+  --no-modtime \\
+  --transfers 8 \\
+  --config $RCLONE_CONFIG
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target" > "$SYSTEMD_SERVICE_FILE"
+
+    systemctl daemon-reload
+    systemctl enable "$SERVICE_NAME"
+    systemctl start "$SERVICE_NAME"
+
+    echo "Created service: $SERVICE_NAME (port $PORT for $REMOTEPATH)"
+done < "$CONFIG_FILE"

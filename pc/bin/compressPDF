@@ -1,0 +1,73 @@
+#!/bin/bash
+
+# Function to convert bytes to human-readable format
+function human_readable() {
+    local size=$1
+    local units=("B" "KB" "MB" "GB" "TB")
+    local unit_index=0
+    while [[ $size -ge 1024 && $unit_index -lt 4 ]]; do
+        size=$((size / 1024))
+        ((unit_index++))
+    done
+    echo "${size}${units[$unit_index]}"
+}
+
+# Check if input argument exists
+if [ $# -ne 1 ]; then
+  echo -e "\033[1;31mUsage: $0 input.pdf\033[0m"
+  exit 1
+fi
+
+input_pdf="$1"
+
+# Check if input file exists
+if [ ! -f "$input_pdf" ]; then
+  echo -e "\033[1;31mError: File '$input_pdf' not found.\033[0m"
+  exit 1
+fi
+
+# Output directory
+output_dir="$HOME/Documents/PDF"
+
+# Create output directory if it doesn't exist
+mkdir -p "$output_dir"
+
+# Extract filename from input path
+filename=$(basename "$input_pdf")
+
+# Output file path
+output_pdf="$output_dir/$filename"
+
+# Get the old size of the PDF
+old_size_bytes=$(stat -c%s "$input_pdf")
+old_size_hr=$(human_readable $old_size_bytes)
+
+# Run Ghostscript to compress PDF
+gs -sDEVICE=pdfwrite -dCompatibilityLevel=1.4 -dPDFSETTINGS=/ebook \
+   -dNOPAUSE -dQUIET -dBATCH -sOutputFile="$output_pdf" "$input_pdf"
+
+# Check if gs command succeeded
+if [ $? -eq 0 ]; then
+  echo -e "\033[1;36mCompressed PDF saved to:\033[0m \033[1;37m$output_pdf\033[0m"
+
+  # Get the new size of the PDF
+  new_size_bytes=$(stat -c%s "$output_pdf")
+  new_size_hr=$(human_readable $new_size_bytes)
+
+  # Calculate the saved size
+  saved_bytes=$((old_size_bytes - new_size_bytes))
+  saved_hr=$(human_readable $saved_bytes)
+
+  # Display sizes with colors
+  echo
+  echo -e "\033[1;33mOld Size:    \033[1;32m$old_size_hr ($old_size_bytes bytes)\033[0m"
+  echo -e "\033[1;33mNew Size:    \033[1;32m$new_size_hr ($new_size_bytes bytes)\033[0m"
+  if [ $saved_bytes -gt 0 ]; then
+    echo -e "\033[1;33mSaved Size:  \033[1;32m$saved_hr ($saved_bytes bytes)\033[0m"
+  else
+    echo -e "\033[1;33mSaved Size:  \033[1;31mNo size reduction\033[0m"
+  fi
+else
+  echo -e "\033[1;31mError: Ghostscript command failed.\033[0m"
+  exit 1
+fi

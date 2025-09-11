@@ -1,0 +1,42 @@
+#!/bin/bash
+
+# Privilege Check & Installation Path
+TARGET_PATH="/usr/bin/yt-dlp"
+LOCAL_FALLBACK_PATH="$HOME/.local/bin/yt-dlp"
+
+# Verify sudo privileges early (fails gracefully)
+if [ ! -w "/usr/bin" ] && [ ! -w "$TARGET_PATH" ]; then
+    echo "Error: Insufficient permissions to modify $TARGET_PATH"
+    echo "=> Falling back to user-local installation at $LOCAL_FALLBACK_PATH"
+    TARGET_PATH="$LOCAL_FALLBACK_PATH"
+fi
+
+# Ensure target directory exists
+mkdir -p "$(dirname "$TARGET_PATH")"
+
+# Version Comparison
+LATEST_VERSION=$(curl -fsSL "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest" | grep -Po '"tag_name": "\K[^"]+')
+CURRENT_VERSION=$(yt-dlp --version 2>/dev/null || echo "0.0.0")
+
+if [ "$LATEST_VERSION" != "$CURRENT_VERSION" ]; then
+    echo "Updating yt-dlp from $CURRENT_VERSION to $LISTEST_VERSION..."
+    
+    # Download with atomic write pattern
+    TEMP_FILE="$(mktemp)"
+    curl -fsSL "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp" -o "$TEMP_FILE" || {
+        echo "Download failed!"
+        exit 1
+    }
+
+    # Install with appropriate privileges
+    if [ "$TARGET_PATH" = "/usr/bin/yt-dlp" ]; then
+        sudo install -m755 "$TEMP_FILE" "$TARGET_PATH"
+    else
+        install -m755 "$TEMP_FILE" "$TARGET_PATH"
+    fi
+    
+    rm "$TEMP_FILE"
+    echo "Successfully updated to $LATEST_VERSION at $TARGET_PATH"
+else
+    echo "Already using latest version ($CURRENT_VERSION)"
+fi

@@ -1,0 +1,39 @@
+#!/bin/bash
+
+# Check if the user provided an argument
+if [ "$#" -ne 1 ]; then
+    echo "Usage: $0 <file_or_directory_path>"
+    exit 1
+fi
+
+# Get the input file or directory path
+INPUT_PATH="$1"
+
+# Create the backup path by appending .bak
+BACKUP_PATH="${INPUT_PATH}.bak"
+
+# Check if the input path exists
+if [ ! -e "$INPUT_PATH" ]; then
+    echo "Error: The specified path does not exist."
+    exit 1
+fi
+
+# Check if the backup file exists
+if [ ! -e "$BACKUP_PATH" ]; then
+    echo "Error: No backup file found at $BACKUP_PATH."
+    exit 1
+fi
+
+# Remove the current version of the file or directory
+rm -rf "$INPUT_PATH"
+
+# Restore the backup by copying it back to the original path
+cp -r "$BACKUP_PATH" "$INPUT_PATH"
+
+# Confirm the restoration was successful
+if [ $? -eq 0 ]; then
+    echo "Restoration successful: $INPUT_PATH has been restored from $BACKUP_PATH."
+else
+    echo "Error: Failed to restore the backup."
+    exit 1
+fi

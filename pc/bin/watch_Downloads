@@ -1,0 +1,8 @@
+#!/bin/bash
+
+DOWNLOADS_DIR="$HOME/Downloads"
+
+# Use inotifywait to monitor the Downloads directory
+inotifywait -m -r -e create,modify,delete "$DOWNLOADS_DIR" | while read path action file; do
+    /bin/bash $HOME/.local/bin/myScripts/sortDownloads.sh
+done

@@ -1,0 +1,58 @@
+#!/bin/bash
+
+# Directory to search for compressed files
+DIRECTORY="${1:-$HOME}"  # Default to home directory if none provided
+
+# Check if fdfind is installed
+if ! command -v fdfind &> /dev/null; then
+  echo "Error: fdfind (fd-find) is not installed. Please install it first."
+  echo "For Ubuntu/Debian: sudo apt install fd-find"
+  echo "For CentOS/RHEL: sudo yum install fd-find"
+  echo "For macOS (Homebrew): brew install fd"
+  exit 1
+fi
+
+# Check if unrar is installed (for RAR files)
+if ! command -v unrar &> /dev/null; then
+  echo "Error: unrar is not installed. Please install it first."
+  echo "For Ubuntu/Debian: sudo apt install unrar"
+  echo "For CentOS/RHEL: sudo yum install unrar"
+  exit 1
+fi
+
+# Function to check for manifest.json in compressed files
+check_and_delete() {
+  local file="$1"
+  
+  # Create a temporary directory for extraction
+  temp_dir=$(mktemp -d)
+
+  # Try to extract the compressed file
+  case "$file" in
+    *.zip)    unzip -q "$file" -d "$temp_dir" ;;
+    *.tar.gz) tar -xzf "$file" -C "$temp_dir" ;;
+    *.tar)    tar -xf "$file" -C "$temp_dir" ;;
+    *.gz)     gunzip -c "$file" > "$temp_dir/$(basename "$file" .gz)" ;;
+    *.rar)    unrar x -y "$file" "$temp_dir" > /dev/null ;;
+    *)        echo "Unsupported file type: $file"; return ;;
+  esac
+
+  # Check for manifest.json recursively in the extracted directory
+  if fdfind -t f manifest.json "$temp_dir" | grep -q .; then
+    echo "Deleting $file: manifest.json found."
+    rm -v "$file"
+  fi
+
+  # Clean up temporary directory
+  rm -rf "$temp_dir"
+}
+
+export -f check_and_delete
+
+# Expand the directory path
+DIRECTORY=$(realpath "$DIRECTORY")
+
+echo "Searching for compressed files in: $DIRECTORY (non-recursive)"
+fdfind -e zip -e tar.gz -e tar -e gz -e rar . "$DIRECTORY" --max-depth 1 -x bash -c 'check_and_delete "$0"'
+
+echo "Cleanup complete."

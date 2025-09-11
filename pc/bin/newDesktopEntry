@@ -1,0 +1,27 @@
+#!/bin/bash
+
+# Prompt for user input
+read -p "Enter the name of the application: " APP_NAME
+read -p "Enter the path to the Wine executable (e.g., /path/to/your/app.exe): " APP_EXEC
+read -p "Enter the path to the application icon (e.g., /path/to/your/icon.png): " APP_ICON
+read -p "Enter the categories for the application (e.g., Wine;Game;): " APP_CATEGORIES
+
+# Define the desktop file path
+DESKTOP_FILE="$HOME/.local/share/applications/${APP_NAME// /_}.desktop"
+
+# Create the .desktop file
+cat <<EOL > "$DESKTOP_FILE"
+[Desktop Entry]
+Version=1.0
+Name=$APP_NAME
+Exec=wine "$APP_EXEC"
+Icon=$APP_ICON
+Type=Application
+Categories=$APP_CATEGORIES
+StartupNotify=true
+EOL
+
+# Make the .desktop file executable
+chmod +x "$DESKTOP_FILE"
+
+echo "Desktop entry created at $DESKTOP_FILE"
