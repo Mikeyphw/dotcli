@@ -8,37 +8,37 @@ DOTFILES=.dotfiles
 
 # Dotfiles to symlink globally (shared across all hosts)
 [files]
-common/bin/folder-watcher:$HOME/.local/bin/folder-watcher
-common/bin/nanox:$HOME/.local/bin/nanox
-common/bin/rcw:$HOME/.local/bin/rcw
-common/bin/send_command.sh:$HOME/.local/bin/send_command
-common/bin/compressPDF:$HOME/.local/bin/compressPDF
-common/bin/mkbak:$HOME/.local/bin/mkbak
-common/bin/renamr:$HOME/.local/bin/renamr
-common/bin/mycli-functions.zsh:$HOME/.local/bin/mycli-functions
-common/completions/_mycli:$HOME/.local/share/zinit/completions/_mycli
-common/completions/_mycli_backup:$HOME/.local/share/zinit/completions/_mycli_backup
-common/completions/_mycli_replace:$HOME/.local/share/zinit/completions/_mycli_replace
-common/completions/_fd:$HOME/.local/share/zinit/completions/_fd
-common/completions/_mycli_edit:$HOME/.local/share/zinit/completions/_mycli_edit
-common/completions/_procs:$HOME/.local/share/zinit/completions/_procs
-common/completions/_erd:$HOME/.local/share/zinit/completions/_erd
-common/completions/_bat:$HOME/.local/share/zinit/completions/_bat
-common/completions/_mycli_compress:$HOME/.local/share/zinit/completions/_mycli_compress
-common/completions/_mycli_cliprun:$HOME/.local/share/zinit/completions/_mycli_cliprun
-common/completions/_folder-watcher:$HOME/.local/share/zinit/completions/_folder-watcher
-common/completions/_dust:$HOME/.local/share/zinit/completions/_dust
-common/completions/_btm:$HOME/.local/share/zinit/completions/_btm
-common/aliases.sh:$HOME/.common-env/aliases.sh
-common/functions.sh:$HOME/.common-env/functions.sh
-common/exports.sh:$HOME/.common-env/exports.sh
-common/mycli/mycli-functions.zsh:$HOME/.common-env/mycli/mycli-functions.zsh
-common/mycli/mycli_installer.zsh:$HOME/.common-env/mycli/mycli_installer.zsh
+common/bin/folder-watcher:.local/bin/folder-watcher
+common/bin/nanox:.local/bin/nanox
+common/bin/rcw:.local/bin/rcw
+common/bin/send_command.sh:.local/bin/send_command
+common/bin/compressPDF:.local/bin/compressPDF
+common/bin/mkbak:.local/bin/mkbak
+common/bin/renamr:.local/bin/renamr
+common/bin/mycli-functions.zsh:.local/bin/mycli-functions
+common/completions/_mycli:.local/share/zinit/completions/_mycli
+common/completions/_mycli_backup:.local/share/zinit/completions/_mycli_backup
+common/completions/_mycli_replace:.local/share/zinit/completions/_mycli_replace
+common/completions/_fd:.local/share/zinit/completions/_fd
+common/completions/_mycli_edit:.local/share/zinit/completions/_mycli_edit
+common/completions/_procs:.local/share/zinit/completions/_procs
+common/completions/_erd:.local/share/zinit/completions/_erd
+common/completions/_bat:.local/share/zinit/completions/_bat
+common/completions/_mycli_compress:.local/share/zinit/completions/_mycli_compress
+common/completions/_mycli_cliprun:.local/share/zinit/completions/_mycli_cliprun
+common/completions/_folder-watcher:.local/share/zinit/completions/_folder-watcher
+common/completions/_dust:.local/share/zinit/completions/_dust
+common/completions/_btm:.local/share/zinit/completions/_btm
+common/aliases.sh:.common-env/aliases.sh
+common/functions.sh:.common-env/functions.sh
+common/exports.sh:.common-env/exports.sh
+common/mycli/mycli-functions.zsh:.common-env/mycli/mycli-functions.zsh
+common/mycli/mycli_installer.zsh:.common-env/mycli/mycli_installer.zsh
 [endfiles]
 
 # Host-specific configurations
 [hosts]
-mike-550XDA git=NONE files=pc/*,pc/completions/yazi.nu:$HOME/.local/share/zinit/completions/yazi.nu,pc/completions/ya.fish:$HOME/.local/share/zinit/completions/ya.fish,pc/completions/ya.elv:$HOME/.local/share/zinit/completions/ya.elv,pc/completions/yazi.fish:$HOME/.local/share/zinit/completions/yazi.fish,pc/completions/yazi.elv:$HOME/.local/share/zinit/completions/yazi.elv,pc/completions/_ya.ps1:$HOME/.local/share/zinit/completions/_ya.ps1,pc/completions/_rcw:$HOME/.local/share/zinit/completions/_rcw,pc/completions/_semail:$HOME/.local/share/zinit/completions/_semail,pc/completions/ya.bash:$HOME/.local/share/zinit/completions/ya.bash,pc/completions/_ya:$HOME/.local/share/zinit/completions/_ya,pc/completions/yazi.bash:$HOME/.local/share/zinit/completions/yazi.bash,pc/completions/_yazi.ps1:$HOME/.local/share/zinit/completions/_yazi.ps1,pc/completions/ya.ts:$HOME/.local/share/zinit/completions/ya.ts,pc/completions/ya.nu:$HOME/.local/share/zinit/completions/ya.nu,pc/completions/yazi.ts:$HOME/.local/share/zinit/completions/yazi.ts,pc/completions/_yazi:$HOME/.local/share/zinit/completions/_yazi
-termux git=NONE files=termux/*,termux/completions/_rclone:$HOME/.local/share/zinit/completions/_rclone
-chroot-env git=NONE files=chroot/*
+mike-550XDA git=NONE files=pc/*,pc/completions/yazi.nu:.local/share/zinit/completions/yazi.nu,pc/completions/ya.fish:.local/share/zinit/completions/ya.fish,pc/completions/ya.elv:.local/share/zinit/completions/ya.elv,pc/completions/yazi.fish:.local/share/zinit/completions/yazi.fish,pc/completions/yazi.elv:.local/share/zinit/completions/yazi.elv,pc/completions/_ya.ps1:.local/share/zinit/completions/_ya.ps1,pc/completions/_rcw:.local/share/zinit/completions/_rcw,pc/completions/_semail:.local/share/zinit/completions/_semail,pc/completions/ya.bash:.local/share/zinit/completions/ya.bash,pc/completions/_ya:.local/share/zinit/completions/_ya,pc/completions/yazi.bash:.local/share/zinit/completions/yazi.bash,pc/completions/_yazi.ps1:.local/share/zinit/completions/_yazi.ps1,pc/completions/ya.ts:.local/share/zinit/completions/ya.ts,pc/completions/ya.nu:.local/share/zinit/completions/ya.nu,pc/completions/yazi.ts:.local/share/zinit/completions/yazi.ts,pc/completions/_yazi:.local/share/zinit/completions/_yazi,pc/bin/runWithWine:.local/bin/runWithWine,pc/bin/dls:.local/bin/dls,pc/bin/rc-grab.py:.local/bin/rc-grab,pc/bin/semail:.local/bin/semail,pc/bin/video_renamer.log:.local/bin/video_renamer,pc/bin/encodeRclone.py:.local/bin/encodeRclone,pc/bin/folder_watcher_loop.sh.bak:.local/bin/folder_watcher_loop,pc/bin/cpp.sh:.local/bin/cpp,pc/bin/editx.py:.local/bin/editx,pc/bin/clearSVmods:.local/bin/clearSVmods,pc/bin/rclone-webdav-servers.sh:.local/bin/rclone-webdav-servers,pc/bin/wineRunnersManager:.local/bin/wineRunnersManager,pc/bin/blockImageServer.sh:.local/bin/blockImageServer,pc/bin/aoe3_civ.py:.local/bin/aoe3_civ,pc/bin/newDesktopEntry:.local/bin/newDesktopEntry,pc/bin/dotenv:.local/bin/dotenv,pc/bin/pyrsa-decrypt:.local/bin/pyrsa-decrypt,pc/bin/folder-watcher:.local/bin/folder-watcher,pc/bin/zsh-env-force-sync.sh:.local/bin/zsh-env-force-sync,pc/bin/rename_videos_with_date:.local/bin/rename_videos_with_date,pc/bin/pip:.local/bin/pip,pc/bin/modSwitch.sh:.local/bin/modSwitch,pc/bin/runBottle:.local/bin/runBottle,pc/bin/pyrsa-keygen:.local/bin/pyrsa-keygen,pc/bin/set_wallpaper.sh:.local/bin/set_wallpaper,pc/bin/dtree:.local/bin/dtree,pc/bin/generate_xml_update.sh:.local/bin/generate_xml_update,pc/bin/sync_mp4:.local/bin/sync_mp4,pc/bin/topg:.local/bin/topg,pc/bin/rcw:.local/bin/rcw,pc/bin/delCache.py:.local/bin/delCache,pc/bin/apply_xml_update.py:.local/bin/apply_xml_update,pc/bin/image2pdf.py:.local/bin/image2pdf,pc/bin/merge_xml.sh:.local/bin/merge_xml,pc/bin/compressPDF:.local/bin/compressPDF,pc/bin/update_system.py:.local/bin/update_system,pc/bin/generate_xml.py:.local/bin/generate_xml,pc/bin/yt-dlp:.local/bin/yt-dlp,pc/bin/sync_mp4_folder:.local/bin/sync_mp4_folder,pc/bin/apply_xml.sh:.local/bin/apply_xml,pc/bin/watch_Downloads:.local/bin/watch_Downloads,pc/bin/flask:.local/bin/flask,pc/bin/compare_and_move_mp4:.local/bin/compare_and_move_mp4,pc/bin/pyrsa-priv2pub:.local/bin/pyrsa-priv2pub,pc/bin/compare_folders_generate_updates.py:.local/bin/compare_folders_generate_updates,pc/bin/editx:.local/bin/editx,pc/bin/sortDownloads.sh:.local/bin/sortDownloads,pc/bin/semail.py:.local/bin/semail,pc/bin/ren:.local/bin/ren,pc/bin/adb-install.sh:.local/bin/adb-install,pc/bin/modSwitch.py:.local/bin/modSwitch,pc/bin/unbak:.local/bin/unbak,pc/bin/generate_xml.sh:.local/bin/generate_xml,pc/bin/apply_updates_folder.py:.local/bin/apply_updates_folder,pc/bin/7zz:.local/bin/7zz,pc/bin/encode2.py:.local/bin/encode2,pc/bin/drc:.local/bin/drc,pc/bin/numpy-config:.local/bin/numpy-config,pc/bin/rc-grab.bak:.local/bin/rc-grab,pc/bin/rc-grab.zsh:.local/bin/rc-grab,pc/bin/apply_updates_folder.sh:.local/bin/apply_updates_folder,pc/bin/chext.sh:.local/bin/chext,pc/bin/yazi:.local/bin/yazi,pc/bin/pyrsa-verify:.local/bin/pyrsa-verify,pc/bin/create_desktop_entries.sh:.local/bin/create_desktop_entries,pc/bin/apply_xml_update.sh:.local/bin/apply_xml_update,pc/bin/pip3:.local/bin/pip3,pc/bin/encryptor.py:.local/bin/encryptor,pc/bin/apply_xml.py:.local/bin/apply_xml,pc/bin/pip3.12:.local/bin/pip3,pc/bin/s3rc:.local/bin/s3rc,pc/bin/cleanSims3Cache:.local/bin/cleanSims3Cache,pc/bin/count.sh:.local/bin/count,pc/bin/encode.py.bak:.local/bin/encode,pc/bin/ya:.local/bin/ya,pc/bin/generate_xml_update.py:.local/bin/generate_xml_update,pc/bin/video_mover.log:.local/bin/video_mover,pc/bin/merge_xml.py:.local/bin/merge_xml,pc/bin/tabulate:.local/bin/tabulate,pc/bin/meson:.local/bin/meson,pc/bin/download_scrcpy:.local/bin/download_scrcpy,pc/bin/encryptor.sh:.local/bin/encryptor,pc/bin/xml.sh:.local/bin/xml,pc/bin/pyrsa-sign:.local/bin/pyrsa-sign,pc/bin/f2py:.local/bin/f2py,pc/bin/folder_watcher_loop.sh:.local/bin/folder_watcher_loop,pc/bin/scrcpy:.local/bin/scrcpy,pc/bin/update_system.sh:.local/bin/update_system,pc/bin/bak:.local/bin/bak,pc/bin/newScript:.local/bin/newScript,pc/bin/encode.py:.local/bin/encode,pc/bin/hairCheck:.local/bin/hairCheck,pc/bin/move_videos_to_remote:.local/bin/move_videos_to_remote,pc/bin/encodeDownloads:.local/bin/encodeDownloads,pc/bin/delCache:.local/bin/delCache,pc/bin/compare_folders_generate_updates.sh:.local/bin/compare_folders_generate_updates,pc/bin/blockImageServer.py:.local/bin/blockImageServer,pc/bin/pyrsa-encrypt:.local/bin/pyrsa-encrypt,pc/bin/bleach:.local/bin/bleach,pc/bin/7zip-wine.sh:.local/bin/7zip-wine,pc/bin/yt-dpl_updater:.local/bin/yt-dpl_updater,pc/bin/aoe3_civ.sh:.local/bin/aoe3_civ,pc/bin/image2pdf.sh:.local/bin/image2pdf,zsh_plugins:.zsh_plugins
+termux git=NONE files=termux/*,termux/completions/_rclone:.local/share/zinit/completions/_rclone,zsh_plugins:.zsh_plugins
+chroot-env git=NONE files=chroot/*,zsh_plugins:.zsh_plugins
 [endhosts]
