@@ -1,0 +1,76 @@
+#!/bin/bash
+
+# Default flag values
+screen_off="false"
+background="false"
+
+# Check if first argument is a command prefix
+cmd_prefix=$(echo "$1" | awk '{print tolower($0)}')
+if [[ "$cmd_prefix" == "open-app" || "$cmd_prefix" == "openapp" ]]; then
+  shift
+fi
+
+# Get app name or package
+app_input="$1"
+if [[ -z "$app_input" ]]; then
+  echo "Error: Missing app name or package" >&2
+  exit 1
+fi
+shift
+
+# Parse flags
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --screen-off|-s)
+      screen_off=$(echo "$2" | awk '{print tolower($0)}')
+      shift 2
+      ;;
+    --background|-b)
+      background=$(echo "$2" | awk '{print tolower($0)}')
+      shift 2
+      ;;
+    *)
+      echo "Unknown option: $1" >&2
+      exit 1
+      ;;
+  esac
+done
+
+# Get list of installed packages and app names
+mapfile -t packages < <(pm list packages -f | sed -E 's/package:(.*)=([^ ]+)/\2|\1/' | sort)
+
+# Try exact match first
+package_found=""
+for entry in "${packages[@]}"; do
+  name="${entry%%|*}"
+  path="${entry##*|}"
+  if [[ "$name" == "$app_input" || "$path" == *"$app_input"* ]]; then
+    package_found="$name"
+    break
+  fi
+done
+
+# If no exact match, try fuzzy match
+if [[ -z "$package_found" ]]; then
+  for entry in "${packages[@]}"; do
+    name="${entry%%|*}"
+    path="${entry##*|}"
+    if echo "$name" | grep -i "$app_input" >/dev/null || echo "$path" | grep -i "$app_input" >/dev/null; then
+      package_found="$name"
+      break
+    fi
+  done
+fi
+
+# If still not found, exit with error
+if [[ -z "$package_found" ]]; then
+  echo "Error: App or package not found" >&2
+  exit 1
+fi
+
+# Output JSON
+echo "{
+  \"package\": \"$package_found\",
+  \"screen-off\": \"$screen_off\",
+  \"background\": \"$background\"
+}"

@@ -1,0 +1,68 @@
+#!/data/data/com.termux/files/usr/bin/bash
+
+# Directory containing modules
+MODULES_DIR="/data/adb/modules"
+OUTPUT_FILE="/data/local/tmp/moduleUpdates/updateableModules.txt"
+DEST_DIR="/data/local/tmp/moduleUpdates"
+
+# Initialize an empty array to hold eligible folder names
+updateable_modules=()
+
+# Function to convert module.prop content to JSON
+convert_to_json() {
+    local input_file="$1"
+    local output_file="$2"
+
+    echo "{" > "$output_file"
+    # Read each line, skip empty lines, skip lines not containing =
+    # Escape quotes inside values if needed
+    local first=true
+    while IFS= read -r line || [ -n "$line" ]; do
+        # Ignore empty lines and lines without '='
+        [[ -z "$line" || "$line" != *"="* ]] && continue
+
+        # Separate key and value on first =
+        key="${line%%=*}"
+        value="${line#*=}"
+
+        # Escape backslash and double quotes in value
+        esc_value="${value//\\/\\\\}"
+        esc_value="${esc_value//\"/\\\"}"
+
+        if $first; then
+            first=false
+        else
+            echo "," >> "$output_file"
+        fi
+        echo "  \"$key\": \"$esc_value\"" >> "$output_file"
+    done < "$input_file"
+    echo "" >> "$output_file"
+    echo "}" >> "$output_file"
+}
+
+# Loop through each item in the modules directory
+for module_dir in "$MODULES_DIR"/*; do
+    if [ -d "$module_dir" ]; then
+        module_prop="$module_dir/module.prop"
+        if [ -f "$module_prop" ]; then
+            # Check if updateJson key exists in module.prop (case insensitive check?)
+            if grep -qi '^updateJson=' "$module_prop"; then
+                # Extract the folder name from the path
+                folder_name=$(basename "$module_dir")
+                updateable_modules+=("$folder_name")
+                
+                # Convert and write JSON content
+                convert_to_json "$module_prop" "$DEST_DIR/$folder_name.json"
+            fi
+        fi
+    fi
+done
+
+# Join the array elements with commas
+output_string=$(IFS=, ; echo "${updateable_modules[*]}")
+
+# Write the result to the output file
+echo "$output_string" > "$OUTPUT_FILE"
+
+echo "Comma-delimited updateable module folder names written to $OUTPUT_FILE"
+echo "Converted module.prop files to JSON and saved to $DEST_DIR."

@@ -1,0 +1,48 @@
+#!/data/data/com.termux/files/usr/bin/env bash
+
+# Decrypted rclone wrapper supporting lsd/ls/tree
+if [[ $# -lt 3 ]]; then
+  echo "Usage: drclone (ls|lsd|tree) REMOTE:PATH --password PASSWORD [RCLONE_OPTIONS]"
+  exit 1
+fi
+
+COMMAND="$1"
+REMOTE="$2"
+PASSWORD="$4"  # Assuming password is 4th argument (after --password)
+shift 4
+
+# Execute rclone and process output
+rclone "$COMMAND" "$@" "$REMOTE" | python3 -c "
+import sys
+import re
+from pathlib import Path
+from cryptography.fernet import Fernet
+import base64
+import hashlib
+
+def generate_key(password):
+    return base64.urlsafe_b64encode(hashlib.sha256(password.encode()).digest())
+
+def decrypt_filename(encrypted, fernet):
+    try:
+        return fernet.decrypt(encrypted.encode()).decode()
+    except:
+        return encrypted  # Return original if decryption fails
+
+# Initialize Fernet
+key = generate_key(sys.argv[1])
+fernet = Fernet(key)
+
+# Process each line
+for line in sys.stdin:
+    line = line.rstrip()
+    parts = line.split(maxsplit=3)  # Split into timestamp, size, and name
+
+    if len(parts) >= 3:  # For lsd/ls output
+        # Reconstruct the line while decrypting only the filename part
+        encrypted_name = parts[-1]
+        decrypted_name = decrypt_filename(encrypted_name, fernet)
+        print(' '.join(parts[:-1] + [decrypted_name]))
+    else:  # For tree/other output
+        print(line)
+" "$PASSWORD"

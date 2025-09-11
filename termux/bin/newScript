@@ -1,0 +1,104 @@
+#!/data/data/com.termux/files/usr/bin/bash
+
+# Default values
+DEFAULT_LOCATION="$HOME/.termux/.local/bin"
+DEFAULT_EDITOR="nano"
+DEFAULT_EXTENSION=""
+
+# Function to display help
+show_help() {
+    echo "Usage: $0 filename [-l location] [-e editor] [-s extension]"
+    echo
+    echo "Create a new script file and make it executable."
+    echo
+    echo "Parameters:"
+    echo "  filename        The name of the script file to create (without extension if not specified)"
+    echo
+    echo "Options:"
+    echo "  -l location      The folder where the script will be created (default: $HOME/.local/bin/myScripts)"
+    echo "  -e editor        The text editor to use (default: nano)"
+    echo "  -s extension     Specify the extension for the script (default: no extension). Use 'py' for Python scripts."
+    echo "  --help           Display this help message and exit"
+}
+
+# Check if the first argument is --help
+if [[ "$1" == "--help" ]]; then
+    show_help
+    exit 0
+fi
+
+# Check if at least one argument (filename) is provided
+if [ "$#" -lt 1 ]; then
+    echo "Error: Filename is required."
+    show_help
+    exit 1
+fi
+
+# Get the filename from the first argument
+SCRIPT_NAME="$1"
+shift
+
+# Parse command-line options
+while getopts ":l:e:s:h" opt; do
+    case ${opt} in
+        l )
+            LOCATION="$OPTARG"
+            ;;
+        e )
+            EDITOR="$OPTARG"
+            ;;
+        s )
+            EXTENSION="$OPTARG"
+            ;;
+        h )
+            show_help
+            exit 0
+            ;;
+        \? )
+            echo "Invalid option: -$OPTARG" 1>&2
+            show_help
+            exit 1
+            ;;
+        : )
+            echo "Invalid option: -$OPTARG requires an argument" 1>&2
+            show_help
+            exit 1
+            ;;
+    esac
+done
+
+# Set defaults for unspecified parameters
+LOCATION=${LOCATION:-$DEFAULT_LOCATION}
+EDITOR=${EDITOR:-$DEFAULT_EDITOR}
+EXTENSION=${EXTENSION:-$DEFAULT_EXTENSION}
+
+# Append the specified extension if provided
+if [[ "$EXTENSION" == "py" ]]; then
+    SCRIPT_NAME="${SCRIPT_NAME}.py"
+    RUNNER_NAME="${SCRIPT_NAME%.py}.sh"
+    echo "#!/bin/bash" > "$LOCATION/$RUNNER_NAME"
+    echo "python3 \"$LOCATION/$SCRIPT_NAME\" \"\$@\"" >> "$LOCATION/$RUNNER_NAME"
+    chmod +x "$LOCATION/$RUNNER_NAME"
+elif [[ -n "$EXTENSION" ]]; then
+    SCRIPT_NAME="${SCRIPT_NAME}.${EXTENSION}"
+fi
+
+# Create the directory if it doesn't exist
+mkdir -p "$LOCATION"
+
+# Create the script file
+SCRIPT_PATH="$LOCATION/$SCRIPT_NAME"
+touch "$SCRIPT_PATH"
+
+# Add shebang for shell scripts
+if [[ "$EXTENSION" == "sh" || -z "$EXTENSION" ]]; then
+    echo "#!/bin/bash" >> "$SCRIPT_PATH"
+fi
+
+# Make the script executable
+chmod +x "$SCRIPT_PATH"
+
+# Open the script in the specified editor
+$EDITOR "$SCRIPT_PATH"
+
+echo "Script created at: $SCRIPT_PATH"

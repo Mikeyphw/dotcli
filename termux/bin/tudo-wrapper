@@ -1,0 +1,41 @@
+#!/data/data/com.termux/files/usr/bin/zsh
+
+ENV_FILE="$TERMUX__HOME/.aliases"
+INPUT_CMD="$@"
+DRY_RUN=false
+
+# Check for --dry-run flag
+for arg in "$@"; do
+    if [[ "$arg" == "--dry-run" ]]; then
+        DRY_RUN=true
+        INPUT_CMD="${INPUT_CMD/--dry-run/}"
+        break
+    fi
+done
+
+# Source environment
+if [[ -f "$ENV_FILE" ]]; then
+    source "$ENV_FILE"
+else
+    echo "Environment file not found: $ENV_FILE"
+    exit 1
+fi
+
+# Create temp script
+TMP_SCRIPT=$(mktemp "$HOME/.temp_script_tudo.XXXXXX.zsh")
+
+{
+    echo "source \"$ENV_FILE\""
+    echo "$INPUT_CMD"
+} > "$TMP_SCRIPT"
+chmod +x "$TMP_SCRIPT"
+
+# Dry-run mode
+if $DRY_RUN; then
+    echo "[DRY-RUN] Would execute with tudo:"
+    cat "$TMP_SCRIPT"
+else
+    timeout 10s $PREFIX/bin/tudo -T --export-paths="$PATH" -s "$TMP_SCRIPT"
+fi
+
+rm -f "$TMP_SCRIPT"

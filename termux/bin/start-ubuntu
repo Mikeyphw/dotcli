@@ -1,0 +1,46 @@
+#!/data/data/com.termux/files/usr/bin/env zsh
+
+set -euo pipefail
+
+# Define paths
+CHROOT_BASE="/data/local/tmp/chrootubuntu"
+USER_HOME="$CHROOT_BASE/home/mike"
+START_SCRIPT="/data/local/tmp/start.sh"
+LOG_FILE="$HOME/chroot_setup.log"
+TERMUXX11="$HOME/.local/bin/termux-x11.sh"
+RUN_GUI=""
+sudo bash -c "busybox mount -o remount,dev,suid /data"
+# Logging function
+log() {
+  local msg="${1:-}"
+  local timestamp="$(date '+%Y-%m-%d %H:%M:%S')"
+  echo "[$timestamp] $msg" >> "$LOG_FILE"
+}
+
+# Parse arguments
+ARGS=("$@")
+for arg in "${ARGS[@]}"; do
+  case "$arg" in
+    --login-gui|-g)
+      log "Login GUI flag detected. Launching termux-x11..."
+      RUN_GUI=true
+      #sudo bash -c "$TERMUXX11" &>/dev/null &
+      #log "termux-x11 launched successfully."
+      ;;
+  esac
+done
+
+log "🚀 Starting chroot session..."
+if sudo bash "$START_SCRIPT" "${ARGS[@]}"; then
+  log "✅ Chroot session exited cleanly."
+else
+  log "⚠️ Chroot session exited with errors."
+fi
+
+#Cleanup after chroot exit
+if [ "$RUN_GUI" = true ]; then
+  log "🧹 Cleaning up GUI session..."
+  termux-wake-unlock
+  sudo pkill termux-x11 || log "⚠️ Could not kill termux-x11 (may not be running)"
+  log "✅ GUI cleanup complete."
+fi

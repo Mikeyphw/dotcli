@@ -1,0 +1,75 @@
+#!/data/data/com.termux/files/usr/bin/bash
+
+# Check if the correct number of arguments is provided
+if [ "$#" -ne 3 ]; then
+    echo "Usage: $0 <input_directory> <target_directory> <preset>"
+    exit 1
+fi
+
+INPUT_DIR="$1"
+TARGET_DIR="$2"
+PRESET="$3"
+
+# Create target directory if it doesn't exist
+mkdir -p "$TARGET_DIR"
+
+# Get the total number of video files to encode
+TOTAL_FILES=$(find "$INPUT_DIR" -type f \( -iname "*.mp4" -o -iname "*.mkv" -o -iname "*.avi" -o -iname "*.mov" -o -iname "*.flv" -o -iname "*.wmv" -o -iname "*.webm" \) | wc -l)
+
+# Initialize counter
+COUNTER=0
+
+# Start the zenity progress bar
+(
+    for SOURCE_FILE in "$INPUT_DIR"/*; do
+        if [ -f "$SOURCE_FILE" ]; then
+            EXTENSION="${SOURCE_FILE##*.}"
+            EXTENSION=$(echo "$EXTENSION" | tr '[:upper:]' '[:lower:]')
+
+            if [[ "$EXTENSION" =~ ^(mp4|avi|mov|flv|wmv|webm|ta|m4v)$ ]]; then
+                FILENAME=$(basename "$SOURCE_FILE")
+                OUTPUT_FILE="$TARGET_DIR/${FILENAME%.*}.mp4"
+
+                # Start timing
+                START_TIME=$(date +%s)
+
+                # Run HandBrakeCLI to encode the video with the specified preset
+                flatpak run --command=HandBrakeCLI fr.handbrake.ghb -i "$SOURCE_FILE" -o "$OUTPUT_FILE" --preset="$PRESET"
+
+                if [ $? -eq 0 ]; then
+                    if [ -f "$OUTPUT_FILE" ]; then
+                        if ffprobe "$OUTPUT_FILE" > /dev/null 2>&1; then
+                            rm "$SOURCE_FILE"
+                            COUNTER=$((COUNTER + 1))
+                            # Calculate progress percentage
+                            PERCENTAGE=$((COUNTER * 100 / TOTAL_FILES))
+                            # Calculate elapsed time and estimated remaining time
+                            ELAPSED_TIME=$(( $(date +%s) - START_TIME ))
+                            ESTIMATED_TIME=$(( ELAPSED_TIME * TOTAL_FILES / COUNTER - ELAPSED_TIME ))
+                            # Format remaining time
+                            REMAINING_TIME=$(printf '%02d:%02d:%02d\n' $(($ESTIMATED_TIME/3600)) $(($ESTIMATED_TIME%3600/60)) $(($ESTIMATED_TIME%60)))
+                            # Update the zenity progress bar
+                            echo "$PERCENTAGE"
+                            echo "Encoding $FILENAME... Remaining time: $REMAINING_TIME"
+                        else
+                            echo "Output file for $FILENAME exists but is corrupted. Source file not deleted."
+                        fi
+                    else
+                        echo "Output file for $FILENAME does not exist. Source file not deleted."
+                    fi
+                else
+                    echo "Encoding failed for $FILENAME. Source file not deleted."
+                fi
+            else
+                echo "Skipping non-video file: $SOURCE_FILE"
+            fi
+        fi
+    done
+) | zenity --progress --title="Encoding Progress" --text="Starting encoding..." --percentage=0 --auto-close --width=300
+
+# Final message
+if [ $? -eq 0 ]; then
+    echo "Encoding process completed. Total files processed: $COUNTER/$TOTAL_FILES"
+else
+    echo "Encoding process was canceled or failed."
+fi
