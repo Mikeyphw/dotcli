@@ -26,6 +26,7 @@ DOTFILES=.dotfiles
 
 # Dotfiles to symlink globally (shared across all hosts)
 [files]
+zsh.env:zsh.env
 EOF
 
 # 1️⃣ Map common/sourcing → .common-env/<filename>
@@ -86,15 +87,29 @@ for path in "$DOTFILES_DIR/common/bin" "${HOSTS[@]/#/$DOTFILES_DIR/}/bin"; do
   fi
 done
 
-
-# 5️⃣ Ensure zshrc.sh
+# 5️⃣ Ensure zshrc.sh and source zsh.env first
 if [[ -n "$HOST_FOLDER" ]]; then
   zshrc_file="$DOTFILES_DIR/$HOST_FOLDER/zshrc.sh"
 
   # Create zshrc.sh if it doesn't exist
   [ ! -f "$zshrc_file" ] && touch "$zshrc_file"
 
-  # Function to append source line if missing
+  # Function to prepend a line if missing
+  ensure_source_line_first() {
+    local line="$1"
+    if ! grep -Fxq "$line" "$zshrc_file"; then
+      tmp_file="$(mktemp)"
+      echo "$line" > "$tmp_file"
+      cat "$zshrc_file" >> "$tmp_file"
+      mv "$tmp_file" "$zshrc_file"
+    fi
+  }
+
+  # Source zsh.env first
+  zsh_env_line='[[ -f "$HOME/zsh.env" ]] && source "$HOME/zsh.env"'
+  ensure_source_line_first "$zsh_env_line"
+
+  # Function to append line if missing
   ensure_source_line() {
     local line="$1"
     grep -Fxq "$line" "$zshrc_file" || echo "$line" >> "$zshrc_file"

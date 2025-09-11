@@ -8,10 +8,10 @@ DOTFILES=.dotfiles
 
 # Dotfiles to symlink globally (shared across all hosts)
 [files]
+zsh.env:zsh.env
 common/sourcing/aliases.sh:.common-env/aliases.sh
 common/sourcing/exports.sh:.common-env/exports.sh
 common/sourcing/functions.sh:.common-env/functions.sh
-common/config.sh:.common-env/config.sh
 common/bin/compressPDF:.common-env/bin/compressPDF
 common/bin/folder-watcher:.common-env/bin/folder-watcher
 common/bin/mkbak:.common-env/bin/mkbak

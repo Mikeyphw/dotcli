@@ -1,3 +1,4 @@
+[[ -f "$HOME/zsh.env" ]] && source "$HOME/zsh.env"
 autoload -Uz compinit
 compinit
 # ─── Environment Setup ─────────────────────────────────────────────
@@ -17,7 +18,7 @@ BACKUP_DIR="GDBackup:zsh-env-backups"
 #$HOME/pc/tmux-watcher.sh
 
 # ─── Source Shell Environment ──────────────────────────────────────
-source "$HOME/.zsh-env/zshenv.sh"
+#source "$HOME/.zsh-env/zshenv.sh"
 
 # ─── File Manager Icons ────────────────────────────────────────────
 source "$HOME/.config/lf/icons"

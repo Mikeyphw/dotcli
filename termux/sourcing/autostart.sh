@@ -26,7 +26,7 @@ echo -e "\e[6 q"
 
 #rxfetch
 
-$TERMUX__HOME/.local/bin/alien.sh
+$TERMUX__HOME/.local/bin/alien
 ( $TERMUX__HOME/chroot-mounts.sh -m -q &> /dev/null & )
 # SSH for Git & GitHub!
 #SSH_ENV="${HOME}/.ssh/agent-environment"
