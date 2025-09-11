@@ -1,0 +1,438 @@
+#!/bin/bash
+
+set -euo pipefail
+
+usage() {
+  cat <<EOF
+Usage: $0 --platform <pc|termux> --mode <start|watcher|sync>
+
+Modes:
+  start   - Start watcher session (tmux on termux) and run watcher logic
+  watcher - Run watcher logic only (foreground)
+  sync    - Run sync-check logic once
+
+Example:
+  $0 --platform termux --mode start
+EOF
+  exit 1
+}
+
+PLATFORM=""
+MODE=""
+
+# Parse arguments
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --platform)
+      PLATFORM="$2"
+      shift 2
+      ;;
+    --mode)
+      MODE="$2"
+      shift 2
+      ;;
+    *)
+      usage
+      ;;
+  esac
+done
+
+if [[ "$PLATFORM" != "pc" && "$PLATFORM" != "termux" ]]; then
+  echo "Error: --platform must be 'pc' or 'termux'"
+  usage
+fi
+
+if [[ "$MODE" != "start" && "$MODE" != "watcher" && "$MODE" != "sync" ]]; then
+  echo "Error: --mode must be 'start', 'watcher', or 'sync'"
+  usage
+fi
+
+export ENV_PLATAFORM="$PLATFORM"
+
+if [[ "$PLATFORM" == "termux" ]]; then
+  SHELL_PATH="/data/data/com.termux/files/usr/bin/bash"
+  HOME_DIR="$HOME"
+  WATCH_DIR="$HOME_DIR/.zsh-env"
+  RCCONFIG="$HOME_DIR/.config/rclone/rclone.conf"
+else
+  SHELL_PATH="/bin/bash"
+  HOME_DIR="$HOME"
+  WATCH_DIR="$HOME_DIR/.zsh-env"
+  RCCONFIG="$HOME_DIR/.config/rclone/rclone.conf"
+fi
+
+TMP_PATH="${TMPDIR:-/tmp}"
+QUEUE="$TMP_PATH/zsh-env-sync.queue"
+LOCK="$TMP_PATH/zsh-env-sync.lock"
+LOG="$TMP_PATH/zsh-env-sync-$PLATFORM.log"
+FLAG_DIR="GDBackup:/zsh-sync-flags"
+REMOTE_SYNC_DIR="GDBackup:/zsh-env"
+USER=$(whoami)
+SESSION_NAME="zshwatch"
+
+log() {
+  echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*" >> "$LOG"
+}
+
+run_rclone() {
+  log "🔧 Running: rclone $*"
+  rclone "$@" >> "$LOG" 2>&1
+  local status=$?
+  if [[ $status -ne 0 ]]; then
+    log "❌ rclone command failed with exit code $status"
+  else
+    log "✅ rclone command completed successfully"
+  fi
+  return $status
+}
+
+create_remote_backup_folder() {
+  local remote_backup_dir="GDBackup:/zsh-backups/$ENV_PLATAFORM"
+  if ! rclone lsd "$remote_backup_dir" --config "$RCCONFIG" &>/dev/null; then
+    log "Creating remote backup folder: $remote_backup_dir"
+    # rclone mkdir is supported in recent versions
+    rclone mkdir "$remote_backup_dir" --config "$RCCONFIG" || true
+  fi
+}
+
+cleanup_remote_backups() {
+  local remote_backup_dir="GDBackup:/zsh-backups/$ENV_PLATAFORM"
+  local max_size_bytes=$((200 * 1024 * 1024)) # 200MB
+
+  # List files with size and modification time, sorted oldest first
+  # Format: size modtime filename
+  mapfile -t files < <(rclone lsf --files-only --format "psm" "$remote_backup_dir" --config "$RCCONFIG" | sort -k2)
+
+  local total_size=0
+  declare -a to_delete=()
+
+  # Calculate total size
+  for line in "${files[@]}"; do
+    # line format: size modtime filename
+    size=$(echo "$line" | awk '{print $1}')
+    total_size=$((total_size + size))
+  done
+
+  if (( total_size > max_size_bytes )); then
+    log "Backup folder size $total_size bytes exceeds $max_size_bytes bytes, cleaning up..."
+    for line in "${files[@]}"; do
+      size=$(echo "$line" | awk '{print $1}')
+      file=$(echo "$line" | awk '{print $3}')
+      log "Deleting old backup: $file ($size bytes)"
+      rclone deletefile "$remote_backup_dir/$file" --config "$RCCONFIG"
+      total_size=$((total_size - size))
+      if (( total_size <= max_size_bytes )); then
+        break
+      fi
+    done
+    log "Cleanup done. Current backup folder size: $total_size bytes"
+  else
+    log "Backup folder size $total_size bytes within limit ($max_size_bytes bytes). No cleanup needed."
+  fi
+}
+
+start_tmux_session() {
+  if ! command -v tmux &>/dev/null; then
+    log "❌ tmux not found, cannot start session"
+    return 1
+  fi
+
+  if ! tmux has-session -t "$SESSION_NAME" 2>/dev/null; then
+    # Start watcher script inside tmux session
+    tmux new -d -s "$SESSION_NAME" "$0 --platform termux --mode watcher"
+    log "Started tmux session: $SESSION_NAME"
+  else
+    log "tmux session $SESSION_NAME already running"
+  fi
+}
+
+run_watcher() {
+  if ! command -v inotifywait &>/dev/null; then
+    log "❌ inotifywait not found, please install inotify-tools"
+    exit 1
+  fi
+
+  touch "$QUEUE"
+  touch "$LOG"
+
+  BATCH_INTERVAL=10
+
+  log "Starting watcher on $WATCH_DIR"
+
+  inotifywait -m --format '%w %e %f' --recursive -e modify,create,delete "$WATCH_DIR" |
+  while read -r path action file; do
+    [[ "$file" == *.partial || "$file" == *.swp ]] && continue
+
+    FULL_PATH="${path}${file}"
+    log "Detected $action on $file in $path"
+
+    if [[ "$action" == *CREATE* ]]; then
+      ACTION_TYPE="CREATE"
+    elif [[ "$action" == *MODIFY* ]]; then
+      ACTION_TYPE="MODIFY"
+    elif [[ "$action" == *DELETE* ]]; then
+      ACTION_TYPE="DELETE"
+    else
+      ACTION_TYPE="UNKNOWN"
+    fi
+
+    echo "$FULL_PATH|$ACTION_TYPE" >> "$QUEUE"
+
+    if [[ ! -f "$LOCK" ]]; then
+      touch "$LOCK"
+
+      (
+        sleep "$BATCH_INTERVAL"
+        log "⏳ Processing batched syncs..."
+
+        declare -A file_actions
+        uploaded_files=()
+
+        while IFS="|" read -r queued_file queued_action; do
+          [[ -z "$queued_file" || -z "$queued_action" ]] && continue
+          file_actions["$queued_file"]="$queued_action"
+        done < "$QUEUE"
+
+        for file in "${!file_actions[@]}"; do
+          action="${file_actions[$file]}"
+          rel_path="${file#$WATCH_DIR/}"
+          remote_dir="GDBackup:/zsh-env/$(dirname "$rel_path")"
+
+          case "$action" in
+            CREATE|MODIFY)
+              if [[ -d "$file" ]]; then
+                log "📁 Temporarily setting directory permissions to 766: $file"
+                if command -v sudo &>/dev/null; then
+                  sudo chmod 766 "$file" || log "❌ Failed to set temporary directory permissions for $file"
+                else
+                  chmod 766 "$file" || log "❌ Failed to set temporary directory permissions for $file"
+                fi
+              elif [[ -f "$file" ]]; then
+                log "📄 Temporarily setting file permissions to 777: $file"
+                if command -v sudo &>/dev/null; then
+                  sudo chmod 777 "$file" || log "❌ Failed to set temporary file permissions for $file"
+                else
+                  chmod 777 "$file" || log "❌ Failed to set temporary file permissions for $file"
+                fi
+              else
+                log "⚠️ Skipping unknown file type: $file"
+                continue
+              fi
+
+              log "📤 Syncing: $file → $remote_dir"
+              run_rclone copy "$file" "$remote_dir" --verbose --create-empty-src-dirs --config "$RCCONFIG"
+              uploaded_files+=("$rel_path")
+
+              if [[ -d "$file" ]]; then
+                log "🔧 Restoring directory permissions to 755: $file"
+                if command -v sudo &>/dev/null; then
+                  sudo chmod 755 "$file" || log "❌ Failed to restore directory permissions for $file"
+                else
+                  chmod 755 "$file" || log "❌ Failed to restore directory permissions for $file"
+                fi
+              elif [[ -f "$file" ]]; then
+                log "🔧 Restoring file permissions to 644: $file"
+                if command -v sudo &>/dev/null; then
+                  sudo chmod 644 "$file" || log "❌ Failed to restore file permissions for $file"
+                else
+                  chmod 644 "$file" || log "❌ Failed to restore file permissions for $file"
+                fi
+              fi
+              ;;
+            DELETE)
+              remote_path="GDBackup:/zsh-env/$rel_path"
+              log "🗑️ Removing file: $remote_path"
+              run_rclone delete "$remote_path" --verbose --config "$RCCONFIG"
+              ;;
+            *)
+              log "❓ Unknown action '$action' for file '$file'"
+              ;;
+          esac
+        done
+
+        PLATFORM_FLAG="${ENV_PLATAFORM}.waiting"
+        if rclone ls "$FLAG_DIR" --config "$RCCONFIG" | grep -q "^.*${PLATFORM_FLAG}$"; then
+          log "🔄 Flag '$PLATFORM_FLAG' detected. Creating local backup before syncing..."
+
+          create_remote_backup_folder
+
+          TIMESTAMP=$(date '+%Y%m%d-%H%M%S')
+          BACKUP_ARCHIVE="$TMP_PATH/${ENV_PLATAFORM}-$TIMESTAMP.tar.gz"
+          rm -f "$BACKUP_ARCHIVE"
+
+          if command -v sudo &>/dev/null; then
+            sudo tar -czf "$BACKUP_ARCHIVE" -C "$(dirname "$WATCH_DIR")" "$(basename "$WATCH_DIR")"
+          else
+            tar -czf "$BACKUP_ARCHIVE" -C "$(dirname "$WATCH_DIR")" "$(basename "$WATCH_DIR")"
+          fi
+
+          if [[ $? -eq 0 ]]; then
+            log "✅ Local backup archive created: $BACKUP_ARCHIVE"
+            run_rclone copyto "$BACKUP_ARCHIVE" "GDBackup:/zsh-backups/$ENV_PLATAFORM/$(basename "$BACKUP_ARCHIVE")" --config "$RCCONFIG" --verbose
+            log "📤 Backup uploaded to GDBackup:/zsh-backups/$ENV_PLATAFORM/"
+            cleanup_remote_backups
+          else
+            log "❌ Failed to create local backup archive"
+          fi
+
+          rm -f "$BACKUP_ARCHIVE"
+
+          exclude_args=()
+          for f in "${uploaded_files[@]}"; do
+            exclude_args+=(--exclude "$f")
+          done
+
+          log "🔁 Syncing remote to local..."
+          run_rclone sync "GDBackup:/zsh-env" "$WATCH_DIR" --config "$RCCONFIG" --verbose "${exclude_args[@]}"
+          run_rclone delete "$FLAG_DIR/$PLATFORM_FLAG" --config "$RCCONFIG" --verbose
+          log "✅ Remote-to-local sync completed."
+
+          log "🔧 Restoring local permissions after remote sync..."
+          if command -v sudo &>/dev/null; then
+            find "$WATCH_DIR" -type f -exec sudo chown "$USER" {} + -exec sudo chmod 644 {} +
+            find "$WATCH_DIR" -type d -exec sudo chown "$USER" {} + -exec sudo chmod 755 {} +
+          else
+            find "$WATCH_DIR" -type f -exec chown "$USER" {} + -exec chmod 644 {} +
+            find "$WATCH_DIR" -type d -exec chown "$USER" {} + -exec chmod 755 {} +
+          fi
+          log "✅ Permissions restored."
+
+          # Set executables in common/bin after sync
+          BIN_DIR="$HOME_DIR/.zsh-env/common/bin"
+          if [[ -d "$BIN_DIR" ]]; then
+            log "🔧 Setting executable permissions on files in $BIN_DIR"
+            if command -v sudo &>/dev/null; then
+              sudo find "$BIN_DIR" -type f -exec chmod +x {} +
+            else
+              find "$BIN_DIR" -type f -exec chmod +x {} +
+            fi
+            log "✅ Executable permissions set on $BIN_DIR"
+          else
+            log "⚠️ Directory $BIN_DIR does not exist, skipping executable permission setting"
+          fi
+
+        else
+          log "🚫 No sync flag '$PLATFORM_FLAG' found. Skipping remote-to-local sync."
+        fi
+
+        if [[ "$ENV_PLATAFORM" == "pc" ]]; then
+          FLAG_FILE="termux.waiting"
+        else
+          FLAG_FILE="pc.waiting"
+        fi
+
+        if ! rclone ls "$FLAG_DIR" --config "$RCCONFIG" | grep -q "^.*${FLAG_FILE}$"; then
+          log "🚩 Creating flag file: $FLAG_FILE in $FLAG_DIR"
+          echo "sync pending" > "$TMP_PATH/$FLAG_FILE"
+          run_rclone copy "$TMP_PATH/$FLAG_FILE" "$FLAG_DIR" --verbose --config "$RCCONFIG"
+          rm -f "$TMP_PATH/$FLAG_FILE"
+        else
+          log "✅ Flag file already exists: $FLAG_FILE"
+        fi
+
+        rm -f "$QUEUE" "$LOCK"
+        log "🧹 Cleanup complete. Waiting for next batch..."
+      ) &
+    fi
+  done
+}
+
+run_sync_check() {
+  FLAG_FILE="${ENV_PLATAFORM}.waiting"
+  LOCAL_SYNC_DIR="$WATCH_DIR"
+
+  log "🔍 Checking for flag file: $FLAG_FILE in $FLAG_DIR"
+  log "🔍 Checking if local sync directory exists: $LOCAL_SYNC_DIR"
+
+  NEED_SYNC=false
+  if rclone ls "$FLAG_DIR" --config "$RCCONFIG" | grep -q "^.*${FLAG_FILE}$"; then
+    log "✅ Flag file found."
+    NEED_SYNC=true
+  elif [[ ! -d "$LOCAL_SYNC_DIR" ]]; then
+    log "📁 Local sync directory missing."
+    NEED_SYNC=true
+  else
+    log "🚫 No sync needed."
+  fi
+
+  if [[ "$NEED_SYNC" == true ]]; then
+    create_remote_backup_folder
+
+    TIMESTAMP=$(date '+%Y%m%d-%H%M%S')
+    ARCHIVE_NAME="${ENV_PLATAFORM}-$TIMESTAMP.tar.gz"
+    ARCHIVE_PATH="$TMP_PATH/$ARCHIVE_NAME"
+
+    log "📦 Creating archive: $ARCHIVE_PATH from $LOCAL_SYNC_DIR"
+    tar -czf "$ARCHIVE_PATH" -C "$LOCAL_SYNC_DIR" .
+    log "✅ Archive created."
+
+    log "📤 Uploading archive to GDBackup:/zsh-backups/$ENV_PLATAFORM/"
+    rclone copyto "$ARCHIVE_PATH" "GDBackup:/zsh-backups/$ENV_PLATAFORM/$ARCHIVE_NAME" --config "$RCCONFIG"
+    log "✅ Archive uploaded."
+    cleanup_remote_backups
+
+    log "🚀 Starting sync: $REMOTE_SYNC_DIR → $LOCAL_SYNC_DIR"
+    rclone sync "$REMOTE_SYNC_DIR" "$LOCAL_SYNC_DIR" --config "$RCCONFIG"
+    log "✅ Sync completed."
+
+    log "🔧 Setting permissions in $LOCAL_SYNC_DIR"
+    if command -v sudo &>/dev/null; then
+      sudo find "$LOCAL_SYNC_DIR" -type f -exec chown "$USER" {} + -exec chmod 644 {} +
+      sudo find "$LOCAL_SYNC_DIR" -type d -exec chown "$USER" {} + -exec chmod 755 {} +
+    else
+      find "$LOCAL_SYNC_DIR" -type f -exec chown "$USER" {} + -exec chmod 644 {} +
+      find "$LOCAL_SYNC_DIR" -type d -exec chown "$USER" {} + -exec chmod 755 {} +
+    fi
+    log "✅ Permissions updated."
+
+    # Set executables in common/bin after sync
+    BIN_DIR="$HOME_DIR/.zsh-env/common/bin"
+    if [[ -d "$BIN_DIR" ]]; then
+      log "🔧 Setting executable permissions on files in $BIN_DIR"
+      if command -v sudo &>/dev/null; then
+        sudo find "$BIN_DIR" -type f -exec chmod +x {} +
+      else
+        find "$BIN_DIR" -type f -exec chmod +x {} +
+      fi
+      log "✅ Executable permissions set on $BIN_DIR"
+    else
+      log "⚠️ Directory $BIN_DIR does not exist, skipping executable permission setting"
+    fi
+
+    if rclone ls "$FLAG_DIR" --config "$RCCONFIG" | grep -q "^.*${FLAG_FILE}$"; then
+      log "🧹 Removing flag file: $FLAG_FILE from $FLAG_DIR"
+      rclone delete "$FLAG_DIR/$FLAG_FILE" --config "$RCCONFIG"
+      log "✅ Flag file deleted."
+    fi
+
+    if [[ "$ENV_PLATAFORM" == "termux" ]]; then
+      if command -v termux-toast &>/dev/null; then
+        termux-toast "✅ zsh-env synced & cleaned"
+      fi
+    elif command -v notify-send &>/dev/null; then
+      notify-send "ZSH Env Sync" "✅ zsh-env synced & cleaned"
+    fi
+  fi
+}
+
+log "=== Starting zsh-env sync script for platform: $PLATFORM mode: $MODE ==="
+
+case "$MODE" in
+  start)
+    if [[ "$PLATFORM" == "termux" ]]; then
+      start_tmux_session || log "Failed to start tmux session"
+    fi
+    run_watcher
+    ;;
+  watcher)
+    run_watcher
+    ;;
+  sync)
+    run_sync_check
+    ;;
+  *)
+    usage
+    ;;
+esac
+
+log "=== Script execution completed ==="

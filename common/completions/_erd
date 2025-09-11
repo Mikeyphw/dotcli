@@ -1,0 +1,74 @@
+#compdef erd
+
+_erd() {
+  local -a color_modes disk_modes time_modes time_formats file_types sort_modes dir_orders units layouts shells
+
+  color_modes=(none auto force)
+  disk_modes=(logical physical line word block)
+  time_modes=(create access mod)
+  time_formats=(iso iso-strict short default)
+  file_types=(file dir link)
+  sort_modes=(name rname size rsize access raccess create rcreate mod rmod)
+  dir_orders=(none first last)
+  units=(bin si)
+  layouts=(regular inverted flat iflat)
+  shells=(bash elvish fish powershell zsh)
+
+  _arguments -s -S \
+    '1::directory:_files -/' \
+    '--config=-[Use named config table]:config name:' \
+    '--color=-[Color output]:color mode:(${color_modes[@]})' \
+    '--disk-usage=-[Disk usage mode]:mode:(${disk_modes[@]})' \
+    '--follow[Follow symlinks]' \
+    '--human[Human-readable sizes]' \
+    '--no-ignore[Ignore .gitignore files]' \
+    '--icons[Show file icons]' \
+    '--long[Show extended metadata]' \
+    '--group[Show file group]' \
+    '--ino[Show inode number]' \
+    '--nlink[Show hardlink count]' \
+    '--octal[Show octal permissions]' \
+    '--time=-[Timestamp type]:type:(${time_modes[@]})' \
+    '--time-format=-[Timestamp format]:format:(${time_formats[@]})' \
+    '--level=-[Max depth to display]:depth:' \
+    '--pattern=-[Regex or glob pattern]:pattern:' \
+    '--glob[Enable glob matching]' \
+    '--iglob[Enable case-insensitive glob]' \
+    '--file-type=-[Restrict to file type]:type:(${file_types[@]})' \
+    '--prune[Prune empty directories]' \
+    '--sort=-[Sort entries]:sort:(${sort_modes[@]})' \
+    '--dir-order=-[Directory sort order]:order:(${dir_orders[@]})' \
+    '--threads=-[Number of threads]:threads:' \
+    '--unit=-[Unit type]:unit:(${units[@]})' \
+    '--one-file-system[Stay on one filesystem]' \
+    '--layout=-[Layout type]:layout:(${layouts[@]})' \
+    '--hidden[Show hidden files]' \
+    '--no-git[Disable .git traversal]' \
+    '--completions=-[Generate shell completions]:shell:(${shells[@]})' \
+    '--dirs-only[Only show directories]' \
+    '--no-config[Ignore config file]' \
+    '--no-progress[Hide progress indicator]' \
+    '--suppress-size[Omit disk usage]' \
+    '--truncate[Truncate output to terminal width]' \
+    '--help[Print help information]' \
+    '--version[Print version information]' \
+    '-c+[Alias for --config]' \
+    '-C+[Alias for --color]' \
+    '-d+[Alias for --disk-usage]' \
+    '-f+[Alias for --follow]' \
+    '-H+[Alias for --human]' \
+    '-i+[Alias for --no-ignore]' \
+    '-I+[Alias for --icons]' \
+    '-l+[Alias for --long]' \
+    '-L+[Alias for --level]' \
+    '-p+[Alias for --pattern]' \
+    '-P+[Alias for --prune]' \
+    '-s+[Alias for --sort]' \
+    '-T+[Alias for --threads]' \
+    '-u+[Alias for --unit]' \
+    '-x+[Alias for --one-file-system]' \
+    '-y+[Alias for --layout]' \
+    '-.[Alias for --hidden]' \
+    '-h+[Alias for --help]' \
+    '-V+[Alias for --version]'
+}

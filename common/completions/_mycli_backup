@@ -1,0 +1,6 @@
+#compdef mycli backup
+_arguments \
+  "--help[Show help message]" \
+  "--restore[Restore from backup]" \
+  "--undo[Remove backup]" \
+  ":File or directory:_files"

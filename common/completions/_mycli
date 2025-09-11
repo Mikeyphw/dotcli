@@ -1,0 +1,13 @@
+#compdef mycli
+_arguments \
+  "1:Subcommand:(compress backup edit replace cliprun help)" \
+  "*::Arguments:->args"
+
+case $words[1] in
+  compress) _mycli_compress ;;
+  backup)   _mycli_backup ;;
+  edit)     _mycli_edit ;;
+  replace)  _mycli_replace ;;
+  cliprun)  _mycli_cliprun ;;
+  help)     _message "Displays help for mycli subcommands" ;;
+esac

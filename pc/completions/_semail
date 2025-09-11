@@ -1,0 +1,11 @@
+#compdef semail
+
+_arguments -s \
+  '-s[Subject]:Subject:' \
+  '--subject=[Subject]:Subject:' \
+  '-b[Body]:Body:' \
+  '--body=[Body]:Body:' \
+  '-a[Attach file]:file:_files' \
+  '--attachment=[Attach file]:file:_files' \
+  '-d[Attach folder (compressed)]:directory:_files -/' \
+  '--directory=[Attach folder (compressed)]:directory:_files -/'

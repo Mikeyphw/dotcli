@@ -1,0 +1,20 @@
+#
+# dotsync configuration file
+# https://github.com/dotphiles/dotsync
+#
+
+# Location of your dotfiles in $HOME
+DOTFILES=.dotfiles
+
+# Dotfiles to symlink globally (shared across all hosts)
+[files]
+common/*
+zshenv.sh:.zshenv
+[endfiles]
+
+# Host-specific configurations
+[hosts]
+mike-550XDA      git=NONE    files=common/*,common/bin/*,common/mycli/*,pc/*,pc/completion/*
+termux           git=NONE    files=common/*,common/bin/*,common/mycli/*,termux/*,termux/completion/*
+chroot-env       git=NONE    files=common/*,common/bin/*,common/mycli/*,chroot/*,chroot/completion/*
+[endhosts]
