@@ -1,72 +1,45 @@
 # dotsync configuration file
-# https://github.com/dotphiles/dotsync
-
 dotfiles_dir = ".dotfiles"
 
 [files]
-"config.sh" = ".zsh.env"
-"d.zsh_plugins.sh" = "d.zsh_plugins.sh"
-"common/sourcing/d.aliases.sh" = ".common-env/d.aliases.sh"
-"common/sourcing/d.exports.sh" = ".common-env/d.exports.sh"
+"common/zshenv.sh" = ".common-env/zshenv.sh"
+"common/d.zsh_plugins.sh" = ".common-env/d.zsh_plugins.sh"
+"common/completions" = ".common-env/completions" # folder
+"common/mycli" = ".common-env/mycli" # folder
+"common/bin" = ".common-env/bin" # folder
 "common/sourcing/d.functions.sh" = ".common-env/d.functions.sh"
-"common/bin/compressPDF" = ".common-env/bin/compressPDF"
-"common/bin/dotsync" = ".common-env/bin/dotsync"
-"common/bin/folder-watcher" = ".common-env/bin/folder-watcher"
-"common/bin/mkbak" = ".common-env/bin/mkbak"
-"common/bin/mycli-functions" = ".common-env/bin/mycli-functions"
-"common/bin/nanox" = ".common-env/bin/nanox"
-"common/bin/rcw" = ".common-env/bin/rcw"
-"common/bin/renamr" = ".common-env/bin/renamr"
-"common/bin/send_command" = ".common-env/bin/send_command"
-"common/bin/folder_watcher_loop.sh" = ".common-env/bin/folder_watcher_loop.sh"
-"common/bin/folder_watcher_loop.sh.bak" = ".common-env/bin/folder_watcher_loop.sh.bak"
-"common/bin/folder_watcher_loop_dotfiles.sh" = ".common-env/bin/folder_watcher_loop_dotfiles.sh"
-"common/completions/_bat" = ".common-env/completions/_bat"
-"common/completions/_btm" = ".common-env/completions/_btm"
-"common/completions/_dotsync" = ".common-env/completions/_dotsync"
-"common/completions/_dust" = ".common-env/completions/_dust"
-"common/completions/_erd" = ".common-env/completions/_erd"
-"common/completions/_fd" = ".common-env/completions/_fd"
-"common/completions/_folder-watcher" = ".common-env/completions/_folder-watcher"
-"common/completions/_mycli" = ".common-env/completions/_mycli"
-"common/completions/_mycli_backup" = ".common-env/completions/_mycli_backup"
-"common/completions/_mycli_cliprun" = ".common-env/completions/_mycli_cliprun"
-"common/completions/_mycli_compress" = ".common-env/completions/_mycli_compress"
-"common/completions/_mycli_edit" = ".common-env/completions/_mycli_edit"
-"common/completions/_mycli_replace" = ".common-env/completions/_mycli_replace"
-"common/completions/_procs" = ".common-env/completions/_procs"
-"common/mycli/mycli-functions.zsh" = ".common-env/mycli/mycli-functions.zsh"
-"common/mycli/mycli_installer.zsh" = ".common-env/mycli/mycli_installer.zsh"
+"common/sourcing/d.exports.sh" = ".common-env/d.exports.sh"
+"common/sourcing/d.aliases.sh" = ".common-env/d.aliases.sh"
+"common/sourcing/config.sh" = ".common-env/config.sh"
 
 [hosts.mike_550XDA]
 git = "ANY"
-ip = "192.168.15.15"
-port = 22
 
 [hosts.mike_550XDA.files]
+"pc/zshrc.sh" = "zshrc.sh"
+"pc/completions" = "completions" # folder
+"pc/bin" = "bin" # folder
+"pc/sourcing/d.functions.sh" = "d.functions.sh"
+"pc/sourcing/d.exports.sh" = "d.exports.sh"
 "pc/sourcing/d.aliases.sh" = "d.aliases.sh"
 "pc/sourcing/d.autostart.sh" = "d.autostart.sh"
-"pc/sourcing/d.exports.sh" = "d.exports.sh"
-"pc/sourcing/d.functions.sh" = "d.functions.sh"
-"pc/zshrc.sh" = ".zshrc"
 
 [hosts.termux]
 git = "ANY"
-ip = "192.168.15.20"
-port = 8022
 
 [hosts.termux.files]
+"termux/_rclone" = "_rclone"
+"termux/zshrc.sh" = "zshrc.sh"
+"termux/completions" = "completions" # folder
+"termux/bin" = "bin" # folder
+"termux/sourcing/d.exports.sh" = "d.exports.sh"
 "termux/sourcing/d.aliases.sh" = "d.aliases.sh"
 "termux/sourcing/d.autostart.sh" = "d.autostart.sh"
-"termux/sourcing/d.exports.sh" = "d.exports.sh"
-"termux/zshrc.sh" = ".zshrc"
 
 [hosts.chroot_env]
 git = "ANY"
-ip = "192.168.15.20"
-port = 8022
 
 [hosts.chroot_env.files]
+"chroot/sourcing/d.exports.sh" = "d.exports.sh"
 "chroot/sourcing/d.aliases.sh" = "d.aliases.sh"
 "chroot/sourcing/d.autostart.sh" = "d.autostart.sh"
-"chroot/sourcing/d.exports.sh" = "d.exports.sh"

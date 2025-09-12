@@ -1,1 +1,0 @@
-termux-wake-lock && sshd && exit 0
