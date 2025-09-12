@@ -121,31 +121,28 @@ tail_logs() {
 
 ########## TMUX Control ##########
 start_watcher() {
-    if ! tmux has-session -t "$TMUX_SESSION" 2>/dev/null; then
-        print "🚀 Starting watcher session '$TMUX_SESSION'..."
+    local dotfiles_path="$HOME/.dotfiles"
+    local script_path="$HOME/.local/bin/folder_watcher_loop.sh"
 
-        # Determine which script to run based on config
-        local script_path="$HOME/.local/bin/folder_watcher_loop.sh"
-        local dotfiles_path="$HOME/.dotfiles"
-        if jq -e --arg wd "$dotfiles_path" '.folders[] | select(.watch_dir == $wd)' "$CONFIG_FILE" >/dev/null; then
-            script_path="$HOME/.local/bin/folder_watcher_loop_dotfiles.sh"
-        fi
-
-        tmux new-session -d -s "$TMUX_SESSION" "zsh -c '
-            export CONFIG_FILE=\"$CONFIG_FILE\"
-            export TMPPATH=\"\${TMPDIR:-/tmp}\"
-            export USER=\"\$(whoami)\"
-            export BATCH_INTERVAL=5
-            export LOG_DIR=\"\$TMPPATH/dir-watcher\"
-            export DOTFILES=\"$dotfiles_path\"
-            mkdir -p \"\$LOG_DIR\"
-            zsh \"$script_path\" >> \"\$LOG_DIR/watcher-launch.log\" 2>&1
-        '"
-        print "✅ Watcher session launched using: $script_path"
-    else
-        print "🟢 Watcher session '$TMUX_SESSION' already running"
+    # Use dotfiles-specific script if applicable
+    if jq -e --arg wd "$dotfiles_path" '.folders[] | select(.watch_dir == $wd)' "$CONFIG_FILE" >/dev/null; then
+        script_path="$HOME/.local/bin/folder_watcher_loop_dotfiles.sh"
     fi
+
+    print "🚀 Starting watcher session '$TMUX_SESSION' with window 'watcher'..."
+
+    tmux new-session -d -s "$TMUX_SESSION" -n watcher "zsh -c '
+        export CONFIG_FILE=\"$CONFIG_FILE\"
+        export TMPPATH=\"\${TMPDIR:-/tmp}\"
+        export USER=\"\$(whoami)\"
+        export BATCH_INTERVAL=5
+        export LOG_DIR=\"\$TMPPATH/dir-watcher\"
+        export DOTFILES=\"$dotfiles_path\"
+        mkdir -p \"\$LOG_DIR\"
+        zsh \"$script_path\"
+    '"
 }
+
 
 
 

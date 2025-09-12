@@ -6,6 +6,7 @@ MAX_WAIT=6900
 METHOD=""
 MOUNT_POINT="/mnt/device_scripts"
 TARGET_DIR="/sdcard/Documents/Scripts"
+TMPDIR="${TMPDIR:-/tmp}"
 
 # Parse optional flags
 while [[ "$1" == --* ]]; do
@@ -52,17 +53,17 @@ EPOCH_MS=$(($(date +%s%N)/1000000))
 if [ -f "$CMD" ]; then
   SCRIPT_BASENAME="$(basename "$CMD")"
   SCRIPT_NAME="${SCRIPT_BASENAME%.*}"
-  RUN_FILE="${EPOCH_MS}-${SCRIPT_NAME}.run"
+  RUN_FILE="${TMPDIR}/${EPOCH_MS}-${SCRIPT_NAME}.run"
   cp "$CMD" "$RUN_FILE"
 else
   CMD=$(echo "$CMD" | sed -E 's/^sudo[[:space:]]+//')
   SCRIPT_NAME="$(echo "$CMD" | awk '{print $1}' | sed 's/[^a-zA-Z0-9._-]//g')"
-  RUN_FILE="${EPOCH_MS}-${SCRIPT_NAME}.run"
+  RUN_FILE="${TMPDIR}/${EPOCH_MS}-${SCRIPT_NAME}.run"
   echo "$CMD" > "$RUN_FILE"
 fi
 
 OUTPUT_FILE="${EPOCH_MS}-${SCRIPT_NAME}.json"
-LOCAL_OUTPUT="output_${OUTPUT_FILE}"
+LOCAL_OUTPUT="${TMPDIR}/output_${OUTPUT_FILE}"
 
 # Function: Try GVS
 try_gvs() {
