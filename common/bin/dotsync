@@ -109,10 +109,19 @@ symlink() {
   while IFS= read -r file; do
     getrealdotfile "$file"
 
-    # Skip if source file doesn't exist
+    # Skip if source file/directory doesn't exist
     if [[ ! -e "$REALFILE" ]]; then
-      echo "⚠️ Skipping: source file not found → $REALFILE"
+      echo "⚠️ Skipping: source not found → $REALFILE"
       continue
+    fi
+
+    # Detect if source is file or directory
+    if [[ -d "$REALFILE" ]]; then
+      type="directory"
+    elif [[ -f "$REALFILE" ]]; then
+      type="file"
+    else
+      type="other"
     fi
 
     # Backup and remove existing non-symlink target
@@ -132,7 +141,7 @@ symlink() {
     # Restore SELinux context for .ssh if applicable
     [[ "$DOTFILE" == "$HOME/.ssh" && -x /sbin/restorecon ]] && /sbin/restorecon -R "$REALFILE"
 
-    $VERBOSE && echo "*** Symlinked $DOTFILE -> $REALFILE ***"
+    $VERBOSE && echo "*** Symlinked $type $DOTFILE -> $REALFILE ***"
   done <<< "$SRCFILES"
 }
 

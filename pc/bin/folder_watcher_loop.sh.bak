@@ -103,8 +103,8 @@ watch_folder() {
     local batch_timer_started=
 
     # Uncomment for real usage:
-    # inotifywait -m -r -e create,modify,delete,move --format '%e %w%f' "$watch_dir" |
-    (while true; do echo "MODIFY $watch_dir/testfile"; sleep 2; done) |
+     inotifywait -m -r -e create,modify,delete,move --format '%e %w%f' "$watch_dir" |
+    #(while true; do echo "MODIFY $watch_dir/testfile"; sleep 2; done) |
     while read -r event file; do
         log_debug "Event received: $event on $file"
 
