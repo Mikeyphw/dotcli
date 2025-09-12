@@ -122,15 +122,15 @@ tail_logs() {
 ########## TMUX Control ##########
 start_watcher() {
     local dotfiles_path="$HOME/.dotfiles"
-    local script_path="$HOME/.local/bin/folder_watcher_loop.sh"
+    local script_path="$HOME/.dotfiles/common/bin/folder_watcher_loop.sh"
 
     # Use dotfiles-specific script if applicable
     if jq -e --arg wd "$dotfiles_path" '.folders[] | select(.watch_dir == $wd)' "$CONFIG_FILE" >/dev/null; then
-        script_path="$HOME/.local/bin/folder_watcher_loop_dotfiles.sh"
+        script_path="$HOME/.dotfiles/common/bin/folder_watcher_loop_dotfiles.sh"
     fi
 
     print "🚀 Starting watcher session '$TMUX_SESSION' with window 'watcher'..."
-
+    
     tmux new-session -d -s "$TMUX_SESSION" -n watcher "zsh -c '
         export CONFIG_FILE=\"$CONFIG_FILE\"
         export TMPPATH=\"\${TMPDIR:-/tmp}\"
