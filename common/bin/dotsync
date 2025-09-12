@@ -24,8 +24,8 @@ RSYNC=false
 SERVER=""
 
 # --- Helpers ---
-tomlq() { command tq -r -f "$CONFIG" "$1"; }
-tomljson() { command tq -o json -f "$CONFIG" "$1"; }
+tomlq() { command $HOME/.cargo/bin/tq -r -f "$CONFIG" "$1"; }
+tomljson() { command $HOME/.cargo/bin/tq -o json -f "$CONFIG" "$1"; }
 normalize_host() { echo "${1//[-.]/_}"; }
 checknotroot() { [[ $USER == "root" ]] && { echo "Not running as root"; exit 1; }; }
 gethostaddr() {
