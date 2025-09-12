@@ -130,9 +130,10 @@ start_watcher() {
     fi
 
     print "🚀 Starting watcher session '$TMUX_SESSION' with window 'watcher'..."
-    
+
     tmux new-session -d -s "$TMUX_SESSION" -n watcher "zsh -c '
         export CONFIG_FILE=\"$CONFIG_FILE\"
+        export SSH_AUTH_SOCK=\"$SSH_AUTH_SOCK\"
         export TMPPATH=\"\${TMPDIR:-/tmp}\"
         export USER=\"\$(whoami)\"
         export BATCH_INTERVAL=5

@@ -138,7 +138,6 @@ push_to_remote_repo() {
         log "✅ Remote post-sync commands executed" || \
         log "❌ Remote command execution failed"
 }
-
 # ========== Watcher ==========
 watch_folder() {
     local dotsyncrc_changed=
@@ -148,22 +147,14 @@ watch_folder() {
     log "👀 Watching $DOTFILES for changes..."
 
     inotifywait -m -r -e create,modify,delete,move \
-        --exclude '(^|/)\.git(/|$)' \
-        --exclude '.*\.swp$' \
-        --exclude '.*~$' \
-        --exclude '(^|/)\.DS_Store$' \
         --format '%e %w%f' "$DOTFILES" |
     while read -r event file; do
         local relpath="${file#$DOTFILES/}"
 
-        for pattern in "${WATCHIGNORE_PATTERNS[@]}"; do
-            if [[ "$relpath" == $pattern ]]; then
-                log "🚫 Ignored: $relpath matches pattern '$pattern'"
-                continue 2
-            fi
-        done
-
-        log "📁 Event: $event on $file"
+        # Ignore unwanted files silently
+        case "$file" in
+            */.git/*|*.swp|*~|*/.DS_Store) continue ;;
+        esac
 
         [[ "$relpath" == ".dotsyncrc.toml" ]] && dotsyncrc_changed=1
 
@@ -185,7 +176,6 @@ watch_folder() {
             batch_timer_started=true
             (
                 sleep "$BATCH_INTERVAL"
-                log "⏳ Processing batched events..."
 
                 sync_git_repo
 
@@ -193,27 +183,17 @@ watch_folder() {
                 local commit_msg="Auto-sync: batch update $(date '+%Y-%m-%d %H:%M:%S')"
 
                 if git -C "$DOTFILES" diff --cached --quiet; then
-                    log "ℹ️ No changes to commit"
+                    :
                 else
                     git -C "$DOTFILES" commit -m "$commit_msg" --quiet
-                    log "✅ Committed changes: $commit_msg"
                 fi
 
                 if [[ -z "$dotsyncrc_changed" ]]; then
-                    if git -C "$DOTFILES" push --quiet; then
-                        log "🚀 Pushed changes to remote"
-                        notify_user "Changes pushed successfully"
-                    else
-                        log "❌ Git push failed"
-                        notify_user "Git push failed"
-                    fi
-                else
-                    log "⏸️ .dotsyncrc.toml changed, skipping push to wait for more changes"
+                    git -C "$DOTFILES" push --quiet && notify_user "Changes pushed successfully" || notify_user "Git push failed"
                 fi
 
                 push_to_remote_repo
 
-                log "✅ Batch processing complete"
                 file_events=()
                 batch_timer_started=
                 dotsyncrc_changed=
