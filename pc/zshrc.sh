@@ -1,3 +1,4 @@
+[[ -f "$HOME/zsh.env" ]] && source "$HOME/zsh.env"
 #!/bin/zsh
 autoload -Uz compinit
 compinit
@@ -82,3 +83,17 @@ autoload -Uz compinit && compinit
 source /home/mike/.zsh-env/common/mycli/mycli-functions.zsh
 fpath=(/home/mike/.zsh/completions $fpath)
 autoload -Uz compinit && compinit
+[[ -f "$HOME/.common-env/aliases.sh" ]] && source "$HOME/.common-env/aliases.sh"
+[[ -f "$HOME/.common-env/functions.sh" ]] && source "$HOME/.common-env/functions.sh"
+[[ -f "$HOME/.common-env/exports.sh" ]] && source "$HOME/.common-env/exports.sh"
+[[ -f "$HOME/autostart.sh" ]] && source "$HOME/autostart.sh"
+[[ -f "$HOME/aliases.sh" ]] && source "$HOME/aliases.sh"
+[[ -f "$HOME/functions.sh" ]] && source "$HOME/functions.sh"
+[[ -f "$HOME/exports.sh" ]] && source "$HOME/exports.sh"
+[[ -f "$HOME/.common-env/d.exports.sh" ]] && source "$HOME/.common-env/d.exports.sh"
+[[ -f "$HOME/.common-env/d.aliases.sh" ]] && source "$HOME/.common-env/d.aliases.sh"
+[[ -f "$HOME/.common-env/d.functions.sh" ]] && source "$HOME/.common-env/d.functions.sh"
+[[ -f "$HOME/d.aliases.sh" ]] && source "$HOME/d.aliases.sh"
+[[ -f "$HOME/d.autostart.sh" ]] && source "$HOME/d.autostart.sh"
+[[ -f "$HOME/d.exports.sh" ]] && source "$HOME/d.exports.sh"
+[[ -f "$HOME/d.functions.sh" ]] && source "$HOME/d.functions.sh"

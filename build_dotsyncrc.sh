@@ -1,129 +1,137 @@
 #!/bin/bash
 
 DOTFILES_DIR="$HOME/.dotfiles"
-CONFIG_FILE="$DOTFILES_DIR/.dotsyncrc"
-TEMP_SCRIPT="$DOTFILES_DIR/source-symlinked-env.sh"
-#HOSTNAME="$(hostname -s)"
+CONFIG_FILE="$DOTFILES_DIR/.dotsyncrc.toml"
 
-# Host folders
+# Host mappings
 declare -A HOSTS=(
   ["mike-550XDA"]="pc"
   ["termux"]="termux"
   ["chroot-env"]="chroot"
 )
+declare -A HOST_IPS=(
+  ["mike-550XDA"]="192.168.15.15"
+  ["termux"]="192.168.15.20"
+  ["chroot-env"]="192.168.15.20"
+)
+declare -A HOST_PORTS=(
+  ["mike-550XDA"]="22"
+  ["termux"]="8022"
+  ["chroot-env"]="8022"
+)
 
+HOSTNAME="$(hostname -s)"
 HOST_FOLDER="${HOSTS[$HOSTNAME]}"
+HOST_KEY="${HOSTNAME//-/_}"
 
-# Start config
-cat <<EOF > "$CONFIG_FILE"
-#
-# dotsync configuration file
-# https://github.com/dotphiles/dotsync
-#
+# Start config file
+{
+  echo "# dotsync configuration file"
+  echo "# https://github.com/dotphiles/dotsync"
+  echo ""
+  echo 'dotfiles_dir = ".dotfiles"'
+  echo ""
+  echo "[files]"
+  echo '"config.sh" = ".zsh.env"'
+  echo '"d.zsh_plugins.sh" = "d.zsh_plugins.sh"'
+} > "$CONFIG_FILE"
 
-# Location of your dotfiles in \$HOME
-DOTFILES=.dotfiles
-
-# Dotfiles to symlink globally (shared across all hosts)
-[files]
-zsh.env:zsh.env
-EOF
-
-# 1️⃣ Map common/sourcing → .common-env/<filename>
+# Map common/sourcing files → .common-env/<filename>
 find "$DOTFILES_DIR/common/sourcing" -type f | while read -r file; do
   base="$(basename "$file")"
   rel="${file#$DOTFILES_DIR/}"
-  echo "$rel:.common-env/$base" >> "$CONFIG_FILE"
+  echo "\"$rel\" = \".common-env/$base\"" >> "$CONFIG_FILE"
 done
 
-# 2️⃣ Map other common files → preserve structure under .common-env
+# Map other common files → preserve structure under .common-env
 find "$DOTFILES_DIR/common" -type f ! -path "$DOTFILES_DIR/common/sourcing/*" | while read -r file; do
   rel="${file#$DOTFILES_DIR/}"
   base="${rel#common/}"
-  echo "$rel:.common-env/$base" >> "$CONFIG_FILE"
+  echo "\"$rel\" = \".common-env/$base\"" >> "$CONFIG_FILE"
 done
 
-echo "[endfiles]" >> "$CONFIG_FILE"
-echo "" >> "$CONFIG_FILE"
-echo "# Host-specific configurations" >> "$CONFIG_FILE"
-echo "[hosts]" >> "$CONFIG_FILE"
-
-# 3️⃣ Host-specific mappings
+# Host-specific sections
 for host in "${!HOSTS[@]}"; do
   folder="${HOSTS[$host]}"
-  echo -n "$host git=NONE files=" >> "$CONFIG_FILE"
+  host_key="${host//-/_}"
 
-  # Map host sourcing files directly to $HOME
-  first=true
+  echo "" >> "$CONFIG_FILE"
+  echo "[hosts.$host_key]" >> "$CONFIG_FILE"
+  echo 'git = "ANY"' >> "$CONFIG_FILE"
+
+  # Add IP and port
+  ip="${HOST_IPS[$host]}"
+  port="${HOST_PORTS[$host]}"
+  [[ -n "$ip" ]] && echo "ip = \"$ip\"" >> "$CONFIG_FILE"
+  [[ -n "$port" ]] && echo "port = $port" >> "$CONFIG_FILE"
+
+  echo "" >> "$CONFIG_FILE"
+  echo "[hosts.$host_key.files]" >> "$CONFIG_FILE"
+
+  # Host sourcing files
   find "$DOTFILES_DIR/$folder/sourcing" -type f | while read -r file; do
-    base="$(basename "$file")"
     rel="${file#$DOTFILES_DIR/}"
-    if $first; then
-      echo -n "$rel:$base" >> "$CONFIG_FILE"
-      first=false
-    else
-      echo -n ",$rel:$base" >> "$CONFIG_FILE"
-    fi
+    base="$(basename "$file")"
+    echo "\"$rel\" = \"$base\"" >> "$CONFIG_FILE"
   done
 
-  # Map zshrc.sh → .zshrc (without extension), exclude zshrc.sh symlink
+  # zshrc.sh → .zshrc
   zshrc_file="$DOTFILES_DIR/$folder/zshrc.sh"
   if [ -f "$zshrc_file" ]; then
     rel="${zshrc_file#$DOTFILES_DIR/}"
-    echo -n ",$rel:.zshrc" >> "$CONFIG_FILE"
-  fi
-
-  echo >> "$CONFIG_FILE"
-done
-
-echo "[endhosts]" >> "$CONFIG_FILE"
-
-# 4️⃣ Make all bin files executable if needed
-for path in "$DOTFILES_DIR/common/bin" "${HOSTS[@]/#/$DOTFILES_DIR/}/bin"; do
-  if [ -d "$path" ]; then
-    find "$path" -type f | while read -r file; do
-      [ ! -x "$file" ] && chmod +x "$file"
-    done
+    echo "\"$rel\" = \".zshrc\"" >> "$CONFIG_FILE"
   fi
 done
 
-# 5️⃣ Ensure zshrc.sh and source zsh.env first
+# Make all bin files executable
+find "$DOTFILES_DIR/common/bin" -type f -exec chmod +x {} \;
+for folder in "${HOSTS[@]}"; do
+  bin_path="$DOTFILES_DIR/$folder/bin"
+  [ -d "$bin_path" ] && find "$bin_path" -type f -exec chmod +x {} \;
+done
+
+# Ensure zshrc.sh exists and sources correctly
 if [[ -n "$HOST_FOLDER" ]]; then
   zshrc_file="$DOTFILES_DIR/$HOST_FOLDER/zshrc.sh"
-
-  # Create zshrc.sh if it doesn't exist
   [ ! -f "$zshrc_file" ] && touch "$zshrc_file"
 
-  # Function to prepend a line if missing
-  ensure_source_line_first() {
-    local line="$1"
-    if ! grep -Fxq "$line" "$zshrc_file"; then
-      tmp_file="$(mktemp)"
-      echo "$line" > "$tmp_file"
-      cat "$zshrc_file" >> "$tmp_file"
-      mv "$tmp_file" "$zshrc_file"
-    fi
-  }
-
-  # Source zsh.env first
+  # Prepend zsh.env sourcing
   zsh_env_line='[[ -f "$HOME/zsh.env" ]] && source "$HOME/zsh.env"'
-  ensure_source_line_first "$zsh_env_line"
+  if ! grep -Fxq "$zsh_env_line" "$zshrc_file"; then
+    tmp_file="$(mktemp)"
+    echo "$zsh_env_line" > "$tmp_file"
+    cat "$zshrc_file" >> "$tmp_file"
+    mv "$tmp_file" "$zshrc_file"
+  fi
 
-  # Function to append line if missing
+  # Function to append sourcing line if missing
   ensure_source_line() {
     local line="$1"
     grep -Fxq "$line" "$zshrc_file" || echo "$line" >> "$zshrc_file"
   }
 
-  # Source common/sourcing files from .common-env
-  find "$DOTFILES_DIR/common/sourcing" -type f | while read -r file; do
+  # Source common files in priority order
+  find "$DOTFILES_DIR/common/sourcing" -type f | sort | while read -r file; do
     base="$(basename "$file")"
+    line="[[ -f \"\$HOME/.common-env/$base\" ]] && source \"\$HOME/.common-env/$base\""
+    [[ "$base" == *export* ]] && ensure_source_line "$line"
+  done
+
+  find "$DOTFILES_DIR/common/sourcing" -type f | sort | while read -r file; do
+    base="$(basename "$file")"
+    line="[[ -f \"\$HOME/.common-env/$base\" ]] && source \"\$HOME/.common-env/$base\""
+    [[ "$base" == *alias* ]] && ensure_source_line "$line"
+  done
+
+  find "$DOTFILES_DIR/common/sourcing" -type f | sort | while read -r file; do
+    base="$(basename "$file")"
+    [[ "$base" == *export* || "$base" == *alias* ]] && continue
     line="[[ -f \"\$HOME/.common-env/$base\" ]] && source \"\$HOME/.common-env/$base\""
     ensure_source_line "$line"
   done
 
-  # Source host-specific sourcing files from $HOME
-  find "$DOTFILES_DIR/$HOST_FOLDER/sourcing" -type f | while read -r file; do
+  # Source host-specific files
+  find "$DOTFILES_DIR/$HOST_FOLDER/sourcing" -type f | sort | while read -r file; do
     base="$(basename "$file")"
     line="[[ -f \"\$HOME/$base\" ]] && source \"\$HOME/$base\""
     ensure_source_line "$line"
