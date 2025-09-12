@@ -6,8 +6,8 @@ CONFIG_FILE="${CONFIG_FILE:-$HOME/.config/folder-watcher/config.json}"
 BATCH_INTERVAL="${BATCH_INTERVAL:-5}"  # seconds
 DOTFILES="${DOTFILES:-$HOME/.dotfiles}"
 PLATFORM="${PLATFORM:-$(uname -a | grep -qi android && echo termux || echo pc)}"
-TMPPATH="${TMPPATH:-/tmp}"
-LOG_DIR="${LOG_DIR:-$TMPPATH/dir-watcher}"
+TMPDIR="${TMPDIR:-/tmp}"
+LOG_DIR="${LOG_DIR:-$TMPDIR/dir-watcher}"
 mkdir -p "$LOG_DIR"
 LOG="$LOG_DIR/folder-watcher-${PLATFORM}.log"
 : > "$LOG"
@@ -17,6 +17,18 @@ PC_IP="192.168.15.15"
 PC_PORT=22
 TERMUX_IP="192.168.15.20"
 TERMUX_PORT=8022
+
+# ========== Ignore Patterns ==========
+WATCHIGNORE_FILE="$DOTFILES/.watchignore"
+WATCHIGNORE_PATTERNS=()
+
+if [[ -f "$WATCHIGNORE_FILE" ]]; then
+    while IFS= read -r line; do
+        [[ -z "$line" || "$line" =~ ^# ]] && continue
+        [[ "$line" == */ ]] && line="${line}*"
+        WATCHIGNORE_PATTERNS+=("$line")
+    done < "$WATCHIGNORE_FILE"
+fi
 
 # ========== Helpers ==========
 log() {
@@ -72,6 +84,7 @@ sync_git_repo() {
         log "✅ Stash reapplied successfully"
     fi
 }
+
 push_to_remote_repo() {
     local target_ip target_port
     if [[ "$PLATFORM" == "pc" ]]; then
@@ -89,16 +102,16 @@ push_to_remote_repo() {
         log "❌ Rsync sync failed"
         notify_user "Rsync to remote failed"
 
-        # If target is Termux, try waking and starting sshd
         if [[ "$target_ip" == "$TERMUX_IP" ]]; then
             log "🛠 Attempting to wake Termux and start sshd..."
-
+            local TRIGGER_OUT="$TMPDIR/trigger.out"
             local trigger_pid
-            timeout 3s send_command.sh "termux-wake-lock && sshd && exit 0" > /tmp/trigger.out 2>/dev/null &
-            trigger_pid=$!
-            sleep 1  # Give it a moment to respond
 
-            if grep -q "Trigger sent" /tmp/trigger.out; then
+            timeout 3s "$HOME/.dotfiles/common/bin/send_command" "termux-wake-lock && sshd && exit 0" > "$TRIGGER_OUT" 2>/dev/null &
+            trigger_pid=$!
+            sleep 1
+
+            if grep -q "Trigger sent" "$TRIGGER_OUT"; then
                 log "🔁 Trigger sent — killing trigger process and retrying SSH connection..."
                 kill "$trigger_pid" 2>/dev/null || true
 
@@ -115,7 +128,7 @@ push_to_remote_repo() {
                 log "⚠️ Trigger command did not confirm — skipping retries"
                 kill "$trigger_pid" 2>/dev/null || true
             fi
-            rm -f /tmp/trigger.out
+            rm -f "$TRIGGER_OUT"
         fi
     fi
 
@@ -134,12 +147,23 @@ watch_folder() {
 
     log "👀 Watching $DOTFILES for changes..."
 
-    inotifywait -m -r -e create,modify,delete,move --format '%e %w%f' "$DOTFILES" |
+    inotifywait -m -r -e create,modify,delete,move \
+        --exclude '(^|/)\.git(/|$)' \
+        --exclude '.*\.swp$' \
+        --exclude '.*~$' \
+        --exclude '(^|/)\.DS_Store$' \
+        --format '%e %w%f' "$DOTFILES" |
     while read -r event file; do
-        log "📁 Event: $event on $file"
-
         local relpath="${file#$DOTFILES/}"
-        [[ "$relpath" == "." || "$relpath" == "" ]] && continue
+
+        for pattern in "${WATCHIGNORE_PATTERNS[@]}"; do
+            if [[ "$relpath" == $pattern ]]; then
+                log "🚫 Ignored: $relpath matches pattern '$pattern'"
+                continue 2
+            fi
+        done
+
+        log "📁 Event: $event on $file"
 
         [[ "$relpath" == ".dotsyncrc.toml" ]] && dotsyncrc_changed=1
 
