@@ -1,0 +1,54 @@
+#compdef count
+
+local context state line
+typeset -A opt_args
+
+# Options
+local -a options=(
+  '-r[Search recursively in subdirectories]'
+  '-v[Show matching files]'
+  '-h[Show help message]'
+)
+
+# Helper: Complete rclone remotes
+function _rclone_remotes() {
+  if (( $+commands[rclone] )); then
+    rclone listremotes 2>/dev/null | sed 's/:$//'
+  fi
+}
+
+# Helper: Use fzf for interactive selection if available
+function _fzf_select() {
+  if (( $+commands[fzf] )); then
+    fzf --height=40% --reverse --border --prompt="$1> "
+  else
+    echo "fzf not found, please type your choice:"
+    read -r choice
+    echo $choice
+  fi
+}
+
+_arguments -C \
+  '1:directory or rclone remote:->location' \
+  '2:file pattern:_files' \
+  $options
+
+case $state in
+  location)
+    # Complete rclone remotes and local directories
+    local -a remotes
+    remotes=(${(f)_rclone_remotes})
+    if (( ${#remotes} )); then
+      # Use fzf if no partial word
+      if [[ -z $words[CURRENT] ]]; then
+        local selected=$(_fzf_select "Rclone remote")
+        if [[ -n $selected ]]; then
+          compadd -- $selected
+          return 0
+        fi
+      fi
+      _describe -t remotes 'rclone remote' remotes && return 0
+    fi
+    _directories
+    ;;
+esac

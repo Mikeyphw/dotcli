@@ -1,0 +1,43 @@
+#compdef newScript
+
+# Zsh completion for newScript with fzf-powered selection
+
+_newScript() {
+  local -a editors extensions
+  local context state line
+  typeset -A opt_args
+
+  editors=(${(f)"$(compgen -c | grep -E '^(nano|vim|nvim|code|micro)$')"})
+  extensions=(sh py js rb ts go lua)
+
+  _arguments -C \
+    '1:script name:_newScript_filename' \
+    '(-l --location)'{-l=,--location=}'[Target folder]:directory:_newScript_location' \
+    '(-e --editor)'{-e=,--editor=}'[Editor to use]:editor:((nano vim nvim code micro))' \
+    '(-s --extension)'{-s=,--extension=}'[File extension]:extension:((sh py js rb ts go lua))' \
+    '--help[Show help message]' \
+    '*::args:->args'
+
+  case $state in
+    args)
+      _values 'newScript options' \
+        'create[Create a new script file]' \
+        'help[Show usage information]'
+      ;;
+  esac
+}
+
+_newScript_filename() {
+  local name
+  name=$(echo "myScript\nhelloWorld\ninit\nsetup\nrun" | fzf --height=10 --reverse --prompt="📄 Choose script name: ")
+  [[ -n $name ]] && compadd -- "$name"
+}
+
+_newScript_location() {
+  local dir
+  dir=$(find "$HOME" -type d -not -path '*/\.*' 2>/dev/null | fzf --height=10 --reverse --prompt="📁 Choose location: ")
+  [[ -n $dir ]] && compadd -- "$dir"
+}
+
+# Load completion
+compdef _newScript newScript

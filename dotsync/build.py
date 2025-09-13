@@ -41,15 +41,19 @@ def warn(msg):
 
 
 def parse_args():
-    global VERBOSE, DRY_RUN, FORCE
+    global VERBOSE, DRY_RUN, FORCE, UPDATE
     parser = argparse.ArgumentParser()
     parser.add_argument("--verbose", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--force", action="store_true")
+    parser.add_argument("--update", action="store_true", help="Update mapping and config files unconditionally")
     args = parser.parse_args()
     VERBOSE = args.verbose
     DRY_RUN = args.dry_run
     FORCE = args.force
+    UPDATE = args.update
+
+
 
 
 def detect_host():
@@ -115,9 +119,20 @@ def ensure_target_dirs():
             path.mkdir(parents=True, exist_ok=True)
             log(f"Created target dir {path}")
 
-
 def handle_special_mapping(entry, section_table):
+    """
+    Apply special mapping rules:
+    - common/bin → .local/bin/common
+    - host bins → .local/bin
+    - completions → .local/share/zinit/completions
+    Do NOT overwrite existing keys.
+    """
     rel = entry.relative_to(DOTFILES_DIR).as_posix()
+
+    # --- Do not overwrite existing key ---
+    if rel in section_table:
+        log(f"Skipping special mapping for {rel} (kept user value)")
+        return True  # skip further handling
 
     # --- Common bin files → .local/bin/common ---
     if entry.is_file() and rel.startswith("common/bin/"):
@@ -148,19 +163,24 @@ def handle_special_mapping(entry, section_table):
 
     return False
 
-
 def build_mapping_file():
     ensure_target_dirs()
-    existing = set()
     mapped_dirs = set()
 
+    # Load existing mapping or create new document
     if MAPPING_FILE.exists():
         doc = tomlkit.parse(MAPPING_FILE.read_text())
-        existing.update((doc.get("common") or {}).keys())
-        for host_data in (doc.get("hosts") or {}).values():
-            existing.update((host_data or {}).keys())
+    else:
+        doc = tomlkit.document()
+        doc.add(tomlkit.comment("dotsync file mappings"))
+        doc["common"] = tomlkit.table()
+        doc["hosts"] = tomlkit.table()
 
-    def is_mapped(key): return key in existing
+    # Ensure tables exist
+    if "common" not in doc:
+        doc["common"] = tomlkit.table()
+    if "hosts" not in doc:
+        doc["hosts"] = tomlkit.table()
 
     def should_include(path):
         rel = path.relative_to(DOTFILES_DIR).as_posix()
@@ -177,20 +197,28 @@ def build_mapping_file():
                 return False
         return True
 
-    doc = tomlkit.document()
-    doc.add(tomlkit.comment("dotsync file mappings"))
-    doc["common"] = tomlkit.table()
+    # --- Process common files ---
+    existing_common_keys = set(str(k) for k in doc["common"].keys())
+    log(f"Existing keys in common: {sorted(existing_common_keys)}")
 
     for entry in (DOTFILES_DIR / "common").rglob("*"):
         if not entry.exists():
             continue
-        rel = entry.relative_to(DOTFILES_DIR).as_posix()
-        if is_mapped(rel):
+        rel = entry.relative_to(DOTFILES_DIR).as_posix().rstrip('/')
+        log(f"Checking common key: {rel}")
+
+        # Skip existing keys
+        if rel in existing_common_keys:
+            log(f"Skipping existing mapping for {rel} (kept user value)")
             continue
+
+        # Handle special mapping (will not overwrite existing keys)
         if handle_special_mapping(entry, doc["common"]):
             continue
+
         if not should_include(entry):
             continue
+
         value = tomlkit.string(f".common-env/{entry.name}")
         if entry.is_dir():
             value.comment("folder")
@@ -198,35 +226,46 @@ def build_mapping_file():
         doc["common"][rel] = value
         log(f"Mapped {'folder' if entry.is_dir() else 'file'}: {rel}")
 
-    hosts_table = tomlkit.table()
+    # --- Process host files ---
     for host, folder in HOSTS.items():
         host_key = host.replace("-", "_")
-        host_table = tomlkit.table()
+        if host_key not in doc["hosts"]:
+            doc["hosts"][host_key] = tomlkit.table()
+        host_table = doc["hosts"][host_key]
+
+        existing_host_keys = set(str(k) for k in host_table.keys())
+        log(f"Existing keys in host '{host_key}': {sorted(existing_host_keys)}")
+
         for entry in (DOTFILES_DIR / folder).rglob("*"):
             if not entry.exists():
                 continue
-            rel = entry.relative_to(DOTFILES_DIR).as_posix()
-            if is_mapped(rel):
+            rel = entry.relative_to(DOTFILES_DIR).as_posix().rstrip('/')
+            log(f"Checking host '{host_key}' key: {rel}")
+
+            # Skip existing keys
+            if rel in existing_host_keys:
+                log(f"Skipping existing host mapping for {rel} (kept user value)")
                 continue
+
             if handle_special_mapping(entry, host_table):
                 continue
+
             if not should_include(entry):
                 continue
+
             value = tomlkit.string(entry.name)
             if entry.is_dir():
                 value.comment("folder")
                 mapped_dirs.add(rel)
             host_table[rel] = value
             log(f"Mapped {'folder' if entry.is_dir() else 'file'}: {rel}")
-        hosts_table[host_key] = host_table
 
-    doc["hosts"] = hosts_table
-
+    # Write the file
     if DRY_RUN:
         print(tomlkit.dumps(doc))
     else:
         MAPPING_FILE.write_text(tomlkit.dumps(doc))
-
+        log(f"Mapping file written to {MAPPING_FILE}")
 
 def build_config_file():
     doc = tomlkit.document()
@@ -325,6 +364,21 @@ def main():
     parse_args()
     hostname, host_folder, host_key, zshrc_file = detect_host()
 
+    if UPDATE:
+        info("Updating mapping and config files unconditionally (without deleting existing files)...")
+        # Load existing mapping first (inside build_mapping_file)
+        # Then backup files
+        #backup_files()
+        build_mapping_file()
+        build_config_file()
+        update_sourcing_lines(zshrc_file)
+        save_state()
+        info("✓ Update complete.")
+        info(f"→ Mapping file: {MAPPING_FILE}")
+        info(f"→ Config file: {CONFIG_FILE}")
+        info(f"→ Sourcing updated in: {zshrc_file}")
+        return
+
     if FORCE:
         for file in [MAPPING_FILE, CONFIG_FILE, STATE_FILE]:
             if file.exists():
@@ -333,7 +387,8 @@ def main():
 
     if check_should_run():
         info("Starting dotsync configuration...")
-        backup_files()
+        # Backup after loading existing mapping
+        #backup_files()
         build_mapping_file()
         build_config_file()
         update_sourcing_lines(zshrc_file)
@@ -348,4 +403,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-

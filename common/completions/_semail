@@ -1,0 +1,52 @@
+#compdef semail semail.py
+
+# Zsh completion for semail with fzf-powered suggestions
+
+_semail() {
+  local -a flags
+  local context state line
+  typeset -A opt_args
+
+  flags=(
+    '-s[Email subject]:subject:_semail_subjects'
+    '-b[Email body]:body:_semail_bodies'
+    '-a[Attach file]:file:_semail_files'
+    '-d[Compress and attach folder]:directory:_semail_dirs'
+    '--help[Show help message]'
+  )
+
+  _arguments -C $flags[@] '*::options:->options'
+
+  case $state in
+    options)
+      _values 'Available flags' $flags[@]
+      ;;
+  esac
+}
+
+_semail_subjects() {
+  local subject
+  subject=$(echo "Report\nBackup\nHello\nFiles\nLogs\nUpdate" | fzf --height=10 --reverse --prompt="📝 Choose subject: ")
+  [[ -n $subject ]] && compadd -- "$subject"
+}
+
+_semail_bodies() {
+  local body
+  body=$(echo "Please find attached.\nHere are the requested files.\nBackup completed.\nLet me know if you need anything else." | fzf --height=10 --reverse --prompt="📝 Choose body: ")
+  [[ -n $body ]] && compadd -- "$body"
+}
+
+_semail_files() {
+  local file
+  file=$(find . -type f -not -path '*/\.*' 2>/dev/null | fzf --height=10 --reverse --prompt="📎 Select file to attach: ")
+  [[ -n $file ]] && compadd -- "$file"
+}
+
+_semail_dirs() {
+  local dir
+  dir=$(find . -type d -not -path '*/\.*' 2>/dev/null | fzf --height=10 --reverse --prompt="📦 Select folder to compress: ")
+  [[ -n $dir ]] && compadd -- "$dir"
+}
+
+# Load completion
+compdef _semail semail semail.py

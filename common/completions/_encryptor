@@ -1,0 +1,44 @@
+#compdef encryptor encryptor.py
+
+# Zsh completion for encryptor CLI with fzf integration
+
+_encryptor() {
+  local -a opts
+  local context state line
+  typeset -A opt_args
+
+  _arguments -C \
+    '(-a --action)'{-a,--action}'[Encrypt or Decrypt]:action:(e d)' \
+    '(-d --directory)'{-d,--directory}'[Target directory]:directory:_encryptor_dirs' \
+    '(-p --password)'{-p,--password}'[Encryption password]:password:' \
+    '(-r --recursive)'{-r,--recursive}'[Include subdirectories]' \
+    '(-m --mode)'{-m,--mode}'[Encryption mode]:mode:(both filename content)' \
+    '(-n --dry-run)'{-n,--dry-run}'[Simulate actions]' \
+    '(-g --glob)'{-g,--glob}'[File pattern filter]:glob pattern:_encryptor_globs' \
+    '--force[Skip confirmation prompt]' \
+    '--help[Show help message]' \
+    '*::args:->args'
+
+  case $state in
+    args)
+      _values 'encryptor arguments' \
+        'encrypt[e: Encrypt files]' \
+        'decrypt[d: Decrypt files]'
+      ;;
+  esac
+}
+
+_encryptor_dirs() {
+  local dir
+  dir=$(find . -type d 2>/dev/null | fzf --height=10 --reverse --prompt="📁 Select directory: ")
+  [[ -n $dir ]] && compadd -- "$dir"
+}
+
+_encryptor_globs() {
+  local glob
+  glob=$(echo "*.sh\n*.py\n*.txt\n*.mp4\n*.jpg\n*.zip" | fzf --height=10 --reverse --prompt="🔍 Select glob pattern: ")
+  [[ -n $glob ]] && compadd -- "$glob"
+}
+
+# Load completion
+compdef _encryptor encryptor encryptor.py

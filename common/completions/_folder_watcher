@@ -1,0 +1,97 @@
+#compdef folder-watcher dir-watcher
+
+local config_file="$HOME/.config/folder-watcher/config.json"
+
+# Helper: get registered folder names from config
+_folder_watcher_get_folders() {
+  if [[ -f $config_file ]]; then
+    jq -r '.folders[].name' "$config_file" 2>/dev/null || return 1
+  fi
+}
+
+# Helper: fzf interactive select (fallback to compadd)
+_folder_watcher_fzf_select() {
+  if (( $+commands[fzf] )); then
+    local selected
+    selected=$(printf '%s\n' "$@" | fzf --height=10 --reverse --border --prompt="Select> ")
+    if [[ -n $selected ]]; then
+      echo $selected
+      return 0
+    fi
+  fi
+  return 1
+}
+
+_folder_watcher() {
+  local state ret=1
+  local -a modes
+  local -a register_opts
+  local -a bool_vals
+
+  modes=(
+    register:Register a new folder
+    start:Start watcher in tmux
+    stop:Stop watcher
+    restart:Restart watcher
+    status:Show watcher status
+    list:List registered folders
+    toggle:Toggle active/inactive folders
+    logs:Tail logs for a folder
+    -h:Show help
+    --help:Show help
+  )
+
+  register_opts=(
+    '-p+[Platform name]:platform:'
+    '-w+[Watch directory]:directory:_directories'
+    '-r+[Remote target directory]:remote directory:'
+    '-d+[Enable backup (yes/no)]:backup:(yes no)'
+    '-b+[Backup target directory]:backup remote directory:_directories'
+    '-n+[Custom folder name]:name:'
+    '-h[Show help]'
+    '--help[Show help]'
+  )
+
+  bool_vals=(yes no)
+
+  local curcontext="$curcontext" state line
+  typeset -A opt_args
+
+  _arguments -C \
+    '1:mode:->mode' \
+    '*::args:->args' && ret=0
+
+  if [[ $state == mode ]]; then
+    _describe -t modes 'mode' modes && ret=0
+  elif [[ $state == args ]]; then
+    local mode="${words[2]}"
+    case $mode in
+      register)
+        _arguments -C $register_opts && ret=0
+        # Special completion for -d option (yes/no)
+        if [[ $words[CURRENT-1] == (-d|--d) ]]; then
+          compadd -Q yes no && ret=0
+        fi
+        ;;
+      toggle|logs)
+        local folders
+        folders=($(_folder_watcher_get_folders))
+        if (( ${#folders} )); then
+          if _folder_watcher_fzf_select "${folders[@]}"; then
+            compadd $selected
+          else
+            compadd -Q -- $folders
+          fi
+          ret=0
+        fi
+        ;;
+      *)
+        # No special completions for other modes
+        ;;
+    esac
+  fi
+
+  return ret
+}
+
+compdef _folder_watcher folder-watcher dir-watcher
