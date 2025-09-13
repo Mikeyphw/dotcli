@@ -134,6 +134,14 @@ symlink() {
     # Create target directory if needed
     mkdir -p "$DOTFILE_DIR"
 
+    # --- Safety: skip if REALFILE and DOTFILE are the same inode ---
+    if [[ -e "$DOTFILE" && -e "$REALFILE" ]]; then
+      if [[ "$(stat -c '%d:%i' "$DOTFILE")" == "$(stat -c '%d:%i' "$REALFILE")" ]]; then
+        $VERBOSE && echo "⚠️ Skipping self-symlink for $DOTFILE (same inode as $REALFILE)"
+        continue
+      fi
+    fi
+
     # Create symlink
     ln -sf "$REALFILE" "$DOTFILE"
     echo "$DOTFILE -> $REALFILE" >> "$SYMLINK_RECORD"
@@ -144,7 +152,6 @@ symlink() {
     $VERBOSE && echo "*** Symlinked $type $DOTFILE -> $REALFILE ***"
   done <<< "$SRCFILES"
 }
-
 
 # --- Git / Rsync / Remote ---
 getgitorigin() { ORIGIN=$( [[ -d "$HOME/$DOTFILES/.git" ]] && git -C "$HOME/$DOTFILES" config --get remote.origin.url || echo ""); }
