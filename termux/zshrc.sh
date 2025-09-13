@@ -1,9 +1,35 @@
-[[ -f "$HOME/zsh.env" ]] && source "$HOME/zsh.env"
+[[ ":$PATH:" != *":$HOME/.local/bin/common:"* ]] && export PATH="$HOME/.local/bin/common:$PATH"
+[[ -f "$HOME/.common-env/config.sh" ]] && source "$HOME/.common-env/config.sh"
+[[ -f "$HOME/.common-env/d.exports.sh" ]] && source "$HOME/.common-env/d.exports.sh"
+[[ -f "$HOME/d.exports.sh" ]] && source "$HOME/d.exports.sh"
+[[ -f "$HOME/.common-env/d.aliases.sh" ]] && source "$HOME/.common-env/d.aliases.sh"
+[[ -f "$HOME/d.aliases.sh" ]] && source "$HOME/d.aliases.sh"
+[[ -f "$HOME/.common-env/d.functions.sh" ]] && source "$HOME/.common-env/d.functions.sh"
+[[ -f "$HOME/d.autostart.sh" ]] && source "$HOME/d.autostart.sh"
+[[ -f "$HOME/d.functions.sh" ]] && source "$HOME/d.functions.sh"
+[[ -f "$HOME/.common-env/config.sh" ]] && source "$HOME/.common-env/config.sh"
+[[ -f "$HOME/.common-env/d.exports.sh" ]] && source "$HOME/.common-env/d.exports.sh"
+[[ -f "$HOME/d.exports.sh" ]] && source "$HOME/d.exports.sh"
+[[ -f "$HOME/.common-env/d.aliases.sh" ]] && source "$HOME/.common-env/d.aliases.sh"
+[[ -f "$HOME/d.aliases.sh" ]] && source "$HOME/d.aliases.sh"
+[[ -f "$HOME/.common-env/d.functions.sh" ]] && source "$HOME/.common-env/d.functions.sh"
+[[ -f "$HOME/d.autostart.sh" ]] && source "$HOME/d.autostart.sh"
+[[ -f "$HOME/d.functions.sh" ]] && source "$HOME/d.functions.sh"
+[[ -f "$HOME/.common-env/config.sh" ]] && source "$HOME/.common-env/config.sh"
+[[ -f "$HOME/.common-env/d.exports.sh" ]] && source "$HOME/.common-env/d.exports.sh"
+[[ -f "$HOME/d.exports.sh" ]] && source "$HOME/d.exports.sh"
+[[ -f "$HOME/.common-env/d.aliases.sh" ]] && source "$HOME/.common-env/d.aliases.sh"
+[[ -f "$HOME/d.aliases.sh" ]] && source "$HOME/d.aliases.sh"
+[[ -f "$HOME/.common-env/d.functions.sh" ]] && source "$HOME/.common-env/d.functions.sh"
+[[ -f "$HOME/d.autostart.sh" ]] && source "$HOME/d.autostart.sh"
+[[ -f "$HOME/d.functions.sh" ]] && source "$HOME/d.functions.sh"
+
+#[[ -f "$HOME/zsh.env" ]] && source "$HOME/zsh.env"
 autoload -Uz compinit
 compinit
 # ─── Environment Setup ─────────────────────────────────────────────
 export HOSTNAME=termux
-$HOME/.dotfiles/build_dotsyncrc.sh
+#$HOME/.dotfiles/build_dotsyncrc.sh
 export ENV_PLATAFORM="termux"
 export _HOME="$HOME"
 export TERM="xterm-256color"
@@ -75,9 +101,3 @@ export OMPTHEME="$HOME/.config/oh-my-posh/themes/space.omp.json"
 
   eval "$(oh-my-posh init zsh --config "$OMPTHEME")"
 
-[[ -f "$HOME/.common-env/aliases.sh" ]] && source "$HOME/.common-env/aliases.sh"
-[[ -f "$HOME/.common-env/exports.sh" ]] && source "$HOME/.common-env/exports.sh"
-[[ -f "$HOME/.common-env/functions.sh" ]] && source "$HOME/.common-env/functions.sh"
-[[ -f "$HOME/aliases.sh" ]] && source "$HOME/aliases.sh"
-[[ -f "$HOME/autostart.sh" ]] && source "$HOME/autostart.sh"
-[[ -f "$HOME/exports.sh" ]] && source "$HOME/exports.sh"

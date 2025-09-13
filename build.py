@@ -110,21 +110,49 @@ def build_mapping_file():
         # Exclude sourcing folder itself
         if rel.endswith("/sourcing"):
             return False
+        # Exclude bin/ and completions/ folders (special handling later)
+        if rel.endswith("/bin") or "/bin/" in rel:
+            return False
+        if rel.endswith("/completions") or "/completions/" in rel:
+            return False
         # Skip if inside a mapped folder (unless sourcing)
         for parent in mapped_dirs:
             if rel.startswith(parent + "/") and "/sourcing/" not in rel:
                 return False
         return True
 
+    def handle_special_mapping(entry, section_table, prefix=""):
+        rel = entry.relative_to(DOTFILES_DIR).as_posix()
+        if "/bin/" in rel or rel.endswith("/bin"):
+            target = f".local/bin/{entry.name}"
+            if not DRY_RUN and entry.is_file() and os.access(entry, os.X_OK) is False:
+                entry.chmod(entry.stat().st_mode | 0o111)
+                log(f"Made {entry} executable")
+            section_table[rel] = tomlkit.string(target)
+            log(f"Special-mapped bin file: {rel} → {target}")
+            return True
+        elif "/completions/" in rel or rel.endswith("/completions"):
+            target = f".local/share/zinit/completions/{entry.name}"
+            section_table[rel] = tomlkit.string(target)
+            log(f"Special-mapped completion file: {rel} → {target}")
+            return True
+        return False
+
     doc = tomlkit.document()
     doc.add(tomlkit.comment("dotsync file mappings"))
     doc["common"] = tomlkit.table()
 
+    # Common folder
     for entry in (DOTFILES_DIR / "common").rglob("*"):
         if not entry.exists():
             continue
         rel = entry.relative_to(DOTFILES_DIR).as_posix()
-        if is_mapped(rel) or not should_include(entry):
+        if is_mapped(rel):
+            continue
+        # Handle bin/completions specially
+        if handle_special_mapping(entry, doc["common"]):
+            continue
+        if not should_include(entry):
             continue
         value = tomlkit.string(f".common-env/{entry.name}")
         if entry.is_dir():
@@ -133,6 +161,7 @@ def build_mapping_file():
         doc["common"][rel] = value
         log(f"Mapped {'folder' if entry.is_dir() else 'file'}: {rel}")
 
+    # Host-specific folders
     hosts_table = tomlkit.table()
     for host, folder in HOSTS.items():
         host_key = host.replace("-", "_")
@@ -141,7 +170,11 @@ def build_mapping_file():
             if not entry.exists():
                 continue
             rel = entry.relative_to(DOTFILES_DIR).as_posix()
-            if is_mapped(rel) or not should_include(entry):
+            if is_mapped(rel):
+                continue
+            if handle_special_mapping(entry, host_table):
+                continue
+            if not should_include(entry):
                 continue
             value = tomlkit.string(entry.name)
             if entry.is_dir():
@@ -157,7 +190,6 @@ def build_mapping_file():
         print(tomlkit.dumps(doc))
     else:
         MAPPING_FILE.write_text(tomlkit.dumps(doc))
-
 def build_config_file():
     doc = tomlkit.document()
     doc.add(tomlkit.comment("dotsync configuration file"))
