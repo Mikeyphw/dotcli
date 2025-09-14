@@ -3,13 +3,13 @@
     "common/bin": ".local/bin/common",
     "common/completions": ".completions/common",
     "common/d.zsh_plugins.sh": ".zsh_plugins",
-    "common/mycli": ".common-env/mycli",
-    "common/sourcing/config.sh": ".zsh.env",
-    "common/sourcing/d.aliases.sh": ".common-env/aliases.sh",
-    "common/sourcing/d.exports.sh": ".common-env/exports.sh",
-    "common/sourcing/d.functions.sh": ".common-env/functions.sh",
+    "common/mycli": "common/mycli",
+    "common/sourcing/config.sh": ".common-env/config.sh",
+    "common/sourcing/d.aliases.sh": ".common-env/.aliases.sh",
+    "common/sourcing/d.exports.sh": ".common-env/.exports.sh",
+    "common/sourcing/d.functions.sh": ".common-env/.functions.sh",
     "common/zshenv.sh": null,
-    "termux/sourcing.sh": null
+    "pc/sourcing.sh": null
   },
   "hosts": {
     "mike_550XDA": {
@@ -19,8 +19,8 @@
       "pc/sourcing/d.autostart.sh": ".autostart",
       "pc/sourcing/d.exports.sh": ".exports",
       "pc/sourcing/d.functions.sh": ".functions",
-      "pc/zshrc.sh": null,
-      "pc/sourcing.sh": null
+      "pc/sourcing.sh": "pc/sourcing.sh",
+      "pc/zshrc.sh": null
     },
     "termux": {
       "termux/_rclone": null,
@@ -29,8 +29,8 @@
       "termux/sourcing/d.aliases.sh": ".aliases",
       "termux/sourcing/d.autostart.sh": ".autostart",
       "termux/sourcing/d.exports.sh": ".exports",
-      "termux/zshrc.sh": null,
-      "termux/sourcing.sh": null
+      "termux/sourcing.sh": "termux/sourcing.sh",
+      "termux/zshrc.sh": null
     },
     "chroot_env": {
       "chroot/sourcing/d.aliases.sh": ".aliases",

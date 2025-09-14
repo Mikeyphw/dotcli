@@ -18,7 +18,7 @@ STATEFILE = DOTSYNCDIR / "dotsync.state"
 BACKUPDIR = DOTSYNCDIR / "dotsync" / "backups"
 
 HOSTS = {
-    "mike-550XDA": "pc",
+    "mike_550XDA": "pc",
     "termux": "termux",
     "chroot-env": "chroot"
 }
@@ -62,6 +62,19 @@ def writejsonvia_helper(data, path):
         print(json_str)
     runhelpercommand(["write_json", str(path)], input_str=json_str)
 
+def normalize_host(hostname: str) -> str:
+    """Normalize hostname like the Bash version: replace '.' and '-' with '_'"""
+    return hostname.replace(".", "_").replace("-", "_")
+
+def get_hostfolder() -> str:
+    """Return the host folder to use for state/mappings"""
+    env = os.environ.get("HOSTFOLDER")
+    if env:
+        return env
+    import socket
+    return normalize_host(socket.gethostname())
+
+
 # --- Argument parsing ---
 def parse_args():
     global VERBOSE, DRY_RUN, FORCE, UPDATE
@@ -90,32 +103,56 @@ def detect_host():
 
 # --- State generation ---
 def generate_state():
-    lines = []
-    for folder in ["common"] + list(HOSTS.values()):
-        folder_path = DOTFILES_DIR / folder
-        if not folder_path.exists():
+    state = {}
+    for folder in ["common", get_hostfolder()]:
+        base = DOTFILES_DIR / folder
+        if not base.exists():
             continue
-        for path in folder_path.rglob("*"):
-            if path.is_file():
+        files = []
+        for root, _, filenames in os.walk(base):
+            for f in filenames:
+                full = Path(root) / f
                 try:
-                    mtime = int(path.stat().st_mtime)
-                    lines.append(f"{path} {mtime}")
+                    ts = int(full.stat().st_mtime)
                 except FileNotFoundError:
                     continue
-    return "\n".join(sorted(lines))
+                files.append(f"{full} {ts}")
+        state[folder] = files
+    return state
 
-def checkshouldrun():
+def checkshouldrun(hostfolder=None):
+    if hostfolder is None:
+        hostfolder = get_hostfolder()
+
     if FORCE:
         log("Force flag set — will run")
         return True
     if not all(f.exists() for f in [MAPPINGFILE, CONFIGFILE, STATEFILE]):
         log("Missing mapping/config/state file — will run")
         return True
-    tmpstate = generate_state()
-    currentstate = STATEFILE.read_text()
-    if tmpstate != currentstate:
-        log("Detected changes — will run")
+
+    try:
+        current_state_json = json.loads(STATEFILE.read_text())
+    except Exception as e:
+        log(f"Failed to read state file as JSON: {e}")
         return True
+
+    # normalize for backward compatibility
+    def normalize(val):
+        if isinstance(val, str):
+            return val.splitlines()
+        return val
+
+    current_state_json = {key: normalize(val) for key, val in current_state_json.items()}
+    tmp_state = generate_state()
+
+    if tmp_state.get("common") != current_state_json.get("common"):
+        log("Detected changes in common — will run")
+        return True
+    if tmp_state.get(hostfolder) != current_state_json.get(hostfolder):
+        log(f"Detected changes in host folder '{hostfolder}' — will run")
+        return True
+
     log("No changes detected — skipping")
     return False
 
@@ -211,7 +248,7 @@ def ensure_zshrc_sourcing(zshrc_path, sourcing_rel_path):
         lines.insert(0, sourcing_line)
         zshrc_path.write_text("\n".join(lines) + "\n")
         log(f"Inserted sourcing line at top in {zshrc_path}")
-        
+
 # --- Build mapping (optimized for parent folder) ---
 def buildmappingfile():
     ensuretargetdirs()
@@ -266,22 +303,24 @@ def buildmappingfile():
                 if entry.is_dir():
                     mapped_parents.add(rel_key)
 
-    # Merge with existing mapping, preserving old values where keys exist
-    merged_files = {}
+    # --- Corrected merging logic ---
+
+    # Start with a copy of existing files mapping
+    merged_files = dict(existing_mapping.get("files", {}))
+    # Add new keys only if they don't exist
     for k, v in new_files.items():
-        if k in existing_mapping.get("files", {}):
-            merged_files[k] = existing_mapping["files"][k]
-        else:
+        if k not in merged_files:
             merged_files[k] = v
 
+    # Similarly for hosts
     merged_hosts = {}
+    existing_hosts = existing_mapping.get("hosts", {})
     for hostkey, new_host_files in new_hosts.items():
-        merged_hosts[hostkey] = {}
-        old_host_files = existing_mapping.get("hosts", {}).get(hostkey, {})
+        # Start with existing host files or empty dict
+        merged_hosts[hostkey] = dict(existing_hosts.get(hostkey, {}))
+        # Add new keys only if they don't exist
         for k, v in new_host_files.items():
-            if k in old_host_files:
-                merged_hosts[hostkey][k] = old_host_files[k]
-            else:
+            if k not in merged_hosts[hostkey]:
                 merged_hosts[hostkey][k] = v
 
     mapping = {
@@ -303,7 +342,6 @@ def buildmappingfile():
     else:
         writejsonvia_helper(mapping, MAPPINGFILE)
         log(f"Mapping file written to {MAPPINGFILE}")
-        
 # --- Build config ---
 def buildconfigfile():
     mapping = loadjsonvia_helper(MAPPINGFILE)
@@ -350,48 +388,34 @@ def write_sourcing_file_and_update_mapping(mapping, hostkey, hostfolder):
     # Destination sourcing file at root of hostfolder
     sourcing_file = DOTFILES_DIR / hostfolder / "sourcing.sh"
 
-    # Collect all targets from mapping (common + host-specific)
+    # Collect all targets from mapping (common + current host only)
     entries = {}
 
     # Common files
     for key, val in mapping.get("files", {}).items():
         entries[key] = val
 
-    # Host files
+    # Current host files
     for key, val in mapping.get("hosts", {}).get(hostkey, {}).items():
         entries[key] = val
 
-    # Resolve the symlink path for zsh-config.sh
-    zsh_config_symlink = DOTFILES_DIR / "common" / "zsh-config.sh"
-    rel_zsh_config = None
-    if zsh_config_symlink.exists() and zsh_config_symlink.is_symlink():
-        rel_zsh_config = zsh_config_symlink.relative_to(DOTFILES_DIR).as_posix()
+    # Add zsh-config.sh first (normal file inside common)
+    zsh_config_path = DOTFILES_DIR / "common" / "zsh-config.sh"
+    if zsh_config_path.exists():
+        rel_zsh_config = zsh_config_path.relative_to(DOTFILES_DIR).as_posix()
+        targets_to_source = [rel_zsh_config]
+    else:
+        rel_zsh_config = None
+        targets_to_source = []
 
-    # Prepare list of targets to source
-    targets_to_source = []
-
-    # Always add zsh-config.sh first (relative to $HOME)
-    if rel_zsh_config:
-        targets_to_source.append(rel_zsh_config)
-
-    # Add other entries only if they are symlinks and their source is under a /sourcing/ folder
+    # Add all mapped files from common and current host whose keys contain '/sourcing/'
     for key, target in entries.items():
         if target is None:
             continue
-        # Skip zsh-config.sh since already added
         if rel_zsh_config and key == rel_zsh_config:
             continue
-
-        dotfile_path = DOTFILES_DIR / key
-        if dotfile_path.is_symlink():
-            try:
-                source_path = os.readlink(str(dotfile_path))
-                if not os.path.isabs(source_path):
-                    source_path = os.path.normpath(os.path.join(dotfile_path.parent, source_path))
-                if "/sourcing/" in source_path.replace("\\", "/"):
-                    targets_to_source.append(target)
-            except OSError:
-                continue
+        if "/sourcing/" in key:
+            targets_to_source.append(target)
 
     # Remove duplicates while preserving order
     seen = set()
@@ -401,7 +425,7 @@ def write_sourcing_file_and_update_mapping(mapping, hostkey, hostfolder):
             unique_targets.append(t)
             seen.add(t)
 
-    # Now order unique_targets by file content:
+    # Order unique_targets by file content:
     # 1) files containing 'export'
     # 2) files containing 'alias'
     # 3) rest
@@ -457,13 +481,41 @@ def write_sourcing_file_and_update_mapping(mapping, hostkey, hostfolder):
     # Ensure the host's zshrc.sh sources this sourcing.sh at the very beginning
     zshrc_file = DOTFILES_DIR / hostfolder / "zshrc.sh"
     ensure_zshrc_sourcing(zshrc_file, rel_sourcing_path)
+
 # --- Save state ---
-def save_state():
+def save_state(hostfolder=None):
+    if hostfolder is None:
+        hostfolder = get_hostfolder()
+
     if DRY_RUN:
         log("Dry run: state file not updated")
-    else:
-        STATEFILE.write_text(generate_state())
-        log(f"Saved current state to {STATEFILE}")
+        return
+
+    try:
+        current_state_json = json.loads(STATEFILE.read_text())
+    except Exception:
+        current_state_json = {}
+
+    tmp_state = generate_state()
+
+    # Update only the relevant keys
+    current_state_json["common"] = tmp_state.get("common")
+    current_state_json[hostfolder] = tmp_state.get(hostfolder)
+
+    # --- MIGRATION STEP ---
+    def normalize(val):
+        if isinstance(val, str):  # old newline format
+            return val.splitlines()
+        return val
+
+    current_state_json = {
+        key: normalize(val) for key, val in current_state_json.items()
+    }
+
+    STATEFILE.write_text(
+        json.dumps(current_state_json, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
+    )
+    log(f"Saved current state to {STATEFILE} for host '{hostfolder}'")
 
 # --- Main ---
 def main():
@@ -476,7 +528,7 @@ def main():
         buildconfigfile()
         mapping = loadjsonvia_helper(MAPPINGFILE)
         write_sourcing_file_and_update_mapping(mapping, hostkey, hostfolder)
-        save_state()
+        save_state(hostfolder)
         info("✓ Update complete.")
         info(f"→ Mapping file: {MAPPINGFILE}")
         info(f"→ Config file: {CONFIGFILE}")
@@ -489,18 +541,19 @@ def main():
                 file.unlink()
                 log(f"Deleted {file}")
 
-    if checkshouldrun():
+    if checkshouldrun(hostfolder):
         info("Starting dotsync configuration...")
         buildmappingfile()
         buildconfigfile()
         mapping = loadjsonvia_helper(MAPPINGFILE)
         write_sourcing_file_and_update_mapping(mapping, hostkey, hostfolder)
-        save_state()
+        save_state(hostfolder)
         info("✓ Configuration complete.")
         info(f"→ Mapping file: {MAPPINGFILE}")
         info(f"→ Config file: {CONFIGFILE}")
         info(f"→ Sourcing updated in: {zshrc_file}")
     else:
         info("No changes detected. Nothing to do.")
+
 if __name__ == "__main__":
     main()

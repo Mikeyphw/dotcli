@@ -1,86 +1,7 @@
-[[ ":$PATH:" != ":$HOME/.local/bin/common:" ]] && export PATH="$HOME/.local/bin/common:$PATH"
-[[ -f "$HOME/.local/bin/shieeet" ]] && source "$HOME/.local/bin/shieeet"
-[[ -f "$HOME/.completions/specific" ]] && source "$HOME/.completions/specific"
-[[ -f "$HOME/common/d.zsh_plugins.sh" ]] && source "$HOME/common/d.zsh_plugins.sh"
-[[ -f "$HOME/common/mycli" ]] && source "$HOME/common/mycli"
-[[ -f "$HOME/.common-env/config.sh" ]] && source "$HOME/.common-env/config.sh"
-[[ -f "$HOME/.common-env/d.aliases.sh" ]] && source "$HOME/.common-env/d.aliases.sh"
-[[ -f "$HOME/.common-env/d.exports.sh" ]] && source "$HOME/.common-env/d.exports.sh"
-[[ -f "$HOME/.common-env/d.functions.sh" ]] && source "$HOME/.common-env/d.functions.sh"
-[[ -f "$HOME/common/zshenv.sh" ]] && source "$HOME/common/zshenv.sh"
-[[ -f "$HOME/.local/bin/specific" ]] && source "$HOME/.local/bin/specific"
-[[ -f "$HOME/.completions/specific" ]] && source "$HOME/.completions/specific"
-[[ -f "$HOME/d.aliases.sh" ]] && source "$HOME/d.aliases.sh"
-[[ -f "$HOME/d.autostart.sh" ]] && source "$HOME/d.autostart.sh"
-[[ -f "$HOME/d.exports.sh" ]] && source "$HOME/d.exports.sh"
-[[ -f "$HOME/d.functions.sh" ]] && source "$HOME/d.functions.sh"
-[[ -f "$HOME/pc/zshrc.sh" ]] && source "$HOME/pc/zshrc.sh"
-[[ ":$PATH:" != ":$HOME/.local/bin/common:" ]] && export PATH="$HOME/.local/bin/common:$PATH"
-[[ -f "$HOME/.local/bin/specific" ]] && source "$HOME/.local/bin/specific"
-[[ -f "$HOME/.completions/specific" ]] && source "$HOME/.completions/specific"
-[[ -f "$HOME/common/d.zsh_plugins.sh" ]] && source "$HOME/common/d.zsh_plugins.sh"
-[[ -f "$HOME/common/mycli" ]] && source "$HOME/common/mycli"
-[[ -f "$HOME/.common-env/config.sh" ]] && source "$HOME/.common-env/config.sh"
-[[ -f "$HOME/.common-env/d.aliases.sh" ]] && source "$HOME/.common-env/d.aliases.sh"
-[[ -f "$HOME/.common-env/d.exports.sh" ]] && source "$HOME/.common-env/d.exports.sh"
-[[ -f "$HOME/.common-env/d.functions.sh" ]] && source "$HOME/.common-env/d.functions.sh"
-[[ -f "$HOME/common/zshenv.sh" ]] && source "$HOME/common/zshenv.sh"
-[[ -f "$HOME/.local/bin/specific" ]] && source "$HOME/.local/bin/specific"
-[[ -f "$HOME/.completions/specific" ]] && source "$HOME/.completions/specific"
-[[ -f "$HOME/d.aliases.sh" ]] && source "$HOME/d.aliases.sh"
-[[ -f "$HOME/d.autostart.sh" ]] && source "$HOME/d.autostart.sh"
-[[ -f "$HOME/d.exports.sh" ]] && source "$HOME/d.exports.sh"
-[[ -f "$HOME/d.functions.sh" ]] && source "$HOME/d.functions.sh"
-[[ -f "$HOME/pc/zshrc.sh" ]] && source "$HOME/pc/zshrc.sh"
-[[ ":$PATH:" != ":$HOME/.local/bin/common:" ]] && export PATH="$HOME/.local/bin/common:$PATH"
-[[ -f "$HOME/.local/bin/specific" ]] && source "$HOME/.local/bin/specific"
-[[ -f "$HOME/.completions/specific" ]] && source "$HOME/.completions/specific"
-[[ -f "$HOME/common/d.zsh_plugins.sh" ]] && source "$HOME/common/d.zsh_plugins.sh"
-[[ -f "$HOME/common/mycli" ]] && source "$HOME/common/mycli"
-[[ -f "$HOME/.common-env/config.sh" ]] && source "$HOME/.common-env/config.sh"
-[[ -f "$HOME/.common-env/d.aliases.sh" ]] && source "$HOME/.common-env/d.aliases.sh"
-[[ -f "$HOME/.common-env/d.exports.sh" ]] && source "$HOME/.common-env/d.exports.sh"
-[[ -f "$HOME/.common-env/d.functions.sh" ]] && source "$HOME/.common-env/d.functions.sh"
-[[ -f "$HOME/common/zshenv.sh" ]] && source "$HOME/common/zshenv.sh"
-[[ -f "$HOME/.local/bin/specific" ]] && source "$HOME/.local/bin/specific"
-[[ -f "$HOME/.completions/specific" ]] && source "$HOME/.completions/specific"
-[[ -f "$HOME/d.aliases.sh" ]] && source "$HOME/d.aliases.sh"
-[[ -f "$HOME/d.autostart.sh" ]] && source "$HOME/d.autostart.sh"
-[[ -f "$HOME/d.exports.sh" ]] && source "$HOME/d.exports.sh"
-[[ -f "$HOME/d.functions.sh" ]] && source "$HOME/d.functions.sh"
-[[ -f "$HOME/pc/zshrc.sh" ]] && source "$HOME/pc/zshrc.sh"
-[[ ":$PATH:" != ":$HOME/.local/bin/common:" ]] && export PATH="$HOME/.local/bin/common:$PATH"
-[[ -f "$HOME/.local/bin/specific" ]] && source "$HOME/.local/bin/specific"
-[[ -f "$HOME/.completions/specific" ]] && source "$HOME/.completions/specific"
-[[ -f "$HOME/common/d.zsh_plugins.sh" ]] && source "$HOME/common/d.zsh_plugins.sh"
-[[ -f "$HOME/common/mycli" ]] && source "$HOME/common/mycli"
-[[ -f "$HOME/.common-env/config.sh" ]] && source "$HOME/.common-env/config.sh"
-[[ -f "$HOME/.common-env/d.aliases.sh" ]] && source "$HOME/.common-env/d.aliases.sh"
-[[ -f "$HOME/.common-env/d.exports.sh" ]] && source "$HOME/.common-env/d.exports.sh"
-[[ -f "$HOME/.common-env/d.functions.sh" ]] && source "$HOME/.common-env/d.functions.sh"
-[[ -f "$HOME/common/zshenv.sh" ]] && source "$HOME/common/zshenv.sh"
-[[ ":$PATH:" != ":$HOME/.local/bin/common:" ]] && export PATH="$HOME/.local/bin/common:$PATH"
-[[ -f "$HOME/.local/bin/specific" ]] && source "$HOME/.local/bin/specific"
-[[ -f "$HOME/.completions/specific" ]] && source "$HOME/.completions/specific"
-[[ -f "$HOME/common/d.zsh_plugins.sh" ]] && source "$HOME/common/d.zsh_plugins.sh"
-[[ -f "$HOME/common/mycli" ]] && source "$HOME/common/mycli"
-[[ -f "$HOME/.common-env/config.sh" ]] && source "$HOME/.common-env/config.sh"
-[[ -f "$HOME/.common-env/d.aliases.sh" ]] && source "$HOME/.common-env/d.aliases.sh"
-[[ -f "$HOME/.common-env/d.exports.sh" ]] && source "$HOME/.common-env/d.exports.sh"
-[[ -f "$HOME/.common-env/d.functions.sh" ]] && source "$HOME/.common-env/d.functions.sh"
-[[ -f "$HOME/common/zshenv.sh" ]] && source "$HOME/common/zshenv.sh"
-[[ ":$PATH:" != ":$HOME/.local/bin/common:" ]] && export PATH="$HOME/.local/bin/common:$PATH"
-[[ ":$PATH:" != ":$HOME/.local/bin/common:" ]] && export PATH="$HOME/.local/bin/common:$PATH"
-[[ ":$PATH:" != ":$HOME/.local/bin/common:" ]] && export PATH="$HOME/.local/bin/common:$PATH"
-[[ ":$PATH:" != ":$HOME/.local/bin/common:" ]] && export PATH="$HOME/.local/bin/common:$PATH"
-[[ ":$PATH:" != ":$HOME/.local/bin/common:" ]] && export PATH="$HOME/.local/bin/common:$PATH"
-[[ ":$PATH:" != ":$HOME/.local/bin/common:" ]] && export PATH="$HOME/.local/bin/common:$PATH"
-[[ ":$PATH:" != ":$HOME/.local/bin/common:" ]] && export PATH="$HOME/.local/bin/common:$PATH"
-[[ ":$PATH:" != ":$HOME/.local/bin/common:" ]] && export PATH="$HOME/.local/bin/common:$PATH"
-#!/bin/zsh
+source "$HOME/pc/sourcing.sh"
 autoload -Uz compinit
 compinit
-
+export PATH="$PATH:$HOME/.cargo/bin"
 
 # ─── Source Additional Plugins ──────────────────────────────────────
 
@@ -97,20 +18,17 @@ fi
 source "$HOME/.local/share/zinit/zinit.git/zinit.zsh"
 autoload -Uz _zinit
 (( ${+_comps} )) && _comps[zinit]=_zinit
-source $HOME/.dotfiles/common/sourcing/config.sh
-source $HOME/.dotfiles/common/sourcing/d.exports.sh
-source $HOME/.dotfiles/common/sourcing/d.aliases.sh
-source $HOME/.dotfiles/common/sourcing/d.functions.sh
-source $HOME/.dotfiles/common/d.zsh_plugins.sh
 
 # Load important annexes without Turbo mode (required for annexes)
-#zinit light-mode for \
-#    zdharma-continuum/zinit-annex-as-monitor \
-#    zdharma-continuum/zinit-annex-bin-gem-node \
-#    zdharma-continuum/zinit-annex-patch-dl \
-#    zdharma-continuum/zinit-annex-rust
+zinit light-mode for \
+    zdharma-continuum/zinit-annex-as-monitor \
+    zdharma-continuum/zinit-annex-bin-gem-node \
+    zdharma-continuum/zinit-annex-patch-dl \
+    zdharma-continuum/zinit-annex-rust
 
-#source $HOME/.zsh_plugins
+if [[ -f $HOME/.zsh_plugins ]]; then
+   source $HOME/.zsh_plugins
+fi
 # ─── Environment Setup ───────────────────────────────────────────────
 export ENV_PLATAFORM="pc"
 export _HOME="$HOME"
@@ -122,8 +40,6 @@ REMOTE_DIR="GDBackup:zsh-env"
 BACKUP_DIR="GDBackup:zsh-env-backups"
 
 # ─── Tmux Session for Folder Watcher ────────────────────────────────if ! tmux has-session -t zshsync 2>/dev/null; then  if [ ! -d "$HOME/.config/folder-watcher/.zsh-env" ]; then    tmux new-session -d -s zshsync "env PATH=$PATH ENV_PLATAFORM=$ENV_PLATAFORM _HOME=$HOME bash -c '      folder-watcher --platform $ENV_PLATAFORM \      --mode sync \      --remote-dir $REMOTE_DIR \      --backup-remote-dir $BACKUP_DIR \      --watch-dir $WATCH_DIR & \      --tail-log \      --verbose \      folder-watcher --platform $ENV_PLATAFORM \      --mode start \      --verbose \      --watch-dir $WATCH_DIR &'"  else    tmux new-session -d -s zshsync "env PATH=$PATH ENV_PLATAFORM=$ENV_PLATAFORM _HOME=$HOME bash -c '      folder-watcher --platform $ENV_PLATAFORM \      --mode sync \      --tail-log \      --watch-dir $WATCH_DIR & \      folder-watcher --platform $ENV_PLATAFORM \      --mode start \      --verbose \      --tail-log \      --watch-dir $WATCH_DIR &'"  fifi
-# ─── Source Shell Environment ───────────────────────────────────────
-source "$HOME/.zsh-env/zshenv.sh"
 
 # ─── Theme and Prompt Setup ─────────────────────────────────────────
 export OMPTHEME=sonicboom_dark

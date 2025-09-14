@@ -1,167 +1,131 @@
-/data/data/com.termux/files/home/.dotfiles/chroot/sourcing/d.aliases.sh 1757689845
-/data/data/com.termux/files/home/.dotfiles/chroot/sourcing/d.autostart.sh 1757689845
-/data/data/com.termux/files/home/.dotfiles/chroot/sourcing/d.exports.sh 1757689845
-/data/data/com.termux/files/home/.dotfiles/common/bin/chext 1757770530
-/data/data/com.termux/files/home/.dotfiles/common/bin/chext.sh 1757770530
-/data/data/com.termux/files/home/.dotfiles/common/bin/chext.sh.done 1757772219
-/data/data/com.termux/files/home/.dotfiles/common/bin/count 1757741705
-/data/data/com.termux/files/home/.dotfiles/common/bin/count.done 1757772219
-/data/data/com.termux/files/home/.dotfiles/common/bin/count.sh 1757741705
-/data/data/com.termux/files/home/.dotfiles/common/bin/dotsync 1757773483
-/data/data/com.termux/files/home/.dotfiles/common/bin/encode.py.done 1757772219
-/data/data/com.termux/files/home/.dotfiles/common/bin/encryptor 1757737971
-/data/data/com.termux/files/home/.dotfiles/common/bin/encryptor.py.done 1757772219
-/data/data/com.termux/files/home/.dotfiles/common/bin/encryptor.sh 1757737971
-/data/data/com.termux/files/home/.dotfiles/common/bin/folder-watcher 1757772219
-/data/data/com.termux/files/home/.dotfiles/common/bin/folder-watcher.sh 1757741705
-/data/data/com.termux/files/home/.dotfiles/common/bin/folder_watcher_loop.sh.bak 1757772219
-/data/data/com.termux/files/home/.dotfiles/common/bin/newScript 1757741705
-/data/data/com.termux/files/home/.dotfiles/common/bin/newScript.done 1757772219
-/data/data/com.termux/files/home/.dotfiles/common/bin/newScript.sh 1757741705
-/data/data/com.termux/files/home/.dotfiles/common/bin/rc-grab 1757741705
-/data/data/com.termux/files/home/.dotfiles/common/bin/rc-grab.py.done 1757772219
-/data/data/com.termux/files/home/.dotfiles/common/bin/rc-grab.sh 1757741705
-/data/data/com.termux/files/home/.dotfiles/common/bin/rc-grab.zsh 1757772219
-/data/data/com.termux/files/home/.dotfiles/common/bin/rcw 1757772219
-/data/data/com.termux/files/home/.dotfiles/common/bin/rcw.sh 1757741705
-/data/data/com.termux/files/home/.dotfiles/common/bin/semail 1757772219
-/data/data/com.termux/files/home/.dotfiles/common/bin/semail.py.done 1757772219
-/data/data/com.termux/files/home/.dotfiles/common/bin/semail.sh 1757741705
-/data/data/com.termux/files/home/.dotfiles/common/bin/send_command 1757772219
-/data/data/com.termux/files/home/.dotfiles/common/bin/send_command.sh 1757741705
-/data/data/com.termux/files/home/.dotfiles/common/bin/topg 1757741705
-/data/data/com.termux/files/home/.dotfiles/common/bin/topg.done 1757772219
-/data/data/com.termux/files/home/.dotfiles/common/bin/topg.sh 1757741705
-/data/data/com.termux/files/home/.dotfiles/common/bin/yt-dlp 1757772219
-/data/data/com.termux/files/home/.dotfiles/common/bin/yt-dpl_updater 1757772219
-/data/data/com.termux/files/home/.dotfiles/common/completions/_count 1757737971
-/data/data/com.termux/files/home/.dotfiles/common/completions/_dotsync 1757689845
-/data/data/com.termux/files/home/.dotfiles/common/completions/_encode 1757737971
-/data/data/com.termux/files/home/.dotfiles/common/completions/_encryptor 1757737971
-/data/data/com.termux/files/home/.dotfiles/common/completions/_erd 1757689845
-/data/data/com.termux/files/home/.dotfiles/common/completions/_folder-watcher 1757689845
-/data/data/com.termux/files/home/.dotfiles/common/completions/_folder_watcher 1757737971
-/data/data/com.termux/files/home/.dotfiles/common/completions/_mycli 1757689845
-/data/data/com.termux/files/home/.dotfiles/common/completions/_mycli_backup 1757689845
-/data/data/com.termux/files/home/.dotfiles/common/completions/_mycli_cliprun 1757689845
-/data/data/com.termux/files/home/.dotfiles/common/completions/_mycli_compress 1757689845
-/data/data/com.termux/files/home/.dotfiles/common/completions/_mycli_edit 1757689845
-/data/data/com.termux/files/home/.dotfiles/common/completions/_mycli_replace 1757689845
-/data/data/com.termux/files/home/.dotfiles/common/completions/_newScript 1757737971
-/data/data/com.termux/files/home/.dotfiles/common/completions/_rc-grab 1757737971
-/data/data/com.termux/files/home/.dotfiles/common/completions/_rcw 1757737971
-/data/data/com.termux/files/home/.dotfiles/common/completions/_semail 1757737971
-/data/data/com.termux/files/home/.dotfiles/common/completions/_send_command 1757737971
-/data/data/com.termux/files/home/.dotfiles/common/completions/_yt-dlp 1757737971
-/data/data/com.termux/files/home/.dotfiles/common/d.zsh_plugins.sh 1757705817
-/data/data/com.termux/files/home/.dotfiles/common/mycli/mycli-functions.zsh 1757689845
-/data/data/com.termux/files/home/.dotfiles/common/mycli/mycli_installer.zsh 1757689845
-/data/data/com.termux/files/home/.dotfiles/common/mycli/zshenv.sh 1757705817
-/data/data/com.termux/files/home/.dotfiles/common/sourcing/config.sh 1757705817
-/data/data/com.termux/files/home/.dotfiles/common/sourcing/d.aliases.sh 1757689845
-/data/data/com.termux/files/home/.dotfiles/common/sourcing/d.exports.sh 1757689845
-/data/data/com.termux/files/home/.dotfiles/common/sourcing/d.functions.sh 1757689845
-/data/data/com.termux/files/home/.dotfiles/common/zshenv.sh 1757705817
-/data/data/com.termux/files/home/.dotfiles/pc/bin/7zip-wine.sh 1757689845
-/data/data/com.termux/files/home/.dotfiles/pc/bin/7zz 1757689845
-/data/data/com.termux/files/home/.dotfiles/pc/bin/adb-install.sh 1757689845
-/data/data/com.termux/files/home/.dotfiles/pc/bin/aoe3_civ.py 1757689845
-/data/data/com.termux/files/home/.dotfiles/pc/bin/aoe3_civ.sh 1757689845
-/data/data/com.termux/files/home/.dotfiles/pc/bin/cleanSims3Cache 1757689845
-/data/data/com.termux/files/home/.dotfiles/pc/bin/clearSVmods 1757689845
-/data/data/com.termux/files/home/.dotfiles/pc/bin/compare_and_move_mp4 1757689845
-/data/data/com.termux/files/home/.dotfiles/pc/bin/create_desktop_entries.sh 1757689845
-/data/data/com.termux/files/home/.dotfiles/pc/bin/delCache 1757689845
-/data/data/com.termux/files/home/.dotfiles/pc/bin/delCache.py 1757689845
-/data/data/com.termux/files/home/.dotfiles/pc/bin/dotenv 1757689845
-/data/data/com.termux/files/home/.dotfiles/pc/bin/download_scrcpy 1757689845
-/data/data/com.termux/files/home/.dotfiles/pc/bin/f2py 1757689845
-/data/data/com.termux/files/home/.dotfiles/pc/bin/flask 1757689845
-/data/data/com.termux/files/home/.dotfiles/pc/bin/hairCheck 1757689845
-/data/data/com.termux/files/home/.dotfiles/pc/bin/meson 1757689845
-/data/data/com.termux/files/home/.dotfiles/pc/bin/modSwitch.py 1757689845
-/data/data/com.termux/files/home/.dotfiles/pc/bin/modSwitch.sh 1757689845
-/data/data/com.termux/files/home/.dotfiles/pc/bin/newDesktopEntry 1757689845
-/data/data/com.termux/files/home/.dotfiles/pc/bin/numpy-config 1757689845
-/data/data/com.termux/files/home/.dotfiles/pc/bin/pip 1757689845
-/data/data/com.termux/files/home/.dotfiles/pc/bin/pip3 1757689845
-/data/data/com.termux/files/home/.dotfiles/pc/bin/pip3.12 1757689845
-/data/data/com.termux/files/home/.dotfiles/pc/bin/pyrsa-decrypt 1757689845
-/data/data/com.termux/files/home/.dotfiles/pc/bin/pyrsa-encrypt 1757689845
-/data/data/com.termux/files/home/.dotfiles/pc/bin/pyrsa-keygen 1757689845
-/data/data/com.termux/files/home/.dotfiles/pc/bin/pyrsa-priv2pub 1757689845
-/data/data/com.termux/files/home/.dotfiles/pc/bin/pyrsa-sign 1757689845
-/data/data/com.termux/files/home/.dotfiles/pc/bin/pyrsa-verify 1757689845
-/data/data/com.termux/files/home/.dotfiles/pc/bin/rclone-webdav-servers.sh 1757689845
-/data/data/com.termux/files/home/.dotfiles/pc/bin/rename_videos_with_date 1757689845
-/data/data/com.termux/files/home/.dotfiles/pc/bin/runBottle 1757689845
-/data/data/com.termux/files/home/.dotfiles/pc/bin/runWithWine 1757689845
-/data/data/com.termux/files/home/.dotfiles/pc/bin/s3rc 1757689845
-/data/data/com.termux/files/home/.dotfiles/pc/bin/scrcpy 1757689845
-/data/data/com.termux/files/home/.dotfiles/pc/bin/set_wallpaper.sh 1757689845
-/data/data/com.termux/files/home/.dotfiles/pc/bin/sortDownloads.sh 1757689845
-/data/data/com.termux/files/home/.dotfiles/pc/bin/tabulate 1757689845
-/data/data/com.termux/files/home/.dotfiles/pc/bin/update_system.py 1757689845
-/data/data/com.termux/files/home/.dotfiles/pc/bin/update_system.sh 1757689845
-/data/data/com.termux/files/home/.dotfiles/pc/bin/video_mover.log 1757689845
-/data/data/com.termux/files/home/.dotfiles/pc/bin/video_renamer.log 1757689845
-/data/data/com.termux/files/home/.dotfiles/pc/bin/watch_Downloads 1757689845
-/data/data/com.termux/files/home/.dotfiles/pc/bin/wineRunnersManager 1757689845
-/data/data/com.termux/files/home/.dotfiles/pc/bin/xml.sh 1757689845
-/data/data/com.termux/files/home/.dotfiles/pc/completions/_rcw 1757740487
-/data/data/com.termux/files/home/.dotfiles/pc/completions/_semail 1757740487
-/data/data/com.termux/files/home/.dotfiles/pc/completions/_ya 1757689845
-/data/data/com.termux/files/home/.dotfiles/pc/completions/_ya.ps1 1757740487
-/data/data/com.termux/files/home/.dotfiles/pc/completions/_yazi 1757689845
-/data/data/com.termux/files/home/.dotfiles/pc/completions/_yazi.ps1 1757740487
-/data/data/com.termux/files/home/.dotfiles/pc/completions/ya.bash 1757740487
-/data/data/com.termux/files/home/.dotfiles/pc/completions/ya.elv 1757740487
-/data/data/com.termux/files/home/.dotfiles/pc/completions/ya.fish 1757740487
-/data/data/com.termux/files/home/.dotfiles/pc/completions/ya.nu 1757740487
-/data/data/com.termux/files/home/.dotfiles/pc/completions/ya.ts 1757740487
-/data/data/com.termux/files/home/.dotfiles/pc/completions/yazi.bash 1757740487
-/data/data/com.termux/files/home/.dotfiles/pc/completions/yazi.elv 1757740487
-/data/data/com.termux/files/home/.dotfiles/pc/completions/yazi.fish 1757740487
-/data/data/com.termux/files/home/.dotfiles/pc/completions/yazi.nu 1757740487
-/data/data/com.termux/files/home/.dotfiles/pc/completions/yazi.ts 1757740487
-/data/data/com.termux/files/home/.dotfiles/pc/sourcing/d.aliases.sh 1757689845
-/data/data/com.termux/files/home/.dotfiles/pc/sourcing/d.autostart.sh 1757689845
-/data/data/com.termux/files/home/.dotfiles/pc/sourcing/d.exports.sh 1757689845
-/data/data/com.termux/files/home/.dotfiles/pc/sourcing/d.functions.sh 1757689845
-/data/data/com.termux/files/home/.dotfiles/pc/zshrc.sh 1757826891
-/data/data/com.termux/files/home/.dotfiles/termux/_rclone 1757689845
-/data/data/com.termux/files/home/.dotfiles/termux/bin/MergePagesUrls.py 1757689845
-/data/data/com.termux/files/home/.dotfiles/termux/bin/alien.sh 1757689845
-/data/data/com.termux/files/home/.dotfiles/termux/bin/bind-mount 1757689845
-/data/data/com.termux/files/home/.dotfiles/termux/bin/check-in-use.sh 1757689845
-/data/data/com.termux/files/home/.dotfiles/termux/bin/chthm 1757689845
-/data/data/com.termux/files/home/.dotfiles/termux/bin/clearCache.py 1757689845
-/data/data/com.termux/files/home/.dotfiles/termux/bin/encode.py 1757689845
-/data/data/com.termux/files/home/.dotfiles/termux/bin/extractPageUrls.py 1757689845
-/data/data/com.termux/files/home/.dotfiles/termux/bin/filterUrlInfo.py 1757689845
-/data/data/com.termux/files/home/.dotfiles/termux/bin/getDownloadMoveFolder.sh 1757689845
-/data/data/com.termux/files/home/.dotfiles/termux/bin/getUpdateableModules.sh 1757689845
-/data/data/com.termux/files/home/.dotfiles/termux/bin/gitssh 1757689845
-/data/data/com.termux/files/home/.dotfiles/termux/bin/grant_permission.sh 1757689845
-/data/data/com.termux/files/home/.dotfiles/termux/bin/ipconfig 1757689845
-/data/data/com.termux/files/home/.dotfiles/termux/bin/jsonManager.py 1757689845
-/data/data/com.termux/files/home/.dotfiles/termux/bin/launch-termux-x11.sh 1757689845
-/data/data/com.termux/files/home/.dotfiles/termux/bin/macfinder 1757689845
-/data/data/com.termux/files/home/.dotfiles/termux/bin/macfinder.php 1757689845
-/data/data/com.termux/files/home/.dotfiles/termux/bin/merge.py 1757689845
-/data/data/com.termux/files/home/.dotfiles/termux/bin/moveDownload.sh 1757689845
-/data/data/com.termux/files/home/.dotfiles/termux/bin/openapp 1757689845
-/data/data/com.termux/files/home/.dotfiles/termux/bin/rcloneGitUpdate.sh 1757689845
-/data/data/com.termux/files/home/.dotfiles/termux/bin/rclone_mount.sh 1757689845
-/data/data/com.termux/files/home/.dotfiles/termux/bin/rxfetch.bak 1757689845
-/data/data/com.termux/files/home/.dotfiles/termux/bin/sdmount.sh 1757689845
-/data/data/com.termux/files/home/.dotfiles/termux/bin/start-ubuntu 1757689845
-/data/data/com.termux/files/home/.dotfiles/termux/bin/termux-x11.sh 1757689845
-/data/data/com.termux/files/home/.dotfiles/termux/bin/yt-dlp 1757689845
-/data/data/com.termux/files/home/.dotfiles/termux/bin/yt-dlp_updater 1757689845
-/data/data/com.termux/files/home/.dotfiles/termux/completions/_rclone 1757689845
-/data/data/com.termux/files/home/.dotfiles/termux/sourcing.sh 1757867996
-/data/data/com.termux/files/home/.dotfiles/termux/sourcing/d.aliases.sh 1757689845
-/data/data/com.termux/files/home/.dotfiles/termux/sourcing/d.autostart.sh 1757689845
-/data/data/com.termux/files/home/.dotfiles/termux/sourcing/d.exports.sh 1757689845
-/data/data/com.termux/files/home/.dotfiles/termux/zshrc.sh 1757867997
+{
+  "common": [
+    "/home/mike/.dotfiles/common/zshenv.sh 1757562392",
+    "/home/mike/.dotfiles/common/d.zsh_plugins.sh 1757526152",
+    "/home/mike/.dotfiles/common/sourcing/d.functions.sh 1757630410",
+    "/home/mike/.dotfiles/common/sourcing/d.exports.sh 1757630410",
+    "/home/mike/.dotfiles/common/sourcing/d.aliases.sh 1757630410",
+    "/home/mike/.dotfiles/common/sourcing/config.sh 1757630410",
+    "/home/mike/.dotfiles/common/completions/_newScript 1757736309",
+    "/home/mike/.dotfiles/common/completions/_dotsync 1757649963",
+    "/home/mike/.dotfiles/common/completions/_mycli 1757562392",
+    "/home/mike/.dotfiles/common/completions/_send_command 1757736493",
+    "/home/mike/.dotfiles/common/completions/_mycli_backup 1757562392",
+    "/home/mike/.dotfiles/common/completions/_rc-grab 1757736406",
+    "/home/mike/.dotfiles/common/completions/_mycli_replace 1757562392",
+    "/home/mike/.dotfiles/common/completions/_mycli_edit 1757562392",
+    "/home/mike/.dotfiles/common/completions/_erd 1757562392",
+    "/home/mike/.dotfiles/common/completions/_rcw 1757737483",
+    "/home/mike/.dotfiles/common/completions/_encode 1757735673",
+    "/home/mike/.dotfiles/common/completions/_semail 1757736455",
+    "/home/mike/.dotfiles/common/completions/_folder_watcher 1757737584",
+    "/home/mike/.dotfiles/common/completions/_count 1757736092",
+    "/home/mike/.dotfiles/common/completions/_encryptor 1757736225",
+    "/home/mike/.dotfiles/common/completions/_yt-dlp 1757737324",
+    "/home/mike/.dotfiles/common/completions/_mycli_compress 1757562392",
+    "/home/mike/.dotfiles/common/completions/_mycli_cliprun 1757562392",
+    "/home/mike/.dotfiles/common/completions/_folder-watcher 1757562392",
+    "/home/mike/.dotfiles/common/mycli/mycli-functions.zsh 1757562392",
+    "/home/mike/.dotfiles/common/mycli/mycli_installer.zsh 1757562392",
+    "/home/mike/.dotfiles/common/bin/semail 1755358396",
+    "/home/mike/.dotfiles/common/bin/folder_watcher_loop.sh.bak 1757734100",
+    "/home/mike/.dotfiles/common/bin/folder-watcher 1757734100",
+    "/home/mike/.dotfiles/common/bin/rcw.sh 1757819314",
+    "/home/mike/.dotfiles/common/bin/rc-grab.py.done 1757735751",
+    "/home/mike/.dotfiles/common/bin/rcw 1757734100",
+    "/home/mike/.dotfiles/common/bin/dotsync 1757819314",
+    "/home/mike/.dotfiles/common/bin/send_command.sh 1757819314",
+    "/home/mike/.dotfiles/common/bin/semail.sh 1757819314",
+    "/home/mike/.dotfiles/common/bin/yt-dlp 1754486037",
+    "/home/mike/.dotfiles/common/bin/folder-watcher.sh 1757819314",
+    "/home/mike/.dotfiles/common/bin/encode.py.done 1757735512",
+    "/home/mike/.dotfiles/common/bin/rc-grab.sh 1757819314",
+    "/home/mike/.dotfiles/common/bin/count.done 1757734434",
+    "/home/mike/.dotfiles/common/bin/topg.done 1757734809",
+    "/home/mike/.dotfiles/common/bin/rc-grab.zsh 1756749234",
+    "/home/mike/.dotfiles/common/bin/topg.sh 1757819314",
+    "/home/mike/.dotfiles/common/bin/chext.sh 1757819314",
+    "/home/mike/.dotfiles/common/bin/send_command 1757734100",
+    "/home/mike/.dotfiles/common/bin/count.sh 1757819314",
+    "/home/mike/.dotfiles/common/bin/chext.sh.done 1757734365",
+    "/home/mike/.dotfiles/common/bin/semail.py.done 1757735839",
+    "/home/mike/.dotfiles/common/bin/newScript.sh 1757819314",
+    "/home/mike/.dotfiles/common/bin/encryptor.sh 1756684275",
+    "/home/mike/.dotfiles/common/bin/newScript.done 1757734907",
+    "/home/mike/.dotfiles/common/bin/encryptor.py.done 1757734596",
+    "/home/mike/.dotfiles/common/bin/yt-dpl_updater 1754486008"
+  ],
+  "pc": [
+    "/home/mike/.dotfiles/pc/sourcing.sh 1757871440",
+    "/home/mike/.dotfiles/pc/zshrc.sh 1757869333",
+    "/home/mike/.dotfiles/pc/sourcing/d.functions.sh 1757630410",
+    "/home/mike/.dotfiles/pc/sourcing/d.exports.sh 1757630410",
+    "/home/mike/.dotfiles/pc/sourcing/d.aliases.sh 1757630410",
+    "/home/mike/.dotfiles/pc/sourcing/d.autostart.sh 1757630410",
+    "/home/mike/.dotfiles/pc/completions/yazi.nu 1757630410",
+    "/home/mike/.dotfiles/pc/completions/ya.fish 1757630410",
+    "/home/mike/.dotfiles/pc/completions/ya.elv 1757630410",
+    "/home/mike/.dotfiles/pc/completions/yazi.fish 1757630410",
+    "/home/mike/.dotfiles/pc/completions/yazi.elv 1757630410",
+    "/home/mike/.dotfiles/pc/completions/_ya.ps1 1757630410",
+    "/home/mike/.dotfiles/pc/completions/_rcw 1757630410",
+    "/home/mike/.dotfiles/pc/completions/_semail 1757630410",
+    "/home/mike/.dotfiles/pc/completions/ya.bash 1757630410",
+    "/home/mike/.dotfiles/pc/completions/_ya 1757630410",
+    "/home/mike/.dotfiles/pc/completions/yazi.bash 1757630410",
+    "/home/mike/.dotfiles/pc/completions/_yazi.ps1 1757630410",
+    "/home/mike/.dotfiles/pc/completions/ya.ts 1757630410",
+    "/home/mike/.dotfiles/pc/completions/ya.nu 1757630410",
+    "/home/mike/.dotfiles/pc/completions/yazi.ts 1757630410",
+    "/home/mike/.dotfiles/pc/completions/_yazi 1757630410",
+    "/home/mike/.dotfiles/pc/bin/runWithWine 1734469565",
+    "/home/mike/.dotfiles/pc/bin/video_renamer.log 1750702428",
+    "/home/mike/.dotfiles/pc/bin/clearSVmods 1751306331",
+    "/home/mike/.dotfiles/pc/bin/rclone-webdav-servers.sh 1754103363",
+    "/home/mike/.dotfiles/pc/bin/wineRunnersManager 1734469732",
+    "/home/mike/.dotfiles/pc/bin/aoe3_civ.py 1750944055",
+    "/home/mike/.dotfiles/pc/bin/newDesktopEntry 1745846409",
+    "/home/mike/.dotfiles/pc/bin/dotenv 1755803421",
+    "/home/mike/.dotfiles/pc/bin/pyrsa-decrypt 1755803424",
+    "/home/mike/.dotfiles/pc/bin/rename_videos_with_date 1750702032",
+    "/home/mike/.dotfiles/pc/bin/pip 1757117357",
+    "/home/mike/.dotfiles/pc/bin/modSwitch.sh 1746550104",
+    "/home/mike/.dotfiles/pc/bin/runBottle 1734352030",
+    "/home/mike/.dotfiles/pc/bin/pyrsa-keygen 1755803424",
+    "/home/mike/.dotfiles/pc/bin/set_wallpaper.sh 1747138896",
+    "/home/mike/.dotfiles/pc/bin/delCache.py 1751998119",
+    "/home/mike/.dotfiles/pc/bin/telegramUpdater 1757362622",
+    "/home/mike/.dotfiles/pc/bin/normalizer 1750178180",
+    "/home/mike/.dotfiles/pc/bin/update_system.py 1751977165",
+    "/home/mike/.dotfiles/pc/bin/telegram 1757362623",
+    "/home/mike/.dotfiles/pc/bin/watch_Downloads 1746022861",
+    "/home/mike/.dotfiles/pc/bin/flask 1755803425",
+    "/home/mike/.dotfiles/pc/bin/compare_and_move_mp4 1747154183",
+    "/home/mike/.dotfiles/pc/bin/pyrsa-priv2pub 1755803424",
+    "/home/mike/.dotfiles/pc/bin/sortDownloads.sh 1746024927",
+    "/home/mike/.dotfiles/pc/bin/adb-install.sh 1754166577",
+    "/home/mike/.dotfiles/pc/bin/modSwitch.py 1746554249",
+    "/home/mike/.dotfiles/pc/bin/7zz 1732872649",
+    "/home/mike/.dotfiles/pc/bin/numpy-config 1755803424",
+    "/home/mike/.dotfiles/pc/bin/pyrsa-verify 1755803424",
+    "/home/mike/.dotfiles/pc/bin/create_desktop_entries.sh 1734609488",
+    "/home/mike/.dotfiles/pc/bin/pip3 1757117357",
+    "/home/mike/.dotfiles/pc/bin/pip3.12 1757117357",
+    "/home/mike/.dotfiles/pc/bin/s3rc 1311396713",
+    "/home/mike/.dotfiles/pc/bin/cleanSims3Cache 1734734768",
+    "/home/mike/.dotfiles/pc/bin/video_mover.log 1750689568",
+    "/home/mike/.dotfiles/pc/bin/tabulate 1755054222",
+    "/home/mike/.dotfiles/pc/bin/meson 1753730687",
+    "/home/mike/.dotfiles/pc/bin/download_scrcpy 1751031104",
+    "/home/mike/.dotfiles/pc/bin/xml.sh 1745962917",
+    "/home/mike/.dotfiles/pc/bin/pyrsa-sign 1755803424",
+    "/home/mike/.dotfiles/pc/bin/f2py 1755803424",
+    "/home/mike/.dotfiles/pc/bin/scrcpy 1752169176",
+    "/home/mike/.dotfiles/pc/bin/update_system.sh 1751976902",
+    "/home/mike/.dotfiles/pc/bin/hairCheck 1734141229",
+    "/home/mike/.dotfiles/pc/bin/delCache 1745602874",
+    "/home/mike/.dotfiles/pc/bin/pyrsa-encrypt 1755803424",
+    "/home/mike/.dotfiles/pc/bin/7zip-wine.sh 1746108004",
+    "/home/mike/.dotfiles/pc/bin/aoe3_civ.sh 1750944051"
+  ]
+}
