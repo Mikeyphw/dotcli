@@ -1,57 +1,85 @@
-#compdef dotsync
+#compdef dotsync dotsync_v2 dotsync_v3
 
-# --- Helpers ---
-HOSTS_SELECTED=()
+# --- Interactive Zsh completion for dotsync ---
+# Features:
+# 1. Hosts completion from JSON config
+# 2. Dotfiles completion from DOTFILES_DIR
+# 3. Interactive fzf selection
+# 4. bat/lsd previews
 
-_dotsync_select_hosts() {
-  local hosts choice
-  hosts=($(dotsync -l 2>/dev/null | awk '/Configured (git|rsync) hosts:/ {f=1; next} /^$/ {f=0} f {print $1}'))
-  if (( ${#hosts[@]} > 0 )); then
-    choice=$(printf "%s\n" "${hosts[@]}" | fzf --multi --prompt="Select host(s): ")
-    HOSTS_SELECTED=($choice)
-    reply=(${HOSTS_SELECTED[@]})
-  fi
-}
+local curcontext="$curcontext" state line
+typeset -A opt_args
 
-_dotsync_select_dotfiles() {
-  local dotfiles choice
-  if (( ${#HOSTS_SELECTED[@]} > 0 )); then
-    dotfiles=($(dotsync -l 2>/dev/null | awk '/Configured dotfiles:/ {f=1; next} /^$/ {f=0} f {print $1}'))
+# --- Main actions/flags ---
+local -a actions=(
+  '-l[List hosts and dotfiles]'
+  '-I[Initialise a machine]'
+  '-L[Symlink dotfiles into $HOME]'
+  '-C[Clean broken symlinks]'
+  '-u[Update latest dotfiles (git)]'
+  '-U[Update latest dotfiles with submodules]'
+  '-P[Push local changes]'
+  '-c[Run command on all hosts]'
+  '-g[Run command on git hosts]'
+  '-a[Update all hosts]'
+  '-A[Update all hosts with submodules]'
+  '-d[Dotfiles directory]:directory:_directories'
+  '-f[Config file]:file:_files'
+  '-H[Target host]:host:_dotsync_hosts_fzf'
+  '-K[Accept unknown hosts]'
+  '-r[Use rsync for remote]'
+  '-v[Verbose output]'
+  '-V[Show version]'
+  '-h[Show help]'
+  '-B[Run build.py with flags]:flags:_dotsync_dotfiles_fzf'
+)
+
+# --- Dynamic host completion from JSON config ---
+_dotsync_hosts_fzf() {
+  local config="${HOME}/.dotfiles/bin/dotsyncrc.json"
+  [[ -n $DOTFILES ]] && config="${HOME}/${DOTFILES}/dotsyncrc.json"
+
+  [[ ! -f "$config" ]] && return 1
+
+  # Load hosts from your Python helper, normalize dots
+  local json_hosts hosts selected
+  json_hosts=$("$HOME/.dotfiles/bin/dotsync_json_helper.py" get_json "hosts" "$config" 2>/dev/null)
+  hosts=("${(@f)$(echo "$json_hosts" | jq -r 'keys[] | gsub("_";".")')}")
+
+  # FZF interactive selection if tab pressed in zsh
+  if (( $+commands[fzf] )); then
+    selected=$(printf "%s\n" "${hosts[@]}" | fzf --height 40% --reverse --prompt="Host> " --preview "echo {}")
+    [[ -n $selected ]] && reply=($selected)
   else
-    dotfiles=($(dotsync -l 2>/dev/null | awk '/Configured dotfiles:/ {f=1; next} /^$/ {f=0} f {print $1}'))
-  fi
-  if (( ${#dotfiles[@]} > 0 )); then
-    choice=$(printf "%s\n" "${dotfiles[@]}" | fzf --multi --prompt="Select dotfile(s): ")
-    reply=($choice)
+    reply=($hosts)
   fi
 }
 
-_dotsync_select_scripts() {
-  local scripts choice
-  scripts=($(find "$HOME/.dotfiles" -type f -name "*.sh" -printf "%f\n" 2>/dev/null))
-  if (( ${#scripts[@]} > 0 )); then
-    choice=$(printf "%s\n" "${scripts[@]}" | fzf --multi --prompt="Select script(s): ")
-    reply=($choice)
+# --- Dotfiles completion with fzf preview using bat/lsd ---
+_dotsync_dotfiles_fzf() {
+  local dotdir="${HOME}/${DOTFILES:-.dotfiles}"
+  [[ ! -d "$dotdir" ]] && return 1
+
+  local files selected
+  files=("${(@f)$(find "$dotdir" -maxdepth 2 -type f | sed "s|^$dotdir/||")}")
+
+  if (( $+commands[fzf] )); then
+    selected=$(printf "%s\n" "${files[@]}" | fzf --height 50% --reverse --prompt="Dotfile> " \
+      --preview '[[ -f "$dotdir/{}" ]] && (bat --style=numbers --color=always "$dotdir/{}" 2>/dev/null || cat "$dotdir/{}")')
+    [[ -n $selected ]] && reply=($selected)
+  else
+    reply=($files)
   fi
 }
 
 # --- Main completion ---
-_arguments \
-  '-H+[Target host]:host:_dotsync_select_hosts' \
-  '-d+[Dotfiles]:dotfile:_dotsync_select_dotfiles' \
-  '-c+[Shell command]:script:_dotsync_select_scripts' \
-  '-g+[Shell command]:script:_dotsync_select_scripts' \
+_arguments -C \
+  '(-l -I -L -C -u -U -P -c -g -a -A -d -f -H -K -r -v -V -h -B)'{-l,-I,-L,-C,-u,-U,-P,-c,-g,-a,-A,-d,-f,-H,-K,-r,-v,-V,-h,-B}'[dotsync actions]' \
+  '-d+[Dotfiles directory]:directory:_directories' \
   '-f+[Config file]:file:_files' \
-  '-r[Use rsync instead of git]' \
-  '-K[Automatically accept unknown hosts]' \
-  '-a[Update all hosts]' \
-  '-A[Update all hosts (with submodules)]' \
-  '-P[Push changes]' \
-  '-U[Update including submodules]' \
-  '-u[Update dotfiles]' \
-  '-L[Symlink dotfiles]' \
-  '-I[Initialise machine]' \
-  '-l[List configured hosts and dotfiles]' \
-  '-h[Help]' \
-  '-v[Verbose]' \
-  '-V[Version]'
+  '-H+[Target host]:host:_dotsync_hosts_fzf' \
+  '-c+[Command to run]:command:_command' \
+  '-g+[Command to run on git hosts]:command:_command' \
+  '-B+[Build.py flags]:arg:_dotsync_dotfiles_fzf' \
+  '*:dotfiles:_dotsync_dotfiles_fzf'
+

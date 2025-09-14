@@ -75,6 +75,4 @@ command -v direnv >/dev/null && eval "$(direnv hook zsh)"
 # ─── Quiet Launch of Topg (if available) ────────────────────────────
 #command -v topg >/dev/null && topg --quiet
 
-zinit ice wait"0" lucid atinit='fpath+=("$HOME/.completions/common" "$HOME/.completions/specific")'
-zinit load zsh-users/zsh-completions
 

@@ -555,6 +555,7 @@ def main():
         info(f"→ Sourcing updated in: {zshrc_file}")
     else:
         info("No changes detected. Nothing to do.")
+        sys.exit(1)   # <-- added
 
 if __name__ == "__main__":
     main()

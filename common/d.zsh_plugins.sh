@@ -1,6 +1,7 @@
 # ┌────────────────────────────────────────────┐
 # │         Oh My Zsh Plugins & Libs           │
 # └────────────────────────────────────────────┘
+
 zinit ice pick"lib/*.zsh"
 zinit light ohmyzsh/ohmyzsh
 
@@ -31,6 +32,7 @@ zinit light ohmyzsh/ohmyzsh
 # ┌────────────────────────────────────────────┐
 # │         Navigation & Productivity Tools    │
 # └────────────────────────────────────────────┘
+
 zinit ice wait"1" lucid light-mode
 zinit light babarot/enhancd
 
@@ -100,6 +102,7 @@ zinit light akash329d/zsh-alias-finder
 # ┌────────────────────────────────────────────┐
 # │         Completion & Suggestions           │
 # └────────────────────────────────────────────┘
+zinit ice wait"0" lucid atinit='fpath+=("$HOME/.completions/common" "$HOME/.completions/specific")'
 zinit ice wait"2" blockf pick"src" lucid light-mode
 zinit light zsh-users/zsh-completions
 

@@ -16,6 +16,15 @@ ALLOPT=""
 REMOTEDSPATH="$HOME/$DOTFILES_DIR/bin"
 REMOTEBACKUPDIR="\$HOME/.backup/${DOTFILES//^\.//}"
 SYMLINK_RECORD="$HOME/.dotsync_symlinks"
+TERMUX_HOSTNAME="termux"
+
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[0;33m'
+BLUE='\033[0;34m'
+NC='\033[0m' # No Color
+
+
 trap exit SIGINT
 
 VERBOSE=false
@@ -142,6 +151,7 @@ getgitorigin() {
   ORIGIN=$( [[ -d "$HOME/$DOTFILES_DIR/.git" ]] && git -C "$HOME/$DOTFILES_DIR" config --get remote.origin.url || echo "" )
 }
 
+
 gitremote() {
   getgitorigin
   local target="$1" action="$2" sub="$3" hosts
@@ -158,19 +168,47 @@ gitremote() {
     local addr; addr=$(gethostaddr "$h")
     if ssh $SSHOPT -o ConnectTimeout=2 "$addr" date >/dev/null 2>&1; then
       if [[ "$action" == "pull" ]]; then
-        local cmd
-        if [[ "$sub" == "all" ]]; then
-          cmd="$REMOTEDSPATH/dotsync -U $DOTSYNCOPT && $REMOTEDSPATH/dotsync -L $DOTSYNCOPT"
-        else
-          cmd="$REMOTEDSPATH/dotsync -u $DOTSYNCOPT && $REMOTEDSPATH/dotsync -L $DOTSYNCOPT"
-        fi
-        DSHOST="$h" ssh $SSHOPT "$addr" "set -e; $cmd"
+        local cmd="
+          set -e
+          cd \$HOME/$DOTFILES_DIR
+          if ! git diff --quiet || ! git diff --cached --quiet; then
+            echo -e '\033[0;33m⚠️ Local changes detected — stashing before sync\033[0m'
+            git stash push -m 'Auto-stash before sync'
+          fi
+          git fetch --quiet
+          local_head=\$(git rev-parse HEAD)
+          remote_head=\$(git rev-parse origin/main)
+          if [[ \"\$local_head\" != \"\$remote_head\" ]]; then
+            echo -e '\033[0;34m🔄 Remote changes detected — resetting local copy\033[0m'
+            git reset --hard origin/main --quiet
+            echo -e '\033[0;32m✅ Local copy updated to match origin/main\033[0m'
+          else
+            echo -e '\033[0;32mℹ️ Local copy already up to date\033[0m'
+          fi
+          if git stash list | grep -q 'Auto-stash before sync'; then
+            echo -e '\033[0;34m📦 Reapplying stashed changes...\033[0m'
+            if ! git stash pop; then
+              echo -e '\033[0;31m❌ Conflict occurred during stash pop — manual resolution required\033[0m'
+              exit 1
+            fi
+            echo -e '\033[0;32m✅ Stash reapplied successfully\033[0m'
+          fi
+          $REMOTEDSPATH/dotsync -L $DOTSYNCOPT
+        "
+        DSHOST="$h" ssh $SSHOPT "$addr" "bash -c '$cmd'"
       elif [[ "$action" == "init" ]]; then
-        local init_cmd="set -e; [[ -e $DOTFILES_DIR ]] && mkdir -p $REMOTEBACKUPDIR && mv $DOTFILES_DIR $REMOTEBACKUPDIR.old; [[ -L \$HOME/.ssh ]] && rm -f \$HOME/.ssh; git clone --recursive $ORIGIN \$HOME/$DOTFILES_DIR && $REMOTEDSPATH/dotsync -d $DOTFILES_DIR -I $DOTSYNCOPT && $REMOTEDSPATH/dotsync -d $DOTFILES_DIR -L $DOTSYNCOPT"
-        DSHOST="$h" ssh $SSHOPT -t "$addr" "$init_cmd"
+        local init_cmd="
+          set -e
+          [[ -e $DOTFILES_DIR ]] && mkdir -p $REMOTEBACKUPDIR && mv $DOTFILES_DIR $REMOTEBACKUPDIR.old
+          [[ -L \$HOME/.ssh ]] && rm -f \$HOME/.ssh
+          git clone --recursive $ORIGIN \$HOME/$DOTFILES_DIR
+          $REMOTEDSPATH/dotsync -d $DOTFILES_DIR -I $DOTSYNCOPT
+          $REMOTEDSPATH/dotsync -d $DOTFILES_DIR -L $DOTSYNCOPT
+        "
+        DSHOST="$h" ssh $SSHOPT -t "$addr" "bash -c '$init_cmd'"
       fi
     else
-      echo "*** $h is down, skipping git ***"
+      echo -e "\033[0;33mWarning:\033[0m Host \033[0;34m$h\033[0m is down, skipping git operations."
     fi
   done
 }
@@ -178,21 +216,45 @@ gitremote() {
 gitpull() {
   local sub="$1"
   getgitorigin
-  git -C "$HOME/$DOTFILES_DIR" pull $GITOPT
+  if ! git -C "$HOME/$DOTFILES_DIR" pull --rebase $GITOPT; then
+    echo -e "${RED}Error:${NC} Git pull failed."
+    return 1
+  fi
+
   if [[ "$sub" == "all" ]]; then
     git -C "$HOME/$DOTFILES_DIR" submodule $GITSUBOPT sync
     git -C "$HOME/$DOTFILES_DIR" submodule $GITSUBOPT foreach --recursive git fetch
     git -C "$HOME/$DOTFILES_DIR" submodule $GITSUBOPT update --init --recursive
   fi
+  echo -e "${GREEN}Success:${NC} Git pull completed."
 }
 
+
 gitcommit() {
-  git -C "$HOME/$DOTFILES_DIR" commit -a $GITOPT || echo "*** No changes ***"
+  git -C "$HOME/$DOTFILES_DIR" add -A
+
+  if git -C "$HOME/$DOTFILES_DIR" diff --cached --quiet; then
+    echo -e "${YELLOW}Info:${NC} No changes to commit."
+    return 0
+  fi
+
+  local msg="${1:-"Update dotfiles"}"
+  if git -C "$HOME/$DOTFILES_DIR" commit -m "$msg" $GITOPT; then
+    echo -e "${GREEN}Success:${NC} Changes committed with message: '$msg'."
+  else
+    echo -e "${RED}Error:${NC} Commit failed."
+  fi
 }
 
 gitpush() {
-  git -C "$HOME/$DOTFILES_DIR" push $GITOPT || echo "*** Push failed ***"
+  if git -C "$HOME/$DOTFILES_DIR" push $GITOPT; then
+    echo -e "${GREEN}Success:${NC} Changes pushed to remote."
+  else
+    echo -e "${RED}Error:${NC} Push failed. You may need to pull first or resolve conflicts."
+    return 1
+  fi
 }
+
 
 initlocal() {
   git -C "$HOME/$DOTFILES_DIR" submodule $GITSUBOPT update --init --recursive
@@ -261,7 +323,7 @@ shellremote() {
 
   for h in $list; do
     local addr; addr=$(gethostaddr "$h")
-    $VERBOSE && echo "*** Executing on $h ($addr) ***"
+    $VERBOSE && echo -e "${BLUE}Executing on $h ($addr)${NC}"
     ssh $SSHOPT "$addr" "cd \$HOME/$DOTFILES_DIR && $REMOTE_COMMAND"
   done
 }
@@ -276,16 +338,55 @@ rsyncremote() {
     list="$1"
   fi
 
-  cd "$HOME/$DOTFILES_DIR" || return
+  cd "$HOME/$DOTFILES_DIR" || { echo -e "\033[0;31mError:\033[0m Cannot change directory to $HOME/$DOTFILES_DIR"; return 1; }
   for h in $list; do
     local addr; addr=$(gethostaddr "$h")
-    $VERBOSE && echo "*** Rsyncing to $h ($addr) ***"
-    rsync -e "ssh $SSHOPT" -azRp $RSYNCOPT \
-      --delete --delete-excluded \
-      --exclude-from=.rsyncignore \
-      . "$addr:$DOTFILES_DIR"/
+    echo -e "\033[0;34m📡 Rsyncing to $h ($addr)\033[0m"
+
+    if rsync -e "ssh $SSHOPT" -azRp $RSYNCOPT --delete --delete-excluded --exclude-from=.rsyncignore . "$addr:$DOTFILES_DIR"/; then
+      echo -e "\033[0;32m✅ Rsync to $h completed.\033[0m"
+    else
+      echo -e "\033[0;31m❌ Rsync to $h failed.\033[0m"
+      notify_user "Rsync to $h failed"
+
+      if [[ "$h" == "$TERMUX_HOSTNAME" ]]; then
+        echo -e "\033[0;33m🛠 Attempting to wake Termux and start sshd...\033[0m"
+        local TRIGGER_OUT="$TMPDIR/trigger.out"
+        local trigger_pid
+
+        timeout 3s "$HOME/.dotfiles/common/bin/send_command" "termux-wake-lock && sshd && exit 0" > "$TRIGGER_OUT" 2>/dev/null &
+        trigger_pid=$!
+        sleep 1
+
+        if grep -q "Trigger sent" "$TRIGGER_OUT"; then
+          echo -e "\033[0;34m🔁 Trigger sent — killing trigger process and retrying SSH connection...\033[0m"
+          kill "$trigger_pid" 2>/dev/null || true
+
+          for i in {1..10}; do
+            sleep 1
+            if rsync -e "ssh $SSHOPT" -azRp $RSYNCOPT --delete --delete-excluded --exclude-from=.rsyncignore . "$addr:$DOTFILES_DIR"/; then
+              echo -e "\033[0;32m✅ Rsync sync successful after retry #$i\033[0m"
+              break
+            fi
+            echo -e "\033[0;33m⏳ Retry #$i failed...\033[0m"
+            [[ "$i" -eq 10 ]] && notify_user "Failed to reach Termux after retries"
+          done
+        else
+          echo -e "\033[0;33m⚠️ Trigger command did not confirm — skipping retries\033[0m"
+          kill "$trigger_pid" 2>/dev/null || true
+        fi
+        rm -f "$TRIGGER_OUT"
+      fi
+    fi
+
+    echo -e "\033[0;34m🚀 Running remote post-sync commands on $h...\033[0m"
+    if ssh $SSHOPT "$addr" "bash -lc '$HOME/.dotfiles/build_dotsyncrc.sh && $HOME/.dotfiles/common/bin/dotsync -L'"; then
+      echo -e "\033[0;32m✅ Remote post-sync commands executed on $h.\033[0m"
+    else
+      echo -e "\033[0;31m❌ Remote command execution failed on $h.\033[0m"
+    fi
   done
-  cd - >/dev/null || return
+  cd - >/dev/null || return 1
 }
 
 removebrokenlinks() {
@@ -301,10 +402,11 @@ allhosts() {
   gitremote all pull "$ALLOPT"
   rsyncremote all push
 }
+BUILD_FLAGS=""
 
 options() {
   (( $# )) || { usage; exit 1; }
-  while getopts "haiAH:rILuUPKd:f:vVlc:g:" opt; do
+  while getopts "haiAH:rIL::uUPKd:f:vVlc:g:B:" opt; do
     case $opt in
       h) usage; exit 0 ;;
       H) SERVER=$OPTARG ;;
@@ -313,7 +415,10 @@ options() {
       v) VERBOSE=true; GITOPT="-v"; GITSUBOPT=""; RSYNCOPT="-v"; DOTSYNCOPT="-v" ;;
       V) echo "dotsync $DOTSYNC_VERSION"; exit 0 ;;
       I) ACTION=init ;;
-      L) ACTION=link ;;
+      L)
+        ACTION=link
+        BUILD_FLAGS=$OPTARG
+        ;;
       u) ACTION=pull ;;
       U) ACTION=pull; UPDATEOPT="all" ;;
       P) ACTION=push ;;
@@ -324,9 +429,23 @@ options() {
       f) CONFIG=$OPTARG ;;
       c) ACTION=shell; RSYNC=true; REMOTE_COMMAND=$OPTARG ;;
       g) ACTION=shell; REMOTE_COMMAND=$OPTARG ;;
+      B) ACTION=build; BUILD_FLAGS=$OPTARG ;;
       *) usage; exit 1 ;;
     esac
   done
+}
+
+run_build() {
+  local script_dir
+  script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  local build_script="$script_dir/build.py"
+
+  if [[ ! -x "$build_script" && ! -f "$build_script" ]]; then
+    echo "*** build.py not found in $script_dir ***"
+    exit 1
+  fi
+
+  python3 "$build_script" $BUILD_FLAGS
 }
 
 doaction() {
@@ -344,6 +463,11 @@ doaction() {
       ;;
     link)
       validhost "$HOSTNAME"
+      run_build
+      if [[ $? -ne 0 ]]; then
+        echo "*** build.py failed, aborting link ***"
+        exit 1
+      fi
       symlink
       exit
       ;;
@@ -364,6 +488,10 @@ doaction() {
       ;;
     all)
       allhosts
+      ;;
+    build)
+      run_build
+      exit
       ;;
   esac
 }
