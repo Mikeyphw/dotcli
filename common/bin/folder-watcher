@@ -15,6 +15,7 @@ normalize_watchdir() {
 }
 
 folder_exists() {
+    # Check if folder with watch_dir exists in config
     jq --arg wd "$1" '.folders[] | select(.watch_dir == $wd)' "$CONFIG_FILE" | grep -q .
 }
 
@@ -45,8 +46,8 @@ add_folder() {
             name: $name,
             active: $active
         }]' "$CONFIG_FILE" > "$tmpfile"; then
-        print "✅ Folder \"$name\" registered successfully."
         mv "$tmpfile" "$CONFIG_FILE"
+        print "✅ Folder \"$name\" registered successfully."
     else
         print "❌ Failed to update config. Check JSON validity or jq syntax."
         rm -f "$tmpfile"
@@ -80,43 +81,80 @@ EOF
 }
 
 list_folders() {
-    jq -r '.folders[] | "\(.name)\tActive: \(.active)\tWatch: \(.watch_dir)"' "$CONFIG_FILE"
+    jq -r '.folders[] | "\$.name)\tActive: \$.active)\tWatch: \$.watch_dir)"' "$CONFIG_FILE"
 }
 
 toggle_folders() {
     local -a folders
     folders=($(jq -r '.folders[].name' "$CONFIG_FILE"))
-    for i in {1..$#folders}; do
-        printf "%d) %s\n" "$i" "$folders[$i]"
+    if (( ${#folders[@]} == 0 )); then
+        print "No folders registered."
+        return
+    fi
+
+    # List folders with indices
+    for i in {1..${#folders[@]}}; do
+        printf "%d) %s\n" "$i" "${folders[i]}"
     done
-    print "Enter numbers to toggle:"; read -r selection
+
+    print "Enter numbers to toggle (space-separated):"
+    read -r selection
     local -a choices
     choices=("${(@s: :)selection}")
-    for num in $choices; do
-        local idx=$((num))
-        if [[ -n "$folders[$idx]" ]]; then
-            local tmp
-            tmp=$(mktemp)
-            jq --arg n "${folders[$idx]}" \
-               '(.folders[] | select(.name==$n).active) |= (not)' \
-               "$CONFIG_FILE" > "$tmp" && mv "$tmp" "$CONFIG_FILE"
+
+    local tmpfile
+    tmpfile=$(mktemp)
+    cp "$CONFIG_FILE" "$tmpfile"
+
+    for num in "${choices[@]}"; do
+        if [[ "$num" =~ '^[0-9]+$' ]] && (( num >= 1 && num <= ${#folders[@]} )); then
+            local name="${folders[num]}"
+            # Toggle active flag for the selected folder
+            jq --arg n "$name" '(.folders[] | select(.name == $n).active) |= (not)' "$tmpfile" > "${tmpfile}.new" && mv "${tmpfile}.new" "$tmpfile"
+        else
+            print "⚠️ Invalid selection: $num"
         fi
     done
+
+    mv "$tmpfile" "$CONFIG_FILE"
+    print "✅ Toggled selected folders."
 }
 
 tail_logs() {
     local -a folders
     folders=($(jq -r '.folders[].name' "$CONFIG_FILE"))
-    for i in {1..$#folders}; do
-        printf "%d) %s\n" "$i" "$folders[$i]"
+    if (( ${#folders[@]} == 0 )); then
+        print "No folders registered."
+        return
+    fi
+
+    for i in {1..${#folders[@]}}; do
+        printf "%d) %s\n" "$i" "${folders[i]}"
     done
-    print "Enter folder number to tail:"; read -r num
-    local idx=$((num))
-    local name="${folders[$idx]}"
+
+    print "Enter folder number to tail:"
+    read -r num
+    if ! [[ "$num" =~ '^[0-9]+$' ]] || (( num < 1 || num > ${#folders[@]} )); then
+        print "❌ Invalid folder number."
+        return 1
+    fi
+
+    local name="${folders[num]}"
     local watchdir
-    watchdir=$(jq -r --arg n "$name" '.folders[] | select(.name==$n).watch_dir' "$CONFIG_FILE")
-    local normname=$(normalize_watchdir "$watchdir")
-    tail -f "$TMPDIR/dir-watcher/folder-watcher-${normname}.log"
+    watchdir=$(jq -r --arg n "$name" '.folders[] | select(.name == $n) | .watch_dir' "$CONFIG_FILE")
+    local normname
+    normname=$(normalize_watchdir "$watchdir")
+
+    local logdir="${TMPDIR:-/tmp}/dir-watcher"
+    mkdir -p "$logdir"
+    local logfile="$logdir/folder-watcher-${normname}.log"
+
+    if [[ ! -f "$logfile" ]]; then
+        print "⚠️ Log file does not exist: $logfile"
+        return 1
+    fi
+
+    tail -f "$logfile"
 }
 
 ########## TMUX Control ##########
@@ -144,12 +182,13 @@ start_watcher() {
     '"
 }
 
-
-
-
 stop_watcher() {
-    tmux kill-session -t "$TMUX_SESSION" 2>/dev/null || true
-    print "🛑 Watcher session stopped"
+    if tmux has-session -t "$TMUX_SESSION" 2>/dev/null; then
+        tmux kill-session -t "$TMUX_SESSION"
+        print "🛑 Watcher session stopped"
+    else
+        print "Watcher session not running"
+    fi
 }
 
 status_watcher() {
@@ -167,8 +206,13 @@ getopt_val() {
 }
 
 ########## Main ##########
-if [[ $# -lt 1 ]]; then show_help; exit 0; fi
-MODE="$1"; shift || true
+if (( $# < 1 )); then
+    show_help
+    exit 0
+fi
+
+MODE="$1"
+shift || true
 
 case "$MODE" in
 register)

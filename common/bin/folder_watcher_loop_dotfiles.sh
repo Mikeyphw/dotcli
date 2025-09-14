@@ -40,7 +40,7 @@ log() {
 notify_user() {
     local msg="$1"
     if [[ "$PLATFORM" == "termux" ]]; then
-        termux-notification --title "Folder Watcher" --content "$msg" --priority high
+        # Use termux-toast only (toast is less intrusive than notification)
         termux-toast "$msg"
         termux-vibrate -d 150
     else
@@ -50,6 +50,8 @@ notify_user() {
 
 sync_git_repo() {
     log "🔍 Checking for local changes before syncing..."
+
+    local stash_applied=false
 
     if ! git -C "$DOTFILES" diff --quiet || ! git -C "$DOTFILES" diff --cached --quiet; then
         log "⚠️ Local changes detected — stashing before sync"
@@ -64,17 +66,17 @@ sync_git_repo() {
     git -C "$DOTFILES" fetch --quiet
     local local_head remote_head
     local_head=$(git -C "$DOTFILES" rev-parse HEAD)
-    remote_head=$(git -C "$DOTFILES" rev-parse origin/master)
+    remote_head=$(git -C "$DOTFILES" rev-parse origin/main)
 
     if [[ "$local_head" != "$remote_head" ]]; then
         log "🔄 Remote changes detected — resetting local copy"
-        git -C "$DOTFILES" reset --hard origin/master --quiet
-        log "✅ Local copy updated to match origin/master"
+        git -C "$DOTFILES" reset --hard origin/main --quiet
+        log "✅ Local copy updated to match origin/main"
     else
         log "ℹ️ Local copy already up to date"
     fi
 
-    if [[ "${stash_applied:-}" == true ]]; then
+    if [[ "$stash_applied" == true ]]; then
         log "📦 Reapplying stashed changes..."
         if ! git -C "$DOTFILES" stash pop; then
             log "❌ Conflict occurred during stash pop — manual resolution required"
@@ -138,6 +140,7 @@ push_to_remote_repo() {
         log "✅ Remote post-sync commands executed" || \
         log "❌ Remote command execution failed"
 }
+
 # ========== Watcher ==========
 watch_folder() {
     local dotsyncrc_changed=
