@@ -3,7 +3,7 @@ set -eu  # safer mode for zsh
 
 ########## Config ##########
 CONFIG_FILE="$HOME/.config/folder-watcher/config.json"
-BACKUPDIR="$HOME/.zsh-backup"
+BACKUPDIR="$HOME/.dot-backup"
 TMUX_SESSION="dir-watcher"
 
 mkdir -p "$(dirname "$CONFIG_FILE")"
