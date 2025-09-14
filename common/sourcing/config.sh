@@ -1,3 +1,15 @@
+export HISTFILE="$HOME/.zsh_history"
+
+# Number of commands to keep in memory and file
+export HISTSIZE=10000
+export SAVEHIST=10000
+
+# History behavior options
+setopt INC_APPEND_HISTORY       # Append to history file immediately
+setopt SHARE_HISTORY            # Share history across sessions
+setopt HIST_IGNORE_DUPS         # Ignore duplicate commands
+setopt HIST_REDUCE_BLANKS       # Remove superfluous blanks
+
 # Load zkbd keymap if available
 autoload -U zkbd
 zkbd_file="${ZDOTDIR:-$HOME}/.zkbd/$TERM-${DISPLAY:-$VENDOR-$OSTYPE}"

@@ -3,13 +3,14 @@
     "common/bin": ".local/bin/common",
     "common/completions": ".completions/common",
     "common/d.zsh_plugins.sh": ".zsh_plugins",
-    "common/mycli": "common/mycli",
+    "common/mycli": null,
     "common/sourcing/config.sh": ".common-env/config.sh",
     "common/sourcing/d.aliases.sh": ".common-env/.aliases.sh",
     "common/sourcing/d.exports.sh": ".common-env/.exports.sh",
     "common/sourcing/d.functions.sh": ".common-env/.functions.sh",
     "common/zshenv.sh": null,
-    "pc/sourcing.sh": null
+    "pc/sourcing.sh": null,
+    "common/generate_function_completions.zsh": "null"
   },
   "hosts": {
     "mike_550XDA": {
@@ -19,7 +20,7 @@
       "pc/sourcing/d.autostart.sh": ".autostart",
       "pc/sourcing/d.exports.sh": ".exports",
       "pc/sourcing/d.functions.sh": ".functions",
-      "pc/sourcing.sh": "pc/sourcing.sh",
+      "pc/sourcing.sh": "null",
       "pc/zshrc.sh": null
     },
     "termux": {
@@ -29,7 +30,7 @@
       "termux/sourcing/d.aliases.sh": ".aliases",
       "termux/sourcing/d.autostart.sh": ".autostart",
       "termux/sourcing/d.exports.sh": ".exports",
-      "termux/sourcing.sh": "termux/sourcing.sh",
+      "termux/sourcing.sh": "null",
       "termux/zshrc.sh": null
     },
     "chroot_env": {

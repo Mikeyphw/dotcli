@@ -1,4 +1,5 @@
 #compdef mycli
+
 _arguments \
   "1:Subcommand:(compress backup edit replace cliprun help)" \
   "*::Arguments:->args"

@@ -5,7 +5,7 @@ DOTSYNC_VERSION=2.1.0
 
 # --- Defaults ---
 DOTFILES_DIR="${DOTFILES_DIR:-.dotfiles}"
-CONFIG="$HOME/.dotfiles/dotsync/dotsyncrc.json"
+CONFIG="$HOME/.dotfiles/bin/dotsyncrc.json"
 BACKUPDIR="$HOME/.backup/${DOTFILES//^\;//}"
 GITOPT="-q"
 GITSUBOPT="--quiet"
@@ -13,7 +13,7 @@ RSYNCOPT="-q"
 DOTSYNCOPT=""
 UPDATEOPT=""
 ALLOPT=""
-REMOTEDSPATH="$DOTFILES_DIR/dotsync/bin"
+REMOTEDSPATH="$HOME/$DOTFILES_DIR/bin"
 REMOTEBACKUPDIR="\$HOME/.backup/${DOTFILES//^\.//}"
 SYMLINK_RECORD="$HOME/.dotsync_symlinks"
 trap exit SIGINT
@@ -24,7 +24,7 @@ SERVER=""
 
 # --- Helpers ---
 # Path to Python helper (updated to JSON helper)
-PYHELPER="$HOME/$DOTFILES_DIR/dotsync/dotsync_json_helper.py"
+PYHELPER="$HOME/$DOTFILES_DIR/bin/dotsync_json_helper.py"
 
 # Query a single value from the JSON config
 jsonq() {

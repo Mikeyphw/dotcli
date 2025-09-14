@@ -1,12 +1,14 @@
 source "$HOME/pc/sourcing.sh"
+
 autoload -Uz compinit
 compinit
-export PATH="$PATH:$HOME/.cargo/bin"
+
+# Avoid redundant PATH extension
+[[ ":$PATH:" != *":$HOME/.cargo/bin:"* ]] && export PATH="$PATH:$HOME/.cargo/bin"
 
 # ─── Source Additional Plugins ──────────────────────────────────────
 
 # ─── Zinit Initialization ───────────────────────────────────────────
-# Ensure Zinit is installed and source it early for plugin management
 if [[ ! -f $HOME/.local/share/zinit/zinit.git/zinit.zsh ]]; then
     print -P "%F{33} %F{220}Installing %F{33}ZDHARMA-CONTINUUM%F{220} Initiative Plugin Manager (%F{33}zdharma-continuum/zinit%F{220})…%f"
     command mkdir -p "$HOME/.local/share/zinit" && command chmod g-rwX "$HOME/.local/share/zinit"
@@ -26,9 +28,8 @@ zinit light-mode for \
     zdharma-continuum/zinit-annex-patch-dl \
     zdharma-continuum/zinit-annex-rust
 
-if [[ -f $HOME/.zsh_plugins ]]; then
-   source $HOME/.zsh_plugins
-fi
+[[ -f $HOME/.zsh_plugins ]] && source "$HOME/.zsh_plugins"
+
 # ─── Environment Setup ───────────────────────────────────────────────
 export ENV_PLATAFORM="pc"
 export _HOME="$HOME"
@@ -39,20 +40,23 @@ WATCH_DIR="$HOME/.zsh-env"
 REMOTE_DIR="GDBackup:zsh-env"
 BACKUP_DIR="GDBackup:zsh-env-backups"
 
-# ─── Tmux Session for Folder Watcher ────────────────────────────────if ! tmux has-session -t zshsync 2>/dev/null; then  if [ ! -d "$HOME/.config/folder-watcher/.zsh-env" ]; then    tmux new-session -d -s zshsync "env PATH=$PATH ENV_PLATAFORM=$ENV_PLATAFORM _HOME=$HOME bash -c '      folder-watcher --platform $ENV_PLATAFORM \      --mode sync \      --remote-dir $REMOTE_DIR \      --backup-remote-dir $BACKUP_DIR \      --watch-dir $WATCH_DIR & \      --tail-log \      --verbose \      folder-watcher --platform $ENV_PLATAFORM \      --mode start \      --verbose \      --watch-dir $WATCH_DIR &'"  else    tmux new-session -d -s zshsync "env PATH=$PATH ENV_PLATAFORM=$ENV_PLATAFORM _HOME=$HOME bash -c '      folder-watcher --platform $ENV_PLATAFORM \      --mode sync \      --tail-log \      --watch-dir $WATCH_DIR & \      folder-watcher --platform $ENV_PLATAFORM \      --mode start \      --verbose \      --tail-log \      --watch-dir $WATCH_DIR &'"  fifi
+start_folder_watcher() {
+  local CMD="folder-watcher --platform $ENV_PLATAFORM --mode sync --tail-log --watch-dir $WATCH_DIR & \
+             folder-watcher --platform $ENV_PLATAFORM --mode start --verbose --tail-log --watch-dir $WATCH_DIR &"
+
+  if ! tmux has-session -t zshsync 2>/dev/null; then
+    tmux new-session -d -s zshsync "env PATH=$PATH ENV_PLATAFORM=$ENV_PLATAFORM _HOME=$HOME bash -c '$CMD'"
+  fi
+}
+#start_folder_watcher
 
 # ─── Theme and Prompt Setup ─────────────────────────────────────────
 export OMPTHEME=sonicboom_dark
 
-# Source fzf if available
-[ -f ~/.fzf.zsh ] && source ~/.fzf.zsh
+[[ -f ~/.fzf.zsh ]] && source ~/.fzf.zsh
 
-# Initialize oh-my-posh with the selected theme
-eval "$(
-  oh-my-posh init zsh --config $(
-    find "$HOME/.config/oh-my-posh/themes" -type f | grep -i "$OMPTHEME" | head -n 1
-  )
-)"
+THEME_PATH=$(find "$HOME/.config/oh-my-posh/themes" -type f | grep -i "$OMPTHEME" | head -n 1)
+[[ -n "$THEME_PATH" ]] && eval "$(oh-my-posh init zsh --config "$THEME_PATH")"
 
 # ─── Homebrew Environment (Linuxbrew) ───────────────────────────────
 eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
@@ -60,17 +64,17 @@ eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
 # ─── Aliases and External Tools ──────────────────────────────────────
 alias python3='/usr/bin/python3'
 
-# Source broot launcher script
-source /home/mike/.config/broot/launcher/bash/br
-
+[[ -f /home/mike/.config/broot/launcher/bash/br ]] && source /home/mike/.config/broot/launcher/bash/br
 
 # ─── Zoxide Integration ─────────────────────────────────────────────
-#source "$HOME/zoxide.zsh"
+command -v zoxide >/dev/null && eval "$(zoxide init zsh)"
 
-
+# ─── Direnv Integration ─────────────────────────────────────────────
+command -v direnv >/dev/null && eval "$(direnv hook zsh)"
 
 # ─── Quiet Launch of Topg (if available) ────────────────────────────
 #command -v topg >/dev/null && topg --quiet
 
-
+zinit ice wait"0" lucid atinit='fpath+=("$HOME/.completions/common" "$HOME/.completions/specific")'
+zinit load zsh-users/zsh-completions
 

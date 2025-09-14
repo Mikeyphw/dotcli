@@ -1,293 +1,159 @@
-# Detect Termux environment
-is_termux() {
-  [[ "$PREFIX" == "/data/data/com.termux/files/usr" ]]
-}
+# === mycli CLI Functions ===
 
-# 🗜️ Compress PDF using Ghostscript
 compress_pdf() {
-  if [[ "$1" == "--help" ]]; then
+  [[ "$1" == "--help" ]] && {
+    echo "Usage: compress_pdf [file.pdf]"
     echo "Compress a PDF using Ghostscript and save to ~/Documents/PDF"
     return 0
-  fi
-  local input_pdf="$1"
-  local output_dir="$HOME/Documents/PDF"
-  local filename output_pdf old_size_bytes new_size_bytes saved_bytes
-
-  human_readable() {
-    local size=$1
-    local units=("B" "KB" "MB" "GB" "TB")
-    local unit_index=0
-    while (( size >= 1024 && unit_index < 4 )); do
-      size=$((size / 1024))
-      ((unit_index++))
-    done
-    echo "${size}${units[$unit_index]}"
   }
-
-  if [[ $# -ne 1 ]]; then
-    echo -e "\033[1;31mUsage: compress_pdf input.pdf\033[0m"
-    return 1
-  fi
-
-  if [[ ! -f "$input_pdf" ]]; then
-    echo -e "\033[1;31mError: File '$input_pdf' not found.\033[0m"
-    return 1
-  fi
-
+  local input_pdf="${1:-$(find . -name "*.pdf" | fzf --prompt="Select PDF to compress: ")}"
+  [[ -z "$input_pdf" || ! -f "$input_pdf" ]] && echo "❌ No valid PDF selected." && return 1
+  local output_dir="$HOME/Documents/PDF"
   mkdir -p "$output_dir"
-  filename=$(basename "$input_pdf")
-  output_pdf="$output_dir/$filename"
-
+  local filename="${input_pdf:t}"
+  local output_pdf="$output_dir/$filename"
+  local old_size_bytes new_size_bytes saved_bytes
+  local human_readable() {
+    local size=$1 units=(B KB MB GB TB) i=0
+    while (( size >= 1024 && i < 4 )); do
+      size=$((size / 1024))
+      ((i++))
+    done
+    echo "${size}${units[i]}"
+  }
   old_size_bytes=$(stat -c%s "$input_pdf")
-  old_size_hr=$(human_readable $old_size_bytes)
-
   gs -sDEVICE=pdfwrite -dCompatibilityLevel=1.4 -dPDFSETTINGS=/ebook \
      -dNOPAUSE -dQUIET -dBATCH -sOutputFile="$output_pdf" "$input_pdf"
-
   if [[ $? -eq 0 ]]; then
-    echo -e "\033[1;36mCompressed PDF saved to:\033[0m \033[1;37m$output_pdf\033[0m"
     new_size_bytes=$(stat -c%s "$output_pdf")
-    new_size_hr=$(human_readable $new_size_bytes)
     saved_bytes=$((old_size_bytes - new_size_bytes))
-    saved_hr=$(human_readable $saved_bytes)
-
-    echo
-    echo -e "\033[1;33mOld Size:    \033[1;32m$old_size_hr ($old_size_bytes bytes)\033[0m"
-    echo -e "\033[1;33mNew Size:    \033[1;32m$new_size_hr ($new_size_bytes bytes)\033[0m"
-    if (( saved_bytes > 0 )); then
-      echo -e "\033[1;33mSaved Size:  \033[1;32m$saved_hr ($saved_bytes bytes)\033[0m"
-    else
-      echo -e "\033[1;33mSaved Size:  \033[1;31mNo size reduction\033[0m"
-    fi
+    echo "✅ Compressed PDF saved to: $output_pdf"
+    echo "📦 Old: $(human_readable $old_size_bytes) → New: $(human_readable $new_size_bytes)"
+    (( saved_bytes > 0 )) && echo "💾 Saved: $(human_readable $saved_bytes)" || echo "⚠️ No size reduction"
   else
-    echo -e "\033[1;31mError: Ghostscript command failed.\033[0m"
+    echo "❌ Compression failed."
     return 1
   fi
 }
 
-# 🗂️ Backup file or directory
 mkbk() {
-  if [[ "$1" == "--help" ]]; then
-    echo "Create a .bak backup of a file or directory"
+  [[ "$1" == "--help" ]] && {
+    echo "Usage: mkbk [file_or_directory]"
+    echo "       mkbk --restore [file_or_directory.bak]"
+    echo "       mkbk --undo [file_or_directory]"
     return 0
-  fi
-  local INPUT_PATH="$1"
-  local BACKUP_PATH="${INPUT_PATH}.bak"
-
-  if [[ $# -ne 1 ]]; then
-    echo "Usage: backup_path <file_or_directory_path>"
-    return 1
-  fi
-
-  if [[ ! -e "$INPUT_PATH" ]]; then
-    echo "Error: The specified path does not exist."
-    return 1
-  fi
-
-  [[ -e "$BACKUP_PATH" ]] && echo "Warning: Backup already exists. Overwriting..."
-
-  cp -r "$INPUT_PATH" "$BACKUP_PATH" && \
-    echo "Backup created successfully: $BACKUP_PATH" || \
-    echo "Error: Failed to create backup."
-}
-
-
-# 🔄 Rename or copy with undo
-renamr() {
-  if [[ "$1" == "--help" ]]; then
-    echo "Rename or copy a file with undo support"
-    return 0
-  fi
-  local TMPFILE="${TMPDIR:-/tmp}/renamr_last_op"
-  local COPY_MODE=false
-  local UNDO_MODE=false
-
-  usage() {
-    echo "Usage: renamr [-c|--copy] [-u|--undo] <source> <new_name>"
-    return 1
   }
 
-  while [[ "$1" == -* ]]; do
-    case "$1" in
-      -c|--copy) COPY_MODE=true; shift ;;
-      -u|--undo) UNDO_MODE=true; shift ;;
-      *) usage; return 1 ;;
-    esac
-  done
-
-  if $UNDO_MODE; then
-    if [[ ! -f "$TMPFILE" ]]; then
-      echo "No operation to undo."
-      return 1
-    fi
-    read -r ACTION SRC DST < "$TMPFILE"
-    if [[ "$ACTION" == "mv" ]]; then
-      mv "$DST" "$SRC" && echo "Undo successful: renamed back to '$SRC'"
-    elif [[ "$ACTION" == "cp" ]]; then
-      rm -rf "$DST" && echo "Undo successful: deleted copied '$DST'"
-    else
-      echo "Unknown action in undo file."
-      return 2
-    fi
-    rm -f "$TMPFILE"
+  if [[ "$1" == "--restore" ]]; then
+    local backup="${2:-$(find . -name "*.bak" | fzf --prompt="Select backup to restore: ")}"
+    [[ -z "$backup" || ! -e "$backup" ]] && echo "❌ Invalid backup path." && return 1
+    local original="${backup%.bak}"
+    [[ -e "$original" ]] && echo "⚠️ Original already exists. Overwriting..."
+    cp -r "$backup" "$original" && echo "✅ Restored: $original" || echo "❌ Restore failed."
     return 0
   fi
 
-  if [[ $# -ne 2 ]]; then usage; return 1; fi
-
-  local SOURCE="$1"
-  local NEW_NAME="$2"
-  local DIR="$(dirname "$SOURCE")"
-  local DEST="$DIR/$NEW_NAME"
-
-  if [[ -e "$DEST" ]]; then
-    echo "Warning: '$DEST' already exists."
-    read "CONFIRM?Do you want to overwrite it? [y/N]: "
-    [[ "$CONFIRM" != [yY] ]] && echo "Operation cancelled." && return 0
-  fi
-
-  if $COPY_MODE; then
-    [[ -f "$SOURCE" ]] && cp "$SOURCE" "$DEST"
-    [[ -d "$SOURCE" ]] && cp -r "$SOURCE" "$DEST"
-    echo "cp '$SOURCE' '$DEST'" > "$TMPFILE"
-    echo "Copied to: $DEST"
-  else
-    mv "$SOURCE" "$DEST"
-    echo "mv '$SOURCE' '$DEST'" > "$TMPFILE"
-    echo "Renamed to: $DEST"
-  fi
-}
-
-# 📋 Run command and copy output to clipboard
-cliprun() {
-  if [[ "$1" == "--help" ]]; then
-    echo "Run a command and copy its output to clipboard (with optional append)"
+  if [[ "$1" == "--undo" ]]; then
+    local original="${2:-$(find . -name "*.bak" | sed "s/\.bak$//" | fzf --prompt="Select original to undo backup: ")}"
+    local backup="${original}.bak"
+    [[ -e "$backup" ]] && rm -r "$backup" && echo "🗑️ Removed backup: $backup" || echo "❌ No backup found for: $original"
     return 0
   fi
-  local append=false
-  local cmd=""
 
-  usage() {
-    echo "Usage: cliprun [-a|--append] '<command>'"
-    echo "  -a, --append   Append output to current clipboard content"
-    return 1
-  }
-
-  while [[ $# -gt 0 ]]; do
-    case "$1" in
-      -a|--append) append=true; shift ;;
-      -*)
-        echo "Unknown option: $1"
-        usage
-        return 1
-        ;;
-      *) cmd="$cmd $1"; shift ;;
-    esac
-  done
-
-  if [[ -z "$cmd" ]]; then
-    usage
-    return 1
-  fi
-
-  local new_output current_clip combined_output
-  new_output=$(eval "$cmd" 2>&1)
-
-  if $append; then
-    if is_termux; then
-      current_clip=$(termux-clipboard-get)
-    else
-      current_clip=$(xclip -selection clipboard -o 2>/dev/null || echo "")
-    fi
-    combined_output="${current_clip}"$'\n'"${new_output}"
-  else
-    combined_output="${new_output}"
-  fi
-
-  if is_termux; then
-    echo "$combined_output" | termux-clipboard-set
-  else
-    echo "$combined_output" | xclip -selection clipboard
-  fi
-
-  echo "Output ${append:+appended to} clipboard"
+  local input="${1:-$(fzf --prompt="Select file or directory to back up: ")}"
+  [[ -z "$input" || ! -e "$input" ]] && echo "❌ Invalid path." && return 1
+  local backup="${input}.bak"
+  [[ -e "$backup" ]] && echo "⚠️ Backup already exists. Overwriting..."
+  cp -r "$input" "$backup" && echo "✅ Backup created: $backup" || echo "❌ Backup failed."
 }
 
 nanox() {
-  if [[ "$1" == "--help" ]]; then
-    echo "Open one or more files in nano and make them executable"
+  [[ "$1" == "--help" ]] && {
+    echo "Usage: nanox [file1 file2 ...]"
+    echo "       nanox --undo [file]"
+    return 0
+  }
+
+  if [[ "$1" == "--undo" ]]; then
+    local file="${2:-$(find . -name "*.nanox.bak" | fzf --prompt="Select file to restore: ")}"
+    [[ -z "$file" || ! -e "$file" ]] && echo "❌ No backup found." && return 1
+    local original="${file%.nanox.bak}"
+    mv "$file" "$original" && echo "✅ Restored: $original" || echo "❌ Restore failed."
     return 0
   fi
 
-  if [[ $# -lt 1 ]]; then
-    echo "Usage: nanox <file1> [file2 ...]"
-    return 1
-  fi
-
-  for file in "$@"; do
+  local files=("${@}")
+  (( $# == 0 )) && files=("${(@f)$(fzf --multi --prompt="Select files to edit: ")}")
+  for file in "${files[@]}"; do
+    [[ -e "$file" ]] && cp "$file" "${file}.nanox.bak"
     touch "$file"
     nano -mlc "$file"
-    if [[ -s "$file" ]]; then
-      chmod +x "$file"
-      echo "✅ Made executable: $file"
-    else
-      echo "⚠️ Edit canceled or file is empty: $file"
-    fi
+    [[ -s "$file" ]] && chmod +x "$file" && echo "✅ Made executable: $file" || echo "⚠️ File is empty or unchanged: $file"
   done
 }
 
 rplc() {
-  if [[ "$1" == "--help" ]]; then
-    echo "Delete a file and reopen it in nano"
+  [[ "$1" == "--help" ]] && {
+    echo "Usage: rplc [file]"
+    echo "       rplc --undo [file]"
+    return 0
+  }
+
+  if [[ "$1" == "--undo" ]]; then
+    local file="${2:-$(find . -name "*.rplc.bak" | fzf --prompt="Select file to restore: ")}"
+    [[ -z "$file" || ! -e "$file" ]] && echo "❌ No backup found." && return 1
+    local original="${file%.rplc.bak}"
+    mv "$file" "$original" && echo "✅ Restored: $original" || echo "❌ Restore failed."
     return 0
   fi
 
-  local file="$1"
-
-  if [[ -z "$file" ]]; then
-    echo "Usage: delnanox <file>"
-    return 1
-  fi
-
-  if [[ -e "$file" ]]; then
-    rm -f "$file" && echo "🗑️ Deleted: $file"
-  else
-    echo "⚠️ File does not exist: $file"
-  fi
-
+  local file="${1:-$(fzf --prompt="Select file to replace: ")}"
+  [[ -z "$file" ]] && echo "❌ No file selected." && return 1
+  [[ -e "$file" ]] && cp "$file" "${file}.rplc.bak" && rm -f "$file" && echo "🗑️ Deleted: $file"
   nanox "$file"
 }
 
-# 🧠 Autocompletion with descriptions
-_comp_compress_pdf() {
-  _arguments ':PDF file:_files -g "*.pdf"'
+cliprun() {
+  [[ "$1" == "--help" ]] && {
+    echo "Usage: cliprun [-a|--append] '<command>'"
+    return 0
+  }
+  local append=false cmd=""
+  while (( $# > 0 )); do
+    case "$1" in
+      -a|--append) append=true ;;
+      *) cmd+="$1 " ;;
+    esac
+    shift
+  done
+  [[ -z "$cmd" ]] && cmd="$(fzf --prompt="Type or select command to run: " --preview="echo {}")"
+  [[ -z "$cmd" ]] && echo "❌ No command provided." && return 1
+  local output="$(eval "$cmd" 2>&1)"
+  local clipboard=""
+  if $append; then
+    clipboard="$(command -v termux-clipboard-get >/dev/null && termux-clipboard-get || xclip -selection clipboard -o 2>/dev/null)"
+    output="${clipboard}"$'\n'"${output}"
+  fi
+  if command -v termux-clipboard-set >/dev/null; then
+    echo "$output" | termux-clipboard-set
+  else
+    echo "$output" | xclip -selection clipboard
+  fi
+  echo "📋 Output copied to clipboard"
 }
-compdef _comp_compress_pdf compress_pdf
 
-_comp_backup_path() {
-  _arguments ':File or directory to back up:_files'
+mycli() {
+  local cmd="$1"; shift
+  case "$cmd" in
+    compress) compress_pdf "$@" ;;
+    backup) mkbk "$@" ;;
+    edit) nanox "$@" ;;
+    replace) rplc "$@" ;;
+    cliprun) cliprun "$@" ;;
+    help|"")
+      echo "Usage: mycli <subcommand> [options]"
+      echo "Subcommands: compress, backup, edit, replace, cliprun, help"
+      ;;
+    *) echo "❌ Unknown subcommand: $cmd"; return 1 ;;
+  esac
 }
-compdef _comp_backup_path backup_path
-
-_comp_edit_exec() {
-  _arguments ':File to edit and make executable:_files'
-}
-compdef _comp_edit_exec edit_exec
-
-_comp_renamr() {
-  _arguments \
-    '-c[Copy instead of rename]' \
-    '-u[Undo last operation]' \
-    '--help[Show description of renamr]' \
-    ':Source file:_files' \
-    ':New name:_files'
-}
-compdef _comp_renamr renamr
-
-_comp_cliprun() {
-  _arguments \
-    '-a[Append output to clipboard]' \
-    '--help[Show description of cliprun]' \
-    ':Command to run:'
-}
-compdef _comp_cliprun cliprun

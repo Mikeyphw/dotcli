@@ -1,34 +1,43 @@
-
-DOTFILES="$HOME/.dotfiles"
+export DOTFILES="$HOME/.dotfiles"
+export HOSTFOLDER=pc
+export HOSTNAME=mike_550XDA
 REPO="git@github.com:Mikeyphw/MyDotFiles.git"
-export HOSTNAME=termux
 
+run_build_and_sync() {
+  BUILD_OUTPUT=$("$DOTFILES/bin/build.py" 2>/dev/null)
+
+  if ! echo "$BUILD_OUTPUT" | grep -q "No changes detected. Nothing to do."; then
+    "$DOTFILES/bin/dotsync_v2" -L clean >/dev/null 2>&1
+    source "$HOME/.zshrc"
+  fi
+}
+
+# Clone if missing
 if [[ ! -d "$DOTFILES" ]]; then
-  echo "Cloning dotfiles into $DOTFILES..."
-  git clone "$REPO" "$DOTFILES" || exit 1
-  cd "$DOTFILES" || exit 1
-  "$DOTFILES/build_dotsyncrc.sh" && "$DOTFILES/common/bin/dotsync" -L clean
-  source "$HOME/.zshrc"
+  git clone "$REPO" "$DOTFILES" >/dev/null 2>&1 || exit 1
+  run_build_and_sync
 else
-  cd "$DOTFILES" || exit 1
-  git remote update > /dev/null 2>&1
-  LOCAL=$(git rev-parse @)
-  REMOTE=$(git rev-parse @{u})
-  BASE=$(git merge-base @ @{u})
+  # Update remote only if FETCH_HEAD is stale or missing
+  if [[ ! -f "$DOTFILES/.git/FETCH_HEAD" || "$(find "$DOTFILES/.git/FETCH_HEAD" -mmin +5 2>/dev/null)" ]]; then
+    git -C "$DOTFILES" remote update >/dev/null 2>&1
+  fi
+
+  LOCAL=$(git -C "$DOTFILES" rev-parse @)
+  REMOTE=$(git -C "$DOTFILES" rev-parse @{u})
 
   if [[ "$LOCAL" != "$REMOTE" ]]; then
-    git pull --ff-only
-    "$DOTFILES/build_dotsyncrc.sh" && "$DOTFILES/common/bin/dotsync" -L clean
-    source "$HOME/.zshrc"
+    git -C "$DOTFILES" pull --ff-only >/dev/null 2>&1
+    run_build_and_sync
 
-    # Notify based on environment
     if command -v termux-notification >/dev/null 2>&1; then
       termux-notification --title "Dotfiles Updated" --content "Your dotfiles repo has been pulled."
     elif command -v notify-send >/dev/null 2>&1; then
       notify-send "Dotfiles Updated" "Your dotfiles repo has been pulled."
     fi
+  else
+    run_build_and_sync
   fi
 fi
 
-cd $HOME
-source $DOTFILES/$HOSTNAME/zshrc.sh
+source "$DOTFILES/pc/zshrc.sh"
+

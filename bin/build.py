@@ -11,11 +11,11 @@ import json
 
 HOME = os.environ["HOME"]
 DOTFILES_DIR = Path(HOME) / ".dotfiles"
-DOTSYNCDIR = DOTFILES_DIR / "dotsync"
+DOTSYNCDIR = DOTFILES_DIR / "bin"
 MAPPINGFILE = DOTSYNCDIR / "dotsync.mappings.json"   # changed extension to .json
 CONFIGFILE = DOTSYNCDIR / "dotsyncrc.json"           # changed extension to .json
 STATEFILE = DOTSYNCDIR / "dotsync.state"
-BACKUPDIR = DOTSYNCDIR / "dotsync" / "backups"
+BACKUPDIR = DOTSYNCDIR / "backups"
 
 HOSTS = {
     "mike_550XDA": "pc",
@@ -454,7 +454,8 @@ def write_sourcing_file_and_update_mapping(mapping, hostkey, hostfolder):
     ordered_targets.extend(rest_sorted)
 
     # Compose sourcing lines
-    sourcing_lines = [f'[[ ":$PATH:" != ":$HOME/.local/bin/common:" ]] && export PATH="$HOME/.local/bin/common:$PATH"']
+    sourcing_lines = [f'[[ ":$PATH:" != ":$HOME/.local/bin/common:" ]] && export PATH="$HOME/.local/bin/common:$PATH"',
+        f'[[ ":$PATH:" != ":$HOME/.local/bin/specific:" ]] && export PATH="$HOME/.local/bin/specific:$PATH"']
     for target in ordered_targets:
         sourcing_lines.append(f'[[ -f "$HOME/{target}" ]] && source "$HOME/{target}"')
 
