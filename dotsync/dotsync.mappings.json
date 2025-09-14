@@ -1,0 +1,42 @@
+{
+  "files": {
+    "common/bin": ".local/bin/common",
+    "common/completions": ".completions/common",
+    "common/d.zsh_plugins.sh": ".zsh_plugins",
+    "common/mycli": ".common-env/mycli",
+    "common/sourcing/config.sh": ".zsh.env",
+    "common/sourcing/d.aliases.sh": ".common-env/aliases.sh",
+    "common/sourcing/d.exports.sh": ".common-env/exports.sh",
+    "common/sourcing/d.functions.sh": ".common-env/functions.sh",
+    "common/zshenv.sh": null,
+    "termux/sourcing.sh": null
+  },
+  "hosts": {
+    "mike_550XDA": {
+      "pc/bin": ".local/bin/specific",
+      "pc/completions": ".completions/specific",
+      "pc/sourcing/d.aliases.sh": ".aliases",
+      "pc/sourcing/d.autostart.sh": ".autostart",
+      "pc/sourcing/d.exports.sh": ".exports",
+      "pc/sourcing/d.functions.sh": ".functions",
+      "pc/zshrc.sh": null,
+      "pc/sourcing.sh": null
+    },
+    "termux": {
+      "termux/_rclone": null,
+      "termux/bin": ".local/bin/specific",
+      "termux/completions": ".completions/specific",
+      "termux/sourcing/d.aliases.sh": ".aliases",
+      "termux/sourcing/d.autostart.sh": ".autostart",
+      "termux/sourcing/d.exports.sh": ".exports",
+      "termux/zshrc.sh": null,
+      "termux/sourcing.sh": null
+    },
+    "chroot_env": {
+      "chroot/sourcing/d.aliases.sh": ".aliases",
+      "chroot/sourcing/d.autostart.sh": ".autostart",
+      "chroot/sourcing/d.exports.sh": ".exports",
+      "chroot/sourcing.sh": null
+    }
+  }
+}

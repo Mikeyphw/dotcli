@@ -12,9 +12,9 @@ import json
 HOME = os.environ["HOME"]
 DOTFILES_DIR = Path(HOME) / ".dotfiles"
 DOTSYNCDIR = DOTFILES_DIR / "dotsync"
-MAPPINGFILE = DOTSYNCDIR / ".dotsync.mappings.json"   # changed extension to .json
-CONFIGFILE = DOTSYNCDIR / ".dotsyncrc.json"           # changed extension to .json
-STATEFILE = DOTSYNCDIR / ".dotsync.state"
+MAPPINGFILE = DOTSYNCDIR / "dotsync.mappings.json"   # changed extension to .json
+CONFIGFILE = DOTSYNCDIR / "dotsyncrc.json"           # changed extension to .json
+STATEFILE = DOTSYNCDIR / "dotsync.state"
 BACKUPDIR = DOTSYNCDIR / "dotsync" / "backups"
 
 HOSTS = {
@@ -182,7 +182,36 @@ def handlespecialmapping(entry, hostfolder=None, dry_run=True):
 
     # === 🔁 Default: use original relative path ===
     return rel
+def ensure_zshrc_sourcing(zshrc_path, sourcing_rel_path):
+    """
+    Ensure that the zshrc file sources the sourcing_rel_path file at the very beginning.
+    Avoid duplicate sourcing lines.
+    """
+    if DRY_RUN:
+        log(f"Dry run: would ensure sourcing in {zshrc_path}")
+        return
 
+    if not zshrc_path.exists():
+        zshrc_path.write_text("")
+        log(f"Created missing zshrc file {zshrc_path}")
+
+    sourcing_line = f'source "$HOME/{sourcing_rel_path}"'
+
+    lines = zshrc_path.read_text().splitlines()
+
+    if any(line.strip() == sourcing_line for line in lines):
+        if lines and lines[0].strip() == sourcing_line:
+            log(f"Sourcing line already first line in {zshrc_path}")
+            return
+        lines = [line for line in lines if line.strip() != sourcing_line]
+        lines.insert(0, sourcing_line)
+        zshrc_path.write_text("\n".join(lines) + "\n")
+        log(f"Moved sourcing line to top in {zshrc_path}")
+    else:
+        lines.insert(0, sourcing_line)
+        zshrc_path.write_text("\n".join(lines) + "\n")
+        log(f"Inserted sourcing line at top in {zshrc_path}")
+        
 # --- Build mapping (optimized for parent folder) ---
 def buildmappingfile():
     ensuretargetdirs()
@@ -239,13 +268,11 @@ def buildmappingfile():
 
     # Merge with existing mapping, preserving old values where keys exist
     merged_files = {}
-    # Add keys present in new scan, preserve old value if exists
     for k, v in new_files.items():
         if k in existing_mapping.get("files", {}):
             merged_files[k] = existing_mapping["files"][k]
         else:
             merged_files[k] = v
-    # Remove keys no longer present (keys in existing but not in new are dropped)
 
     merged_hosts = {}
     for hostkey, new_host_files in new_hosts.items():
@@ -256,20 +283,27 @@ def buildmappingfile():
                 merged_hosts[hostkey][k] = old_host_files[k]
             else:
                 merged_hosts[hostkey][k] = v
-        # Keys in old_host_files but not in new_host_files are dropped
 
-    # Compose final mapping
     mapping = {
         "files": merged_files,
         "hosts": merged_hosts
     }
+
+    # Add the generated sourcing file with null value for each host
+    for hostkey, folder in ((host.replace("-", "_"), folder) for host, folder in HOSTS.items()):
+        sourcing_path = (DOTFILES_DIR / folder / "sourcing.sh").relative_to(DOTFILES_DIR).as_posix()
+        if hostkey in mapping["hosts"]:
+            if sourcing_path not in mapping["hosts"][hostkey]:
+                mapping["hosts"][hostkey][sourcing_path] = None
+        else:
+            mapping["hosts"][hostkey] = {sourcing_path: None}
 
     if DRY_RUN:
         print(json.dumps(mapping, indent=2))
     else:
         writejsonvia_helper(mapping, MAPPINGFILE)
         log(f"Mapping file written to {MAPPINGFILE}")
-
+        
 # --- Build config ---
 def buildconfigfile():
     mapping = loadjsonvia_helper(MAPPINGFILE)
@@ -312,8 +346,11 @@ def buildconfigfile():
         writejsonvia_helper(config, CONFIGFILE)
         log(f"Config file written to {CONFIGFILE}")
 # --- Update sourcing lines ---
-def updatesourcinglines(zshrc_file):
-    mapping = loadjsonvia_helper(MAPPINGFILE)
+def write_sourcing_file_and_update_mapping(mapping, hostkey, hostfolder):
+    # Destination sourcing file at root of hostfolder
+    sourcing_file = DOTFILES_DIR / hostfolder / "sourcing.sh"
+
+    # Collect all targets from mapping (common + host-specific)
     entries = {}
 
     # Common files
@@ -321,30 +358,105 @@ def updatesourcinglines(zshrc_file):
         entries[key] = val
 
     # Host files
-    hostname, hostfolder, hostkey, _ = detect_host()
     for key, val in mapping.get("hosts", {}).get(hostkey, {}).items():
         entries[key] = val
 
-    all_targets = list(entries.values())
-    sourcinglines = [f'[[ -f "$HOME/{target}" ]] && source "$HOME/{target}"' for target in all_targets]
-    path_line = '[[ ":$PATH:" != ":$HOME/.local/bin/common:" ]] && export PATH="$HOME/.local/bin/common:$PATH"'
-    sourcinglines.insert(0, path_line)
+    # Resolve the symlink path for zsh-config.sh
+    zsh_config_symlink = DOTFILES_DIR / "common" / "zsh-config.sh"
+    rel_zsh_config = None
+    if zsh_config_symlink.exists() and zsh_config_symlink.is_symlink():
+        rel_zsh_config = zsh_config_symlink.relative_to(DOTFILES_DIR).as_posix()
+
+    # Prepare list of targets to source
+    targets_to_source = []
+
+    # Always add zsh-config.sh first (relative to $HOME)
+    if rel_zsh_config:
+        targets_to_source.append(rel_zsh_config)
+
+    # Add other entries only if they are symlinks and their source is under a /sourcing/ folder
+    for key, target in entries.items():
+        if target is None:
+            continue
+        # Skip zsh-config.sh since already added
+        if rel_zsh_config and key == rel_zsh_config:
+            continue
+
+        dotfile_path = DOTFILES_DIR / key
+        if dotfile_path.is_symlink():
+            try:
+                source_path = os.readlink(str(dotfile_path))
+                if not os.path.isabs(source_path):
+                    source_path = os.path.normpath(os.path.join(dotfile_path.parent, source_path))
+                if "/sourcing/" in source_path.replace("\\", "/"):
+                    targets_to_source.append(target)
+            except OSError:
+                continue
+
+    # Remove duplicates while preserving order
+    seen = set()
+    unique_targets = []
+    for t in targets_to_source:
+        if t not in seen:
+            unique_targets.append(t)
+            seen.add(t)
+
+    # Now order unique_targets by file content:
+    # 1) files containing 'export'
+    # 2) files containing 'alias'
+    # 3) rest
+
+    def file_content_category(target):
+        full_path = DOTFILES_DIR / target
+        try:
+            content = full_path.read_text()
+        except Exception:
+            return 3  # If can't read, put last
+        if "export" in content:
+            return 1
+        if "alias" in content:
+            return 2
+        return 3
+
+    # Keep zsh-config.sh first always
+    first = unique_targets[0] if unique_targets else None
+    rest = unique_targets[1:] if len(unique_targets) > 1 else []
+
+    rest_sorted = sorted(rest, key=file_content_category)
+
+    ordered_targets = []
+    if first:
+        ordered_targets.append(first)
+    ordered_targets.extend(rest_sorted)
+
+    # Compose sourcing lines
+    sourcing_lines = [f'[[ ":$PATH:" != ":$HOME/.local/bin/common:" ]] && export PATH="$HOME/.local/bin/common:$PATH"']
+    for target in ordered_targets:
+        sourcing_lines.append(f'[[ -f "$HOME/{target}" ]] && source "$HOME/{target}"')
+
+    sourcing_content = "\n".join(sourcing_lines) + "\n"
 
     if DRY_RUN:
-        print("\n".join(sourcinglines))
-        return
+        print(f"--- Sourcing file content ({sourcing_file}): ---")
+        print(sourcing_content)
+    else:
+        sourcing_file.write_text(sourcing_content)
+        log(f"Wrote sourcing lines to {sourcing_file}")
 
-    tmp_file = tempfile.NamedTemporaryFile(delete=False)
-    if zshrc_file.exists():
-        shutil.copy(zshrc_file, tmp_file.name)
+    # Add sourcing file to mapping with null value if not present
+    rel_sourcing_path = sourcing_file.relative_to(DOTFILES_DIR).as_posix()
+    if rel_sourcing_path not in mapping["files"]:
+        mapping["files"][rel_sourcing_path] = None
+        log(f"Added sourcing file {rel_sourcing_path} to mapping with null value")
 
-    with open(zshrc_file, "w") as out:
-        out.write("\n".join(sourcinglines) + "\n")
-        with open(tmp_file.name) as orig:
-            out.write(orig.read())
-    os.remove(tmp_file.name)
-    log(f"Updated sourcing lines in {zshrc_file}")
+    # Write updated mapping back
+    if not DRY_RUN:
+        writejsonvia_helper(mapping, MAPPINGFILE)
+        log(f"Updated mapping file with sourcing file entry: {MAPPINGFILE}")
 
+    # Ensure the host's zshrc.sh sources this sourcing.sh at the very beginning
+    zshrc_file = DOTFILES_DIR / hostfolder / "zshrc.sh"
+    ensure_zshrc_sourcing(zshrc_file, rel_sourcing_path)
 # --- Save state ---
 def save_state():
     if DRY_RUN:
@@ -362,7 +474,8 @@ def main():
         info("Updating mapping and config files unconditionally...")
         buildmappingfile()
         buildconfigfile()
-        updatesourcinglines(zshrc_file)
+        mapping = loadjsonvia_helper(MAPPINGFILE)
+        write_sourcing_file_and_update_mapping(mapping, hostkey, hostfolder)
         save_state()
         info("✓ Update complete.")
         info(f"→ Mapping file: {MAPPINGFILE}")
@@ -380,7 +493,8 @@ def main():
         info("Starting dotsync configuration...")
         buildmappingfile()
         buildconfigfile()
-        updatesourcinglines(zshrc_file)
+        mapping = loadjsonvia_helper(MAPPINGFILE)
+        write_sourcing_file_and_update_mapping(mapping, hostkey, hostfolder)
         save_state()
         info("✓ Configuration complete.")
         info(f"→ Mapping file: {MAPPINGFILE}")
@@ -388,6 +502,5 @@ def main():
         info(f"→ Sourcing updated in: {zshrc_file}")
     else:
         info("No changes detected. Nothing to do.")
-
 if __name__ == "__main__":
     main()

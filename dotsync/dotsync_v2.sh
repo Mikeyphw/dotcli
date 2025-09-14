@@ -5,8 +5,8 @@ DOTSYNC_VERSION=2.1.0
 
 # --- Defaults ---
 DOTFILES_DIR="${DOTFILES_DIR:-.dotfiles}"
-CONFIG="$HOME/.dotfiles/dotsync/.dotsyncrc.json"
-BACKUPDIR="$HOME/.backup/${DOTFILES//^\.//}"
+CONFIG="$HOME/.dotfiles/dotsync/dotsyncrc.json"
+BACKUPDIR="$HOME/.backup/${DOTFILES//^\;//}"
 GITOPT="-q"
 GITSUBOPT="--quiet"
 RSYNCOPT="-q"
