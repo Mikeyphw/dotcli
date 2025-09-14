@@ -51,9 +51,10 @@ def runhelpercommand(args, input_str=None):
         print(result.stdout)
     return result.stdout
 
-def loadtomlvia_helper(path):
-    output = runhelpercommand(["get_json", ".", str(path)])
+def loadtomlvia_helper(path, query=""):
+    output = runhelpercommand(["get_json", query, str(path)])
     return json.loads(output)
+
 
 def writetomlvia_helper(data, path):
     json_str = json.dumps(data, indent=2)
@@ -144,78 +145,56 @@ def ensuretargetdirs():
             log(f"Created target dir {path}")
 
 # --- Special mappings ---
-def handlespecialmapping(entry, hostfolder=None):
+from pathlib import Path
+import os
+
+def handlespecialmapping(entry, hostfolder=None, dry_run=True):
     rel = entry.relative_to(DOTFILES_DIR).as_posix()
 
-    # Skip mapping bin/completions folders themselves
-    if entry.is_dir() and (rel.endswith("/bin") or rel.endswith("/completions")):
-        log(f"Skipping folder itself for special mapping: {rel}")
-        return True
-
-    # Completions files → .local/share/zinit/completions
-    if entry.is_file() and "/completions/" in rel:
-        target = f".local/share/zinit/completions/{entry.name}"
-        log(f"Mapped completion: {rel} → {target}")
-        return target
-
-    # Bin files → .local/bin/common or .local/bin/<host>
-    if entry.is_file() and "/bin/" in rel:
-        if hostfolder == "common":
-            target = f".local/bin/common/{entry.name}"
-        else:
-            target = f".local/bin/{entry.name}"
-        if not DRY_RUN and not os.access(entry, os.X_OK):
-            entry.chmod(entry.stat().st_mode | 0o111)
-        log(f"Mapped executable: {rel} → {target}")
-        return target
-
-    # Other files in common → .common-env
-    if hostfolder == "common":
-        target = f".common-env/{entry.name}"
-        log(f"Mapped common file: {rel} → {target}")
-        return target
-
-    # Default: map to relative path
-    return rel
-
-# --- Special mappings ---
-def handlespecialmapping(entry, hostfolder=None):
-    rel = entry.relative_to(DOTFILES_DIR).as_posix()
-
-    # Skip mapping bin/completions folders themselves
-    if entry.is_dir() and (rel.endswith("/bin") or rel.endswith("/completions")):
+    # === 🚫 Rule: Never map sourcing folders themselves ===
+    if entry.is_dir() and rel.endswith("/sourcing"):
         return None
 
-    # Completions files → .local/share/zinit/completions
-    if entry.is_file() and "/completions/" in rel:
-        return f".local/share/zinit/completions/{entry.name}"
+    # === ✅ Rule: Map bin folder ===
+    if entry.is_dir() and rel.endswith("/bin"):
+        name = "common" if hostfolder is None else "specific"
+        return f".local/bin/{name}"
 
-    # Bin files → .local/bin/common or .local/bin/<host>
+    # === ✅ Rule: Map completions folder ===
+    if entry.is_dir() and rel.endswith("/completions"):
+        name = "common" if hostfolder is None else "specific"
+        return f".completions/{name}"
+
+    # === ✅ Rule: Files inside bin folders ===
     if entry.is_file() and "/bin/" in rel:
-        if hostfolder == "common":
-            target = f".local/bin/common/{entry.name}"
-        else:
-            target = f".local/bin/{entry.name}"
-        if not DRY_RUN and not os.access(entry, os.X_OK):
+        name = "common" if hostfolder is None else "specific"
+        if not dry_run and not os.access(entry, os.X_OK):
             entry.chmod(entry.stat().st_mode | 0o111)
-        return target
+        return f".local/bin/{name}/{entry.name}"
 
-    # Other files in common → .common-env
-    if hostfolder == "common":
-        return f".common-env/{entry.name}"
+    # === ✅ Rule: Files inside completions folders ===
+    if entry.is_file() and "/completions/" in rel:
+        name = "common" if hostfolder is None else "specific"
+        return f".completions/{name}/{entry.name}"
 
-    # Default: map to relative path
+    # === ✅ Rule: Files inside sourcing folders ===
+    if entry.is_file() and "/sourcing/" in rel:
+        if rel.startswith("common/sourcing/"):
+            return f".common-env/{entry.name}"
+        else:
+            return entry.name  # Flattened, direct to $HOME
+
+    # === 🔁 Default: use original relative path ===
     return rel
 
 
 # --- Build mapping (optimized for parent folder) ---
 def buildmappingfile():
     ensuretargetdirs()
-    mapping = {"common": {}, "hosts": {}}
+    mapping = {"files": {}, "hosts": {}}
     mapped_parents = set()  # Tracks parent folders that are mapped
 
     def should_include(entry):
-        # Don't include if a parent folder is already mapped
         rel_parts = entry.relative_to(DOTFILES_DIR).parts
         for i in range(1, len(rel_parts)):
             parent = "/".join(rel_parts[:i])
@@ -223,7 +202,7 @@ def buildmappingfile():
                 return False
         return True
 
-    # Process common
+    # Process common files under [files]
     common_dir = DOTFILES_DIR / "common"
     if common_dir.exists():
         for entry in sorted(common_dir.rglob("*")):
@@ -231,13 +210,14 @@ def buildmappingfile():
                 continue
             target = handlespecialmapping(entry, hostfolder="common")
             if target:
-                mapping["common"][entry.relative_to(DOTFILES_DIR).as_posix()] = target
+                rel_key = entry.relative_to(DOTFILES_DIR).as_posix()
+                mapping["files"][rel_key] = target
                 if entry.is_dir():
-                    mapped_parents.add(entry.relative_to(DOTFILES_DIR).as_posix())
+                    mapped_parents.add(rel_key)
 
-    # Process hosts
+    # Process hosts under [hosts.$hostname]
     for host, folder in HOSTS.items():
-        hostkey = host.replace("-", "")
+        hostkey = host.replace("-", "_")  # normalize to match your example
         host_dir = DOTFILES_DIR / folder
         if not host_dir.exists():
             continue
@@ -247,27 +227,59 @@ def buildmappingfile():
                 continue
             target = handlespecialmapping(entry, hostfolder=folder)
             if target:
-                mapping["hosts"][hostkey][entry.relative_to(DOTFILES_DIR).as_posix()] = target
+                rel_key = entry.relative_to(DOTFILES_DIR).as_posix()
+                mapping["hosts"][hostkey][rel_key] = target
                 if entry.is_dir():
-                    mapped_parents.add(entry.relative_to(DOTFILES_DIR).as_posix())
+                    mapped_parents.add(rel_key)
 
     if DRY_RUN:
         print(json.dumps(mapping, indent=2))
     else:
         writetomlvia_helper(mapping, MAPPINGFILE)
         log(f"Mapping file written to {MAPPINGFILE}")
+
 ##--- Build config ---
+#def buildconfigfile():
+    #mapping = loadtomlvia_helper(MAPPINGFILE)
+    #config = {"dotfiles_dir": ".dotfiles", "files": {}, "hosts": {}}
+
+    # Common files go under "files"
+    #for key, val in mapping.get("files", {}).items():
+#        config["files"][key] = val
+
+    # Host-specific files
+#    for hostkey, hostdata in mapping.get("hosts", {}).items():
+#        config["hosts"][hostkey] = {"git": "ANY", "files": hostdata}
+
+#    if DRY_RUN:
+#        print(json.dumps(config, indent=2))
+#    else:
+#        writetomlvia_helper(config, CONFIGFILE)
+#        log(f"Config file written to {CONFIGFILE}")
+
 def buildconfigfile():
     mapping = loadtomlvia_helper(MAPPINGFILE)
+
+    # Get current host key dynamically
+    _, _, hostkey, _ = detect_host()
+
+    log(f"Mapping loaded: {mapping}")
+    log(f"Mapping files: {mapping.get('files')}")
+    log(f"Mapping hosts: {mapping.get('hosts')}")
+    log(f"Mapping hosts {hostkey}: {mapping.get('hosts', {}).get(hostkey)}")
+
     config = {"dotfiles_dir": ".dotfiles", "files": {}, "hosts": {}}
 
     # Common files go under "files"
-    for key, val in mapping.get("common", {}).items():
+    for key, val in mapping.get("files", {}).items():
         config["files"][key] = val
 
     # Host-specific files
-    for hostkey, hostdata in mapping.get("hosts", {}).items():
-        config["hosts"][hostkey] = {"git": "ANY", "files": hostdata}
+    for hostkey_inner, hostdata in mapping.get("hosts", {}).items():
+        config["hosts"][hostkey_inner] = {}
+        config["hosts"][hostkey_inner]["git"] = "ANY"
+        config["hosts"][hostkey_inner]["files"] = hostdata
+
 
     if DRY_RUN:
         print(json.dumps(config, indent=2))
@@ -281,7 +293,7 @@ def updatesourcinglines(zshrc_file):
     entries = {}
 
     # Common files
-    for key, val in mapping.get("common", {}).items():
+    for key, val in mapping.get("files", {}).items():
         entries[key] = val
 
     # Host files
@@ -308,7 +320,6 @@ def updatesourcinglines(zshrc_file):
             out.write(orig.read())
     os.remove(tmp_file.name)
     log(f"Updated sourcing lines in {zshrc_file}")
-
 # --- Save state ---
 def save_state():
     if DRY_RUN:

@@ -1,1 +1,36 @@
-[hosts]
+[files]
+"common/bin" = ".local/bin/specific" # folder
+"common/completions" = ".completions/specific" # folder
+"common/d.zsh_plugins.sh" = "common/d.zsh_plugins.sh"
+"common/mycli" = "common/mycli" # folder
+"common/sourcing/config.sh" = ".common-env/config.sh"
+"common/sourcing/d.aliases.sh" = ".common-env/d.aliases.sh"
+"common/sourcing/d.exports.sh" = ".common-env/d.exports.sh"
+"common/sourcing/d.functions.sh" = ".common-env/d.functions.sh"
+"common/zshenv.sh" = "common/zshenv.sh"
+
+[hosts.mike_550XDA]
+"pc/bin" = ".local/bin/specific" # folder
+"pc/completions" = ".completions/specific" # folder
+"pc/sourcing/d.aliases.sh" = "d.aliases.sh"
+"pc/sourcing/d.autostart.sh" = "d.autostart.sh"
+"pc/sourcing/d.exports.sh" = "d.exports.sh"
+"pc/sourcing/d.functions.sh" = "d.functions.sh"
+"pc/zshrc.sh" = "pc/zshrc.sh"
+git = "ANY"
+
+[hosts.termux]
+"termux/_rclone" = "termux/_rclone"
+"termux/bin" = ".local/bin/specific" # folder
+"termux/completions" = ".completions/specific" # folder
+"termux/sourcing/d.aliases.sh" = "d.aliases.sh"
+"termux/sourcing/d.autostart.sh" = "d.autostart.sh"
+"termux/sourcing/d.exports.sh" = "d.exports.sh"
+"termux/zshrc.sh" = "termux/zshrc.sh"
+git = "ANY"
+
+[hosts.chroot_env]
+"chroot/sourcing/d.aliases.sh" = "d.aliases.sh"
+"chroot/sourcing/d.autostart.sh" = "d.autostart.sh"
+"chroot/sourcing/d.exports.sh" = "d.exports.sh"
+git = "ANY"

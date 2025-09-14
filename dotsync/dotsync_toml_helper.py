@@ -123,24 +123,55 @@ def get_value(query, config_file):
     print(cur)
 
 def get_json(query, config_file):
+    verbose = "--verbose" in sys.argv
     doc = load_config(config_file)
+
+    if verbose:
+        print(f"[DEBUG] Loaded config file: {config_file}")
+        print(f"[DEBUG] Query received: '{query}'")
+
+    if query in ("", "."):
+        if verbose:
+            print("[DEBUG] Returning entire config as JSON")
+        print(json.dumps(doc))
+        return
+
     parts = query.strip(".").split(".")
     cur = doc
+
     for p in parts:
+        if verbose:
+            print(f"[DEBUG] Looking up key: '{p}'")
         if p not in cur:
+            if verbose:
+                print(f"[DEBUG] Key '{p}' not found. Returning empty dict.")
             print("{}")
             return
         cur = cur[p]
+
+    if verbose:
+        print("[DEBUG] Query result:")
+        print(json.dumps(cur, indent=2))
     print(json.dumps(cur))
 
 def get_files(hostname, config_file):
     doc = load_config(config_file)
     host = normalize_host(hostname)
     files = {}
+
+    # Add common files
     if "files" in doc:
         files.update(doc["files"])
+
+    # Add host-specific files
     if "hosts" in doc and host in doc["hosts"]:
-        files.update(doc["hosts"][host].get("files", {}))
+        host_section = doc["hosts"][host]
+        # host_section may have a "files" key or be a flat dict
+        if isinstance(host_section, dict):
+            if "files" in host_section:
+                files.update(host_section["files"])
+            else:
+                files.update(host_section)
     print(json.dumps(files))
 
 def get_files_lines(hostname, config_file):
@@ -204,45 +235,48 @@ def write_toml(json_str, path):
     data = json.loads(json_str)
     toml_doc = tomlkit.document()
 
-    base_dir = Path.home() / ".dotfiles"  # Adjust if your dotfiles dir is different
-
-    # Common/files
-    files_data = data.get("files", data.get("common", {}))
-    for k, v in files_data.items():
-        toml_doc[k] = v
+    # Write [files] table for common mappings
+    files_table = tomlkit.table()
+    for k, v in data.get("files", {}).items():
+        if v is True:
+            continue  # 🚫 Skip folder entries like bin/completions/sourcing
+        files_table[k] = v
         try:
-            p = base_dir / k
+            p = Path.home() / ".dotfiles" / k
             if p.is_dir() or (isinstance(v, str) and v.endswith("/")):
-                toml_doc.value[k].comment("folder")
+                files_table.value[k].comment("folder")
         except Exception:
             pass
+    toml_doc["files"] = files_table
 
-    # Hosts
-    if "hosts" in data:
-        hosts_table = tomlkit.table()
-        for host, files in data["hosts"].items():
-            host_tbl = tomlkit.table()
-            host_files = files.get("files", files) if isinstance(files, dict) else {}
-            for f, target in host_files.items():
-                host_tbl[f] = target
-                try:
-                    p = base_dir / f
-                    if p.is_dir() or (isinstance(target, str) and target.endswith("/")):
-                        host_tbl.value[f].comment("folder")
-                except Exception:
-                    pass
-            # preserve other host keys
+    # Write [hosts.$hostname] tables for host-specific mappings
+    hosts_table = tomlkit.table()
+    for host, files in data.get("hosts", {}).items():
+        host_tbl = tomlkit.table()
+        # files can be a dict of mappings or may contain other keys
+        host_files = files.get("files", files) if isinstance(files, dict) else {}
+        for f, target in host_files.items():
+            if target is True:
+                continue  # 🚫 Skip folder entries
+            host_tbl[f] = target
+            try:
+                p = Path.home() / ".dotfiles" / f
+                if p.is_dir() or (isinstance(target, str) and target.endswith("/")):
+                    host_tbl.value[f].comment("folder")
+            except Exception:
+                pass
+        # Preserve other host keys (like "git", "ip", etc.)
+        if isinstance(files, dict):
             for hk, hv in files.items():
                 if hk != "files":
                     host_tbl[hk] = hv
-            hosts_table[host] = host_tbl
-        toml_doc["hosts"] = hosts_table
+        hosts_table[host] = host_tbl
+    toml_doc["hosts"] = hosts_table
 
     toml_string = tomlkit.dumps(toml_doc)
 
-    # Verbose output
     if "--verbose" in sys.argv:
-        print("\033[1;34m[DEBUG]\033[0m TOML to be written to", path)
+        print("[1;34m[DEBUG][0m TOML to be written to", path)
         print(toml_string)
 
     with open(path, "w", encoding="utf-8") as f:
