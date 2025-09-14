@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-
 import os
 import sys
 import argparse
@@ -7,15 +6,17 @@ import shutil
 import tempfile
 from datetime import datetime
 from pathlib import Path
-import tomlkit
+import subprocess
+import json
 
 HOME = os.environ["HOME"]
 DOTFILES_DIR = Path(HOME) / ".dotfiles"
-DOTSYNC_DIR = DOTFILES_DIR / "dotsync"
-MAPPING_FILE = DOTSYNC_DIR / ".dotsync.mappings.toml"
-CONFIG_FILE = DOTSYNC_DIR / ".dotsyncrc.toml"
-STATE_FILE = DOTSYNC_DIR / ".dotsync.state"
-BACKUP_DIR = DOTSYNC_DIR / "dotsync" / "backups"
+DOTSYNCDIR = DOTFILES_DIR / "dotsync"
+MAPPINGFILE = DOTSYNCDIR / ".dotsync.mappings.toml"
+CONFIGFILE = DOTSYNCDIR / ".dotsyncrc.toml"
+STATEFILE = DOTSYNCDIR / ".dotsync.state"
+BACKUPDIR = DOTSYNCDIR / "dotsync" / "backups"
+
 HOSTS = {
     "mike-550XDA": "pc",
     "termux": "termux",
@@ -25,21 +26,43 @@ HOSTS = {
 VERBOSE = False
 DRY_RUN = False
 FORCE = False
+UPDATE = False
 
+HELPER_SCRIPT = Path(__file__).parent / "dotsync_toml_helper.py"
 
+# --- Logging ---
 def log(msg):
     if VERBOSE:
         print(f"\033[1;34m[DEBUG]\033[0m {msg}")
 
-
 def info(msg):
     print(f"\033[1;32m[INFO]\033[0m {msg}")
-
 
 def warn(msg):
     print(f"\033[1;33m[WARN]\033[0m {msg}")
 
+# --- Helper commands ---
+def runhelpercommand(args, input_str=None):
+    cmd = [str(HELPER_SCRIPT)] + args
+    result = subprocess.run(cmd, input=input_str, capture_output=True, text=True)
+    if result.returncode != 0:
+        raise RuntimeError(f"Helper command failed: {' '.join(cmd)}\n{result.stderr.strip()}")
+    if VERBOSE and result.stdout.strip():
+        print(result.stdout)
+    return result.stdout
 
+def loadtomlvia_helper(path):
+    output = runhelpercommand(["get_json", ".", str(path)])
+    return json.loads(output)
+
+def writetomlvia_helper(data, path):
+    json_str = json.dumps(data, indent=2)
+    if VERBOSE:
+        print("\033[1;34m[DEBUG]\033[0m JSON passed to helper write_toml:")
+        print(json_str)
+    runhelpercommand(["write_toml", str(path)], input_str=json_str)
+
+# --- Argument parsing ---
 def parse_args():
     global VERBOSE, DRY_RUN, FORCE, UPDATE
     parser = argparse.ArgumentParser()
@@ -53,25 +76,26 @@ def parse_args():
     FORCE = args.force
     UPDATE = args.update
 
-
-
-
+# --- Host detection ---
 def detect_host():
     hostname = os.environ.get("HOSTNAME") or os.uname().nodename.split(".")[0]
     host_folder = HOSTS.get(hostname)
     if not host_folder:
         warn(f"Unrecognized hostname: {hostname}")
         sys.exit(1)
-    host_key = hostname.replace("-", "_")
+    hostkey = hostname.replace("-", "")
     zshrc_file = DOTFILES_DIR / host_folder / "zshrc.sh"
     log(f"Detected host: {hostname} → folder: {host_folder}")
-    return hostname, host_folder, host_key, zshrc_file
+    return hostname, host_folder, hostkey, zshrc_file
 
-
+# --- State generation ---
 def generate_state():
     lines = []
     for folder in ["common"] + list(HOSTS.values()):
-        for path in (DOTFILES_DIR / folder).rglob("*"):
+        folder_path = DOTFILES_DIR / folder
+        if not folder_path.exists():
+            continue
+        for path in folder_path.rglob("*"):
             if path.is_file():
                 try:
                     mtime = int(path.stat().st_mtime)
@@ -80,264 +104,198 @@ def generate_state():
                     continue
     return "\n".join(sorted(lines))
 
-
-def check_should_run():
+def checkshouldrun():
     if FORCE:
         log("Force flag set — will run")
         return True
-    if not all(f.exists() for f in [MAPPING_FILE, CONFIG_FILE, STATE_FILE]):
+    if not all(f.exists() for f in [MAPPINGFILE, CONFIGFILE, STATEFILE]):
         log("Missing mapping/config/state file — will run")
         return True
-    tmp_state = generate_state()
-    current_state = STATE_FILE.read_text()
-    if tmp_state != current_state:
+    tmpstate = generate_state()
+    currentstate = STATEFILE.read_text()
+    if tmpstate != currentstate:
         log("Detected changes — will run")
         return True
     log("No changes detected — skipping")
     return False
 
-
+# --- Backup ---
 def backup_files():
-    if not BACKUP_DIR.exists() and not DRY_RUN:
-        BACKUP_DIR.mkdir(parents=True, exist_ok=True)
-        log(f"Created backup dir {BACKUP_DIR}")
+    if not BACKUPDIR.exists() and not DRY_RUN:
+        BACKUPDIR.mkdir(parents=True, exist_ok=True)
+        log(f"Created backup dir {BACKUPDIR}")
     timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    for file in [MAPPING_FILE, CONFIG_FILE]:
+    for file in [MAPPINGFILE, CONFIGFILE]:
         if file.exists() and not DRY_RUN:
-            shutil.move(file, BACKUP_DIR / f"{file.name}.bak.{timestamp}")
-            log(f"Moved {file} → {BACKUP_DIR}")
+            shutil.move(file, BACKUPDIR / f"{file.name}.bak.{timestamp}")
+            log(f"Moved {file} → {BACKUPDIR}")
 
-
-def ensure_target_dirs():
-    """Make sure all special target dirs exist in $HOME."""
-    for path in [
+# --- Target directories ---
+def ensuretargetdirs():
+    paths = [
         Path.home() / ".local/bin",
         Path.home() / ".local/bin/common",
         Path.home() / ".local/share/zinit/completions",
-    ]:
+        Path.home() / ".common-env",
+    ]
+    for path in paths:
         if not path.exists() and not DRY_RUN:
             path.mkdir(parents=True, exist_ok=True)
             log(f"Created target dir {path}")
 
-def handle_special_mapping(entry, section_table):
-    """
-    Apply special mapping rules:
-    - common/bin → .local/bin/common
-    - host bins → .local/bin
-    - completions → .local/share/zinit/completions
-    Do NOT overwrite existing keys.
-    """
+# --- Special mappings ---
+def handlespecialmapping(entry, hostfolder=None):
     rel = entry.relative_to(DOTFILES_DIR).as_posix()
 
-    # --- Do not overwrite existing key ---
-    if rel in section_table:
-        log(f"Skipping special mapping for {rel} (kept user value)")
-        return True  # skip further handling
-
-    # --- Common bin files → .local/bin/common ---
-    if entry.is_file() and rel.startswith("common/bin/"):
-        target = f".local/bin/common/{entry.name}"
-        if not DRY_RUN and not os.access(entry, os.X_OK):
-            entry.chmod(entry.stat().st_mode | 0o111)
-            log(f"Made {entry} executable")
-        section_table[rel] = tomlkit.string(target)
-        log(f"Special-mapped common bin file: {rel} → {target}")
+    # Skip mapping bin/completions folders themselves
+    if entry.is_dir() and (rel.endswith("/bin") or rel.endswith("/completions")):
+        log(f"Skipping folder itself for special mapping: {rel}")
         return True
 
-    # --- Host bin files → .local/bin ---
-    if entry.is_file() and "/bin/" in rel:
-        target = f".local/bin/{entry.name}"
-        if not DRY_RUN and not os.access(entry, os.X_OK):
-            entry.chmod(entry.stat().st_mode | 0o111)
-            log(f"Made {entry} executable")
-        section_table[rel] = tomlkit.string(target)
-        log(f"Special-mapped host bin file: {rel} → {target}")
-        return True
-
-    # --- Completions ---
+    # Completions files → .local/share/zinit/completions
     if entry.is_file() and "/completions/" in rel:
         target = f".local/share/zinit/completions/{entry.name}"
-        section_table[rel] = tomlkit.string(target)
-        log(f"Special-mapped completion file: {rel} → {target}")
-        return True
+        log(f"Mapped completion: {rel} → {target}")
+        return target
 
-    return False
+    # Bin files → .local/bin/common or .local/bin/<host>
+    if entry.is_file() and "/bin/" in rel:
+        if hostfolder == "common":
+            target = f".local/bin/common/{entry.name}"
+        else:
+            target = f".local/bin/{entry.name}"
+        if not DRY_RUN and not os.access(entry, os.X_OK):
+            entry.chmod(entry.stat().st_mode | 0o111)
+        log(f"Mapped executable: {rel} → {target}")
+        return target
 
-def build_mapping_file():
-    ensure_target_dirs()
-    mapped_dirs = set()
+    # Other files in common → .common-env
+    if hostfolder == "common":
+        target = f".common-env/{entry.name}"
+        log(f"Mapped common file: {rel} → {target}")
+        return target
 
-    # Load existing mapping or create new document
-    if MAPPING_FILE.exists():
-        doc = tomlkit.parse(MAPPING_FILE.read_text())
-    else:
-        doc = tomlkit.document()
-        doc.add(tomlkit.comment("dotsync file mappings"))
-        doc["common"] = tomlkit.table()
-        doc["hosts"] = tomlkit.table()
+    # Default: map to relative path
+    return rel
 
-    # Ensure tables exist
-    if "common" not in doc:
-        doc["common"] = tomlkit.table()
-    if "hosts" not in doc:
-        doc["hosts"] = tomlkit.table()
+# --- Special mappings ---
+def handlespecialmapping(entry, hostfolder=None):
+    rel = entry.relative_to(DOTFILES_DIR).as_posix()
 
-    def should_include(path):
-        rel = path.relative_to(DOTFILES_DIR).as_posix()
-        if "/sourcing/" in rel:
-            return True
-        if rel.endswith("/sourcing"):
-            return False
-        if rel.endswith("/bin") or "/bin/" in rel:
-            return False
-        if rel.endswith("/completions") or "/completions/" in rel:
-            return False
-        for parent in mapped_dirs:
-            if rel.startswith(parent + "/") and "/sourcing/" not in rel:
+    # Skip mapping bin/completions folders themselves
+    if entry.is_dir() and (rel.endswith("/bin") or rel.endswith("/completions")):
+        return None
+
+    # Completions files → .local/share/zinit/completions
+    if entry.is_file() and "/completions/" in rel:
+        return f".local/share/zinit/completions/{entry.name}"
+
+    # Bin files → .local/bin/common or .local/bin/<host>
+    if entry.is_file() and "/bin/" in rel:
+        if hostfolder == "common":
+            target = f".local/bin/common/{entry.name}"
+        else:
+            target = f".local/bin/{entry.name}"
+        if not DRY_RUN and not os.access(entry, os.X_OK):
+            entry.chmod(entry.stat().st_mode | 0o111)
+        return target
+
+    # Other files in common → .common-env
+    if hostfolder == "common":
+        return f".common-env/{entry.name}"
+
+    # Default: map to relative path
+    return rel
+
+
+# --- Build mapping (optimized for parent folder) ---
+def buildmappingfile():
+    ensuretargetdirs()
+    mapping = {"common": {}, "hosts": {}}
+    mapped_parents = set()  # Tracks parent folders that are mapped
+
+    def should_include(entry):
+        # Don't include if a parent folder is already mapped
+        rel_parts = entry.relative_to(DOTFILES_DIR).parts
+        for i in range(1, len(rel_parts)):
+            parent = "/".join(rel_parts[:i])
+            if parent in mapped_parents:
                 return False
         return True
 
-    # --- Process common files ---
-    existing_common_keys = set(str(k) for k in doc["common"].keys())
-    log(f"Existing keys in common: {sorted(existing_common_keys)}")
+    # Process common
+    common_dir = DOTFILES_DIR / "common"
+    if common_dir.exists():
+        for entry in sorted(common_dir.rglob("*")):
+            if not entry.exists() or not should_include(entry):
+                continue
+            target = handlespecialmapping(entry, hostfolder="common")
+            if target:
+                mapping["common"][entry.relative_to(DOTFILES_DIR).as_posix()] = target
+                if entry.is_dir():
+                    mapped_parents.add(entry.relative_to(DOTFILES_DIR).as_posix())
 
-    for entry in (DOTFILES_DIR / "common").rglob("*"):
-        if not entry.exists():
-            continue
-        rel = entry.relative_to(DOTFILES_DIR).as_posix().rstrip('/')
-        log(f"Checking common key: {rel}")
-
-        # Skip existing keys
-        if rel in existing_common_keys:
-            log(f"Skipping existing mapping for {rel} (kept user value)")
-            continue
-
-        # Handle special mapping (will not overwrite existing keys)
-        if handle_special_mapping(entry, doc["common"]):
-            continue
-
-        if not should_include(entry):
-            continue
-
-        value = tomlkit.string(f".common-env/{entry.name}")
-        if entry.is_dir():
-            value.comment("folder")
-            mapped_dirs.add(rel)
-        doc["common"][rel] = value
-        log(f"Mapped {'folder' if entry.is_dir() else 'file'}: {rel}")
-
-    # --- Process host files ---
+    # Process hosts
     for host, folder in HOSTS.items():
-        host_key = host.replace("-", "_")
-        if host_key not in doc["hosts"]:
-            doc["hosts"][host_key] = tomlkit.table()
-        host_table = doc["hosts"][host_key]
-
-        existing_host_keys = set(str(k) for k in host_table.keys())
-        log(f"Existing keys in host '{host_key}': {sorted(existing_host_keys)}")
-
-        for entry in (DOTFILES_DIR / folder).rglob("*"):
-            if not entry.exists():
+        hostkey = host.replace("-", "")
+        host_dir = DOTFILES_DIR / folder
+        if not host_dir.exists():
+            continue
+        mapping["hosts"][hostkey] = {}
+        for entry in sorted(host_dir.rglob("*")):
+            if not entry.exists() or not should_include(entry):
                 continue
-            rel = entry.relative_to(DOTFILES_DIR).as_posix().rstrip('/')
-            log(f"Checking host '{host_key}' key: {rel}")
-
-            # Skip existing keys
-            if rel in existing_host_keys:
-                log(f"Skipping existing host mapping for {rel} (kept user value)")
-                continue
-
-            if handle_special_mapping(entry, host_table):
-                continue
-
-            if not should_include(entry):
-                continue
-
-            value = tomlkit.string(entry.name)
-            if entry.is_dir():
-                value.comment("folder")
-                mapped_dirs.add(rel)
-            host_table[rel] = value
-            log(f"Mapped {'folder' if entry.is_dir() else 'file'}: {rel}")
-
-    # Write the file
-    if DRY_RUN:
-        print(tomlkit.dumps(doc))
-    else:
-        MAPPING_FILE.write_text(tomlkit.dumps(doc))
-        log(f"Mapping file written to {MAPPING_FILE}")
-
-def build_config_file():
-    doc = tomlkit.document()
-    doc.add(tomlkit.comment("dotsync configuration file"))
-    doc["dotfiles_dir"] = ".dotfiles"
-    doc["files"] = tomlkit.table()
-
-    mapping = tomlkit.parse(MAPPING_FILE.read_text())
-    for key, val in (mapping.get("common") or {}).items():
-        value = tomlkit.string(val)
-        path = DOTFILES_DIR / key
-        if path.is_dir():
-            value.comment("folder")
-        doc["files"][key] = value
-
-    hosts_table = tomlkit.table()
-    for host_key, host_data in (mapping.get("hosts") or {}).items():
-        host_table = tomlkit.table()
-        host_table["git"] = "ANY"
-        files_table = tomlkit.table()
-        for key, val in (host_data or {}).items():
-            value = tomlkit.string(val)
-            path = DOTFILES_DIR / key
-            if path.is_dir():
-                value.comment("folder")
-            files_table[key] = value
-        host_table["files"] = files_table
-        hosts_table[host_key] = host_table
-    doc["hosts"] = hosts_table
+            target = handlespecialmapping(entry, hostfolder=folder)
+            if target:
+                mapping["hosts"][hostkey][entry.relative_to(DOTFILES_DIR).as_posix()] = target
+                if entry.is_dir():
+                    mapped_parents.add(entry.relative_to(DOTFILES_DIR).as_posix())
 
     if DRY_RUN:
-        print(tomlkit.dumps(doc))
+        print(json.dumps(mapping, indent=2))
     else:
-        CONFIG_FILE.write_text(tomlkit.dumps(doc))
+        writetomlvia_helper(mapping, MAPPINGFILE)
+        log(f"Mapping file written to {MAPPINGFILE}")
+##--- Build config ---
+def buildconfigfile():
+    mapping = loadtomlvia_helper(MAPPINGFILE)
+    config = {"dotfiles_dir": ".dotfiles", "files": {}, "hosts": {}}
 
+    # Common files go under "files"
+    for key, val in mapping.get("common", {}).items():
+        config["files"][key] = val
 
-def update_sourcing_lines(zshrc_file):
-    mapping = tomlkit.parse(MAPPING_FILE.read_text())
+    # Host-specific files
+    for hostkey, hostdata in mapping.get("hosts", {}).items():
+        config["hosts"][hostkey] = {"git": "ANY", "files": hostdata}
+
+    if DRY_RUN:
+        print(json.dumps(config, indent=2))
+    else:
+        writetomlvia_helper(config, CONFIGFILE)
+        log(f"Config file written to {CONFIGFILE}")
+
+# --- Update sourcing lines ---
+def updatesourcinglines(zshrc_file):
+    mapping = loadtomlvia_helper(MAPPINGFILE)
     entries = {}
-    for section in [mapping.get("common")] + list((mapping.get("hosts") or {}).values()):
-        if isinstance(section, dict):
-            for key, val in section.items():
-                if "/sourcing/" in key and isinstance(val, str):
-                    entries[key] = val
 
-    config, exports, aliases, others = [], [], [], []
-    for source, target in entries.items():
-        if source == "common/sourcing/config.sh":
-            config.append(target)
-        elif "export" in source:
-            exports.append(target)
-        elif "alias" in source:
-            aliases.append(target)
-        else:
-            others.append(target)
+    # Common files
+    for key, val in mapping.get("common", {}).items():
+        entries[key] = val
 
-    def unique(seq):
-        seen = set()
-        return [x for x in seq if not (x in seen or seen.add(x))]
+    # Host files
+    hostname, hostfolder, hostkey, _ = detect_host()
+    for key, val in mapping.get("hosts", {}).get(hostkey, {}).items():
+        entries[key] = val
 
-    all_targets = unique(config + exports + aliases + others)
-    sourcing_lines = [
-        f'[[ -f "$HOME/{target}" ]] && source "$HOME/{target}"'
-        for target in all_targets
-    ]
-
-    # Ensure .local/bin/common is in PATH
-    path_line = '[[ ":$PATH:" != *":$HOME/.local/bin/common:"* ]] && export PATH="$HOME/.local/bin/common:$PATH"'
-    sourcing_lines.insert(0, path_line)
+    all_targets = list(entries.values())
+    sourcinglines = [f'[[ -f "$HOME/{target}" ]] && source "$HOME/{target}"' for target in all_targets]
+    path_line = '[[ ":$PATH:" != ":$HOME/.local/bin/common:" ]] && export PATH="$HOME/.local/bin/common:$PATH"'
+    sourcinglines.insert(0, path_line)
 
     if DRY_RUN:
-        print("\n".join(sourcing_lines))
+        print("\n".join(sourcinglines))
         return
 
     tmp_file = tempfile.NamedTemporaryFile(delete=False)
@@ -345,61 +303,55 @@ def update_sourcing_lines(zshrc_file):
         shutil.copy(zshrc_file, tmp_file.name)
 
     with open(zshrc_file, "w") as out:
-        out.write("\n".join(sourcing_lines) + "\n")
+        out.write("\n".join(sourcinglines) + "\n")
         with open(tmp_file.name) as orig:
             out.write(orig.read())
     os.remove(tmp_file.name)
     log(f"Updated sourcing lines in {zshrc_file}")
 
-
+# --- Save state ---
 def save_state():
     if DRY_RUN:
         log("Dry run: state file not updated")
     else:
-        STATE_FILE.write_text(generate_state())
-        log(f"Saved current state to {STATE_FILE}")
+        STATEFILE.write_text(generate_state())
+        log(f"Saved current state to {STATEFILE}")
 
-
+# --- Main ---
 def main():
     parse_args()
-    hostname, host_folder, host_key, zshrc_file = detect_host()
+    hostname, hostfolder, hostkey, zshrc_file = detect_host()
 
     if UPDATE:
-        info("Updating mapping and config files unconditionally (without deleting existing files)...")
-        # Load existing mapping first (inside build_mapping_file)
-        # Then backup files
-        #backup_files()
-        build_mapping_file()
-        build_config_file()
-        update_sourcing_lines(zshrc_file)
+        info("Updating mapping and config files unconditionally...")
+        buildmappingfile()
+        buildconfigfile()
+        updatesourcinglines(zshrc_file)
         save_state()
         info("✓ Update complete.")
-        info(f"→ Mapping file: {MAPPING_FILE}")
-        info(f"→ Config file: {CONFIG_FILE}")
+        info(f"→ Mapping file: {MAPPINGFILE}")
+        info(f"→ Config file: {CONFIGFILE}")
         info(f"→ Sourcing updated in: {zshrc_file}")
         return
 
     if FORCE:
-        for file in [MAPPING_FILE, CONFIG_FILE, STATE_FILE]:
+        for file in [MAPPINGFILE, CONFIGFILE, STATEFILE]:
             if file.exists():
                 file.unlink()
                 log(f"Deleted {file}")
 
-    if check_should_run():
+    if checkshouldrun():
         info("Starting dotsync configuration...")
-        # Backup after loading existing mapping
-        #backup_files()
-        build_mapping_file()
-        build_config_file()
-        update_sourcing_lines(zshrc_file)
+        buildmappingfile()
+        buildconfigfile()
+        updatesourcinglines(zshrc_file)
         save_state()
         info("✓ Configuration complete.")
-        info(f"→ Mapping file: {MAPPING_FILE}")
-        info(f"→ Config file: {CONFIG_FILE}")
+        info(f"→ Mapping file: {MAPPINGFILE}")
+        info(f"→ Config file: {CONFIGFILE}")
         info(f"→ Sourcing updated in: {zshrc_file}")
     else:
         info("No changes detected. Nothing to do.")
-
 
 if __name__ == "__main__":
     main()

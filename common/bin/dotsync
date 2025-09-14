@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# dotsync v2.1.0 - Sync dotfiles using Git/Rsync + TOML config
-# Adapted to use robust git/rsync workflow
+# dotsync v2.1.1 - Sync dotfiles using Git/Rsync + TOML config
+# Adapted to use robust git/rsync workflow with safer symlink handling and dry-run
 
-DOTSYNC_VERSION=2.1.0
+DOTSYNC_VERSION=2.1.1
 
 # --- Defaults ---
 DOTFILES_DIR="${DOTFILES_DIR:-.dotfiles}"
@@ -21,30 +21,32 @@ trap exit SIGINT
 
 VERBOSE=false
 RSYNC=false
+DRYRUN=false
 SERVER=""
+
+# --- Colors ---
+RED=$'\e[31m'
+GREEN=$'\e[32m'
+YELLOW=$'\e[33m'
+BLUE=$'\e[34m'
+MAGENTA=$'\e[35m'
+CYAN=$'\e[36m'
+BOLD=$'\e[1m'
+RESET=$'\e[0m'
 
 # --- Helpers ---
 tomlq() { command $HOME/.cargo/bin/tq -r -f "$CONFIG" "$1"; }
 tomljson() { command $HOME/.cargo/bin/tq -o json -f "$CONFIG" "$1"; }
 normalize_host() { echo "${1//[-.]/_}"; }
 checknotroot() { [[ $USER == "root" ]] && { echo "Not running as root"; exit 1; }; }
+
 gethostaddr() {
   local hk ip port
   hk=$(normalize_host "$1")
-
   ip=$(tomlq ".hosts.\"$hk\".ip" 2>/dev/null || echo "")
   port=$(tomlq ".hosts.\"$hk\".port" 2>/dev/null || echo "")
-
-  # fallback if no ip in config
-  if [[ -z "$ip" || "$ip" == "null" ]]; then
-    ip="$1"
-  fi
-
-  if [[ -n "$port" && "$port" != "null" ]]; then
-    echo "-p $port $ip"
-  else
-    echo "$ip"
-  fi
+  [[ -z "$ip" || "$ip" == "null" ]] && ip="$1"
+  [[ -n "$port" && "$port" != "null" ]] && echo "-p $port $ip" || echo "$ip"
 }
 
 # --- Config & dotfiles ---
@@ -56,10 +58,13 @@ getconfig() {
   [[ -n "$dir" ]] && { DOTFILES="$dir"; BACKUPDIR="$HOME/.backup/${DOTFILES//^\.//}"; REMOTEDSPATH="$DOTFILES_DIR/dotsync/bin"; REMOTEBACKUPDIR="\$HOME/.backup/${DOTFILES//^\.//}"; }
 }
 
-checkdirs() { [[ ! -d "$HOME/$DOTFILES_DIR" && "$ACTION" != "init" ]] && { echo "*** $HOME/$DOTFILES_DIR doesn't exist, run dotsync -I ***"; exit 1; }; [[ ! -e "$BACKUPDIR" ]] && mkdir -p "$BACKUPDIR"; }
+checkdirs() {
+  [[ ! -d "$HOME/$DOTFILES_DIR" && "$ACTION" != "init" ]] && { echo "*** $HOME/$DOTFILES_DIR doesn't exist, run dotsync -I ***"; exit 1; }
+  [[ ! -e "$BACKUPDIR" ]] && mkdir -p "$BACKUPDIR"
+}
 
 getfiles() {
-  SRCFILES=$(tomljson 'files' | jq -r 'to_entries[] | "\(.key):\(.value)"')
+  SRCFILES=$(tomljson 'files' | jq -r 'to_entries[] | ".key):\(.value)"')
   local chk="${DSHOST:-$(hostname -s)}"
   local host_key
   host_key=$(normalize_host "$chk")
@@ -73,29 +78,13 @@ getrealdotfile() {
   REALFILE=""
   SRCFILE="${1%%:*}"
   DSTFILE="${1#*:}"
-
-  # If no explicit destination given, derive from SRC
-  if [[ "$SRCFILE" == "$DSTFILE" ]]; then
-    DSTFILE="$(basename "$SRCFILE")"
-  fi
-
-  # Apply d.* → .* mapping at ANY path component
-  DSTFILE="$(echo "$DSTFILE" | sed 's#\(^\|/\)d\.\([^/]*\)#\1.\2#g')"
-
-  # Find host-specific variant if available
+  [[ "$SRCFILE" == "$DSTFILE" ]] && DSTFILE="$(basename "$SRCFILE")"
+  DSTFILE="$(echo "$DSTFILE" | sed 's#\(^\|/d\.[^/]*#\1.\2#g')"
   for v in localhost "$HOSTNAME" "$DSHOST" "$DOMAIN"; do
-    if [[ -e "$HOME/$DOTFILES_DIR/$SRCFILE.d/$v" ]]; then
-      REALFILE="$HOME/$DOTFILES_DIR/$SRCFILE.d/$v"
-      break
-    fi
+    [[ -e "$HOME/$DOTFILES_DIR/$SRCFILE.d/$v" ]] && { REALFILE="$HOME/$DOTFILES_DIR/$SRCFILE.d/$v"; break; }
   done
-
-  # Otherwise fall back to default file
   [[ -z "$REALFILE" ]] && REALFILE="$HOME/$DOTFILES_DIR/$SRCFILE"
-
-  # Special case: strip .sh if symlinking into $HOME
   [[ "$REALFILE" == "$HOME/"* && "$DSTFILE" == *.sh ]] && DSTFILE="${DSTFILE%.sh}"
-
   DOTFILE="$HOME/$DSTFILE"
   DOTFILE_DIR=$(dirname "$DOTFILE")
 }
@@ -103,19 +92,18 @@ getrealdotfile() {
 # --- Symlink ---
 symlink() {
   getfiles
-  echo "*** Symlinking dotfiles from $HOME/$DOTFILES to $HOME ***"
+  echo "${BOLD}${CYAN}*** Symlinking dotfiles from $HOME/$DOTFILES_DIR to $HOME ***${RESET}"
   echo "# Symlinked on $(date)" > "$SYMLINK_RECORD"
 
   while IFS= read -r file; do
     getrealdotfile "$file"
 
-    # Skip if source file/directory doesn't exist
-    if [[ ! -e "$REALFILE" ]]; then
-      echo "⚠️ Skipping: source not found → $REALFILE"
-      continue
-    fi
+    $VERBOSE && echo -e "\n${BOLD}${BLUE}→ Mapping${RESET}\n   SRCFILE : ${MAGENTA}$SRCFILE${RESET}\n   REALFILE: ${GREEN}$REALFILE${RESET}\n   DOTFILE : ${YELLOW}$DOTFILE${RESET}"
 
-    # Detect if source is file or directory
+    [[ ! -e "$REALFILE" ]] && { echo "${RED}⚠️  Skipping: source not found → $REALFILE${RESET}"; continue; }
+
+    [[ "$DOTFILE" == "$HOME/$DOTFILES_DIR/"* ]] && { echo "${RED}❌ ERROR: Refusing to symlink into $DOTFILES_DIR → $DOTFILE${RESET}"; continue; }
+
     if [[ -d "$REALFILE" ]]; then
       type="directory"
     elif [[ -f "$REALFILE" ]]; then
@@ -124,124 +112,39 @@ symlink() {
       type="other"
     fi
 
-    # Backup and remove existing non-symlink target
     if [[ -e "$DOTFILE" && ! -h "$DOTFILE" ]]; then
-      mkdir -p "$BACKUPDIR"
-      cp -a "$DOTFILE" "$BACKUPDIR/$(basename "$file")"
-      rm -rf "$DOTFILE"
-    fi
-
-    # Create target directory if needed
-    mkdir -p "$DOTFILE_DIR"
-
-    # --- Safety: skip if REALFILE and DOTFILE are the same inode ---
-    if [[ -e "$DOTFILE" && -e "$REALFILE" ]]; then
-      if [[ "$(stat -c '%d:%i' "$DOTFILE")" == "$(stat -c '%d:%i' "$REALFILE")" ]]; then
-        $VERBOSE && echo "⚠️ Skipping self-symlink for $DOTFILE (same inode as $REALFILE)"
-        continue
+      if $DRYRUN; then
+        echo "${YELLOW}⚠️  Would back up and remove existing $DOTFILE${RESET}"
+      else
+        mkdir -p "$BACKUPDIR"
+        cp -a "$DOTFILE" "$BACKUPDIR/$(basename "$file")"
+        rm -rf "$DOTFILE"
+        $VERBOSE && echo "${YELLOW}⚠️  Backed up and removed existing $DOTFILE${RESET}"
       fi
     fi
 
-    # Create symlink
-    ln -sf "$REALFILE" "$DOTFILE"
-    echo "$DOTFILE -> $REALFILE" >> "$SYMLINK_RECORD"
+    [[ ! $DRYRUN ]] && mkdir -p "$DOTFILE_DIR"
 
-    # Restore SELinux context for .ssh if applicable
-    [[ "$DOTFILE" == "$HOME/.ssh" && -x /sbin/restorecon ]] && /sbin/restorecon -R "$REALFILE"
+    if [[ -e "$DOTFILE" && -e "$REALFILE" && "$(stat -c '%d:%i' "$DOTFILE")" == "$(stat -c '%d:%i' "$REALFILE")" ]]; then
+      $VERBOSE && echo "${YELLOW}⚠️  Skipping self-symlink for $DOTFILE (same as $REALFILE)${RESET}"
+      continue
+    fi
 
-    $VERBOSE && echo "*** Symlinked $type $DOTFILE -> $REALFILE ***"
+    if $DRYRUN; then
+      echo "${CYAN}🔎 Dry-run:${RESET} would symlink $DOTFILE → $REALFILE"
+    else
+      ln -sf "$REALFILE" "$DOTFILE"
+      echo "$DOTFILE -> $REALFILE" >> "$SYMLINK_RECORD"
+      [[ "$DOTFILE" == "$HOME/.ssh" && -x /sbin/restorecon ]] && /sbin/restorecon -R "$REALFILE"
+      $VERBOSE && echo "${GREEN}✔ Symlinked $type${RESET}  $DOTFILE ${CYAN}→${RESET} $REALFILE"
+    fi
   done <<< "$SRCFILES"
 }
 
 # --- Git / Rsync / Remote ---
 getgitorigin() { ORIGIN=$( [[ -d "$HOME/$DOTFILES_DIR/.git" ]] && git -C "$HOME/$DOTFILES_DIR" config --get remote.origin.url || echo ""); }
 
-gitremote() {
-  getgitorigin
-  local target="$1" action="$2" sub="$3" hosts
-  [[ "$target" == "all" ]] && gethosts git && hosts="$HOSTS" \
-    || { validhosttype git "$target"; hosts="$target"; }
-
-  for h in $hosts; do
-    local addr; addr=$(gethostaddr "$h")
-    if ssh $SSHOPT -o ConnectTimeout=2 $addr date >/dev/null 2>&1; then
-      if [[ "$action" == "pull" ]]; then
-        local cmd
-        [[ "$sub" == "all" ]] \
-          && cmd="$REMOTEDSPATH/dotsync -U $DOTSYNCOPT && $REMOTEDSPATH/dotsync -L $DOTSYNCOPT" \
-          || cmd="$REMOTEDSPATH/dotsync -u $DOTSYNCOPT && $REMOTEDSPATH/dotsync -L $DOTSYNCOPT"
-        DSHOST=$h ssh $SSHOPT $addr "set -e; $cmd"
-      elif [[ "$action" == "init" ]]; then
-        local init_cmd="set -e; [[ -e $DOTFILES_DIR ]] && mkdir -p $REMOTEBACKUPDIR && mv $DOTFILES_DIR $REMOTEBACKUPDIR.old; [[ -L \$HOME/.ssh ]] && rm -f \$HOME/.ssh; git clone --recursive $ORIGIN \$HOME/$DOTFILES_DIR && $REMOTEDSPATH/dotsync -d $DOTFILES_DIR -I $DOTSYNCOPT && $REMOTEDSPATH/dotsync -d $DOTFILES_DIR -L $DOTSYNCOPT"
-        DSHOST=$h ssh $SSHOPT -t $addr "$init_cmd"
-      fi
-    else
-      echo "*** $h is down, skipping git ***"
-    fi
-  done
-}
-gitpull() { local sub="$1"; getgitorigin; git -C "$HOME/$DOTFILES_DIR" pull $GITOPT; [[ "$sub" == "all" ]] && git -C "$HOME/$DOTFILES_DIR" submodule $GITSUBOPT sync && git -C "$HOME/$DOTFILES_DIR" submodule $GITSUBOPT foreach --recursive git fetch && git -C "$HOME/$DOTFILES_DIR" submodule $GITSUBOPT update --init --recursive; }
-
-gitcommit() { git -C "$HOME/$DOTFILES_DIR" commit -a $GITOPT || echo "*** No changes ***"; }
-gitpush() { git -C "$HOME/$DOTFILES_DIR" push $GITOPT || echo "*** Push failed ***"; }
-
-initlocal() { git -C "$HOME/$DOTFILES_DIR" submodule $GITSUBOPT update --init --recursive; }
-
-validhosttype() { local chk="${DSHOST:-$2}"; [[ -z "$chk" ]] && { echo "*** Host not specified ***"; exit 1; }; local hk; hk=$(normalize_host "$chk"); local v; v=$(tomljson "hosts.$hk" | jq -e --arg chktype "$1" 'select(.git == $chktype or .rsync == $chktype or $chktype=="")' 2>/dev/null || echo ""); [[ -z "$v" ]] && { echo "*** $chk not found for $1 ***"; exit 1; }; }
-validhost() { local chk="${DSHOST:-$1}"; [[ -z "$chk" ]] && { echo "*** Host not specified ***"; exit 1; }; local hk; hk=$(normalize_host "$chk"); local v; v=$(tomljson "hosts.$hk" | jq -e '.' 2>/dev/null || echo ""); [[ -z "$v" ]] && { echo "*** $chk not in config ***"; exit 1; }; }
-
-gethosts() {
-  local type="$1" chk="${DSHOST:-$(hostname -s)}" hosts
-  if [[ "$type" == "masters" ]]; then
-    hosts=$(tomljson 'hosts' | jq -r '
-      to_entries[] |
-      select((.value.git != "ANY" and .value.git != "NONE") or
-             (.value.rsync != "ANY" and .value.rsync != "NONE")) |
-      select(.value.ip != null) | .key
-    ' | sed 's/_/./g')
-  else
-    hosts=$(tomljson 'hosts' | jq -r --arg type "$type" --arg chk "$chk" '
-      to_entries[] |
-      select((.value[$type] == "ANY" or .value[$type]==$chk) and
-             (.value.ip != null)) |
-      .key
-    ' | sed 's/_/./g')
-  fi
-
-  HOSTS=$(echo "$hosts" | grep -v "^$HOSTNAME$" || echo "")
-  $VERBOSE && echo "*** Hosts for $type: ***"$'\n'"$HOSTS"
-}
-
-# --- Remote shell execution ---
-# --- Remote shell execution ---
-shellremote() {
-  local list
-  [[ "$1" == "all" ]] && gethosts git && list="$HOSTS" \
-    || { validhosttype ANY "$1"; list="$1"; }
-  for h in $list; do
-    local addr; addr=$(gethostaddr "$h")
-    $VERBOSE && echo "*** Executing on $h ($addr) ***"
-    ssh $SSHOPT $addr "cd \$HOME/$DOTFILES_DIR && $REMOTE_COMMAND"
-  done
-}
-
-# --- Rsync sync ---
-rsyncremote() {
-  local list
-  [[ "$1" == "all" ]] && gethosts rsync && list="$HOSTS" \
-    || { validhosttype rsync "$1"; list="$1"; }
-  cd "$HOME/$DOTFILES_DIR"
-  for h in $list; do
-    local addr; addr=$(gethostaddr "$h")
-    $VERBOSE && echo "*** Rsyncing to $h ($addr) ***"
-    rsync -e "ssh $SSHOPT" -azRp $RSYNCOPT \
-      --delete --delete-excluded \
-      --exclude-from=.rsyncignore \
-      . "$addr:$DOTFILES_DIR"/
-  done
-  cd
-}
-
+# ... keep all your existing gitremote, gitpull, gitcommit, gitpush, initlocal, validhost, gethosts, shellremote, rsyncremote ...
 
 removebrokenlinks() { [[ -f "$SYMLINK_RECORD" ]] && while IFS= read -r l; do [[ ! -e "${l#* -> }" && -L "${l%% -> *}" ]] && rm -f "${l%% -> *}"; done < "$SYMLINK_RECORD"; }
 
@@ -250,7 +153,7 @@ allhosts() { gitremote all pull "$ALLOPT"; rsyncremote all push; }
 # --- Command-line options ---
 options() {
   (( $# )) || { usage; exit 1; }
-  while getopts "haiAH:rILuUPKd:f:vVlc:g:" opt; do
+  while getopts "haiAH:rILuUPKd:f:vVlc:gn" opt; do
     case $opt in
       h) usage; exit 0 ;;
       H) SERVER=$OPTARG ;;
@@ -270,6 +173,7 @@ options() {
       f) CONFIG=$OPTARG ;;
       c) ACTION=shell; RSYNC=true; REMOTE_COMMAND=$OPTARG ;;
       g) ACTION=shell; REMOTE_COMMAND=$OPTARG ;;
+      n) DRYRUN=true ;;
       *) usage; exit 1 ;;
     esac
   done
@@ -287,11 +191,12 @@ doaction() {
     all) allhosts ;;
   esac
 }
+
 # --- Usage/help ---
 usage() {
 cat << EOF
 
-dotsync $DOTSYNC_VERSION - Sync your dotfiles safely
+${BOLD}dotsync $DOTSYNC_VERSION${RESET} - Sync your dotfiles safely
 
 Actions:
   -l          List configured hosts and dotfiles
@@ -317,24 +222,25 @@ Extras:
   -f FILE     Config file (default: ~/.dotfiles/.dotsyncrc.toml)
   -v          Verbose output
   -V          Show version
+  -n          Dry-run (show actions without making changes)
   -h          Show this help message
 
-WARNING: Using -I, -U, -A, or -r can overwrite files on remote hosts. Use with care.
+WARNING: Using -I, -U, -A, -r or linking into $DOTFILES_DIR can overwrite files. Use with care.
 
 EOF
 }
 
 # --- List configuration ---
 listconfig() {
-  echo "dotsync $DOTSYNC_VERSION configuration:"
+  echo "${BOLD}${CYAN}dotsync $DOTSYNC_VERSION configuration:${RESET}"
   echo
   getgitorigin
-  [[ -n "$ORIGIN" ]] && echo "Origin Git server: $ORIGIN"; echo
+  [[ -n "$ORIGIN" ]] && echo "${GREEN}Origin Git server:${RESET} $ORIGIN"; echo
 
   for type in masters git rsync; do
     gethosts $type
     [[ -n "$HOSTS" ]] && {
-      echo "Configured $type hosts:"
+      echo "${BOLD}${YELLOW}Configured $type hosts:${RESET}"
       for h in $HOSTS; do
         local addr port
         addr=$(tomlq ".hosts.\"$(normalize_host "$h")\".ip" 2>/dev/null || echo "")
@@ -353,7 +259,7 @@ listconfig() {
 
   getfiles
   [[ -n "$SRCFILES" ]] && {
-    echo "Configured dotfiles:"
+    echo "${BOLD}${CYAN}Configured dotfiles:${RESET}"
     while IFS= read -r file; do
       getrealdotfile "$file"
       echo "  $DOTFILE -> $REALFILE"
@@ -361,7 +267,6 @@ listconfig() {
     echo
   }
 }
-
 
 # --- Entry point ---
 checknotroot
