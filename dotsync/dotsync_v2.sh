@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
-# dotsync v2.1.0 - Sync dotfiles using Git/Rsync + TOML config
-# Adapted to use robust git/rsync workflow
+# dotsync v2.1.0 - Sync dotfiles using Git/Rsync + JSON config (adapted)
 
 DOTSYNC_VERSION=2.1.0
 
 # --- Defaults ---
 DOTFILES_DIR="${DOTFILES_DIR:-.dotfiles}"
-CONFIG="$HOME/.dotfiles/dotsync/.dotsyncrc.toml"
+CONFIG="$HOME/.dotfiles/dotsync/.dotsyncrc.json"
 BACKUPDIR="$HOME/.backup/${DOTFILES//^\.//}"
 GITOPT="-q"
 GITSUBOPT="--quiet"
@@ -24,16 +23,16 @@ RSYNC=false
 SERVER=""
 
 # --- Helpers ---
-# Path to Python helper
-PYHELPER="$DOTFILES_DIR/dotsync/dotsync_toml_helper.py"
+# Path to Python helper (updated to JSON helper)
+PYHELPER="$HOME/$DOTFILES_DIR/dotsync/dotsync_json_helper.py"
 
-# Query a single value from the TOML config
-tomlq() {
+# Query a single value from the JSON config
+jsonq() {
     "$PYHELPER" get_value "$1" "$CONFIG"
 }
 
-# Query JSON output from the TOML config
-tomljson() {
+# Query JSON output from the JSON config
+jsonjson() {
     "$PYHELPER" get_json "$1" "$CONFIG"
 }
 
@@ -54,14 +53,14 @@ gethostaddr() {
 
 # --- Config & dotfiles ---
 getconfig() {
-  CONFIG="${DOTSYNCRC:-$HOME/$DOTFILES_DIR/dotsyncrc.toml}"
+  #CONFIG="${DOTSYNCRC:-$HOME/$DOTFILES_DIR/dotsyncrc.json}"
   [[ ! -s "$CONFIG" ]] && {
     echo "*** $CONFIG doesn't exist ***"
     exit 1
   }
 
   local dir
-  dir=$(tomlq dotfiles_dir)
+  dir=$(jsonq dotfiles_dir)
   [[ -n "$dir" ]] && {
     DOTFILES="$dir"
     # Use normalized host string for backup dir suffix to avoid special chars
@@ -137,6 +136,7 @@ symlink() {
   # Call the Python helper to do the symlinking
   "$PYHELPER" symlink_dotfiles "$CONFIG" "$hostname" "$dotfiles_dir" "$backup_dir" "$symlink_record" $([ "$VERBOSE" = true ] && echo "--verbose")
 }
+
 # --- Git / Rsync / Remote ---
 getgitorigin() {
   ORIGIN=$( [[ -d "$HOME/$DOTFILES_DIR/.git" ]] && git -C "$HOME/$DOTFILES_DIR" config --get remote.origin.url || echo "" )
@@ -248,8 +248,6 @@ gethosts() {
   $VERBOSE && echo "*** Hosts for $type: ***"$'\n'"$HOSTS"
 }
 
-
-# --- Remote shell execution ---
 # --- Remote shell execution ---
 shellremote() {
   local list
@@ -396,7 +394,7 @@ Update everything:
 
 Extras:
   -d DIR      Dotfiles directory (default: ~/.dotfiles)
-  -f FILE     Config file (default: ~/.dotfiles/.dotsyncrc.toml)
+  -f FILE     Config file (default: ~/.dotfiles/.dotsyncrc.json)
   -v          Verbose output
   -V          Show version
   -h          Show this help message
@@ -421,8 +419,8 @@ listconfig() {
       for h in $HOSTS; do
         local hk addr port
         hk=$("$PYHELPER" normalize_host "$h")
-        addr=$(tomlq ".hosts.\"$hk\".ip" 2>/dev/null || echo "")
-        port=$(tomlq ".hosts.\"$hk\".port" 2>/dev/null || echo "")
+        addr=$(jsonq ".hosts.\"$hk\".ip" 2>/dev/null || echo "")
+        port=$(jsonq ".hosts.\"$hk\".port" 2>/dev/null || echo "")
         [[ -z "$addr" || "$addr" == "null" ]] && addr="(none)"
         [[ -z "$port" || "$port" == "null" ]] && port=""
         [[ -n "$port" ]] && echo "  $h -> $addr:$port" || echo "  $h -> $addr"

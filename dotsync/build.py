@@ -12,8 +12,8 @@ import json
 HOME = os.environ["HOME"]
 DOTFILES_DIR = Path(HOME) / ".dotfiles"
 DOTSYNCDIR = DOTFILES_DIR / "dotsync"
-MAPPINGFILE = DOTSYNCDIR / ".dotsync.mappings.toml"
-CONFIGFILE = DOTSYNCDIR / ".dotsyncrc.toml"
+MAPPINGFILE = DOTSYNCDIR / ".dotsync.mappings.json"   # changed extension to .json
+CONFIGFILE = DOTSYNCDIR / ".dotsyncrc.json"           # changed extension to .json
 STATEFILE = DOTSYNCDIR / ".dotsync.state"
 BACKUPDIR = DOTSYNCDIR / "dotsync" / "backups"
 
@@ -28,7 +28,7 @@ DRY_RUN = False
 FORCE = False
 UPDATE = False
 
-HELPER_SCRIPT = Path(__file__).parent / "dotsync_toml_helper.py"
+HELPER_SCRIPT = Path(__file__).parent / "dotsync_json_helper.py"  # updated helper script name
 
 # --- Logging ---
 def log(msg):
@@ -51,17 +51,16 @@ def runhelpercommand(args, input_str=None):
         print(result.stdout)
     return result.stdout
 
-def loadtomlvia_helper(path, query=""):
+def loadjsonvia_helper(path, query=""):
     output = runhelpercommand(["get_json", query, str(path)])
     return json.loads(output)
 
-
-def writetomlvia_helper(data, path):
+def writejsonvia_helper(data, path):
     json_str = json.dumps(data, indent=2)
     if VERBOSE:
-        print("\033[1;34m[DEBUG]\033[0m JSON passed to helper write_toml:")
+        print("\033[1;34m[DEBUG]\033[0m JSON passed to helper write_json:")
         print(json_str)
-    runhelpercommand(["write_toml", str(path)], input_str=json_str)
+    runhelpercommand(["write_json", str(path)], input_str=json_str)
 
 # --- Argument parsing ---
 def parse_args():
@@ -84,7 +83,7 @@ def detect_host():
     if not host_folder:
         warn(f"Unrecognized hostname: {hostname}")
         sys.exit(1)
-    hostkey = hostname.replace("-", "")
+    hostkey = hostname.replace("-", "_")  # normalize with underscore to match helper
     zshrc_file = DOTFILES_DIR / host_folder / "zshrc.sh"
     log(f"Detected host: {hostname} → folder: {host_folder}")
     return hostname, host_folder, hostkey, zshrc_file
@@ -145,9 +144,6 @@ def ensuretargetdirs():
             log(f"Created target dir {path}")
 
 # --- Special mappings ---
-from pathlib import Path
-import os
-
 def handlespecialmapping(entry, hostfolder=None, dry_run=True):
     rel = entry.relative_to(DOTFILES_DIR).as_posix()
 
@@ -187,11 +183,20 @@ def handlespecialmapping(entry, hostfolder=None, dry_run=True):
     # === 🔁 Default: use original relative path ===
     return rel
 
-
 # --- Build mapping (optimized for parent folder) ---
 def buildmappingfile():
     ensuretargetdirs()
-    mapping = {"files": {}, "hosts": {}}
+
+    # Load existing mapping if present
+    if MAPPINGFILE.exists():
+        existing_mapping = loadjsonvia_helper(MAPPINGFILE)
+    else:
+        existing_mapping = {"files": {}, "hosts": {}}
+
+    # Prepare new scan results
+    new_files = {}
+    new_hosts = {}
+
     mapped_parents = set()  # Tracks parent folders that are mapped
 
     def should_include(entry):
@@ -202,7 +207,7 @@ def buildmappingfile():
                 return False
         return True
 
-    # Process common files under [files]
+    # Scan common files
     common_dir = DOTFILES_DIR / "common"
     if common_dir.exists():
         for entry in sorted(common_dir.rglob("*")):
@@ -211,54 +216,63 @@ def buildmappingfile():
             target = handlespecialmapping(entry, hostfolder="common")
             if target:
                 rel_key = entry.relative_to(DOTFILES_DIR).as_posix()
-                mapping["files"][rel_key] = target
+                new_files[rel_key] = target
                 if entry.is_dir():
                     mapped_parents.add(rel_key)
 
-    # Process hosts under [hosts.$hostname]
+    # Scan hosts files
     for host, folder in HOSTS.items():
-        hostkey = host.replace("-", "_")  # normalize to match your example
+        hostkey = host.replace("-", "_")
         host_dir = DOTFILES_DIR / folder
         if not host_dir.exists():
             continue
-        mapping["hosts"][hostkey] = {}
+        new_hosts.setdefault(hostkey, {})
         for entry in sorted(host_dir.rglob("*")):
             if not entry.exists() or not should_include(entry):
                 continue
             target = handlespecialmapping(entry, hostfolder=folder)
             if target:
                 rel_key = entry.relative_to(DOTFILES_DIR).as_posix()
-                mapping["hosts"][hostkey][rel_key] = target
+                new_hosts[hostkey][rel_key] = target
                 if entry.is_dir():
                     mapped_parents.add(rel_key)
+
+    # Merge with existing mapping, preserving old values where keys exist
+    merged_files = {}
+    # Add keys present in new scan, preserve old value if exists
+    for k, v in new_files.items():
+        if k in existing_mapping.get("files", {}):
+            merged_files[k] = existing_mapping["files"][k]
+        else:
+            merged_files[k] = v
+    # Remove keys no longer present (keys in existing but not in new are dropped)
+
+    merged_hosts = {}
+    for hostkey, new_host_files in new_hosts.items():
+        merged_hosts[hostkey] = {}
+        old_host_files = existing_mapping.get("hosts", {}).get(hostkey, {})
+        for k, v in new_host_files.items():
+            if k in old_host_files:
+                merged_hosts[hostkey][k] = old_host_files[k]
+            else:
+                merged_hosts[hostkey][k] = v
+        # Keys in old_host_files but not in new_host_files are dropped
+
+    # Compose final mapping
+    mapping = {
+        "files": merged_files,
+        "hosts": merged_hosts
+    }
 
     if DRY_RUN:
         print(json.dumps(mapping, indent=2))
     else:
-        writetomlvia_helper(mapping, MAPPINGFILE)
+        writejsonvia_helper(mapping, MAPPINGFILE)
         log(f"Mapping file written to {MAPPINGFILE}")
 
-##--- Build config ---
-#def buildconfigfile():
-    #mapping = loadtomlvia_helper(MAPPINGFILE)
-    #config = {"dotfiles_dir": ".dotfiles", "files": {}, "hosts": {}}
-
-    # Common files go under "files"
-    #for key, val in mapping.get("files", {}).items():
-#        config["files"][key] = val
-
-    # Host-specific files
-#    for hostkey, hostdata in mapping.get("hosts", {}).items():
-#        config["hosts"][hostkey] = {"git": "ANY", "files": hostdata}
-
-#    if DRY_RUN:
-#        print(json.dumps(config, indent=2))
-#    else:
-#        writetomlvia_helper(config, CONFIGFILE)
-#        log(f"Config file written to {CONFIGFILE}")
-
+# --- Build config ---
 def buildconfigfile():
-    mapping = loadtomlvia_helper(MAPPINGFILE)
+    mapping = loadjsonvia_helper(MAPPINGFILE)
 
     # Get current host key dynamically
     _, _, hostkey, _ = detect_host()
@@ -274,22 +288,32 @@ def buildconfigfile():
     for key, val in mapping.get("files", {}).items():
         config["files"][key] = val
 
-    # Host-specific files
+    # Define IP and port info for hosts
+    host_ip_port = {
+        "mike_550XDA": {"ip": "192.168.15.15", "port": 22},
+        "termux": {"ip": "192.168.15.20", "port": 8022},
+        "chroot_env": {"ip": "192.168.15.20", "port": 8022},
+    }
+
+    # Host-specific files and additional keys
     for hostkey_inner, hostdata in mapping.get("hosts", {}).items():
         config["hosts"][hostkey_inner] = {}
         config["hosts"][hostkey_inner]["git"] = "ANY"
         config["hosts"][hostkey_inner]["files"] = hostdata
 
+        # Add ip and port if available
+        if hostkey_inner in host_ip_port:
+            config["hosts"][hostkey_inner]["ip"] = host_ip_port[hostkey_inner]["ip"]
+            config["hosts"][hostkey_inner]["port"] = host_ip_port[hostkey_inner]["port"]
 
     if DRY_RUN:
         print(json.dumps(config, indent=2))
     else:
-        writetomlvia_helper(config, CONFIGFILE)
+        writejsonvia_helper(config, CONFIGFILE)
         log(f"Config file written to {CONFIGFILE}")
-
 # --- Update sourcing lines ---
 def updatesourcinglines(zshrc_file):
-    mapping = loadtomlvia_helper(MAPPINGFILE)
+    mapping = loadjsonvia_helper(MAPPINGFILE)
     entries = {}
 
     # Common files
@@ -320,6 +344,7 @@ def updatesourcinglines(zshrc_file):
             out.write(orig.read())
     os.remove(tmp_file.name)
     log(f"Updated sourcing lines in {zshrc_file}")
+
 # --- Save state ---
 def save_state():
     if DRY_RUN:

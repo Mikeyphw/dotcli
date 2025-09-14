@@ -1,0 +1,38 @@
+{
+  "files": {
+    "common/bin": ".local/bin/shieeet",
+    "common/completions": ".completions/specific",
+    "common/d.zsh_plugins.sh": "common/d.zsh_plugins.sh",
+    "common/mycli": "common/mycli",
+    "common/sourcing/config.sh": ".common-env/config.sh",
+    "common/sourcing/d.aliases.sh": ".common-env/d.aliases.sh",
+    "common/sourcing/d.exports.sh": ".common-env/d.exports.sh",
+    "common/sourcing/d.functions.sh": ".common-env/d.functions.sh",
+    "common/zshenv.sh": "common/zshenv.sh"
+  },
+  "hosts": {
+    "mike_550XDA": {
+      "pc/bin": ".local/bin/specific",
+      "pc/completions": ".completions/specific",
+      "pc/sourcing/d.aliases.sh": "d.aliases.sh",
+      "pc/sourcing/d.autostart.sh": "d.autostart.sh",
+      "pc/sourcing/d.exports.sh": "d.exports.sh",
+      "pc/sourcing/d.functions.sh": "d.functions.sh",
+      "pc/zshrc.sh": "pc/zshrc.sh"
+    },
+    "termux": {
+      "termux/_rclone": "termux/_rclone",
+      "termux/bin": ".local/bin/specific",
+      "termux/completions": ".completions/specific",
+      "termux/sourcing/d.aliases.sh": "d.aliases.sh",
+      "termux/sourcing/d.autostart.sh": "d.autostart.sh",
+      "termux/sourcing/d.exports.sh": "d.exports.sh",
+      "termux/zshrc.sh": "termux/zshrc.sh"
+    },
+    "chroot_env": {
+      "chroot/sourcing/d.aliases.sh": "d.aliases.sh",
+      "chroot/sourcing/d.autostart.sh": "d.autostart.sh",
+      "chroot/sourcing/d.exports.sh": "d.exports.sh"
+    }
+  }
+}

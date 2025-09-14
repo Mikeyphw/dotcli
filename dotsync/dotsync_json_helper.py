@@ -3,22 +3,19 @@ import os
 import sys
 import shutil
 import stat
-import tomlkit
 import json
 from pathlib import Path
 from datetime import datetime
 
 def load_config(path):
     with open(path, "r", encoding="utf-8") as f:
-        return tomlkit.parse(f.read())
+        return json.load(f)
 
 def normalize_host(hostname):
     """Normalize hostname: replace '.' and '-' with '_'"""
     return hostname.replace(".", "_").replace("-", "_")
 
 def symlink_dotfiles(config_file, hostname, dotfiles_dir, backup_dir, symlink_record, verbose=False):
-    from tomlkit import parse
-
     RESET   = "\033[0m"
     RED     = "\033[91m"
     GREEN   = "\033[92m"
@@ -47,7 +44,7 @@ def symlink_dotfiles(config_file, hostname, dotfiles_dir, backup_dir, symlink_re
         return dotfiles_dir / src
 
     with open(config_file, "r", encoding="utf-8") as f:
-        doc = parse(f.read())
+        doc = json.load(f)
 
     host_key = normalize_host(hostname)
     files = get_files(doc, host_key)
@@ -58,8 +55,13 @@ def symlink_dotfiles(config_file, hostname, dotfiles_dir, backup_dir, symlink_re
 
     symlink_record.write_text(f"# Symlinked on {datetime.now()}\n", encoding="utf-8")
     print(f"{CYAN}\n=== Symlinking dotfiles from {dotfiles_dir} to {Path.home()} ==={RESET}\n")
-
     for src, dst in files.items():
+        # Skip entries with None or "null" values
+        if dst is None or (isinstance(dst, str) and dst.lower() == "null"):
+            if verbose:
+                print(f"{YELLOW}⚠️  Skipping entry with null value: {src}{RESET}\n")
+            continue
+
         # dst may have #folder comment in TOML; ignore it
         if isinstance(dst, str):
             dst_path_str = dst.split("#")[0].strip()
@@ -231,56 +233,18 @@ def list_config(config_file):
         for h, v in doc["hosts"].items():
             print(f"  {h}: {dict(v)}")
 
-def write_toml(json_str, path):
+def write_json(json_str, path):
     data = json.loads(json_str)
-    toml_doc = tomlkit.document()
 
-    # Write [files] table for common mappings
-    files_table = tomlkit.table()
-    for k, v in data.get("files", {}).items():
-        if v is True:
-            continue  # 🚫 Skip folder entries like bin/completions/sourcing
-        files_table[k] = v
-        try:
-            p = Path.home() / ".dotfiles" / k
-            if p.is_dir() or (isinstance(v, str) and v.endswith("/")):
-                files_table.value[k].comment("folder")
-        except Exception:
-            pass
-    toml_doc["files"] = files_table
-
-    # Write [hosts.$hostname] tables for host-specific mappings
-    hosts_table = tomlkit.table()
-    for host, files in data.get("hosts", {}).items():
-        host_tbl = tomlkit.table()
-        # files can be a dict of mappings or may contain other keys
-        host_files = files.get("files", files) if isinstance(files, dict) else {}
-        for f, target in host_files.items():
-            if target is True:
-                continue  # 🚫 Skip folder entries
-            host_tbl[f] = target
-            try:
-                p = Path.home() / ".dotfiles" / f
-                if p.is_dir() or (isinstance(target, str) and target.endswith("/")):
-                    host_tbl.value[f].comment("folder")
-            except Exception:
-                pass
-        # Preserve other host keys (like "git", "ip", etc.)
-        if isinstance(files, dict):
-            for hk, hv in files.items():
-                if hk != "files":
-                    host_tbl[hk] = hv
-        hosts_table[host] = host_tbl
-    toml_doc["hosts"] = hosts_table
-
-    toml_string = tomlkit.dumps(toml_doc)
+    # Write JSON pretty-printed
+    json_string = json.dumps(data, indent=2)
 
     if "--verbose" in sys.argv:
-        print("[1;34m[DEBUG][0m TOML to be written to", path)
-        print(toml_string)
+        print("\033[1;34m[DEBUG]\033[0m JSON to be written to", path)
+        print(json_string)
 
     with open(path, "w", encoding="utf-8") as f:
-        f.write(toml_string)
+        f.write(json_string)
 
 def main():
     cmd = sys.argv[1]
@@ -307,7 +271,7 @@ def main():
         list_config(args[0])
     elif cmd == "normalize_host":
         print(normalize_host(args[0]))
-    elif cmd == "write_toml":
+    elif cmd == "write_json":
         if len(args) == 1:
             json_str = sys.stdin.read()
             path = args[0]
@@ -316,11 +280,11 @@ def main():
             path = args[1]
 
         if "--verbose" in sys.argv:
-            print("==== JSON passed to write_toml ====")
+            print("==== JSON passed to write_json ====")
             print(json_str)
             print("===================================")
 
-        write_toml(json_str, path)
+        write_json(json_str, path)
     else:
         print("Unknown command", cmd)
         sys.exit(1)
