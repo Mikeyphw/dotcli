@@ -157,3 +157,30 @@ mycli() {
     *) echo "❌ Unknown subcommand: $cmd"; return 1 ;;
   esac
 }
+tmx () {
+        [[ -z "$1" ]] && {
+                echo "Usage: tm <session>"
+                SESSIONS=$(tmux ls -F "* #{session_name}" 2>/dev/null)
+                if [[ -n $SESSIONS ]]
+                then
+                        echo "Active tmux sessions:"
+                        echo "$SESSIONS"
+                else
+                        echo "No tmux server running"
+                fi
+                return
+        }
+        if [[ -n "$TMUX" ]]
+        then
+                change="switch-client"
+        else
+                change="attach-session"
+        fi
+        $(tmux has -t="$1" 2> /dev/null)
+        TMUX_SESSION_EXIST_CHECK="$?"
+        if [[ "$TMUX_SESSION_EXIST_CHECK" != 0 ]]
+        then
+                tmux new -d -s "$1"
+        fi
+        tmux -u $change -t "$1"
+}
