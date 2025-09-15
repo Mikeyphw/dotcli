@@ -45,12 +45,12 @@
     "/home/mike/.dotfiles/common/bin/yt-dpl_updater 1754486008"
   ],
   "pc": [
-    "/home/mike/.dotfiles/pc/sourcing.sh 1757905457",
-    "/home/mike/.dotfiles/pc/zshrc.sh 1757894210",
+    "/home/mike/.dotfiles/pc/sourcing.sh 1757939654",
+    "/home/mike/.dotfiles/pc/zshrc.sh 1757907008",
     "/home/mike/.dotfiles/pc/sourcing/d.functions.sh 1757630410",
     "/home/mike/.dotfiles/pc/sourcing/d.exports.sh 1757630410",
     "/home/mike/.dotfiles/pc/sourcing/d.aliases.sh 1757630410",
-    "/home/mike/.dotfiles/pc/sourcing/d.autostart.sh 1757630410",
+    "/home/mike/.dotfiles/pc/sourcing/d.autostart.sh 1757905974",
     "/home/mike/.dotfiles/pc/bin/runWithWine 1734469565",
     "/home/mike/.dotfiles/pc/bin/video_renamer.log 1750702428",
     "/home/mike/.dotfiles/pc/bin/clearSVmods 1751306331",
