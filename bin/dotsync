@@ -222,7 +222,7 @@ gitcommit() {
   git -C "$HOME/$DOTFILES_DIR" commit -m "$msg" $GITOPT && echo -e "${GREEN}✅ Committed: '$msg'${NC}" || echo -e "${RED}❌ Commit failed${NC}"
 }
 
-push() {
+gitpush() {
   getgitorigin
 
   # Copy files from local paths to repo folder before committing and pushing
