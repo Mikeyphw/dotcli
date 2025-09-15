@@ -4,6 +4,8 @@ export HOSTFOLDER=pc
 export HOSTNAME=mike_550XDA
 export ENV_PLATFORM="pc"
 REPO="git@github.com:Mikeyphw/MyDotFiles.git"
+ZSH_AUTOSUGGEST_STRATEGY=match_prev_cmd
+ZSH_AUTOSUGGEST_USE_ASYNC=true
 
 # ─── PATH Setup ─────────────────────────────────────────────────────
 path_add() { [[ ":$PATH:" != *":$1:"* ]] && export PATH="$1:$PATH"; }
@@ -113,3 +115,4 @@ on_exit_sync() {
 autoload -Uz add-zsh-hook
 add-zsh-hook zshexit on_exit_sync
 
+zstyle ':completion:*' matcher-list 'm:{a-z}={A-Z}'

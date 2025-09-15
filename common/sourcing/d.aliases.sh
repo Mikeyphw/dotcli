@@ -1,3 +1,5 @@
+
+
 # ─── Rust Coreutils Wrapper ────────────────────────────────────────────
 rcu() { "$HOME/.cargo/bin/coreutils" "$@"; }
 
@@ -81,13 +83,40 @@ alias xt="exit"
 alias by="exit"
 
 # ─── Configs ───────────────────────────────────────────────────────────
-alias zshconfig="nano $HOME/.zshrc"
-alias expconfig="nano $HOME/.zsh-env/$ENV_PLATAFORM/exports"
-alias aliasconfig="nano $HOME/.zsh-env/$ENV_PLATAFORM/aliases"
-alias funcconfig="nano $HOME/.zsh-env/$ENV_PLATAFORM/function"
-alias cexpconfig="nano $HOME/.zsh-env/common/exports"
-alias caliasconfig="nano $HOME/.zsh-env/common/aliases"
-alias cfuncconfig="nano $HOME/.zsh-env/common/function"
+# ─── Nano Edit Aliases for CURRENT ─────────────────────────────
+alias edit_autostart_current='nano -m -l -Y bash "$DTF_AUTOSTART_CURRENT"'
+alias edit_aliases_current='nano -m -l -Y bash "$DTF_ALIASES_CURRENT"'
+alias edit_exports_current='nano -m -l -Y bash "$DTF_EXPORTS_CURRENT"'
+alias edit_functions_current='nano -m -l -Y bash "$DTF_FUNCTIONS_CURRENT"'
+alias edit_zshconfig_current='nano -m -l -Y bash "$DTF_ZSHCONFIG_CURRENT"'
+
+# ─── Nano Edit Aliases for COMMON ─────────────────────────────
+alias edit_autostart_common='nano -m -l -Y bash "$DTF_AUTOSTART_COMMON"'
+alias edit_aliases_common='nano -m -l -Y bash "$DTF_ALIASES_COMMON"'
+alias edit_exports_common='nano -m -l -Y bash "$DTF_EXPORTS_COMMON"'
+alias edit_functions_common='nano -m -l -Y bash "$DTF_FUNCTIONS_COMMON"'
+
+# ─── Nano Edit Aliases for PC ─────────────────────────────────
+alias edit_autostart_pc='nano -m -l -Y bash "$DTF_AUTOSTART_PC"'
+alias edit_aliases_pc='nano -m -l -Y bash "$DTF_ALIASES_PC"'
+alias edit_exports_pc='nano -m -l -Y bash "$DTF_EXPORTS_PC"'
+alias edit_functions_pc='nano -m -l -Y bash "$DTF_FUNCTIONS_PC"'
+alias edit_zshconfig_pc='nano -m -l -Y bash "$DTF_ZSHCONFIG_PC"'
+
+# ─── Nano Edit Aliases for TERMUX ─────────────────────────────
+alias edit_autostart_termux='nano -m -l -Y bash "$DTF_AUTOSTART_TERMUX"'
+alias edit_aliases_termux='nano -m -l -Y bash "$DTF_ALIASES_TERMUX"'
+alias edit_exports_termux='nano -m -l -Y bash "$DTF_EXPORTS_TERMUX"'
+alias edit_functions_termux='nano -m -l -Y bash "$DTF_FUNCTIONS_TERMUX"'
+alias edit_zshconfig_termux='nano -m -l -Y bash "$DTF_ZSHCONFIG_TERMUX"'
+
+# ─── Nano Edit Aliases for CHROOT ─────────────────────────────
+alias edit_autostart_chroot='nano -m -l -Y bash "$DTF_AUTOSTART_CHROOT"'
+alias edit_aliases_chroot='nano -m -l -Y bash "$DTF_ALIASES_CHROOT"'
+alias edit_exports_chroot='nano -m -l -Y bash "$DTF_EXPORTS_CHROOT"'
+alias edit_functions_chroot='nano -m -l -Y bash "$DTF_FUNCTIONS_CHROOT"'
+alias edit_zshconfig_chroot='nano -m -l -Y bash "$DTF_ZSHCONFIG_CHROOT"'
+
 
 # ─── Search & Output ──────────────────────────────────────────────────
 alias egrep='egrep --color=auto'
