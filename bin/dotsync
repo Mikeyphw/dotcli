@@ -284,16 +284,12 @@ checkupdate() {
   local_head=$(git -C "$HOME/$DOTFILES_DIR" rev-parse HEAD)
   remote_head=$(git -C "$HOME/$DOTFILES_DIR" rev-parse "$remote_branch")
 
-  if git -C "$HOME/$DOTFILES_DIR" merge-base --is-ancestor "$local_head" "$remote_head"; then
-    # Local is behind remote, double-check with git status
-    status_msg=$(git -C "$HOME/$DOTFILES_DIR" status -uno)
-    if echo "$status_msg" | grep -q "Your branch is up to date"; then
-      echo -e "${GREEN}✅ Local repository is up to date with remote.${NC}"
-      exit 0
-    else
-      echo -e "${RED}Error:${NC} Local repository is behind remote."
-      exit 1
-    fi
+  if [[ "$local_head" == "$remote_head" ]]; then
+    echo -e "${GREEN}✅ Local repository is up to date with remote.${NC}"
+    exit 0
+  elif git -C "$HOME/$DOTFILES_DIR" merge-base --is-ancestor "$local_head" "$remote_head"; then
+    echo -e "${RED}Error:${NC} Local repository is behind remote."
+    exit 1
   elif git -C "$HOME/$DOTFILES_DIR" merge-base --is-ancestor "$remote_head" "$local_head"; then
     echo -e "${YELLOW}Warning:${NC} Local repository is ahead of remote."
     exit 0
@@ -316,7 +312,9 @@ push() {
   local_head=$(git -C "$HOME/$DOTFILES_DIR" rev-parse HEAD)
   remote_head=$(git -C "$HOME/$DOTFILES_DIR" rev-parse "$remote_branch")
 
-  if git -C "$HOME/$DOTFILES_DIR" merge-base --is-ancestor "$local_head" "$remote_head"; then
+  if [[ "$local_head" == "$remote_head" ]]; then
+    echo -e "${GREEN}✅ Local repository is up to date with remote.${NC}"
+  elif git -C "$HOME/$DOTFILES_DIR" merge-base --is-ancestor "$local_head" "$remote_head"; then
     echo -e "${YELLOW}⚠️ Local repository is behind remote, pulling first...${NC}"
 
     # Check for unstaged or staged changes
@@ -325,8 +323,8 @@ push() {
       gitcommit "Auto-commit before git pull"
     fi
 
-    # If still changes preventing rebase, stash them
-    if ! git -C "$HOME/$DOTFILES_DIR" rebase --abort 2>/dev/null; then :; fi  # clean any previous rebase
+    # Abort any ongoing rebase to avoid conflicts
+    git -C "$HOME/$DOTFILES_DIR" rebase --abort 2>/dev/null || true
 
     if ! git -C "$HOME/$DOTFILES_DIR" pull --rebase $GITOPT; then
       echo -e "${YELLOW}⚠️ Pull with rebase failed, trying stash and pull...${NC}"
@@ -339,6 +337,8 @@ push() {
       echo -e "${GREEN}✅ Pull succeeded after stashing${NC}"
       git -C "$HOME/$DOTFILES_DIR" stash pop || echo -e "${YELLOW}Warning: Could not reapply stash cleanly, manual resolution needed.${NC}"
     fi
+  else
+    echo -e "${YELLOW}⚠️ Local repository is ahead of remote or diverged.${NC}"
   fi
 
   gitcommit && gitpush
