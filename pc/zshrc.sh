@@ -105,8 +105,21 @@ source "$DOTFILES/pc/sourcing.sh"
 # ─── Dotfiles Sync on Exit ──────────────────────────────────────────
 on_exit_sync() {
   if command -v "$DOTFILES/bin/dotsync" >/dev/null; then
-    "$DOTFILES/bin/dotsync" -P >/dev/null 2>&1
-    rsync --checksum "$HOME/.zshrc" "$DOTFILES/$HOSTFOLDER/zshrc.sh" >/dev/null 2>&1
+    if ! tmux has-session -t dotsync_exit_hook 2>/dev/null; then
+      tmux new-session -d -s dotsync_exit_hook " \
+        {
+          LOGFILE='$HOME/dotsync.log'; \
+          echo \"[$(date '+%Y-%m-%d %H:%M:%S')] Starting dotsync hook\" >> \$LOGFILE; \
+          echo \"User: \$(whoami), Host: \$(hostname), Shell: \$SHELL\" >> \$LOGFILE; \
+          echo \"DOTFILES: $DOTFILES, HOSTFOLDER: $HOSTFOLDER\" >> \$LOGFILE; \
+          '$DOTFILES/bin/dotsync' -P >> \$LOGFILE 2>&1; \
+          echo \"dotsync exit code: \$?\" >> \$LOGFILE; \
+          rsync --checksum '$HOME/.zshrc' '$DOTFILES/$HOSTFOLDER/zshrc.sh' >> \$LOGFILE 2>&1; \
+          echo \"rsync exit code: \$?\" >> \$LOGFILE; \
+          echo \"[$(date '+%Y-%m-%d %H:%M:%S')] Hook complete\" >> \$LOGFILE; \
+          tail -n 500 \$LOGFILE > \$LOGFILE.tmp && mv \$LOGFILE.tmp \$LOGFILE; \
+        }; tmux kill-session -t dotsync_exit_hook"
+    fi
   fi
 }
 autoload -Uz add-zsh-hook
