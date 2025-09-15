@@ -11,6 +11,8 @@
     "common/zshenv.sh": null,
     "common/generate_function_completions.zsh": "null",
     "common/tmux.conf": ".tmux.conf",
+    "common/topgrade.toml": ".config/topgrade.toml",
+    "common/atuin.toml": ".config/atuin/config.toml",
     "pc/sourcing.sh": null
   },
   "hosts": {
