@@ -118,3 +118,7 @@ add-zsh-hook zshexit on_exit_sync
 zstyle ':completion:*' matcher-list 'm:{a-z}={A-Z}'
 autoload -Uz compinit
 compinit
+
+. "$HOME/.atuin/bin/env"
+
+eval "$(atuin init zsh)"

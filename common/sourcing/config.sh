@@ -20,14 +20,14 @@ zkbd_file="${ZDOTDIR:-$HOME}/.zkbd/$TERM-${DISPLAY:-$VENDOR-$OSTYPE}"
 [[ -n "${key[End]}"        ]] && bindkey "${key[End]}" end-of-line
 [[ -n "${key[Insert]}"     ]] && bindkey "${key[Insert]}" overwrite-mode
 [[ -n "${key[Delete]}"     ]] && bindkey "${key[Delete]}" delete-char
-[[ -n "${key[Up]}"         ]] && bindkey "${key[Up]}" history-substring-search-up
-[[ -n "${key[Down]}"       ]] && bindkey "${key[Down]}" history-substring-search-down
+bindkey '^[[1;2A' history-substring-search-up
+bindkey '^[[1;2A'  history-substring-search-down
 [[ -n "${key[Left]}"       ]] && bindkey "${key[Left]}" backward-char
 [[ -n "${key[Right]}"      ]] && bindkey "${key[Right]}" forward-char
 [[ -n "${key[Backspace]}"  ]] && bindkey "${key[Backspace]}" backward-delete-char
 
 # Modifier-aware keys (fallback for Ctrl/Shift + arrows)
-bindkey '^[43dcd9a7-70db-4a1f-b0ae-981daa162054](https://github.com/Ivan-du-toit/dotfiles/tree/d0209cc4fbb26137df9f20583e587584c13a9e65/zsh.settings.sh?citationMarker=43dcd9a7-70db-4a1f-b0ae-981daa162054 "1")[43dcd9a7-70db-4a1f-b0ae-981daa162054](https://github.com/fmichea/configs/tree/9a55df2b80ca658091d1a78318d828219c6adb07/files%2Fzsh%2Fkeyboard.sh?citationMarker=43dcd9a7-70db-4a1f-b0ae-981daa162054 "2")[[1;5D' backward-word       # Ctrl + ←
+bindkey '^[[1;5D' backward-word       # Ctrl + ←
 bindkey '^[[1;5C' forward-word        # Ctrl + →
 bindkey '^[[1;2D' backward-char       # Shift + ←
 bindkey '^[[1;2C' forward-char        # Shift + →
