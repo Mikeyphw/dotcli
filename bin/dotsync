@@ -270,6 +270,79 @@ run_build() {
   [[ ! -x "$build_script" && ! -f "$build_script" ]] && { echo -e "${RED}Error:${NC} build.py not found in $script_dir"; exit 1; }
   python3 "$build_script" $BUILD_FLAGS
 }
+checkupdate() {
+  getgitorigin
+  git -C "$HOME/$DOTFILES_DIR" fetch --quiet
+
+  # Determine remote branch name (default to origin/main)
+  remote_branch="origin/main"
+  remote_head_branch=$(git -C "$HOME/$DOTFILES_DIR" symbolic-ref refs/remotes/origin/HEAD 2>/dev/null)
+  if [[ -n "$remote_head_branch" ]]; then
+    remote_branch="$remote_head_branch"
+  fi
+
+  local_head=$(git -C "$HOME/$DOTFILES_DIR" rev-parse HEAD)
+  remote_head=$(git -C "$HOME/$DOTFILES_DIR" rev-parse "$remote_branch")
+
+  if git -C "$HOME/$DOTFILES_DIR" merge-base --is-ancestor "$local_head" "$remote_head"; then
+    # Local is behind remote, double-check with git status
+    status_msg=$(git -C "$HOME/$DOTFILES_DIR" status -uno)
+    if echo "$status_msg" | grep -q "Your branch is up to date"; then
+      echo -e "${GREEN}✅ Local repository is up to date with remote.${NC}"
+      exit 0
+    else
+      echo -e "${RED}Error:${NC} Local repository is behind remote."
+      exit 1
+    fi
+  elif git -C "$HOME/$DOTFILES_DIR" merge-base --is-ancestor "$remote_head" "$local_head"; then
+    echo -e "${YELLOW}Warning:${NC} Local repository is ahead of remote."
+    exit 0
+  else
+    echo -e "${RED}Error:${NC} Local and remote repositories have diverged."
+    exit 1
+  fi
+}
+
+push() {
+  getgitorigin
+  git -C "$HOME/$DOTFILES_DIR" fetch --quiet
+
+  remote_branch="origin/main"
+  remote_head_branch=$(git -C "$HOME/$DOTFILES_DIR" symbolic-ref refs/remotes/origin/HEAD 2>/dev/null)
+  if [[ -n "$remote_head_branch" ]]; then
+    remote_branch="$remote_head_branch"
+  fi
+
+  local_head=$(git -C "$HOME/$DOTFILES_DIR" rev-parse HEAD)
+  remote_head=$(git -C "$HOME/$DOTFILES_DIR" rev-parse "$remote_branch")
+
+  if git -C "$HOME/$DOTFILES_DIR" merge-base --is-ancestor "$local_head" "$remote_head"; then
+    echo -e "${YELLOW}⚠️ Local repository is behind remote, pulling first...${NC}"
+
+    # Check for unstaged or staged changes
+    if ! git -C "$HOME/$DOTFILES_DIR" diff --quiet || ! git -C "$HOME/$DOTFILES_DIR" diff --cached --quiet; then
+      echo -e "${YELLOW}⚠️ Local changes detected — committing before pull${NC}"
+      gitcommit "Auto-commit before git pull"
+    fi
+
+    # If still changes preventing rebase, stash them
+    if ! git -C "$HOME/$DOTFILES_DIR" rebase --abort 2>/dev/null; then :; fi  # clean any previous rebase
+
+    if ! git -C "$HOME/$DOTFILES_DIR" pull --rebase $GITOPT; then
+      echo -e "${YELLOW}⚠️ Pull with rebase failed, trying stash and pull...${NC}"
+      git -C "$HOME/$DOTFILES_DIR" stash push -m "Auto-stash before pull"
+      if ! git -C "$HOME/$DOTFILES_DIR" pull --rebase $GITOPT; then
+        echo -e "${RED}Error:${NC} Git pull failed even after stashing, aborting push."
+        git -C "$HOME/$DOTFILES_DIR" stash pop # try to reapply stash
+        exit 1
+      fi
+      echo -e "${GREEN}✅ Pull succeeded after stashing${NC}"
+      git -C "$HOME/$DOTFILES_DIR" stash pop || echo -e "${YELLOW}Warning: Could not reapply stash cleanly, manual resolution needed.${NC}"
+    fi
+  fi
+
+  gitcommit && gitpush
+}
 
 # --- CLI ---
 options() {
@@ -329,7 +402,7 @@ doaction() {
       exit
       ;;
     push)
-      gitcommit && gitpush
+      push
       exit
       ;;
     all)
@@ -345,22 +418,7 @@ doaction() {
       exit
       ;;
      checkupdate)
-       getgitorigin
-       git -C "$HOME/$DOTFILES_DIR" fetch --quiet
-
-       local_head=$(git -C "$HOME/$DOTFILES_DIR" rev-parse HEAD)
-       remote_head=$(git -C "$HOME/$DOTFILES_DIR" rev-parse origin/main)
-
-       if git -C "$HOME/$DOTFILES_DIR" merge-base --is-ancestor "$local_head" "$remote_head"; then
-         echo -e "${RED}Error:${NC} Local repository is behind remote."
-         exit 1
-       elif git -C "$HOME/$DOTFILES_DIR" merge-base --is-ancestor "$remote_head" "$local_head"; then
-       echo -e "${YELLOW}Warning:${NC} Local repository is ahead of remote."
-       exit 0
-     else
-         echo -e "${RED}Error:${NC} Local and remote repositories have diverged."
-         exit 1
-     fi
+       checkupdate
      ;;
     *)
       echo -e "${RED}Error:${NC} Unknown action: $ACTION"
