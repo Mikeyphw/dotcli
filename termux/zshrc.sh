@@ -1,3 +1,4 @@
+[[ -f "$HOME/.dotfiles/termux/sourcing.sh" ]] && source "$HOME/.dotfiles/termux/sourcing.sh"
 #source "$HOME/termux/sourcing.sh"
 source "$HOME/.dotfiles/termux/sourcing.sh"
 

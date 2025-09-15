@@ -102,8 +102,8 @@
     "/home/mike/.dotfiles/pc/bin/aoe3_civ.sh 1750944051"
   ],
   "termux": [
-    "/data/data/com.termux/files/home/.dotfiles/termux/sourcing.sh 1757894817",
-    "/data/data/com.termux/files/home/.dotfiles/termux/zshrc.sh 1757894818",
+    "/data/data/com.termux/files/home/.dotfiles/termux/sourcing.sh 1757901767",
+    "/data/data/com.termux/files/home/.dotfiles/termux/zshrc.sh 1757901767",
     "/data/data/com.termux/files/home/.dotfiles/termux/bin/MergePagesUrls.py 1757880070",
     "/data/data/com.termux/files/home/.dotfiles/termux/bin/alien.sh 1757880070",
     "/data/data/com.termux/files/home/.dotfiles/termux/bin/bind-mount 1757880070",

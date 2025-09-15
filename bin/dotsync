@@ -274,7 +274,7 @@ run_build() {
 # --- CLI ---
 options() {
   (( $# )) || { usage; exit 1; }
-  while getopts "haiAH:rIL::uUPKd:f:vVlc:g:B:C" opt; do
+  while getopts "haiAH:rIL::uUPKXd:f:vVlc:g:B:C" opt; do
     case $opt in
       h) usage; exit 0 ;;
       H) SERVER=$OPTARG ;;
@@ -292,6 +292,7 @@ options() {
       l) ACTION=list ;;
       d) DOTFILES=$OPTARG ;;
       f) CONFIG=$OPTARG ;;
+      X) ACTION=checkupdate ;; 
       c|g) ACTION=shell; REMOTE_COMMAND=$OPTARG ;;
       B) ACTION=build; BUILD_FLAGS=$OPTARG ;;
       C) CLEAN=true ;;
