@@ -24,22 +24,26 @@ def get_rclone_path():
 
 
 def run_in_tmux(console):
-    """Ensure script runs inside tmux, auto-attach, keep session alive using zsh."""
+    """Run entire script in one persistent tmux session with Zsh."""
     if "TMUX" in os.environ:
         return  # already inside tmux
 
     session_name = "dotsync_encode"
     python_cmd = shutil.which("python3") or "python3"
     script_cmd = " ".join([python_cmd] + sys.argv)
-
     log_file = os.path.expanduser("~/dotsync_tmux_debug.log")
+
     console.log(f"[green]Launching tmux session: {session_name}[/green]")
     console.log(f"[blue]Logging output to: {log_file}[/blue]")
 
-    # Wrap command in zsh -c to handle your Zsh environment
-    tmux_cmd = f'zsh -c "{script_cmd} >> {log_file} 2>&1; exec zsh"'
+    # Start tmux session detached; run Python script, then keep shell alive
+    tmux_shell_cmd = f'{script_cmd} >> {log_file} 2>&1; exec zsh'
 
-    os.execvp("tmux", ["tmux", "new-session", "-A", "-s", session_name, tmux_cmd])
+    # Start tmux detached
+    subprocess.run(["tmux", "new-session", "-d", "-s", session_name, "zsh", "-c", tmux_shell_cmd])
+
+    # Attach to the session
+    os.execvp("tmux", ["tmux", "attach-session", "-t", session_name])
 
 
 def is_file_in_use(file_path):
