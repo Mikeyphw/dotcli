@@ -1,78 +1,114 @@
-source "$HOME/pc/sourcing.sh"
+# ─── Environment Setup ──────────────────────────────────────────────
+export DOTFILES="$HOME/.dotfiles"
+export HOSTFOLDER=pc
+export HOSTNAME=mike_550XDA
+export ENV_PLATFORM="pc"
+REPO="git@github.com:Mikeyphw/MyDotFiles.git"
 
-autoload -Uz compinit
-compinit
+# ─── PATH Setup ─────────────────────────────────────────────────────
+path_add() { [[ ":$PATH:" != *":$1:"* ]] && export PATH="$1:$PATH"; }
+path_add "$HOME/.local/bin"
+path_add "$HOME/.cargo/bin"
+path_add "$HOME/.local/bin/common"
+path_add "$HOME/.local/bin/specific"
+path_add "/home/linuxbrew/.linuxbrew/bin"
 
-# Avoid redundant PATH extension
-[[ ":$PATH:" != *":$HOME/.cargo/bin:"* ]] && export PATH="$PATH:$HOME/.cargo/bin"
-
-# ─── Source Additional Plugins ──────────────────────────────────────
-
-# ─── Zinit Initialization ───────────────────────────────────────────
-if [[ ! -f $HOME/.local/share/zinit/zinit.git/zinit.zsh ]]; then
-    print -P "%F{33} %F{220}Installing %F{33}ZDHARMA-CONTINUUM%F{220} Initiative Plugin Manager (%F{33}zdharma-continuum/zinit%F{220})…%f"
-    command mkdir -p "$HOME/.local/share/zinit" && command chmod g-rwX "$HOME/.local/share/zinit"
-    command git clone https://github.com/zdharma-continuum/zinit "$HOME/.local/share/zinit/zinit.git" && \
-        print -P "%F{33} %F{34}Installation successful.%f%b" || \
-        print -P "%F{160} The clone has failed.%f%b"
+# ─── Homebrew Setup ────────────────────────────────────────────────
+if command -v brew >/dev/null; then
+  eval "$($(brew --prefix)/bin/brew shellenv)"
 fi
 
-source "$HOME/.local/share/zinit/zinit.git/zinit.zsh"
+# ─── Dotfiles Repo ──────────────────────────────────────────────────
+if [[ ! -d "$DOTFILES" ]]; then
+  git clone "$REPO" "$DOTFILES" >/dev/null 2>&1 && source "$HOME/.zshrc" || exit 1
+fi
+
+# ─── Zinit Setup ────────────────────────────────────────────────────
+ZINIT_HOME="$HOME/.local/share/zinit/zinit.git"
+if [[ ! -f "$ZINIT_HOME/zinit.zsh" ]]; then
+  echo "Installing Zinit..."
+  mkdir -p "$ZINIT_HOME" && chmod g-rwX "$ZINIT_HOME"
+  git clone https://github.com/zdharma-continuum/zinit "$ZINIT_HOME" || echo "Zinit clone failed"
+fi
+
+source "$ZINIT_HOME/zinit.zsh"
 autoload -Uz _zinit
 (( ${+_comps} )) && _comps[zinit]=_zinit
 
-# Load important annexes without Turbo mode (required for annexes)
-zinit light-mode for \
-    zdharma-continuum/zinit-annex-as-monitor \
-    zdharma-continuum/zinit-annex-bin-gem-node \
-    zdharma-continuum/zinit-annex-patch-dl \
-    zdharma-continuum/zinit-annex-rust
+# ─── Visual Greeting ────────────────────────────────────────────────
+neofetch --ascii --source ~/.config/neofetch/alien.sh
 
-[[ -f $HOME/.zsh_plugins ]] && source "$HOME/.zsh_plugins"
+# ─── Dotfiles Sync (Truly Silent Background) ────────────────────────
+( exec nohup zsh -c '
+  DOTSYNC_NOTIFY=true
+  updated_flag="$HOME/.dotfiles/.dotsync-updated"
 
-# ─── Environment Setup ───────────────────────────────────────────────
-export ENV_PLATAFORM="pc"
-export _HOME="$HOME"
-#export TERM="xterm-256color"
+  if ! "$HOME/.dotfiles/bin/dotsync" -X >/dev/null 2>&1; then
+      "$HOME/.dotfiles/bin/dotsync" -U >/dev/null 2>&1 && \
+      "$HOME/.dotfiles/bin/dotsync" -L --verbose >/dev/null 2>&1
 
-# ─── Folder Watcher Configuration ────────────────────────────────────
-WATCH_DIR="$HOME/.zsh-env"
-REMOTE_DIR="GDBackup:zsh-env"
-BACKUP_DIR="GDBackup:zsh-env-backups"
+      touch "$updated_flag"
 
-start_folder_watcher() {
-  local CMD="folder-watcher --platform $ENV_PLATAFORM --mode sync --tail-log --watch-dir $WATCH_DIR & \
-             folder-watcher --platform $ENV_PLATAFORM --mode start --verbose --tail-log --watch-dir $WATCH_DIR &"
-
-  if ! tmux has-session -t zshsync 2>/dev/null; then
-    tmux new-session -d -s zshsync "env PATH=$PATH ENV_PLATAFORM=$ENV_PLATAFORM _HOME=$HOME bash -c '$CMD'"
+      if [[ "$DOTSYNC_NOTIFY" == "true" ]]; then
+          command -v termux-toast >/dev/null && termux-toast "✔ Dotfiles updated. Reload shell?"
+          command -v notify-send >/dev/null && notify-send "Dotfiles updated" "Reload shell to apply changes?"
+      fi
   fi
-}
-#start_folder_watcher
 
-# ─── Theme and Prompt Setup ─────────────────────────────────────────
+  if [[ -f "$updated_flag" ]]; then
+      rm -f "$updated_flag"
+      echo -e "\n\033[1;32m✔ Dotfiles updated.\033[0m"
+      source "$HOME/.zshrc"
+  fi
+' >/dev/null 2>&1 & )
+
+# ─── Zinit Plugin Loading (Turbo Mode) ──────────────────────────────
+touch "$HOME/.config/dummy.zsh"
+
+zinit ice wait lucid blockf
+zinit snippet "$HOME/.config/dummy.zsh"
+
+zinit ice wait lucid blockf
+zinit light zdharma-continuum/zinit-annex-as-monitor
+
+zinit ice wait lucid blockf
+zinit light zdharma-continuum/zinit-annex-bin-gem-node
+
+zinit ice wait lucid blockf
+zinit light zdharma-continuum/zinit-annex-patch-dl
+
+zinit ice wait lucid blockf
+zinit light zdharma-continuum/zinit-annex-rust
+
+# ─── Prompt Setup (Foreground) ──────────────────────────────────────
 export OMPTHEME=sonicboom_dark
 
 [[ -f ~/.fzf.zsh ]] && source ~/.fzf.zsh
 
-THEME_PATH=$(find "$HOME/.config/oh-my-posh/themes" -type f | grep -i "$OMPTHEME" | head -n 1)
-[[ -n "$THEME_PATH" ]] && eval "$(oh-my-posh init zsh --config "$THEME_PATH")"
+theme_path=$(find "$HOME/.config/oh-my-posh/themes" -type f | grep -i "$OMPTHEME" | head -n 1)
+[[ -n "$theme_path" ]] && eval "$(oh-my-posh init zsh --config "$theme_path")"
 
-# ─── Homebrew Environment (Linuxbrew) ───────────────────────────────
-eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+# ─── Tool Integrations (Turbo Mode) ─────────────────────────────────
+zinit ice wait lucid blockf atload"{ [[ -f /home/mike/.config/broot/launcher/bash/br ]] && source /home/mike/.config/broot/launcher/bash/br }"
+zinit snippet "$HOME/.config/dummy.zsh"
 
-# ─── Aliases and External Tools ──────────────────────────────────────
-alias python3='/usr/bin/python3'
+zinit ice wait lucid blockf atload"{ command -v zoxide >/dev/null && eval \"\$(zoxide init zsh)\" }"
+zinit snippet "$HOME/.config/dummy.zsh"
 
-[[ -f /home/mike/.config/broot/launcher/bash/br ]] && source /home/mike/.config/broot/launcher/bash/br
+zinit ice wait lucid blockf atload"{ command -v direnv >/dev/null && eval \"\$(direnv hook zsh)\" }"
+zinit snippet "$HOME/.config/dummy.zsh"
 
-# ─── Zoxide Integration ─────────────────────────────────────────────
-command -v zoxide >/dev/null && eval "$(zoxide init zsh)"
+# ─── Sourcing Custom Configs (Immediate) ────────────────────────────
+source "$DOTFILES/pc/sourcing.sh"
+[[ -f "$HOME/.zsh_plugins" ]] && source "$HOME/.zsh_plugins"
 
-# ─── Direnv Integration ─────────────────────────────────────────────
-command -v direnv >/dev/null && eval "$(direnv hook zsh)"
-
-# ─── Quiet Launch of Topg (if available) ────────────────────────────
-#command -v topg >/dev/null && topg --quiet
-
+# ─── Dotfiles Sync on Exit ──────────────────────────────────────────
+on_exit_sync() {
+  if command -v "$DOTFILES/bin/dotsync" >/dev/null; then
+    "$DOTFILES/bin/dotsync" -P >/dev/null 2>&1
+    rsync --checksum "$HOME/.zshrc" "$DOTFILES/$HOSTFOLDER/zshrc.sh" >/dev/null 2>&1
+  fi
+}
+autoload -Uz add-zsh-hook
+add-zsh-hook zshexit on_exit_sync
 
