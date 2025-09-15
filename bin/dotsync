@@ -18,6 +18,9 @@ REMOTEBACKUPDIR="\$HOME/.backup/${DOTFILES//^\.//}"
 SYMLINK_RECORD="$HOME/.dotsync_symlinks"
 TERMUX_HOSTNAME="termux"
 
+RSYNC_MAPPING_JSON="$HOME/.dotsync_rsync_files.json"  # or your mapping file path
+REPO_DIR="$HOME/$DOTFILES_DIR"
+
 RED='\033[0;31m'
 GREEN='\033[0;32m'
 YELLOW='\033[0;33m'
@@ -114,6 +117,22 @@ removebrokenlinks() {
 }
 
 # --- Git / Rsync ---
+copy_local_to_repo() {
+  local host="$1"
+  python3 "$PYHELPER" copy_local_to_repo "$RSYNC_MAPPING_JSON" "$host" "$HOME" "$REPO_DIR" $([ "$VERBOSE" = true ] && echo "--verbose")
+}
+
+copy_repo_to_local() {
+  local host="$1"
+  python3 "$PYHELPER" copy_repo_to_local "$RSYNC_MAPPING_JSON" "$host" "$REPO_DIR" "$HOME" $([ "$VERBOSE" = true ] && echo "--verbose")
+}
+
+rsync_push_files() {
+  local host="$1"
+  local addr
+  addr=$(gethostaddr "$host")
+  python3 "$PYHELPER" rsync_files "$RSYNC_MAPPING_JSON" "$host" "$REPO_DIR" "$addr" "$REPO_DIR" "$SSHOPT" $([ "$VERBOSE" = true ] && echo "--verbose")
+}
 getgitorigin() { ORIGIN=$( [[ -d "$HOME/$DOTFILES_DIR/.git" ]] && git -C "$HOME/$DOTFILES_DIR" config --get remote.origin.url || echo "" ); }
 
 gitremote() {
@@ -190,7 +209,10 @@ gitpull() {
     git -C "$HOME/$DOTFILES_DIR" submodule $GITSUBOPT update --init --recursive
   fi
 
-  echo -e "${GREEN}✅ Git pull completed${NC}"
+  # Copy files from repo folder to local paths according to mapping JSON
+  copy_repo_to_local "${HOSTNAME:-$(hostname -s)}"
+
+  echo -e "${GREEN}✅ Git pull and local update completed${NC}"
 }
 
 gitcommit() {
@@ -200,8 +222,30 @@ gitcommit() {
   git -C "$HOME/$DOTFILES_DIR" commit -m "$msg" $GITOPT && echo -e "${GREEN}✅ Committed: '$msg'${NC}" || echo -e "${RED}❌ Commit failed${NC}"
 }
 
-gitpush() { git -C "$HOME/$DOTFILES_DIR" push $GITOPT && echo -e "${GREEN}✅ Pushed to remote${NC}" || { echo -e "${RED}❌ Push failed — pull first${NC}"; return 1; }; }
+push() {
+  getgitorigin
 
+  # Copy files from local paths to repo folder before committing and pushing
+  copy_local_to_repo "${HOSTNAME:-$(hostname -s)}"
+
+  # Check for local changes (unstaged or staged)
+  if ! git -C "$HOME/$DOTFILES_DIR" diff --quiet || ! git -C "$HOME/$DOTFILES_DIR" diff --cached --quiet; then
+    echo -e "${YELLOW}⚠️ Local changes detected — committing before push${NC}"
+    gitcommit "Auto-commit before git push"
+  fi
+
+  if ! git -C "$HOME/$DOTFILES_DIR" push $GITOPT; then
+    echo -e "${RED}❌ Push failed — pull first${NC}"
+    return 1
+  fi
+
+  # Rsync files from repo folder to remote hosts
+  if [[ -n "$DSHOST" ]]; then
+    rsync_push_files "$DSHOST"
+  fi
+
+  echo -e "${GREEN}✅ Push and remote rsync completed${NC}"
+}
 initlocal() { git -C "$HOME/$DOTFILES_DIR" submodule $GITSUBOPT update --init --recursive; }
 
 validhosttype() {

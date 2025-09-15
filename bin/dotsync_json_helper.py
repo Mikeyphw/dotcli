@@ -114,6 +114,124 @@ def symlink_dotfiles(config_file, hostname, dotfiles_dir, backup_dir, symlink_re
             print(f"{GREEN}✔️  Symlinked {ftype}: {dst_path} → {realfile}{RESET}\n")
 
 # Utility functions
+
+def load_mapping(mapping_path):
+    with open(mapping_path, "r", encoding="utf-8") as f:
+        data = json.load(f)
+    # Merge common files and host-specific files if host_key provided
+    return data.get("files", {}), data.get("hosts", {})
+
+def copy_local_to_repo(mapping_path, host_key, home_dir, repo_dir, verbose=False):
+    files_common, hosts = load_mapping(mapping_path)
+    files_host = hosts.get(host_key, {})
+    # Merge common and host files, host overrides common
+    merged = dict(files_common)
+    merged.update(files_host)
+
+    home = Path(home_dir).expanduser()
+    repo = Path(repo_dir).expanduser()
+
+    for src_rel, dst_rel in merged.items():
+        # Skip null or "null" values
+        if dst_rel is None or (isinstance(dst_rel, str) and dst_rel.lower() == "null"):
+            if verbose:
+                print(f"Skipping null mapping for {src_rel}")
+            continue
+
+        src_path = home / dst_rel
+        dst_path = repo / src_rel
+
+        if not src_path.exists():
+            if verbose:
+                print(f"Source local path {src_path} does not exist, skipping")
+            continue
+
+        dst_path.parent.mkdir(parents=True, exist_ok=True)
+
+        if src_path.is_dir():
+            if dst_path.exists():
+                shutil.rmtree(dst_path)
+            shutil.copytree(src_path, dst_path)
+        else:
+            shutil.copy2(src_path, dst_path)
+
+        if verbose:
+            print(f"Copied local {src_path} → repo {dst_path}")
+
+def copy_repo_to_local(mapping_path, host_key, repo_dir, home_dir, verbose=False):
+    files_common, hosts = load_mapping(mapping_path)
+    files_host = hosts.get(host_key, {})
+    merged = dict(files_common)
+    merged.update(files_host)
+
+    home = Path(home_dir).expanduser()
+    repo = Path(repo_dir).expanduser()
+
+    for src_rel, dst_rel in merged.items():
+        if dst_rel is None or (isinstance(dst_rel, str) and dst_rel.lower() == "null"):
+            if verbose:
+                print(f"Skipping null mapping for {src_rel}")
+            continue
+
+        src_path = repo / src_rel
+        dst_path = home / dst_rel
+
+        if not src_path.exists():
+            if verbose:
+                print(f"Source repo path {src_path} does not exist, skipping")
+            continue
+
+        dst_path.parent.mkdir(parents=True, exist_ok=True)
+
+        if src_path.is_dir():
+            if dst_path.exists():
+                shutil.rmtree(dst_path)
+            shutil.copytree(src_path, dst_path)
+        else:
+            shutil.copy2(src_path, dst_path)
+
+        if verbose:
+            print(f"Copied repo {src_path} → local {dst_path}")
+
+def rsync_files(mapping_path, host_key, repo_dir, remote_addr, remote_repo_dir, ssh_opts="", verbose=False):
+    files_common, hosts = load_mapping(mapping_path)
+    files_host = hosts.get(host_key, {})
+    merged = dict(files_common)
+    merged.update(files_host)
+
+    repo = Path(repo_dir).expanduser()
+
+    for src_rel, dst_rel in merged.items():
+        if dst_rel is None or (isinstance(dst_rel, str) and dst_rel.lower() == "null"):
+            if verbose:
+                print(f"Skipping null mapping for {src_rel}")
+            continue
+
+        local_path = repo / src_rel
+        remote_path = f"{remote_addr}:{remote_repo_dir}/{src_rel}"
+
+        if not local_path.exists():
+            if verbose:
+                print(f"Local repo file {local_path} does not exist, skipping rsync")
+            continue
+
+        cmd = [
+            "rsync",
+            "-azc",  # archive, compress, checksum
+            "-e", f"ssh {ssh_opts}",
+            str(local_path),
+            remote_path
+        ]
+        if verbose:
+            print(f"Running: {' '.join(cmd)}")
+        result = subprocess.run(cmd, capture_output=not verbose)
+        if result.returncode == 0:
+            if verbose:
+                print(f"Rsync succeeded for {src_rel}")
+        else:
+            print(f"Rsync failed for {src_rel}: {result.stderr.decode()}")
+
+
 def get_value(query, config_file):
     doc = load_config(config_file)
     parts = query.strip(".").split(".")
@@ -259,6 +377,10 @@ def main():
         get_files_lines(args[0], args[1])
     elif cmd == "symlink_dotfiles":
         symlink_dotfiles(*args)
+    elif cmd == "symlink_dotfiles":
+        copy_local_to_repo(*args)
+    elif cmd == "symlink_dotfiles":
+        copy_repo_to_local(*args)
     elif cmd == "get_host_ip_port":
         get_host_ip_port(args[0], args[1])
     elif cmd == "validate_host":

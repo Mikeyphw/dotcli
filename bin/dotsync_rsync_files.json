@@ -1,0 +1,16 @@
+{
+  "files": {
+    "bin/dotsync": ".local/bin/dotsync"
+  },
+  "hosts": {
+    "mike_550XDA": {
+      "pc/zshrc.sh": ".zshrc"
+    },
+    "termux": {
+      "termux/zshrc.sh": ".zshrc"
+    },
+    "chroot_env": {
+      "chroot/zshrc.sh": ".zshrc"
+    }
+  }
+}
