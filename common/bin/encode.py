@@ -6,15 +6,13 @@ import time
 import shutil
 import datetime
 from rich.console import Console
-
+import threading
 
 def is_termux():
     return 'com.termux' in os.environ.get('PREFIX', '')
 
-
 def command_exists(cmd):
     return shutil.which(cmd) is not None
-
 
 def get_rclone_path():
     rclone_path = shutil.which("rclone")
@@ -22,9 +20,8 @@ def get_rclone_path():
         return rclone_path
     return os.path.expanduser("~/.local/bin/rclone")
 
-
 def run_in_tmux(console):
-    """Run entire script in one persistent tmux session with Zsh."""
+    """Run entire script in a persistent tmux session with live output."""
     if "TMUX" in os.environ:
         return  # already inside tmux
 
@@ -36,15 +33,29 @@ def run_in_tmux(console):
     console.log(f"[green]Launching tmux session: {session_name}[/green]")
     console.log(f"[blue]Logging output to: {log_file}[/blue]")
 
-    # Start tmux session detached; run Python script, then keep shell alive
-    tmux_shell_cmd = f'{script_cmd} >> {log_file} 2>&1; exec zsh'
+    # Run tmux attached with tee for live output + logging
+    tmux_cmd = (
+        f"tmux new-session -A -s {session_name} "
+        f"'{script_cmd} 2>&1 | tee {log_file}; read -p \"Press Enter to exit tmux session...\"'"
+    )
 
-    # Start tmux detached
-    subprocess.run(["tmux", "new-session", "-d", "-s", session_name, "zsh", "-c", tmux_shell_cmd])
+    subprocess.run(tmux_cmd, shell=True)
+    sys.exit(0)  # Exit original process; tmux handles script
 
-    # Attach to the session
-    os.execvp("tmux", ["tmux", "attach-session", "-t", session_name])
-
+def tail_log_file(log_file, stop_event):
+    """Optional: tail the log file in real-time inside script."""
+    try:
+        with open(log_file, "r") as f:
+            f.seek(0, 2)  # Go to end
+            while not stop_event.is_set():
+                line = f.readline()
+                if line:
+                    print(line, end="")
+                else:
+                    time.sleep(0.5)
+    except Exception as e:
+        console = Console()
+        console.log(f"[red]Error tailing log file: {e}[/red]")
 
 def is_file_in_use(file_path):
     try:
@@ -52,7 +63,6 @@ def is_file_in_use(file_path):
             return False
     except IOError:
         return True
-
 
 def get_video_resolution(file_path):
     """Get resolution via ffprobe."""
@@ -80,10 +90,8 @@ def get_video_resolution(file_path):
     except Exception:
         return None
 
-
 def is_rclone_remote(path):
     return ':' in path and not path.startswith(('http://', 'https://'))
-
 
 def rclone_move_with_progress(source, destination, console):
     rclone_path = get_rclone_path()
@@ -101,10 +109,8 @@ def rclone_move_with_progress(source, destination, console):
         console.log(f"[red]Error moving with rclone: {e}[/red]")
         return False
 
-
 def format_size_mb(size_bytes):
     return size_bytes / (1024 * 1024)
-
 
 def handle_output_file(source_path, output_file, input_size, console, target_dir):
     try:
@@ -146,8 +152,9 @@ def handle_output_file(source_path, output_file, input_size, console, target_dir
         return False, 0, 0, 0
 
 
-def run_handbrake_cli(source_path, output_file, preset, console):
-    """Run HandBrakeCLI directly with live output."""
+
+def run_handbrake_cli(source_path, output_file, preset, console: Console):
+    """Run HandBrakeCLI and display live progress with rich, suppressing noise."""
     if is_termux():
         hb_cmd = ["HandBrakeCLI", "-i", source_path, "-o", output_file, "--preset", preset]
     else:
@@ -159,15 +166,33 @@ def run_handbrake_cli(source_path, output_file, preset, console):
         else:
             hb_cmd = ["HandBrakeCLI", "-i", source_path, "-o", output_file, "--preset", preset]
 
-    process = subprocess.Popen(hb_cmd)
+    process = subprocess.Popen(
+        hb_cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        universal_newlines=True,
+        bufsize=1
+    )
+
     try:
         if command_exists("renice"):
             subprocess.run(["sudo", "renice", "-n", "-20", "-p", str(process.pid)], check=False)
     except Exception as e:
         console.log(f"[yellow]Could not renice: {e}[/yellow]")
 
-    return process
+    # Live rich output
+    try:
+        for line in process.stdout:
+            line = line.strip()
+            # Only show progress-related lines
+            if any(keyword in line for keyword in ["Encoding:", "FPS:", "Progress:"]):
+                console.print(f"[cyan]{line}[/cyan]", end="\r")
+    except Exception as e:
+        console.log(f"[red]Error reading HandBrake output: {e}[/red]")
 
+    process.wait()
+    console.print("")  # move to a new line after encoding finishes
+    return process
 
 def main(input_dir, target_dir, preset, sort_order, watch_mode=False):
     console = Console()
@@ -250,7 +275,6 @@ def main(input_dir, target_dir, preset, sort_order, watch_mode=False):
 
     except KeyboardInterrupt:
         console.log("[yellow]Interrupted. Cleaning up...[/yellow]")
-
 
 if __name__ == "__main__":
     console = Console()
