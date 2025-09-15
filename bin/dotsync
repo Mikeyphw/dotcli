@@ -344,19 +344,24 @@ doaction() {
       removebrokenlinks
       exit
       ;;
-    checkupdate)
-      getgitorigin
-      git -C "$HOME/$DOTFILES_DIR" fetch --quiet
-      local_head=$(git -C "$HOME/$DOTFILES_DIR" rev-parse HEAD)
-      remote_head=$(git -C "$HOME/$DOTFILES_DIR" rev-parse origin/main)
-      if [[ "$local_head" != "$remote_head" ]]; then
-        echo -e "${RED}Error:${NC} Local repository is not up to date with remote."
-        exit 1
-      else
-        echo -e "${GREEN}Local repository is up to date.${NC}"
-        exit 0
-      fi
-      ;;
+     checkupdate)
+       getgitorigin
+       git -C "$HOME/$DOTFILES_DIR" fetch --quiet
+
+       local_head=$(git -C "$HOME/$DOTFILES_DIR" rev-parse HEAD)
+       remote_head=$(git -C "$HOME/$DOTFILES_DIR" rev-parse origin/main)
+
+       if git -C "$HOME/$DOTFILES_DIR" merge-base --is-ancestor "$local_head" "$remote_head"; then
+         echo -e "${RED}Error:${NC} Local repository is behind remote."
+         exit 1
+       elif git -C "$HOME/$DOTFILES_DIR" merge-base --is-ancestor "$remote_head" "$local_head"; then
+       echo -e "${YELLOW}Warning:${NC} Local repository is ahead of remote."
+       exit 0
+     else
+         echo -e "${RED}Error:${NC} Local and remote repositories have diverged."
+         exit 1
+     fi
+     ;;
     *)
       echo -e "${RED}Error:${NC} Unknown action: $ACTION"
       usage

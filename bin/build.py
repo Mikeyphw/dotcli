@@ -482,8 +482,8 @@ def write_sourcing_file_and_update_mapping(mapping, hostkey, hostfolder):
         log(f"Updated mapping file with sourcing file entry: {MAPPINGFILE}")
 
     # Ensure the host's zshrc.sh sources this sourcing.sh at the very beginning
-    zshrc_file = DOTFILES_DIR / hostfolder / "zshrc.sh"
-    ensure_zshrc_sourcing(zshrc_file, rel_sourcing_path)
+    #zshrc_file = DOTFILES_DIR / hostfolder / "zshrc.sh"
+    #ensure_zshrc_sourcing(zshrc_file, rel_sourcing_path)
 
 # --- Save state ---
 def save_state(hostfolder=None):
