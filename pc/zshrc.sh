@@ -116,3 +116,5 @@ autoload -Uz add-zsh-hook
 add-zsh-hook zshexit on_exit_sync
 
 zstyle ':completion:*' matcher-list 'm:{a-z}={A-Z}'
+autoload -Uz compinit
+compinit

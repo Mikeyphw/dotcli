@@ -55,6 +55,12 @@ zinit ice wait"1" lucid light-mode
 zinit light z-shell/zsh-lsd
 
 zinit ice wait"1" lucid light-mode
+zinit light ptavares/zsh-direnv
+
+zinit ice wait"1" lucid light-mode
+zinit light atuinsh/atuin
+
+zinit ice wait"1" lucid light-mode
 zinit light amyreese/zsh-titles
 
 # ┌────────────────────────────────────────────┐
