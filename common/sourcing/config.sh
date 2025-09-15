@@ -9,6 +9,7 @@ setopt INC_APPEND_HISTORY       # Append to history file immediately
 setopt SHARE_HISTORY            # Share history across sessions
 setopt HIST_IGNORE_DUPS         # Ignore duplicate commands
 setopt HIST_REDUCE_BLANKS       # Remove superfluous blanks
+setopt HIST_IGNORE_ALL_DUPS
 
 # Load zkbd keymap if available
 autoload -U zkbd
