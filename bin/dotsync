@@ -18,7 +18,7 @@ REMOTEBACKUPDIR="\$HOME/.backup/${DOTFILES//^\.//}"
 SYMLINK_RECORD="$HOME/.dotsync_symlinks"
 TERMUX_HOSTNAME="termux"
 
-RSYNC_MAPPING_JSON="$HOME/dotsync_rsync_files.json"  # or your mapping file path
+RSYNC_MAPPING_JSON="$HOME/.dotfiles/bin/dotsync_rsync_files.json"  # or your mapping file path
 REPO_DIR="$HOME/$DOTFILES_DIR"
 
 RED='\033[0;31m'
