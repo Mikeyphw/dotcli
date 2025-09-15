@@ -1,9 +1,22 @@
 #!/bin/zsh
 
-# Grace period in minutes (default: 0)
-GRACE_MINUTES="${1:-10}"
-GRACE_SECONDS=$((GRACE_MINUTES * 60))
+# Grace period in minutes (default: 10)
+GRACE_MINUTES=10
+FORCE_RUN=false
 
+# Parse arguments
+for arg in "$@"; do
+  case "$arg" in
+    --force)
+      FORCE_RUN=true
+      ;;
+    [0-9]*)
+      GRACE_MINUTES="$arg"
+      ;;
+  esac
+done
+
+GRACE_SECONDS=$((GRACE_MINUTES * 60))
 LOGFILE="$HOME/dotsync.log"
 TIMESTAMP_FILE="$HOME/.dotsync_last_run"
 
@@ -12,11 +25,12 @@ NOW=$(date +%s)
 LAST_RUN=0
 [[ -f "$TIMESTAMP_FILE" ]] && LAST_RUN=$(cat "$TIMESTAMP_FILE")
 
-# Check if enough time has passed
-if (( NOW - LAST_RUN < GRACE_SECONDS )); then
+# Check grace period unless forced
+if ! $FORCE_RUN && (( NOW - LAST_RUN < GRACE_SECONDS )); then
   echo "[$(date '+%Y-%m-%d %H:%M:%S')] Skipping dotsync: grace period not met" >> "$LOGFILE"
   exit 0
 fi
+
 
 # Proceed with sync
 {
