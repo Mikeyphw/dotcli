@@ -1,3 +1,4 @@
+#source "$HOME/termux/sourcing.sh"
 source "$HOME/.dotfiles/termux/sourcing.sh"
 
 autoload -Uz compinit
