@@ -102,9 +102,13 @@ def detect_host():
     return hostname, host_folder, hostkey, zshrc_file
 
 # --- State generation ---
-def generate_state():
+def generate_state(hostfolder=None):
+    """Generate a state dict for the given host."""
+    if hostfolder is None:
+        hostfolder = get_hostfolder()
+
     state = {}
-    for folder in ["common", get_hostfolder()]:
+    for folder in ["common", hostfolder]:
         base = DOTFILES_DIR / folder
         if not base.exists():
             continue
@@ -120,31 +124,41 @@ def generate_state():
         state[folder] = files
     return state
 
-def checkshouldrun(hostfolder=None):
+
+def get_statefile(hostfolder=None):
+    """Return the state file path for the given host."""
     if hostfolder is None:
         hostfolder = get_hostfolder()
+    return DOTSYNCDIR / f"dotsync.state.{hostfolder}.json"
+
+
+def checkshouldrun(hostfolder=None):
+    """Decide if sync should run by comparing state files."""
+    if hostfolder is None:
+        hostfolder = get_hostfolder()
+
+    statefile = get_statefile(hostfolder)
 
     if FORCE:
         log("Force flag set — will run")
         return True
-    if not all(f.exists() for f in [MAPPINGFILE, CONFIGFILE, STATEFILE]):
+    if not all(f.exists() for f in [MAPPINGFILE, CONFIGFILE, statefile]):
         log("Missing mapping/config/state file — will run")
         return True
 
     try:
-        current_state_json = json.loads(STATEFILE.read_text())
+        current_state_json = json.loads(statefile.read_text())
     except Exception as e:
-        log(f"Failed to read state file as JSON: {e}")
+        log(f"Failed to read state file {statefile} as JSON: {e}")
         return True
 
-    # normalize for backward compatibility
     def normalize(val):
-        if isinstance(val, str):
+        if isinstance(val, str):  # old newline format
             return val.splitlines()
         return val
 
     current_state_json = {key: normalize(val) for key, val in current_state_json.items()}
-    tmp_state = generate_state()
+    tmp_state = generate_state(hostfolder)
 
     if tmp_state.get("common") != current_state_json.get("common"):
         log("Detected changes in common — will run")
@@ -486,24 +500,20 @@ def write_sourcing_file_and_update_mapping(mapping, hostkey, hostfolder):
     #ensure_zshrc_sourcing(zshrc_file, rel_sourcing_path)
 
 # --- Save state ---
+
+
 def save_state(hostfolder=None):
+    """Save state for the current host into its own state file."""
     if hostfolder is None:
         hostfolder = get_hostfolder()
+
+    statefile = get_statefile(hostfolder)
 
     if DRY_RUN:
         log("Dry run: state file not updated")
         return
 
-    try:
-        current_state_json = json.loads(STATEFILE.read_text())
-    except Exception:
-        current_state_json = {}
-
-    tmp_state = generate_state()
-
-    # Update only the relevant keys
-    current_state_json["common"] = tmp_state.get("common")
-    current_state_json[hostfolder] = tmp_state.get(hostfolder)
+    tmp_state = generate_state(hostfolder)
 
     # --- MIGRATION STEP ---
     def normalize(val):
@@ -511,14 +521,12 @@ def save_state(hostfolder=None):
             return val.splitlines()
         return val
 
-    current_state_json = {
-        key: normalize(val) for key, val in current_state_json.items()
-    }
+    tmp_state = {key: normalize(val) for key, val in tmp_state.items()}
 
-    STATEFILE.write_text(
-        json.dumps(current_state_json, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
+    statefile.write_text(
+        json.dumps(tmp_state, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
     )
-    log(f"Saved current state to {STATEFILE} for host '{hostfolder}'")
+    log(f"Saved current state to {statefile} for host '{hostfolder}'")
 
 # --- Main ---
 def main():
