@@ -14,7 +14,8 @@
     "common/tmux.conf": ".tmux.conf",
     "common/topgrade.toml": ".config/topgrade.toml",
     "common/atuin.toml": ".config/atuin/config.toml",
-    "pc/sourcing.sh": null
+    "pc/sourcing.sh": null,
+    "termux/sourcing.sh": null
   },
   "hosts": {
     "mike_550XDA": {
