@@ -20,6 +20,7 @@ alias tre='erd -I -d physical -y inverted --truncate -H --hidden'
 
 # ─── Safe File Operations (Rustified) ─────────────────────────────────
 alias chmod='chmod --preserve-root'
+alias chx='chmod +x'
 alias chgrp='chgrp --preserve-root'
 alias chown='chown --preserve-root'
 alias cp='rcu cp -i'
@@ -60,7 +61,7 @@ alias sshpc='ssh_tmux pc'
 alias sshmobile='ssh_tmux mobile'
 alias sshtv='ssh_tmux tv'
 # ─── Rclone Operations ────────────────────────────────────────────────
-alias rclone='$HOME/.local/bin/rcw'
+alias rclone='$HOME/.local/bin/specific/rcw'
 alias rcp='rclone copy'
 alias rls='rclone ls'
 alias rlsd='rclone lsd'
