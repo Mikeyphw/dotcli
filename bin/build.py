@@ -232,7 +232,8 @@ def ensure_zshrc_sourcing(zshrc_path, sourcing_rel_path):
         zshrc_path.write_text("")
         log(f"Created missing zshrc file {zshrc_path}")
 
-    sourcing_line = f'source "$HOME/{sourcing_rel_path}"'
+    # Fix: add .dotfiles prefix and check file existence before sourcing
+    sourcing_line = f'[[ -f "$HOME/.dotfiles/{sourcing_rel_path}" ]] && source "$HOME/.dotfiles/{sourcing_rel_path}"'
 
     lines = zshrc_path.read_text().splitlines()
 
@@ -240,15 +241,16 @@ def ensure_zshrc_sourcing(zshrc_path, sourcing_rel_path):
         if lines and lines[0].strip() == sourcing_line:
             log(f"Sourcing line already first line in {zshrc_path}")
             return
+        # Move existing sourcing line to top
         lines = [line for line in lines if line.strip() != sourcing_line]
         lines.insert(0, sourcing_line)
         zshrc_path.write_text("\n".join(lines) + "\n")
         log(f"Moved sourcing line to top in {zshrc_path}")
     else:
+        # Insert sourcing line at top
         lines.insert(0, sourcing_line)
         zshrc_path.write_text("\n".join(lines) + "\n")
         log(f"Inserted sourcing line at top in {zshrc_path}")
-
 # --- Build mapping (optimized for parent folder) ---
 def buildmappingfile():
     ensuretargetdirs()

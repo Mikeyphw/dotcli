@@ -172,8 +172,24 @@ gitremote() {
 gitpull() {
   local sub="$1"
   getgitorigin
-  if ! git -C "$HOME/$DOTFILES_DIR" pull --rebase $GITOPT; then echo -e "${RED}Error:${NC} Git pull failed."; return 1; fi
-  [[ "$sub" == "all" ]] && { git -C "$HOME/$DOTFILES_DIR" submodule $GITSUBOPT sync; git -C "$HOME/$DOTFILES_DIR" submodule $GITSUBOPT foreach --recursive git fetch; git -C "$HOME/$DOTFILES_DIR" submodule $GITSUBOPT update --init --recursive; }
+
+  # Check for local changes (unstaged or staged)
+  if ! git -C "$HOME/$DOTFILES_DIR" diff --quiet || ! git -C "$HOME/$DOTFILES_DIR" diff --cached --quiet; then
+    echo -e "${YELLOW}⚠️ Local changes detected — committing before pull${NC}"
+    gitcommit "Auto-commit before git pull"
+  fi
+
+  if ! git -C "$HOME/$DOTFILES_DIR" pull --rebase $GITOPT; then
+    echo -e "${RED}Error:${NC} Git pull failed."
+    return 1
+  fi
+
+  if [[ "$sub" == "all" ]]; then
+    git -C "$HOME/$DOTFILES_DIR" submodule $GITSUBOPT sync
+    git -C "$HOME/$DOTFILES_DIR" submodule $GITSUBOPT foreach --recursive git fetch
+    git -C "$HOME/$DOTFILES_DIR" submodule $GITSUBOPT update --init --recursive
+  fi
+
   echo -e "${GREEN}✅ Git pull completed${NC}"
 }
 
@@ -317,10 +333,33 @@ doaction() {
       ;;
     all)
       allhosts
+      exit
       ;;
     build)
       run_build
       exit
+      ;;
+    clean)
+      removebrokenlinks
+      exit
+      ;;
+    checkupdate)
+      getgitorigin
+      git -C "$HOME/$DOTFILES_DIR" fetch --quiet
+      local_head=$(git -C "$HOME/$DOTFILES_DIR" rev-parse HEAD)
+      remote_head=$(git -C "$HOME/$DOTFILES_DIR" rev-parse origin/main)
+      if [[ "$local_head" != "$remote_head" ]]; then
+        echo -e "${RED}Error:${NC} Local repository is not up to date with remote."
+        exit 1
+      else
+        echo -e "${GREEN}Local repository is up to date.${NC}"
+        exit 0
+      fi
+      ;;
+    *)
+      echo -e "${RED}Error:${NC} Unknown action: $ACTION"
+      usage
+      exit 1
       ;;
   esac
 }
