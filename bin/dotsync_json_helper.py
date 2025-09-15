@@ -377,9 +377,9 @@ def main():
         get_files_lines(args[0], args[1])
     elif cmd == "symlink_dotfiles":
         symlink_dotfiles(*args)
-    elif cmd == "symlink_dotfiles":
+    elif cmd == "copy_local_to_repo":
         copy_local_to_repo(*args)
-    elif cmd == "symlink_dotfiles":
+    elif cmd == "copy_repo_to_local":
         copy_repo_to_local(*args)
     elif cmd == "get_host_ip_port":
         get_host_ip_port(args[0], args[1])
