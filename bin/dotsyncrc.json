@@ -10,9 +10,8 @@
     "common/sourcing/d.exports.sh": ".common-env/.exports.sh",
     "common/sourcing/d.functions.sh": ".common-env/.functions.sh",
     "common/zshenv.sh": null,
-    "pc/sourcing.sh": null,
     "common/generate_function_completions.zsh": "null",
-    "termux/sourcing.sh": null
+    "common/tmux.conf": ".tmux.conf"
   },
   "hosts": {
     "mike_550XDA": {
