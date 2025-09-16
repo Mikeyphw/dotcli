@@ -154,38 +154,66 @@ termux_trigger() {
 }
 
 run_remote_action() {
-  local host="$1"
-  local action="$2"
+    local host="$1"
+    local action="$2"
 
-  local addr port remote_home
-  addr=$("$PYHELPER" get_host_field "$host" ip "$CONFIG")
-  port=$("$PYHELPER" get_host_field "$host" port "$CONFIG")
-  remote_home=$("$PYHELPER" get_host_field "$host" home "$CONFIG")
-  remote_home=${remote_home:-/home/mike}
+    # Get remote host info
+    local addr port
+    addr=$("$PYHELPER" get_host_field "$host" ip "$CONFIG")
+    port=$("$PYHELPER" get_host_field "$host" port "$CONFIG")
+    port=${port:-22}
 
+    local local_bin="$HOME/.dotfiles/bin"
+    local remote_tmp="$TMPDIR/dtf"
 
-  local local_script="$HOME/.dotfiles/bin/dotsync"
-  local remote_script="$TMPDIR/dotsync"
+    # Copy the entire bin folder to the remote temp folder
+    echo -e "${CYAN}Syncing bin folder to $host ($addr:$port)...${NC}"
+    ssh -p "$port" $SSHOPT "$addr" "mkdir -p $remote_tmp"
+    rsync -azc -e "ssh -p $port" "$local_bin/" "$addr:$remote_tmp/"
 
-  echo -e "${CYAN}Syncing dotsync script to $host ($addr:$port)...${NC}"
-  ssh -p "$port" $SSHOPT "$addr" "mkdir -p $(dirname "$remote_script")"
-  rsync -azc -e "ssh -p $port" "$local_script" "$addr:$remote_script"
-
-  echo -e "${CYAN}Running dotsync $action on $host ($addr)...${NC}"
-  ssh -p "$port" $SSHOPT "$addr" "bash -c '$remote_script -${action:0:1} $DOTSYNCOPT'" || {
-    if [[ "$host" == "$TERMUX_HOSTNAME" ]]; then
-      echo -e "${YELLOW}Host $host appears down, attempting Termux trigger...${NC}"
-      if termux_trigger "$host"; then
-        echo -e "${GREEN}Termux host $host woke up, retrying remote action...${NC}"
-        ssh -p "$port" $SSHOPT "$addr" "bash -c '$remote_script -${action:0:1} $DOTSYNCOPT && $remote_script -L "--update"'"
-      else
-        echo -e "${RED}Failed to wake Termux host $host, skipping.${NC}"
-      fi
+    # Map action to option
+    local opt=""
+    if [[ "$action" == "pull" ]]; then
+        opt="-u"
+    elif [[ "$action" == "push" ]]; then
+        opt="-p"
     else
-      echo -e "${YELLOW}Host $host unreachable, skipping.${NC}"
+        opt="-${action:0:1}"
     fi
-  }
+
+    # Run dotsync remotely from temp folder, but operate on real dotfiles repo in $HOME/.dotfiles
+    echo -e "${CYAN}Running dotsync $action on $host ($addr)...${NC}"
+    ssh -p "$port" $SSHOPT "$addr" "
+        export DOTFILES_DIR='$HOME/.dotfiles'               # actual dotfiles repo
+        export CONFIG='$remote_tmp/dotsyncrc.json'          # config in temp folder
+        export RSYNC_MAPPING='$remote_tmp/rsync_files.json' # mapping in temp folder
+        export PYHELPER='$remote_tmp/json_helper.py'        # helper in temp folder
+        bash -c '$remote_tmp/dotsync $opt $DOTSYNCOPT'
+        # Cleanup temp folder
+        rm -rf '$remote_tmp'
+    " || {
+        # Termux wake-up if needed
+        if [[ "$host" == "$TERMUX_HOSTNAME" ]]; then
+            echo -e "${YELLOW}Host $host appears down, attempting Termux trigger...${NC}"
+            if termux_trigger "$host"; then
+                echo -e "${GREEN}Termux host $host woke up, retrying remote action...${NC}"
+                ssh -p "$port" $SSHOPT "$addr" "
+                    export DOTFILES_DIR='$HOME/.dotfiles'
+                    export CONFIG='$remote_tmp/dotsyncrc.json'
+                    export RSYNC_MAPPING='$remote_tmp/rsync_files.json'
+                    export PYHELPER='$remote_tmp/json_helper.py'
+                    bash -c '$remote_tmp/dotsync $opt $DOTSYNCOPT'
+                    rm -rf '$remote_tmp'
+                "
+            else
+                echo -e "${RED}Failed to wake Termux host $host, skipping.${NC}"
+            fi
+        else
+            echo -e "${YELLOW}Host $host unreachable, skipping.${NC}"
+        fi
+    }
 }
+
 
 
 ssh_check_with_trigger() {
