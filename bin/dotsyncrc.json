@@ -10,7 +10,7 @@
     "common/sourcing/d.exports.sh": ".common-env/.exports.sh",
     "common/sourcing/d.functions.sh": ".common-env/.functions.sh",
     "common/zshenv.sh": null,
-    "common/generate_function_completions.zsh": "null",
+    "common/generate_function_completions.zsh": null,
     "common/tmux.conf": ".tmux.conf",
     "common/topgrade.toml": ".config/topgrade.toml",
     "common/atuin.toml": ".config/atuin/config.toml",
@@ -27,11 +27,12 @@
         "pc/sourcing/d.autostart.sh": ".autostart",
         "pc/sourcing/d.exports.sh": ".exports",
         "pc/sourcing/d.functions.sh": ".functions",
-        "pc/sourcing.sh": "null",
+        "pc/sourcing.sh": null,
         "pc/zshrc.sh": null
       },
       "ip": "192.168.15.15",
-      "port": 22
+      "port": 22,
+      "home": "/home/mike"
     },
     "termux": {
       "git": "ANY",
@@ -42,12 +43,13 @@
         "termux/sourcing/d.aliases.sh": ".aliases",
         "termux/sourcing/d.autostart.sh": ".autostart",
         "termux/sourcing/d.exports.sh": ".exports",
-        "termux/sourcing.sh": "null",
+        "termux/sourcing.sh": null,
         "termux/zshrc.sh": null,
         "termux/tasker": null
       },
       "ip": "192.168.15.20",
-      "port": 8022
+      "port": 8022,
+      "home": "/data/data/com.termux/files/home"
     },
     "chroot_env": {
       "git": "ANY",
@@ -58,7 +60,8 @@
         "chroot/sourcing.sh": null
       },
       "ip": "192.168.15.20",
-      "port": 8022
+      "port": 8022,
+      "home": "/home/mike"
     }
   }
 }

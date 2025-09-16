@@ -102,8 +102,13 @@ def detect_host():
     return hostname, host_folder, hostkey, zshrc_file
 
 # --- State generation ---
+def get_statefile():
+    """Return the single state file path in $HOME."""
+    return Path(HOME) / ".dotsync_state.json"
+
+
 def generate_state(hostfolder=None):
-    """Generate a state dict for the given host."""
+    """Generate a combined state dict with 'common' and current hostfolder keys."""
     if hostfolder is None:
         hostfolder = get_hostfolder()
 
@@ -111,6 +116,7 @@ def generate_state(hostfolder=None):
     for folder in ["common", hostfolder]:
         base = DOTFILES_DIR / folder
         if not base.exists():
+            state[folder] = []
             continue
         files = []
         for root, _, filenames in os.walk(base):
@@ -122,22 +128,45 @@ def generate_state(hostfolder=None):
                     continue
                 files.append(f"{full} {ts}")
         state[folder] = files
+
+    # Log current hostfolder and common folder state
+    log(f"Current hostfolder: {hostfolder}")
+    log(f"Common folder files count: {len(state.get('common', []))}")
     return state
 
 
-def get_statefile(hostfolder=None):
-    """Return the state file path for the given host."""
+def save_state(hostfolder=None):
+    """Save combined state for common and current hostfolder into single state file."""
     if hostfolder is None:
         hostfolder = get_hostfolder()
-    return DOTSYNCDIR / f"dotsync.state.{hostfolder}.json"
 
+    statefile = get_statefile()
+
+    if DRY_RUN:
+        log("Dry run: state file not updated")
+        return
+
+    tmp_state = generate_state(hostfolder)
+
+    # --- MIGRATION STEP ---
+    def normalize(val):
+        if isinstance(val, str):  # old newline format
+            return val.splitlines()
+        return val
+
+    tmp_state = {key: normalize(val) for key, val in tmp_state.items()}
+
+    statefile.write_text(
+        json.dumps(tmp_state, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
+    )
+    log(f"Saved combined state to {statefile} for host '{hostfolder}'")
 
 def checkshouldrun(hostfolder=None):
     """Decide if sync should run by comparing state files."""
     if hostfolder is None:
         hostfolder = get_hostfolder()
 
-    statefile = get_statefile(hostfolder)
+    statefile = get_statefile()  # <-- no argument here
 
     if FORCE:
         log("Force flag set — will run")
@@ -185,7 +214,7 @@ def backup_files():
 def ensuretargetdirs():
     paths = [
         Path.home() / ".local/bin",
-        Path.home() / ".local/bin/common",
+        #Path.home() / ".local/bin/common",
         Path.home() / ".local/share/zinit/completions",
         Path.home() / ".common-env",
     ]
@@ -359,6 +388,7 @@ def buildmappingfile():
         writejsonvia_helper(mapping, MAPPINGFILE)
         log(f"Mapping file written to {MAPPINGFILE}")
 # --- Build config ---
+# --- Build config ---
 def buildconfigfile():
     mapping = loadjsonvia_helper(MAPPINGFILE)
 
@@ -376,11 +406,11 @@ def buildconfigfile():
     for key, val in mapping.get("files", {}).items():
         config["files"][key] = val
 
-    # Define IP and port info for hosts
-    host_ip_port = {
-        "mike_550XDA": {"ip": "192.168.15.15", "port": 22},
-        "termux": {"ip": "192.168.15.20", "port": 8022},
-        "chroot_env": {"ip": "192.168.15.20", "port": 8022},
+    # Define IP, port, and home info for hosts
+    host_info = {
+        "mike_550XDA": {"ip": "192.168.15.15", "port": 22, "home": "/home/mike"},
+        "termux": {"ip": "192.168.15.20", "port": 8022, "home": "/data/data/com.termux/files/home"},
+        "chroot_env": {"ip": "192.168.15.20", "port": 8022, "home": "/home/mike"},
     }
 
     # Host-specific files and additional keys
@@ -389,16 +419,18 @@ def buildconfigfile():
         config["hosts"][hostkey_inner]["git"] = "ANY"
         config["hosts"][hostkey_inner]["files"] = hostdata
 
-        # Add ip and port if available
-        if hostkey_inner in host_ip_port:
-            config["hosts"][hostkey_inner]["ip"] = host_ip_port[hostkey_inner]["ip"]
-            config["hosts"][hostkey_inner]["port"] = host_ip_port[hostkey_inner]["port"]
+        # Add ip, port, and home if available
+        if hostkey_inner in host_info:
+            config["hosts"][hostkey_inner]["ip"] = host_info[hostkey_inner]["ip"]
+            config["hosts"][hostkey_inner]["port"] = host_info[hostkey_inner]["port"]
+            config["hosts"][hostkey_inner]["home"] = host_info[hostkey_inner]["home"]
 
     if DRY_RUN:
         print(json.dumps(config, indent=2))
     else:
         writejsonvia_helper(config, CONFIGFILE)
         log(f"Config file written to {CONFIGFILE}")
+
 # --- Update sourcing lines ---
 def write_sourcing_file_and_update_mapping(mapping, hostkey, hostfolder):
     # Destination sourcing file at root of hostfolder
@@ -498,35 +530,6 @@ def write_sourcing_file_and_update_mapping(mapping, hostkey, hostfolder):
     # Ensure the host's zshrc.sh sources this sourcing.sh at the very beginning
     #zshrc_file = DOTFILES_DIR / hostfolder / "zshrc.sh"
     #ensure_zshrc_sourcing(zshrc_file, rel_sourcing_path)
-
-# --- Save state ---
-
-
-def save_state(hostfolder=None):
-    """Save state for the current host into its own state file."""
-    if hostfolder is None:
-        hostfolder = get_hostfolder()
-
-    statefile = get_statefile(hostfolder)
-
-    if DRY_RUN:
-        log("Dry run: state file not updated")
-        return
-
-    tmp_state = generate_state(hostfolder)
-
-    # --- MIGRATION STEP ---
-    def normalize(val):
-        if isinstance(val, str):  # old newline format
-            return val.splitlines()
-        return val
-
-    tmp_state = {key: normalize(val) for key, val in tmp_state.items()}
-
-    statefile.write_text(
-        json.dumps(tmp_state, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
-    )
-    log(f"Saved current state to {statefile} for host '{hostfolder}'")
 
 # --- Main ---
 def main():

@@ -317,6 +317,23 @@ def get_host_ip_port(hostname, config_file):
     else:
         print(host)
 
+def get_hosts_list(htype, hostname, config_file):
+    doc = load_config(config_file)
+    hosts = []
+    if "hosts" in doc:
+        for h, v in doc["hosts"].items():
+            if v.get("ip") is None:
+                continue
+            if htype == "masters":
+                git_val = v.get("git")
+                if git_val not in ("ANY", "NONE"):
+                    hosts.append(h)
+            else:
+                tval = v.get(htype)
+                if tval == "ANY" or tval == hostname:
+                    hosts.append(h)
+    print("\n".join(hosts))
+
 def validate_host(hostname, config_file):
     doc = load_config(config_file)
     host = normalize_host(hostname)
@@ -332,6 +349,15 @@ def validate_host_type(htype, hostname, config_file):
         print("true" if htype in types else "false")
     else:
         print("false")
+
+def get_host_field(host, field, config_file):
+    doc = load_config(config_file)
+    if "hosts" in doc and host in doc["hosts"]:
+        val = doc["hosts"][host].get(field)
+        if val is None and field == "port":
+            val = 22  # default
+        print(val if val is not None else "")
+
 
 def get_hosts(htype, hostname, config_file):
     doc = load_config(config_file)
@@ -392,6 +418,16 @@ def main():
         get_hosts(args[0], args[1], args[2])
     elif cmd == "list_config":
         list_config(args[0])
+    elif sys.argv[1] == "get_hosts_list":
+        htype = sys.argv[2]
+        hostname = sys.argv[3]
+        config_file = sys.argv[4]
+        get_hosts_list(htype, hostname, config_file)
+    elif sys.argv[1] == "get_host_field":
+        host = sys.argv[2]
+        field = sys.argv[3]
+        config_file = sys.argv[4]
+        get_host_field(host, field, config_file)
     elif cmd == "normalize_host":
         print(normalize_host(args[0]))
     elif cmd == "write_json":
