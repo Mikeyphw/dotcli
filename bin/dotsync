@@ -16,7 +16,7 @@ REMOTEDSPATH="$HOME/$DOTFILES_DIR/bin"
 REMOTEBACKUPDIR="\$HOME/.backup/${DOTFILES//^\.//}"
 SYMLINK_RECORD="$HOME/.dotsync_symlinks"
 TERMUX_HOSTNAME="termux"
-RSYNC_MAPPING="$HOME/.dotfiles/bin/dotsync_rsync_files.json"
+RSYNC_MAPPING="$HOME/.dotfiles/bin/rsync_files.json"
 RED='\033[0;31m'
 GREEN='\033[0;32m'
 YELLOW='\033[0;33m'
@@ -33,7 +33,7 @@ SERVER=""
 CLEAN=false
 
 # --- Helpers ---
-PYHELPER="$HOME/$DOTFILES_DIR/bin/dotsync_json_helper.py"
+PYHELPER="$HOME/$DOTFILES_DIR/bin/json_helper.py"
 
 jsonq() { "$PYHELPER" get_value "$1" "$CONFIG"; }
 jsonjson() { "$PYHELPER" get_json "$1" "$CONFIG"; }
@@ -177,7 +177,7 @@ run_remote_action() {
       echo -e "${YELLOW}Host $host appears down, attempting Termux trigger...${NC}"
       if termux_trigger "$host"; then
         echo -e "${GREEN}Termux host $host woke up, retrying remote action...${NC}"
-        ssh -p "$port" $SSHOPT "$addr" "bash -c '$remote_script -${action:0:1} $DOTSYNCOPT'"
+        ssh -p "$port" $SSHOPT "$addr" "bash -c '$remote_script -${action:0:1} $DOTSYNCOPT && $remote_script -L "--update"'"
       else
         echo -e "${RED}Failed to wake Termux host $host, skipping.${NC}"
       fi

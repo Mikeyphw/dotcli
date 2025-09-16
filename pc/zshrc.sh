@@ -6,7 +6,7 @@ export ENV_PLATFORM="pc"
 REPO="git@github.com:Mikeyphw/MyDotFiles.git"
 ZSH_AUTOSUGGEST_STRATEGY=match_prev_cmd
 ZSH_AUTOSUGGEST_USE_ASYNC=true
-
+alias dotsync="$HOME/.dotfiles/bin/dotsync"
 # ─── PATH Setup ─────────────────────────────────────────────────────
 path_add() { [[ ":$PATH:" != *":$1:"* ]] && export PATH="$1:$PATH"; }
 path_add "$HOME/.local/bin"

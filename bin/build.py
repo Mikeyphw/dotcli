@@ -12,7 +12,7 @@ import json
 HOME = os.environ["HOME"]
 DOTFILES_DIR = Path(HOME) / ".dotfiles"
 DOTSYNCDIR = DOTFILES_DIR / "bin"
-MAPPINGFILE = DOTSYNCDIR / "dotsync.mappings.json"   # changed extension to .json
+MAPPINGFILE = DOTSYNCDIR / "mappings.json"   # changed extension to .json
 CONFIGFILE = DOTSYNCDIR / "dotsyncrc.json"           # changed extension to .json
 STATEFILE = DOTSYNCDIR / "dotsync.state"
 BACKUPDIR = DOTSYNCDIR / "backups"
@@ -28,7 +28,7 @@ DRY_RUN = False
 FORCE = False
 UPDATE = False
 
-HELPER_SCRIPT = Path(__file__).parent / "dotsync_json_helper.py"  # updated helper script name
+HELPER_SCRIPT = Path(__file__).parent / "json_helper.py"  # updated helper script name
 
 # --- Logging ---
 def log(msg):

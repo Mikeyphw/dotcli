@@ -25,10 +25,10 @@ def run_in_tmux(console):
     if "TMUX" in os.environ:
         return  # already inside tmux
 
-    session_name = "dotsync_encode"
+    session_name = "encode_encode"
     python_cmd = shutil.which("python3") or "python3"
     script_cmd = " ".join([python_cmd] + sys.argv)
-    log_file = os.path.expanduser("~/dotsync_tmux_debug.log")
+    log_file = os.path.expanduser("~/encode_tmux_debug.log")
 
     console.log(f"[green]Launching tmux session: {session_name}[/green]")
     console.log(f"[blue]Logging output to: {log_file}[/blue]")
@@ -153,8 +153,8 @@ def handle_output_file(source_path, output_file, input_size, console, target_dir
 
 
 
-def run_handbrake_cli(source_path, output_file, preset, console: Console):
-    """Run HandBrakeCLI and display live progress with rich, suppressing noise."""
+def run_handbrake_cli(source_path, output_file, preset, console: Console, verbose=False):
+    """Run HandBrakeCLI and display live progress with rich, optionally verbose logging."""
     if is_termux():
         hb_cmd = ["HandBrakeCLI", "-i", source_path, "-o", output_file, "--preset", preset]
     else:
@@ -180,13 +180,16 @@ def run_handbrake_cli(source_path, output_file, preset, console: Console):
     except Exception as e:
         console.log(f"[yellow]Could not renice: {e}[/yellow]")
 
-    # Live rich output
     try:
         for line in process.stdout:
             line = line.strip()
-            # Only show progress-related lines
-            if any(keyword in line for keyword in ["Encoding:", "FPS:", "Progress:"]):
-                console.print(f"[cyan]{line}[/cyan]", end="\r")
+            if verbose:
+                # Log all output lines
+                console.log(f"[cyan]{line}[/cyan]")
+            else:
+                # Only show progress-related lines
+                if any(keyword in line for keyword in ["Encoding:", "FPS:", "Progress:"]):
+                    console.print(f"[cyan]{line}[/cyan]", end="\r")
     except Exception as e:
         console.log(f"[red]Error reading HandBrake output: {e}[/red]")
 
@@ -194,12 +197,15 @@ def run_handbrake_cli(source_path, output_file, preset, console: Console):
     console.print("")  # move to a new line after encoding finishes
     return process
 
-def main(input_dir, target_dir, preset, sort_order, watch_mode=False):
+import sys  # ensure this is at the top of your script
+
+def main(input_dir, target_dir, preset, sort_order, watch_mode=False, verbose=False):
     console = Console()
     if not is_rclone_remote(target_dir):
         os.makedirs(target_dir, exist_ok=True)
 
     completed = []
+    current_output_file = None  # Track current output file
 
     try:
         while True:
@@ -229,23 +235,35 @@ def main(input_dir, target_dir, preset, sort_order, watch_mode=False):
                     continue
 
                 output_file = os.path.join(target_dir, f"{os.path.splitext(source_file)[0]}.mp4")
+                current_output_file = output_file  # Set current output file here
+
                 if os.path.isfile(output_file):
                     console.log(f"[yellow]Output exists: {output_file}, skipping.[/yellow]")
+                    current_output_file = None
                     continue
 
                 input_size = os.path.getsize(source_path)
 
+                # Improved preset selection with logging
                 if preset in ["480", "480p", "480p30"]:
                     resolution = get_video_resolution(source_path)
                     if resolution:
                         try:
-                            _, h = map(int, resolution.split("x"))
-                            preset = "Fast 480p30" if h <= 480 else "Very Fast 480p30"
-                        except Exception:
-                            pass
+                            _, h_str = resolution.split("x")
+                            h = int(h_str)
+                            if h <= 480:
+                                chosen_preset = "Fast 480p30"
+                            else:
+                                chosen_preset = "Very Fast 480p30"
+                            console.log(f"[blue]Selected preset '{chosen_preset}' based on video height {h}[/blue]")
+                            preset = chosen_preset
+                        except Exception as e:
+                            console.log(f"[yellow]Warning: Could not parse resolution '{resolution}': {e}[/yellow]")
 
-                process = run_handbrake_cli(source_path, output_file, preset, console)
+                process = run_handbrake_cli(source_path, output_file, preset, console, verbose=verbose)
                 process.wait()
+
+                current_output_file = None  # Reset after encoding finishes
 
                 if not os.path.isfile(output_file):
                     console.log(f"[red]Encoding failed: {source_file}[/red]")
@@ -275,19 +293,27 @@ def main(input_dir, target_dir, preset, sort_order, watch_mode=False):
 
     except KeyboardInterrupt:
         console.log("[yellow]Interrupted. Cleaning up...[/yellow]")
+        if current_output_file and os.path.isfile(current_output_file):
+            try:
+                os.remove(current_output_file)
+                console.log(f"[yellow]Deleted unfinished output file: {current_output_file}[/yellow]")
+            except Exception as e:
+                console.log(f"[red]Failed to delete unfinished output file: {e}[/red]")
+        sys.exit(0)
 
 if __name__ == "__main__":
     console = Console()
     run_in_tmux(console)  # start in persistent tmux session
 
-    if len(sys.argv) < 5 or len(sys.argv) > 6:
-        print("Usage: python encode.py <input_dir> <target_dir> <preset> <sort_order> [watch]")
+    if len(sys.argv) < 5 or len(sys.argv) > 7:
+        print("Usage: python encode.py <input_dir> <target_dir> <preset> <sort_order> [watch] [verbose]")
         sys.exit(1)
 
     input_dir = sys.argv[1]
     target_dir = sys.argv[2]
     preset = sys.argv[3]
     sort_order = sys.argv[4]
-    watch_mode = len(sys.argv) == 6 and sys.argv[5].lower() == "true"
+    watch_mode = len(sys.argv) >= 6 and sys.argv[5].lower() == "true"
+    verbose = len(sys.argv) == 7 and sys.argv[6].lower() == "true"
 
-    main(input_dir, target_dir, preset, sort_order, watch_mode)
+    main(input_dir, target_dir, preset, sort_order, watch_mode, verbose)
