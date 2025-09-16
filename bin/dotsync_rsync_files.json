@@ -1,6 +1,5 @@
 {
   "files": {
-    "bin/dotsync": ".local/bin/dotsync"
   },
   "hosts": {
     "mike_550XDA": {
