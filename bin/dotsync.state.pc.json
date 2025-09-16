@@ -1,14 +1,14 @@
 {
   "common": [
     "/home/mike/.dotfiles/common/d.zsh_plugins.sh 1757964632",
-    "/home/mike/.dotfiles/common/atuin.toml 1757956297",
+    "/home/mike/.dotfiles/common/atuin.toml 1757985359",
     "/home/mike/.dotfiles/common/tmux.conf 1757947091",
     "/home/mike/.dotfiles/common/topgrade.toml 1757643343",
     "/home/mike/.dotfiles/common/generate_function_completions.zsh 1757878128",
     "/home/mike/.dotfiles/common/sourcing/d.functions.sh 1757963418",
     "/home/mike/.dotfiles/common/sourcing/d.exports.sh 1757954273",
     "/home/mike/.dotfiles/common/sourcing/d.aliases.sh 1757954457",
-    "/home/mike/.dotfiles/common/sourcing/config.sh 1757957082",
+    "/home/mike/.dotfiles/common/sourcing/config.sh 1757985359",
     "/home/mike/.dotfiles/common/completions/_newScript 1757736309",
     "/home/mike/.dotfiles/common/completions/_dotsync 1757893979",
     "/home/mike/.dotfiles/common/completions/_mycli 1757877797",
@@ -50,7 +50,7 @@
     "/home/mike/.dotfiles/common/bin/yt-dpl_updater 1754486008"
   ],
   "pc": [
-    "/home/mike/.dotfiles/pc/sourcing.sh 1757964632",
+    "/home/mike/.dotfiles/pc/sourcing.sh 1757985360",
     "/home/mike/.dotfiles/pc/zshrc.sh 1757963437",
     "/home/mike/.dotfiles/pc/sourcing/d.functions.sh 1757630410",
     "/home/mike/.dotfiles/pc/sourcing/d.exports.sh 1757630410",
