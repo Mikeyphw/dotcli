@@ -43,7 +43,8 @@
         "termux/sourcing/d.autostart.sh": ".autostart",
         "termux/sourcing/d.exports.sh": ".exports",
         "termux/sourcing.sh": "null",
-        "termux/zshrc.sh": null
+        "termux/zshrc.sh": null,
+        "termux/tasker": null
       },
       "ip": "192.168.15.20",
       "port": 8022

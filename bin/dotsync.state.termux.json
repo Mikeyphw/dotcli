@@ -1,6 +1,6 @@
 {
   "common": [
-    "/data/data/com.termux/files/home/.dotfiles/common/atuin.toml 1757963614",
+    "/data/data/com.termux/files/home/.dotfiles/common/atuin.toml 1757970406",
     "/data/data/com.termux/files/home/.dotfiles/common/d.zsh_plugins.sh 1757964574",
     "/data/data/com.termux/files/home/.dotfiles/common/generate_function_completions.zsh 1757963614",
     "/data/data/com.termux/files/home/.dotfiles/common/tmux.conf 1757963614",
@@ -44,13 +44,14 @@
     "/data/data/com.termux/files/home/.dotfiles/common/completions/_yt-dlp 1757963614",
     "/data/data/com.termux/files/home/.dotfiles/common/mycli/mycli-functions.zsh 1757963614",
     "/data/data/com.termux/files/home/.dotfiles/common/mycli/mycli_installer.zsh 1757963614",
-    "/data/data/com.termux/files/home/.dotfiles/common/sourcing/config.sh 1757963614",
+    "/data/data/com.termux/files/home/.dotfiles/common/sourcing/config.sh 1757970406",
     "/data/data/com.termux/files/home/.dotfiles/common/sourcing/d.aliases.sh 1757963614",
     "/data/data/com.termux/files/home/.dotfiles/common/sourcing/d.exports.sh 1757963614",
     "/data/data/com.termux/files/home/.dotfiles/common/sourcing/d.functions.sh 1757963614"
   ],
   "termux": [
-    "/data/data/com.termux/files/home/.dotfiles/termux/sourcing.sh 1757964613",
+    "/data/data/com.termux/files/home/.dotfiles/termux/sourcing.sh 1757986543",
+    "/data/data/com.termux/files/home/.dotfiles/termux/zshrc.sh 1757964535",
     "/data/data/com.termux/files/home/.dotfiles/termux/bin/MergePagesUrls.py 1757963614",
     "/data/data/com.termux/files/home/.dotfiles/termux/bin/alien.sh 1757963614",
     "/data/data/com.termux/files/home/.dotfiles/termux/bin/bind-mount 1757963614",
@@ -83,6 +84,25 @@
     "/data/data/com.termux/files/home/.dotfiles/termux/completions/_rclone 1757963615",
     "/data/data/com.termux/files/home/.dotfiles/termux/sourcing/d.aliases.sh 1757963615",
     "/data/data/com.termux/files/home/.dotfiles/termux/sourcing/d.autostart.sh 1757963615",
-    "/data/data/com.termux/files/home/.dotfiles/termux/sourcing/d.exports.sh 1757963615"
+    "/data/data/com.termux/files/home/.dotfiles/termux/sourcing/d.exports.sh 1757963615",
+    "/data/data/com.termux/files/home/.dotfiles/termux/tasker/clearCache-wrapper.sh 1757986158",
+    "/data/data/com.termux/files/home/.dotfiles/termux/tasker/chroot-command.sh 1756442580",
+    "/data/data/com.termux/files/home/.dotfiles/termux/tasker/runPython.sh 1756405109",
+    "/data/data/com.termux/files/home/.dotfiles/termux/tasker/start-ubuntu-wrapper.sh 1756406696",
+    "/data/data/com.termux/files/home/.dotfiles/termux/tasker/mergePagesUrls.sh 1756405109",
+    "/data/data/com.termux/files/home/.dotfiles/termux/tasker/mount.sh 1756405109",
+    "/data/data/com.termux/files/home/.dotfiles/termux/tasker/sortDownloads.sh 1756648042",
+    "/data/data/com.termux/files/home/.dotfiles/termux/tasker/run_command.sh 1756405109",
+    "/data/data/com.termux/files/home/.dotfiles/termux/tasker/filterUrls.sh 1756405109",
+    "/data/data/com.termux/files/home/.dotfiles/termux/tasker/start-manual 1756405109",
+    "/data/data/com.termux/files/home/.dotfiles/termux/tasker/stop-manual 1756405109",
+    "/data/data/com.termux/files/home/.dotfiles/termux/tasker/downloadWallpaper.sh 1756405109",
+    "/data/data/com.termux/files/home/.dotfiles/termux/tasker/service-stat 1756473838",
+    "/data/data/com.termux/files/home/.dotfiles/termux/tasker/runSU.sh 1756405109",
+    "/data/data/com.termux/files/home/.dotfiles/termux/tasker/createBackup.sh 1756405109",
+    "/data/data/com.termux/files/home/.dotfiles/termux/tasker/chooseSubs.sh 1756405109",
+    "/data/data/com.termux/files/home/.dotfiles/termux/tasker/wallpaper-functions/save-wallpaper-url.sh 1751683787",
+    "/data/data/com.termux/files/home/.dotfiles/termux/tasker/wallpaper-functions/encode-url.sh 1751679018",
+    "/data/data/com.termux/files/home/.dotfiles/termux/tasker/wallpaper-functions/check-if-url-is-unique.sh 1751718940"
   ]
 }

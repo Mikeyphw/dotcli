@@ -1,0 +1,1 @@
+/data/data/com.termux/files/home/.local/bin/zsh-env-sync.sh

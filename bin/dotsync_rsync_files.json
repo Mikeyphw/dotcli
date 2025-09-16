@@ -1,6 +1,7 @@
 {
   "files": {
-    "bin/dotsync": ".local/bin/dotsync"
+    "bin/dotsync": ".local/bin/dotsync",
+    "termux/tasker": ".termux/tasker"
   },
   "hosts": {
     "mike_550XDA": {
