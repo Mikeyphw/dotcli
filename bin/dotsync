@@ -162,7 +162,7 @@ run_remote_action() {
 
 
   local local_script="$HOME/.dotfiles/bin/dotsync"
-  local remote_script="$remote_home/.dotfiles/bin/dotsync"
+  local remote_script="$TMPDIR/dotsync"
 
   echo -e "${CYAN}Syncing dotsync script to $host ($addr:$port)...${NC}"
   ssh -p "$port" $SSHOPT "$addr" "mkdir -p $(dirname "$remote_script")"
@@ -479,19 +479,29 @@ run_remote_action() {
   remote_home=${remote_home:-/home/mike}
 
   local local_script="$HOME/.dotfiles/bin/dotsync"
-  local remote_script="$remote_home/.dotfiles/bin/dotsync"
+  local remote_script="$remote_home/.dotfilesdotsync"
 
   echo -e "${CYAN}Syncing dotsync script to $host ($addr:$port)...${NC}"
   ssh -p "$port" $SSHOPT "$addr" "mkdir -p $(dirname "$remote_script")"
   rsync -azc -e "ssh -p $port" "$local_script" "$addr:$remote_script"
 
+  # Map action to option
+  local opt=""
+  if [[ "$action" == "pull" ]]; then
+    opt="-u"
+  elif [[ "$action" == "push" ]]; then
+    opt="-p"
+  else
+    opt="-${action:0:1}"
+  fi
+
   echo -e "${CYAN}Running dotsync $action on $host ($addr)...${NC}"
-  ssh -p "$port" $SSHOPT "$addr" "bash -c '$remote_script -${action:0:1} $DOTSYNCOPT'" || {
+  ssh -p "$port" $SSHOPT "$addr" "bash -c '$remote_script $opt $DOTSYNCOPT'" || {
     if [[ "$host" == "$TERMUX_HOSTNAME" ]]; then
       echo -e "${YELLOW}Host $host appears down, attempting Termux trigger...${NC}"
       if termux_trigger "$host"; then
         echo -e "${GREEN}Termux host $host woke up, retrying remote action...${NC}"
-        ssh -p "$port" $SSHOPT "$addr" "bash -c '$remote_script -${action:0:1} $DOTSYNCOPT'"
+        ssh -p "$port" $SSHOPT "$addr" "bash -c '$remote_script $opt $DOTSYNCOPT'"
       else
         echo -e "${RED}Failed to wake Termux host $host, skipping.${NC}"
       fi
