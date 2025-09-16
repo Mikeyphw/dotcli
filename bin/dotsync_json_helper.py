@@ -124,6 +124,7 @@ def load_mapping(mapping_path):
 def copy_local_to_repo(mapping_path, host_key, home_dir, repo_dir, verbose=False):
     files_common, hosts = load_mapping(mapping_path)
     files_host = hosts.get(host_key, {})
+    verbose = True
     # Merge common and host files, host overrides common
     merged = dict(files_common)
     merged.update(files_host)
@@ -161,6 +162,7 @@ def copy_local_to_repo(mapping_path, host_key, home_dir, repo_dir, verbose=False
 def copy_repo_to_local(mapping_path, host_key, repo_dir, home_dir, verbose=False):
     files_common, hosts = load_mapping(mapping_path)
     files_host = hosts.get(host_key, {})
+    verbose = True
     merged = dict(files_common)
     merged.update(files_host)
 
