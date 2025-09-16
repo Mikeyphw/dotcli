@@ -486,7 +486,6 @@ run_remote_action() {
   rsync -azc -e "ssh -p $port" "$local_script" "$addr:$remote_script"
 
   echo -e "${CYAN}Running dotsync $action on $host ($addr)...${NC}"
-  local action_char_upper=${action:0:1^^}
   ssh -p "$port" $SSHOPT "$addr" "bash -c '$remote_script -${action:0:1} $DOTSYNCOPT'" || {
     if [[ "$host" == "$TERMUX_HOSTNAME" ]]; then
       echo -e "${YELLOW}Host $host appears down, attempting Termux trigger...${NC}"
@@ -536,16 +535,32 @@ doaction() {
         push "$HOSTNAME"
         exit
         ;;
-      pull)
-        gethosts git
-        LOCALHOST=$HOSTNAME
+        pull)
+      gethosts git
+      LOCALHOST=$HOSTNAME
+
+      if [[ "$UPDATEOPT" == "all" ]]; then
+        # -U: others push, then local pulls
         for h in $HOSTS; do
-          # Skip chroot environments
           [[ "$h" =~ ^chroot ]] && {
             echo -e "${YELLOW}Skipping non-remote host: $h${NC}"
             continue
           }
+          if [[ "$h" != "$LOCALHOST" ]]; then
+            echo "Pushing remote host: $h"
+            run_remote_action "$h" "push"
+          fi
+        done
 
+        echo "Updating local host: $LOCALHOST"
+        gitpull "$UPDATEOPT" "$LOCALHOST"
+      else
+        # Original pull behavior (-u)
+        for h in $HOSTS; do
+          [[ "$h" =~ ^chroot ]] && {
+            echo -e "${YELLOW}Skipping non-remote host: $h${NC}"
+            continue
+          }
           if [[ "$h" == "$LOCALHOST" ]]; then
             echo "Updating local host: $h"
             gitpull "$UPDATEOPT" "$h"
@@ -554,28 +569,30 @@ doaction() {
             run_remote_action "$h" "pull"
           fi
         done
-        exit
-        ;;
-      push)
-        gethosts git
-        LOCALHOST=$HOSTNAME
-        for h in $HOSTS; do
-          # Skip chroot environments
-          [[ "$h" =~ ^chroot ]] && {
-            echo -e "${YELLOW}Skipping non-remote host: $h${NC}"
-            continue
-          }
+      fi
+      exit
+      ;;
 
-          if [[ "$h" == "$LOCALHOST" ]]; then
-            echo "Pushing local host: $h"
-            push "$h"
-          else
-            echo "Pushing remote host: $h"
-            run_remote_action "$h" "push"
-          fi
-        done
-        exit
-        ;;
+    push)
+      gethosts git
+      LOCALHOST=$HOSTNAME
+
+      # -P: local push, then others pull
+      echo "Pushing local host: $LOCALHOST"
+      push "$LOCALHOST"
+
+      for h in $HOSTS; do
+        [[ "$h" =~ ^chroot ]] && {
+          echo -e "${YELLOW}Skipping non-remote host: $h${NC}"
+          continue
+        }
+        if [[ "$h" != "$LOCALHOST" ]]; then
+          echo "Updating remote host: $h"
+          run_remote_action "$h" "pull"
+        fi
+      done
+      exit
+      ;;
     all)
       allhosts
       exit
