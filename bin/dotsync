@@ -172,14 +172,31 @@ gitremote() {
 gitpull() {
   local sub="$1"
   getgitorigin
-  if ! git -C "$HOME/$DOTFILES_DIR" pull --rebase $GITOPT; then echo -e "${RED}Error:${NC} Git pull failed."; return 1; fi
-  [[ "$sub" == "all" ]] && { git -C "$HOME/$DOTFILES_DIR" submodule $GITSUBOPT sync; git -C "$HOME/$DOTFILES_DIR" submodule $GITSUBOPT foreach --recursive git fetch; git -C "$HOME/$DOTFILES_DIR" submodule $GITSUBOPT update --init --recursive; }
+  if ! git -C "$HOME/$DOTFILES_DIR" pull --rebase $GITOPT; then
+    echo -e "${RED}Error:${NC} Git pull failed."
+    return 1
+  fi
+
+  # Copy repo files to local home directory after pull
+  "$PYHELPER" copy_repo_to_local "$CONFIG" "$(hostname -s)" "$HOME/$DOTFILES_DIR" "$HOME" $([ "$VERBOSE" = true ] && echo "--verbose")
+
+  [[ "$sub" == "all" ]] && {
+    git -C "$HOME/$DOTFILES_DIR" submodule $GITSUBOPT sync
+    git -C "$HOME/$DOTFILES_DIR" submodule $GITSUBOPT foreach --recursive git fetch
+    git -C "$HOME/$DOTFILES_DIR" submodule $GITSUBOPT update --init --recursive
+  }
   echo -e "${GREEN}✅ Git pull completed${NC}"
 }
 
 gitcommit() {
+  # Copy local files to repo directory before commit
+  "$PYHELPER" copy_local_to_repo "$CONFIG" "$(hostname -s)" "$HOME" "$HOME/$DOTFILES_DIR" $([ "$VERBOSE" = true ] && echo "--verbose")
+
   git -C "$HOME/$DOTFILES_DIR" add -A
-  if git -C "$HOME/$DOTFILES_DIR" diff --cached --quiet; then echo -e "${YELLOW}ℹ️ No changes to commit${NC}"; return 0; fi
+  if git -C "$HOME/$DOTFILES_DIR" diff --cached --quiet; then
+    echo -e "${YELLOW}ℹ️ No changes to commit${NC}"
+    return 0
+  fi
   local msg="${1:-"Update dotfiles"}"
   git -C "$HOME/$DOTFILES_DIR" commit -m "$msg" $GITOPT && echo -e "${GREEN}✅ Committed: '$msg'${NC}" || echo -e "${RED}❌ Commit failed${NC}"
 }
