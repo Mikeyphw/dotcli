@@ -116,16 +116,15 @@ def symlink_dotfiles(config_file, hostname, dotfiles_dir, backup_dir, symlink_re
 # Utility functions
 
 def load_mapping(mapping_path):
-    with open(mapping_path, "r", encoding="utf-8") as f:
+    with open(mapping_path) as f:
         data = json.load(f)
-    # Merge common files and host-specific files if host_key provided
-    return data.get("files", {}), data.get("hosts", {})
+    files_common = data.get("files", {})
+    hosts = data.get("hosts", {})
+    return files_common, hosts
 
 def copy_local_to_repo(mapping_path, host_key, home_dir, repo_dir, verbose=False):
     files_common, hosts = load_mapping(mapping_path)
     files_host = hosts.get(host_key, {})
-    verbose = True
-    # Merge common and host files, host overrides common
     merged = dict(files_common)
     merged.update(files_host)
 
@@ -133,7 +132,6 @@ def copy_local_to_repo(mapping_path, host_key, home_dir, repo_dir, verbose=False
     repo = Path(repo_dir).expanduser()
 
     for src_rel, dst_rel in merged.items():
-        # Skip null or "null" values
         if dst_rel is None or (isinstance(dst_rel, str) and dst_rel.lower() == "null"):
             if verbose:
                 print(f"Skipping null mapping for {src_rel}")
@@ -152,9 +150,9 @@ def copy_local_to_repo(mapping_path, host_key, home_dir, repo_dir, verbose=False
         if src_path.is_dir():
             if dst_path.exists():
                 shutil.rmtree(dst_path)
-            shutil.copytree(src_path, dst_path)
+            shutil.copytree(src_path, dst_path, symlinks=True)  # <-- preserve symlinks
         else:
-            shutil.copy2(src_path, dst_path)
+            shutil.copy(src_path, dst_path, follow_symlinks=False)  # <-- keep symlink as symlink
 
         if verbose:
             print(f"Copied local {src_path} → repo {dst_path}")
@@ -162,7 +160,6 @@ def copy_local_to_repo(mapping_path, host_key, home_dir, repo_dir, verbose=False
 def copy_repo_to_local(mapping_path, host_key, repo_dir, home_dir, verbose=False):
     files_common, hosts = load_mapping(mapping_path)
     files_host = hosts.get(host_key, {})
-    verbose = True
     merged = dict(files_common)
     merged.update(files_host)
 
@@ -188,9 +185,9 @@ def copy_repo_to_local(mapping_path, host_key, repo_dir, home_dir, verbose=False
         if src_path.is_dir():
             if dst_path.exists():
                 shutil.rmtree(dst_path)
-            shutil.copytree(src_path, dst_path)
+            shutil.copytree(src_path, dst_path, symlinks=True)  # <-- preserve symlinks
         else:
-            shutil.copy2(src_path, dst_path)
+            shutil.copy(src_path, dst_path, follow_symlinks=False)  # <-- keep symlink as symlink
 
         if verbose:
             print(f"Copied repo {src_path} → local {dst_path}")
