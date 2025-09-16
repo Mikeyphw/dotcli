@@ -103,21 +103,24 @@ getrealdotfile() {
 }
 
 symlink() {
+  # Clean existing symlinks listed in the record file
+  if [[ -f "$SYMLINK_RECORD" ]]; then
+    while IFS= read -r link; do
+      # Skip comment lines or empty lines
+      [[ "$link" =~ ^#.*$ || -z "$link" ]] && continue
+      if [[ -L "$link" ]]; then
+        rm -f "$link"
+        $VERBOSE && echo -e "${MAGENTA}Removed old symlink:${NC} $link"
+      fi
+    done < "$SYMLINK_RECORD"
+  fi
+
+  # Now create new symlinks and generate fresh record file
   local hostname="${DSHOST:-$HOSTNAME}"
   local dotfiles_dir="$HOME/$DOTFILES_DIR"
   local backup_dir="$BACKUPDIR"
   local symlink_record="$SYMLINK_RECORD"
   "$PYHELPER" symlink_dotfiles "$CONFIG" "$hostname" "$dotfiles_dir" "$backup_dir" "$symlink_record" $([ "$VERBOSE" = true ] && echo "--verbose")
-  [[ "$CLEAN" = true ]] && removebrokenlinks
-}
-
-removebrokenlinks() {
-  [[ -f "$SYMLINK_RECORD" ]] || return
-  while IFS= read -r l; do
-    local link="${l%% -> *}"
-    local target="${l#* -> }"
-    [[ ! -e "$target" && -L "$link" ]] && { rm -f "$link"; $VERBOSE && echo -e "${MAGENTA}Removed broken symlink:${NC} $link"; }
-  done < "$SYMLINK_RECORD"
 }
 
 # --- Git ---
@@ -441,7 +444,7 @@ push() {
 # --- CLI ---
 options() {
   (( $# )) || { usage; exit 1; }
-  while getopts "haiAH:IL::uUPKdf:vVlc:B:Cp" opt; do
+  while getopts "haiAH:IL::uUPKdf:vVlc:B:Xp"	 opt; do
     case $opt in
       h) usage; exit 0 ;;
       H) SERVER=$OPTARG ;;
@@ -460,7 +463,6 @@ options() {
       d) DOTFILES=$OPTARG ;;
       f) CONFIG=$OPTARG ;;
       X) ACTION=checkupdate ;;
-      C) CLEAN=true ;;
       c|g) ACTION=shell; REMOTE_COMMAND=$OPTARG ;;
       B) ACTION=build; BUILD_FLAGS=$OPTARG ;;
       *) usage; exit 1 ;;
@@ -611,10 +613,6 @@ doaction() {
       run_build
       exit
       ;;
-    clean)
-      removebrokenlinks
-      exit
-      ;;
     checkupdate)
       checkupdate
       ;;
@@ -627,70 +625,91 @@ doaction() {
 }
 
 usage() {
-cat << EOF
-dotsync $DOTSYNC_VERSION - Sync your dotfiles safely
+  echo -e "${CYAN}dotsync $DOTSYNC_VERSION - Sync your dotfiles safely${NC}\n"
 
-Actions:
-  -l          List configured hosts and dotfiles
-  -I          Initialise a machine using dotsync
-  -L          Symlink available dotfiles into \$HOME
-  -C          Clean broken symlinks
-  -u          Update to latest dotfiles (git only)
-  -U          Update to latest dotfiles including submodules (git only)
-  -P          Push any local changes to the repo (git only)
-  -c CMD      Run arbitrary shell command on all known machines
-  -g CMD      Run shell command on git-configured hosts
+  echo -e "${GREEN}Actions:${NC}"
+  echo -e "  ${YELLOW}-l${NC}          List configured hosts and dotfiles"
+  echo -e "  ${YELLOW}-I${NC}          Initialise a machine using dotsync"
+  echo -e "  ${YELLOW}-L${NC}          Symlink available dotfiles into \$HOME"
+  echo -e "  ${YELLOW}-C${NC}          Clean broken symlinks"
+  echo -e "  ${YELLOW}-u${NC}          Update to latest dotfiles (git only)"
+  echo -e "  ${YELLOW}-U${NC}          Update to latest dotfiles including submodules (git only)"
+  echo -e "  ${YELLOW}-P${NC}          Push any local changes to the repo (git only)"
+  echo -e "  ${YELLOW}-c CMD${NC}      Run arbitrary shell command on all known machines"
+  echo -e "  ${YELLOW}-g CMD${NC}      Run shell command on git-configured hosts\n"
 
-Remote hosts:
-  -H HOST     Target host (or ALL)
-  -K          Automatically accept unknown hosts in known_hosts
+  echo -e "${GREEN}Remote hosts:${NC}"
+  echo -e "  ${YELLOW}-H HOST${NC}     Target host (or ALL)"
+  echo -e "  ${YELLOW}-K${NC}          Automatically accept unknown hosts in known_hosts\n"
 
-Update everything:
-  -a          Update dotfiles on all known hosts
-  -A          Update dotfiles and submodules on all known hosts
+  echo -e "${GREEN}Update everything:${NC}"
+  echo -e "  ${YELLOW}-a${NC}          Update dotfiles on all known hosts"
+  echo -e "  ${YELLOW}-A${NC}          Update dotfiles and submodules on all known hosts\n"
 
-Extras:
-  -d DIR      Dotfiles directory (default: ~/.dotfiles)
-  -f FILE     Config file (default: ~/.dotfiles/.dotsyncrc.json)
-  -v          Verbose output
-  -V          Show version
-  -h          Show this help message
+  echo -e "${GREEN}Extras:${NC}"
+  echo -e "  ${YELLOW}-d DIR${NC}      Dotfiles directory (default: ~/.dotfiles)"
+  echo -e "  ${YELLOW}-f FILE${NC}     Config file (default: ~/.dotfiles/.dotsyncrc.json)"
+  echo -e "  ${YELLOW}-v${NC}          Verbose output"
+  echo -e "  ${YELLOW}-V${NC}          Show version"
+  echo -e "  ${YELLOW}-h${NC}          Show this help message\n"
 
-WARNING: Using -I, -U, -A can overwrite files on remote hosts. Use with care.
-EOF
+  echo -e "${RED}WARNING:${NC} Using -I, -U, -A can overwrite files on remote hosts. Use with care."
 }
 
 listconfig() {
-  echo "dotsync $DOTSYNC_VERSION configuration:"
-  echo
+  echo -e "${CYAN}dotsync $DOTSYNC_VERSION configuration:${NC}\n"
+
   getgitorigin
-  [[ -n "$ORIGIN" ]] && echo "Origin Git server: $ORIGIN"
-  echo
-  for type in masters git; do
-    gethosts "$type"
-    [[ -n "$HOSTS" ]] && {
-      echo "Configured $type hosts:"
-      for h in $HOSTS; do
-        local hk addr port
-        hk=$("$PYHELPER" normalize_host "$h")
-        addr=$(jsonq ".hosts.\"$hk\".ip" 2>/dev/null || echo "")
-        port=$(jsonq ".hosts.\"$hk\".port" 2>/dev/null || echo "")
-        [[ -z "$addr" || "$addr" == "null" ]] && addr="(none)"
-        [[ -z "$port" || "$port" == "null" ]] && port=""
-        [[ -n "$port" ]] && echo "  $h -> $addr:$port" || echo "  $h -> $addr"
-      done
-      echo
-    }
-  done
-  getfiles
-  [[ -n "$SRCFILES" ]] && {
-    echo "Configured dotfiles:"
-    while IFS= read -r file; do
-      getrealdotfile "$file"
-      echo "  $DOTFILE -> $REALFILE"
-    done <<< "$SRCFILES"
+  [[ -n "$ORIGIN" ]] && echo -e "${GREEN}Origin Git server:${NC} $ORIGIN\n"
+
+  echo -e "${GREEN}Configured git hosts:${NC}"
+  gethosts "git"
+  if [[ -n "$HOSTS" ]]; then
+    for h in $HOSTS; do
+      if [[ "$h" == "$HOSTNAME" ]]; then
+        echo -e "  ${YELLOW}$h${NC} ${CYAN}(current)${NC}"
+      else
+        echo -e "  ${YELLOW}$h${NC}"
+      fi
+    done
+    echo -e "  ${YELLOW}$HOSTNAME${NC} ${CYAN}(current)${NC}"
     echo
-  }
+  fi
+
+  echo -e "${GREEN}Configured dotfiles (from rsync mapping):${NC}"
+MAPPINGS=$("$PYHELPER" extract_mapping "$RSYNC_MAPPING" "$HOSTNAME")
+while IFS= read -r line; do
+  [[ -z "$line" || "$line" == "null" ]] && continue
+  IFS=':' read -r src dst <<< "$line"
+  [[ -z "$dst" || "$dst" == "null" ]] && dst="(none)"
+  src_path="\$DOTFILES/$src"
+  if [[ "$dst" == "(none)" ]]; then
+    dst_path="${RED}(none)${NC}"
+  else
+    dst_path="\$HOME/$dst"
+  fi
+  echo -e "  ${YELLOW}${src_path}${NC} -> ${CYAN}${dst_path}${NC}"
+done <<< "$MAPPINGS"
+echo
+
+getfiles
+if [[ -n "$SRCFILES" ]]; then
+  echo -e "${GREEN}Configured dotfiles (from config):${NC}"
+  while IFS= read -r file; do
+    getrealdotfile "$file"
+    IFS=':' read -r src dst <<< "$file"
+    [[ -z "$dst" || "$dst" == "None" || "$dst" == "null" ]] && dst="(none)"
+    src_path="\$DOTFILES/$src"
+    if [[ "$dst" == "(none)" ]]; then
+      dst_path="${RED}(none)${NC}"
+    else
+      dst_path="\$HOME/$dst"
+    fi
+    echo -e "  ${YELLOW}${src_path}${NC} -> ${CYAN}${dst_path}${NC}"
+  done <<< "$SRCFILES"
+  echo
+fi
+
 }
 
 # --- Entry point ---

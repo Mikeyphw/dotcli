@@ -53,7 +53,10 @@ def symlink_dotfiles(config_file, hostname, dotfiles_dir, backup_dir, symlink_re
     host_variants += [os.environ.get("DSHOST", ""), os.environ.get("DOMAIN", "")]
     host_variants = [v for v in host_variants if v]
 
-    symlink_record.write_text(f"# Symlinked on {datetime.now()}\n", encoding="utf-8")
+    # Overwrite symlink record file with header
+    with symlink_record.open("w", encoding="utf-8") as f:
+        f.write(f"# Symlinked on {datetime.now()}\n")
+
     print(f"{CYAN}\n=== Symlinking dotfiles from {dotfiles_dir} to {Path.home()} ==={RESET}\n")
     for src, dst in files.items():
         # Skip entries with None or "null" values
@@ -102,8 +105,10 @@ def symlink_dotfiles(config_file, hostname, dotfiles_dir, backup_dir, symlink_re
         if dst_path.exists() or dst_path.is_symlink():
             dst_path.unlink()
         dst_path.symlink_to(realfile)
+
+        # Append only the symlink path to the record file (no target)
         with symlink_record.open("a", encoding="utf-8") as f:
-            f.write(f"{dst_path} -> {realfile}\n")
+            f.write(f"{dst_path}\n")
 
         # Restore SELinux context
         if dst_path == Path.home() / ".ssh" and Path("/sbin/restorecon").exists():
@@ -158,41 +163,58 @@ def copy_local_to_repo(mapping_path, host_key, home_dir, repo_dir, verbose=False
         if verbose:
             print(f"Copied local {src_path} → repo {dst_path}")
 
-def copy_repo_to_local(mapping_path, host_key, repo_dir, home_dir, verbose=False):
-    files_common, hosts = load_mapping(mapping_path)
+    def copy_repo_to_local(mapping_path, host_key, repo_dir, home_dir, verbose=False):
+        files_common, hosts = load_mapping(mapping_path)
+        files_host = hosts.get(host_key, {})
+        verbose = True
+        merged = dict(files_common)
+        merged.update(files_host)
+
+        home = Path(home_dir).expanduser()
+        repo = Path(repo_dir).expanduser()
+
+        for src_rel, dst_rel in merged.items():
+            if dst_rel is None or (isinstance(dst_rel, str) and dst_rel.lower() == "null"):
+                if verbose:
+                    print(f"Skipping null mapping for {src_rel}")
+                continue
+
+            src_path = repo / src_rel
+            dst_path = home / dst_rel
+
+            if not src_path.exists():
+                if verbose:
+                    print(f"Source repo path {src_path} does not exist, skipping")
+                continue
+
+            dst_path.parent.mkdir(parents=True, exist_ok=True)
+
+            if src_path.is_dir():
+                if dst_path.exists():
+                    shutil.rmtree(dst_path)
+                shutil.copytree(src_path, dst_path, symlinks=True)  # <-- preserve symlinks
+            else:
+                shutil.copy(src_path, dst_path, follow_symlinks=False)  # <-- keep symlink as symlink
+
+            if verbose:
+                print(f"Copied repo {src_path} → local {dst_path}")
+
+def extract_mapping(mapping_path, host_key):
+    with open(mapping_path, 'r') as f:
+        data = json.load(f)
+
+    files_common = data.get("common", {})
+    hosts = data.get("hosts", {})
     files_host = hosts.get(host_key, {})
-    verbose = True
+
     merged = dict(files_common)
     merged.update(files_host)
 
-    home = Path(home_dir).expanduser()
-    repo = Path(repo_dir).expanduser()
-
-    for src_rel, dst_rel in merged.items():
-        if dst_rel is None or (isinstance(dst_rel, str) and dst_rel.lower() == "null"):
-            if verbose:
-                print(f"Skipping null mapping for {src_rel}")
+    for src, dst in merged.items():
+        if dst is None or (isinstance(dst, str) and dst.lower() == "null"):
             continue
+        print(f"{src}:{dst}")
 
-        src_path = repo / src_rel
-        dst_path = home / dst_rel
-
-        if not src_path.exists():
-            if verbose:
-                print(f"Source repo path {src_path} does not exist, skipping")
-            continue
-
-        dst_path.parent.mkdir(parents=True, exist_ok=True)
-
-        if src_path.is_dir():
-            if dst_path.exists():
-                shutil.rmtree(dst_path)
-            shutil.copytree(src_path, dst_path, symlinks=True)  # <-- preserve symlinks
-        else:
-            shutil.copy(src_path, dst_path, follow_symlinks=False)  # <-- keep symlink as symlink
-
-        if verbose:
-            print(f"Copied repo {src_path} → local {dst_path}")
 
 def rsync_files(mapping_path, host_key, repo_dir, remote_addr, remote_repo_dir, ssh_opts="", verbose=False):
     files_common, hosts = load_mapping(mapping_path)
@@ -404,6 +426,8 @@ def main():
         get_files_lines(args[0], args[1])
     elif cmd == "symlink_dotfiles":
         symlink_dotfiles(*args)
+    elif cmd == "extract_mapping":
+        extract_mapping(*args)
     elif cmd == "copy_local_to_repo":
         copy_local_to_repo(*args)
     elif cmd == "copy_repo_to_local":
