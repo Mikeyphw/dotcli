@@ -15,7 +15,7 @@ ALLOPT=""
 REMOTEDSPATH="$HOME/$DOTFILES_DIR/bin"
 REMOTEBACKUPDIR="\$HOME/.backup/${DOTFILES//^\.//}"
 SYMLINK_RECORD="$HOME/.dotsync_symlinks"
-
+RSYNC_MAPPING="$HOME/.dotfiles/bin/.dotsync_rsync_files.json"
 PYHELPER="$HOME/$DOTFILES_DIR/bin/dotsync_json_helper.py"
 
 RED='\033[0;31m'
@@ -113,19 +113,19 @@ removebrokenlinks() {
 # --- Git / Repo sync via Python helper ---
 copy_local_to_repo() {
   local host="$1"
-  python3 "$PYHELPER" copy_local_to_repo "$HOME/.dotsync_rsync_files.json" "$host" "$HOME" "$HOME/$DOTFILES_DIR" $([ "$VERBOSE" = true ] && echo "--verbose")
+  python3 "$PYHELPER" copy_local_to_repo "$RSYNC_MAPPING" "$host" "$HOME" "$HOME/$DOTFILES_DIR" $([ "$VERBOSE" = true ] && echo "--verbose")
 }
 
 copy_repo_to_local() {
   local host="$1"
-  python3 "$PYHELPER" copy_repo_to_local "$HOME/.dotsync_rsync_files.json" "$host" "$HOME/$DOTFILES_DIR" "$HOME" $([ "$VERBOSE" = true ] && echo "--verbose")
+  python3 "$PYHELPER" copy_repo_to_local "$RSYNC_MAPPING" "$host" "$HOME/$DOTFILES_DIR" "$HOME" $([ "$VERBOSE" = true ] && echo "--verbose")
 }
 
 rsync_push_files() {
   local host="$1"
   local addr
   addr=$(gethostaddr "$host")
-  python3 "$PYHELPER" rsync_files "$HOME/.dotsync_rsync_files.json" "$host" "$HOME/$DOTFILES_DIR" "$addr" "$HOME/$DOTFILES_DIR" "" $([ "$VERBOSE" = true ] && echo "--verbose")
+  python3 "$PYHELPER" rsync_files "$RSYNC_MAPPING" "$host" "$HOME/$DOTFILES_DIR" "$addr" "$HOME/$DOTFILES_DIR" "" $([ "$VERBOSE" = true ] && echo "--verbose")
 }
 
 getgitorigin() { ORIGIN=$( [[ -d "$HOME/$DOTFILES_DIR/.git" ]] && git -C "$HOME/$DOTFILES_DIR" config --get remote.origin.url || echo "" ); }
