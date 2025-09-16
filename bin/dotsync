@@ -1,22 +1,23 @@
 #!/usr/bin/env bash
-# dotsync v2.1.2 - Sync dotfiles using Git + JSON config (Python helper for file sync)
+# dotsync v2.1.1 - Sync dotfiles using Git/Rsync + JSON config (enhanced)
 
-DOTSYNC_VERSION=2.1.2
+DOTSYNC_VERSION=2.1.1
 
 # --- Defaults ---
 DOTFILES_DIR="${DOTFILES_DIR:-.dotfiles}"
 CONFIG="$HOME/.dotfiles/bin/dotsyncrc.json"
+RSYNC_MAPPING="$HOME/.dotfiles/bin/dotsync_rsync_files.json"
 BACKUPDIR="$HOME/.backup/${DOTFILES//^\;//}"
 GITOPT="-q"
 GITSUBOPT="--quiet"
+RSYNCOPT="-q"
 DOTSYNCOPT=""
 UPDATEOPT=""
 ALLOPT=""
 REMOTEDSPATH="$HOME/$DOTFILES_DIR/bin"
 REMOTEBACKUPDIR="\$HOME/.backup/${DOTFILES//^\.//}"
 SYMLINK_RECORD="$HOME/.dotsync_symlinks"
-RSYNC_MAPPING="$HOME/.dotfiles/bin/.dotsync_rsync_files.json"
-PYHELPER="$HOME/$DOTFILES_DIR/bin/dotsync_json_helper.py"
+TERMUX_HOSTNAME="termux"
 
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -29,10 +30,13 @@ NC='\033[0m' # No Color
 trap exit SIGINT
 
 VERBOSE=false
+RSYNC=false
 SERVER=""
 CLEAN=false
 
 # --- Helpers ---
+PYHELPER="$HOME/$DOTFILES_DIR/bin/dotsync_json_helper.py"
+
 jsonq() { "$PYHELPER" get_value "$1" "$CONFIG"; }
 jsonjson() { "$PYHELPER" get_json "$1" "$CONFIG"; }
 normalize_host() { "$PYHELPER" normalize_host "$1"; }
@@ -110,24 +114,7 @@ removebrokenlinks() {
   done < "$SYMLINK_RECORD"
 }
 
-# --- Git / Repo sync via Python helper ---
-copy_local_to_repo() {
-  local host="$1"
-  python3 "$PYHELPER" copy_local_to_repo "$RSYNC_MAPPING" "$host" "$HOME" "$HOME/$DOTFILES_DIR" $([ "$VERBOSE" = true ] && echo "--verbose")
-}
-
-copy_repo_to_local() {
-  local host="$1"
-  python3 "$PYHELPER" copy_repo_to_local "$RSYNC_MAPPING" "$host" "$HOME/$DOTFILES_DIR" "$HOME" $([ "$VERBOSE" = true ] && echo "--verbose")
-}
-
-rsync_push_files() {
-  local host="$1"
-  local addr
-  addr=$(gethostaddr "$host")
-  python3 "$PYHELPER" rsync_files "$RSYNC_MAPPING" "$host" "$HOME/$DOTFILES_DIR" "$addr" "$HOME/$DOTFILES_DIR" "" $([ "$VERBOSE" = true ] && echo "--verbose")
-}
-
+# --- Git / Rsync ---
 getgitorigin() { ORIGIN=$( [[ -d "$HOME/$DOTFILES_DIR/.git" ]] && git -C "$HOME/$DOTFILES_DIR" config --get remote.origin.url || echo "" ); }
 
 gitremote() {
@@ -141,8 +128,28 @@ gitremote() {
         local cmd="
           set -e
           cd \$HOME/$DOTFILES_DIR
+          if ! git diff --quiet || ! git diff --cached --quiet; then
+            echo -e '${YELLOW}⚠️ Local changes detected — stashing before sync${NC}'
+            git stash push -m 'Auto-stash before sync'
+          fi
           git fetch --quiet
-          git reset --hard origin/main --quiet
+          local_head=\$(git rev-parse HEAD)
+          remote_head=\$(git rev-parse origin/main)
+          if [[ \"\$local_head\" != \"\$remote_head\" ]]; then
+            echo -e '${BLUE}🔄 Remote changes detected — resetting local copy${NC}'
+            git reset --hard origin/main --quiet
+            echo -e '${GREEN}✅ Local copy updated${NC}'
+          else
+            echo -e '${GREEN}ℹ️ Local copy already up to date${NC}'
+          fi
+          if git stash list | grep -q 'Auto-stash before sync'; then
+            echo -e '${BLUE}📦 Reapplying stashed changes...${NC}'
+            if ! git stash pop; then
+              echo -e '${RED}❌ Conflict during stash pop — manual resolution required${NC}'
+              exit 1
+            fi
+            echo -e '${GREEN}✅ Stash reapplied successfully${NC}'
+          fi
           $REMOTEDSPATH/dotsync -L $DOTSYNCOPT
         "
         DSHOST="$h" ssh $SSHOPT "$addr" "bash -c '$cmd'"
@@ -150,6 +157,7 @@ gitremote() {
         local init_cmd="
           set -e
           [[ -e $DOTFILES_DIR ]] && mkdir -p $REMOTEBACKUPDIR && mv $DOTFILES_DIR $REMOTEBACKUPDIR.old
+          [[ -L \$HOME/.ssh ]] && rm -f \$HOME/.ssh
           git clone --recursive $ORIGIN \$HOME/$DOTFILES_DIR
           $REMOTEDSPATH/dotsync -d $DOTFILES_DIR -I $DOTSYNCOPT
           $REMOTEDSPATH/dotsync -d $DOTFILES_DIR -L $DOTSYNCOPT
@@ -165,34 +173,43 @@ gitremote() {
 gitpull() {
   local sub="$1"
   getgitorigin
-  git -C "$HOME/$DOTFILES_DIR" pull --rebase $GITOPT
-  [[ "$sub" == "all" ]] && git -C "$HOME/$DOTFILES_DIR" submodule $GITSUBOPT update --init --recursive
-  copy_repo_to_local "${HOSTNAME:-$(hostname -s)}"
-  echo -e "${GREEN}✅ Git pull and local update completed${NC}"
+  if ! git -C "$HOME/$DOTFILES_DIR" pull --rebase $GITOPT; then
+    echo -e "${RED}Error:${NC} Git pull failed."
+    return 1
+  fi
+
+  # Copy repo files to local home directory after pull
+  "$PYHELPER" copy_repo_to_local "$RSYNC_MAPPING" "$HOSTNAME" "$HOME/$DOTFILES_DIR" "$HOME" $([ "$VERBOSE" = true ] && echo "--verbose")
+
+  [[ "$sub" == "all" ]] && {
+    git -C "$HOME/$DOTFILES_DIR" submodule $GITSUBOPT sync
+    git -C "$HOME/$DOTFILES_DIR" submodule $GITSUBOPT foreach --recursive git fetch
+    git -C "$HOME/$DOTFILES_DIR" submodule $GITSUBOPT update --init --recursive
+  }
+  echo -e "${GREEN}✅ Git pull completed${NC}"
 }
 
 gitcommit() {
+  # Copy local files to repo directory before commit
+  "$PYHELPER" copy_local_to_repo "$RSYNC_MAPPING" "$HOSTNAME" "$HOME" "$HOME/$DOTFILES_DIR" $([ "$VERBOSE" = true ] && echo "--verbose")
+
   git -C "$HOME/$DOTFILES_DIR" add -A
-  [[ $(git -C "$HOME/$DOTFILES_DIR" diff --cached --quiet; echo $?) -eq 0 ]] && { echo -e "${YELLOW}ℹ️ No changes to commit${NC}"; return 0; }
+  if git -C "$HOME/$DOTFILES_DIR" diff --cached --quiet; then
+    echo -e "${YELLOW}ℹ️ No changes to commit${NC}"
+    return 0
+  fi
   local msg="${1:-"Update dotfiles"}"
   git -C "$HOME/$DOTFILES_DIR" commit -m "$msg" $GITOPT && echo -e "${GREEN}✅ Committed: '$msg'${NC}" || echo -e "${RED}❌ Commit failed${NC}"
 }
 
-push() {
-  getgitorigin
-  copy_local_to_repo "${HOSTNAME:-$(hostname -s)}"
-  gitcommit "Auto-commit before push"
-  git -C "$HOME/$DOTFILES_DIR" push $GITOPT
-  [[ -n "$DSHOST" ]] && rsync_push_files "$DSHOST"
-  echo -e "${GREEN}✅ Push and remote sync completed${NC}"
-}
+gitpush() { git -C "$HOME/$DOTFILES_DIR" push $GITOPT && echo -e "${GREEN}✅ Pushed to remote${NC}" || { echo -e "${RED}❌ Push failed — pull first${NC}"; return 1; }; }
 
 initlocal() { git -C "$HOME/$DOTFILES_DIR" submodule $GITSUBOPT update --init --recursive; }
 
 validhosttype() {
   local chk="${DSHOST:-$2}"; [[ -z "$chk" ]] && { echo "*** Host not specified ***"; exit 1; }
   local hk; hk=$("$PYHELPER" normalize_host "$chk")
-  local v; v=$("$PYHELPER" get_json "hosts.$hk" "$CONFIG" | jq -e --arg chktype "$1" '(.git == $chktype) or ($chktype == "")' 2>/dev/null || echo "")
+  local v; v=$("$PYHELPER" get_json "hosts.$hk" "$CONFIG" | jq -e --arg chktype "$1" '(.git == $chktype) or (.rsync == $chktype) or ($chktype == "")' 2>/dev/null || echo "")
   [[ -z "$v" ]] && { echo "*** $chk not found for $1 ***"; exit 1; }
 }
 
@@ -208,7 +225,11 @@ gethosts() {
   local chk="${DSHOST:-$(hostname -s)}"
   local hosts_json hosts
   hosts_json=$("$PYHELPER" get_json "hosts" "$CONFIG")
-  hosts=$(echo "$hosts_json" | jq -r --arg type "$type" --arg chk "$chk" 'to_entries[] | select(.value[$type] == "ANY" or .value[$type] == $chk) | .key' | sed 's/_/./g')
+  if [[ "$type" == "masters" ]]; then
+    hosts=$(echo "$hosts_json" | jq -r 'to_entries[] | select((.value.git != "ANY" and .value.git != "NONE") or (.value.rsync != "ANY" and .value.rsync != "NONE")) | select(.value.ip != null) | .key' | sed 's/_/./g')
+  else
+    hosts=$(echo "$hosts_json" | jq -r --arg type "$type" --arg chk "$chk" 'to_entries[] | select((.value[$type] == "ANY" or .value[$type] == $chk) and (.value.ip != null)) | .key' | sed 's/_/./g')
+  fi
   HOSTS=$(echo "$hosts" | grep -v "^$HOSTNAME$" || echo "")
   $VERBOSE && echo -e "${CYAN}*** Hosts for $type: ***${NC}"$'\n'"$HOSTS"
 }
@@ -223,7 +244,24 @@ shellremote() {
   done
 }
 
-allhosts() { gitremote all pull "$ALLOPT"; }
+rsyncremote() {
+  local list
+  if [[ "$1" == "all" ]]; then gethosts rsync; list="$HOSTS"; else validhosttype rsync "$1"; list="$1"; fi
+  cd "$HOME/$DOTFILES_DIR" || { echo -e "${RED}Error:${NC} Cannot change directory to $HOME/$DOTFILES_DIR"; return 1; }
+  for h in $list; do
+    local addr; addr=$(gethostaddr "$h")
+    echo -e "${BLUE}📡 Rsyncing to $h ($addr)${NC}"
+    if rsync -e "ssh $SSHOPT" -azRp $RSYNCOPT --delete --delete-excluded --exclude-from=.rsyncignore . "$addr:$DOTFILES_DIR"/; then
+      echo -e "${GREEN}✅ Rsync to $h completed${NC}"
+    else
+      echo -e "${RED}❌ Rsync to $h failed${NC}"
+      notify_user "Rsync to $h failed"
+    fi
+  done
+  cd - >/dev/null || return 1
+}
+
+allhosts() { gitremote all pull "$ALLOPT"; rsyncremote all push; }
 
 # --- Build ---
 BUILD_FLAGS=""
@@ -234,41 +272,28 @@ run_build() {
   [[ ! -x "$build_script" && ! -f "$build_script" ]] && { echo -e "${RED}Error:${NC} build.py not found in $script_dir"; exit 1; }
   python3 "$build_script" $BUILD_FLAGS
 }
-checkupdate() {
-  getgitorigin
-  git -C "$HOME/$DOTFILES_DIR" fetch --quiet
-  remote_branch="origin/main"
-  remote_head=$(git -C "$HOME/$DOTFILES_DIR" rev-parse "$remote_branch")
-  local_head=$(git -C "$HOME/$DOTFILES_DIR" rev-parse HEAD)
-  if [[ "$local_head" == "$remote_head" ]]; then
-    echo -e "${GREEN}✅ Local repository is up to date with remote.${NC}"; exit 0
-  elif git -C "$HOME/$DOTFILES_DIR" merge-base --is-ancestor "$local_head" "$remote_head"; then
-    echo -e "${YELLOW}Warning:${NC} Local repository is behind remote."; exit 1
-  else
-    echo -e "${YELLOW}Warning:${NC} Local repository is ahead of remote."; exit 0
-  fi
-}
 
 # --- CLI ---
 options() {
   (( $# )) || { usage; exit 1; }
-  while getopts "haiAH:rIL::uUPKXd:f:vVlc:g:B:C" opt; do
+  while getopts "haiAH:rIL::uUPKd:f:vVlc:g:B:C" opt; do
     case $opt in
       h) usage; exit 0 ;;
       H) SERVER=$OPTARG ;;
       K) SSHOPT="-o StrictHostKeyChecking=no" ;;
-      v) VERBOSE=true; GITOPT="-v"; GITSUBOPT=""; DOTSYNCOPT="-v" ;;
+      r) RSYNC=true ;;
+      v) VERBOSE=true; GITOPT="-v"; GITSUBOPT=""; RSYNCOPT="-v"; DOTSYNCOPT="-v" ;;
       V) echo "dotsync $DOTSYNC_VERSION"; exit 0 ;;
       I) ACTION=init ;;
       L) ACTION=link; BUILD_FLAGS=$OPTARG ;;
       u) ACTION=pull ;;
       U) ACTION=pull; UPDATEOPT="all" ;;
       P) ACTION=push ;;
-      A|a) ACTION=all; ALLOPT="all" ;;
+      A) ACTION=all; ALLOPT="all" ;;
+      a) ACTION=all ;;
       l) ACTION=list ;;
       d) DOTFILES=$OPTARG ;;
       f) CONFIG=$OPTARG ;;
-      X) ACTION=checkupdate ;;
       c|g) ACTION=shell; REMOTE_COMMAND=$OPTARG ;;
       B) ACTION=build; BUILD_FLAGS=$OPTARG ;;
       C) CLEAN=true ;;
@@ -279,17 +304,42 @@ options() {
 
 doaction() {
   case $ACTION in
-    init) [[ -z $SERVER ]] && initlocal || gitremote "$SERVER" init; exit ;;
-    list) validhost "$HOSTNAME"; listconfig; exit ;;
-    link) validhost "$HOSTNAME"; run_build || { echo -e "${RED}*** build.py failed ***${NC}"; exit 1; }; symlink; exit ;;
-    shell) [[ -z "$SERVER" ]] && SERVER=all; shellremote "$SERVER"; exit ;;
-    pull) [[ -z $SERVER ]] && gitpull "$UPDATEOPT" || gitremote "$SERVER" pull "$UPDATEOPT"; exit ;;
-    push) push; exit ;;
-    all) allhosts; exit ;;
-    build) run_build; exit ;;
-    clean) removebrokenlinks; exit ;;
-    checkupdate) checkupdate; exit ;;
-    *) echo -e "${RED}Error:${NC} Unknown action: $ACTION"; usage; exit 1 ;;
+    init)
+      [[ -z $SERVER ]] && initlocal || { $RSYNC && rsyncremote "$SERVER" init || gitremote "$SERVER" init; }
+      exit
+      ;;
+    list)
+      validhost "$HOSTNAME"
+      listconfig
+      exit
+      ;;
+    link)
+      validhost "$HOSTNAME"
+      run_build
+      [[ $? -ne 0 ]] && { echo -e "${RED}*** build.py failed, aborting link ***${NC}"; exit 1; }
+      symlink
+      exit
+      ;;
+    shell)
+      [[ -z "$SERVER" ]] && SERVER=all
+      shellremote "$SERVER"
+      exit
+      ;;
+    pull)
+      [[ -z $SERVER ]] && gitpull "$UPDATEOPT" || { $RSYNC && rsyncremote "$SERVER" push || gitremote "$SERVER" pull "$UPDATEOPT"; }
+      exit
+      ;;
+    push)
+      gitcommit && gitpush
+      exit
+      ;;
+    all)
+      allhosts
+      ;;
+    build)
+      run_build
+      exit
+      ;;
   esac
 }
 
@@ -310,10 +360,12 @@ Actions:
 
 Remote hosts:
   -H HOST     Target host (or ALL)
+  -r          Use rsync instead of git for remote operations
   -K          Automatically accept unknown hosts in known_hosts
 
 Update everything:
-  -a, -A      Update dotfiles on all known hosts
+  -a          Update dotfiles on all known hosts
+  -A          Update dotfiles and submodules on all known hosts
 
 Extras:
   -d DIR      Dotfiles directory (default: ~/.dotfiles)
@@ -321,22 +373,28 @@ Extras:
   -v          Verbose output
   -V          Show version
   -h          Show this help message
+
+WARNING: Using -I, -U, -A, or -r can overwrite files on remote hosts. Use with care.
 EOF
 }
 
 listconfig() {
   echo "dotsync $DOTSYNC_VERSION configuration:"
+  echo
   getgitorigin
   [[ -n "$ORIGIN" ]] && echo "Origin Git server: $ORIGIN"
-  for type in masters git; do
+  echo
+  for type in masters git rsync; do
     gethosts "$type"
     [[ -n "$HOSTS" ]] && {
       echo "Configured $type hosts:"
       for h in $HOSTS; do
         local hk addr port
         hk=$("$PYHELPER" normalize_host "$h")
-        addr=$(jsonq ".hosts.\"$hk\".ip" 2>/dev/null || echo "(none)")
+        addr=$(jsonq ".hosts.\"$hk\".ip" 2>/dev/null || echo "")
         port=$(jsonq ".hosts.\"$hk\".port" 2>/dev/null || echo "")
+        [[ -z "$addr" || "$addr" == "null" ]] && addr="(none)"
+        [[ -z "$port" || "$port" == "null" ]] && port=""
         [[ -n "$port" ]] && echo "  $h -> $addr:$port" || echo "  $h -> $addr"
       done
       echo
