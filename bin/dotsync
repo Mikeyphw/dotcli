@@ -126,11 +126,35 @@ copy_repo_to_local() {
 }
 
 rsync_push_files() {
-  local host="$1"
-  local addr
-  addr=$(gethostaddr "$host")
-  rsync_with_retry "$HOME/$DOTFILES_DIR/" "user@$addr:$HOME/$DOTFILES_DIR/" "$TERMUX_PORT" "$host"
+    local host="$1"
+    local addr
+    addr=$(gethostaddr "$host")
+
+    # Try rsync via SSH first
+    if rsync -az --delete -e "ssh $SSHOPT" "$HOME/$DOTFILES_DIR/" "user@$addr:$HOME/$DOTFILES_DIR/"; then
+        log "✅ Rsync to $host completed successfully"
+    else
+        log "⚠️ Rsync to $host failed. Checking if Termux wake-up is needed..."
+
+        # Termux host detection
+        if [[ "$host" == "termux" || "$addr" == "$TERMUX_IP" ]]; then
+            log "⚠️ Host $host appears down — attempting Termux wake-up..."
+            if termux_trigger "$host"; then
+                log "🔁 Retrying rsync to $host after Termux wake-up..."
+                if rsync -az --delete -e "ssh $SSHOPT" "$HOME/$DOTFILES_DIR/" "user@$addr:$HOME/$DOTFILES_DIR/"; then
+                    log "✅ Rsync retry to $host succeeded"
+                else
+                    log "❌ Rsync retry to $host failed"
+                fi
+            else
+                log "❌ Could not wake Termux host $host — skipping rsync"
+            fi
+        else
+            log "⚠️ Host $host is down, skipping rsync"
+        fi
+    fi
 }
+
 
 getgitorigin() { ORIGIN=$( [[ -d "$HOME/$DOTFILES_DIR/.git" ]] && git -C "$HOME/$DOTFILES_DIR" config --get remote.origin.url || echo "" ); }
 
@@ -162,6 +186,7 @@ termux_trigger() {
     fi
     rm -f "$TRIGGER_OUT"
 }
+
 
 # --- SSH / Rsync retry helpers ---
 ssh_with_retry() {
@@ -235,17 +260,30 @@ gitremote() {
 
         if ssh $SSHOPT -o ConnectTimeout=2 "$addr" date >/dev/null 2>&1; then
             if [[ "$action" == "pull" ]]; then
-                local cmd="set -e; cd \$HOME/$DOTFILES_DIR; git fetch --quiet; git reset --hard origin/main --quiet; $REMOTEDSPATH/dotsync -L $DOTSYNCOPT"
-                ssh_with_retry "$addr" "$cmd" "$h"
+                local cmd="
+                    set -e
+                    cd \$HOME/$DOTFILES_DIR
+                    git fetch --quiet
+                    git reset --hard origin/main --quiet
+                    $REMOTEDSPATH/dotsync -L $DOTSYNCOPT
+                "
+                DSHOST="$h" ssh $SSHOPT "$addr" "bash -c '$cmd'"
             elif [[ "$action" == "init" ]]; then
-                local init_cmd="set -e; [[ -e $DOTFILES_DIR ]] && mkdir -p $REMOTEBACKUPDIR && mv $DOTFILES_DIR $REMOTEBACKUPDIR.old; git clone --recursive $ORIGIN \$HOME/$DOTFILES_DIR; $REMOTEDSPATH/dotsync -d $DOTFILES_DIR -I $DOTSYNCOPT; $REMOTEDSPATH/dotsync -d $DOTFILES_DIR -L $DOTSYNCOPT"
-                ssh_with_retry "$addr" "$init_cmd" "$h"
+                local init_cmd="
+                    set -e
+                    [[ -e $DOTFILES_DIR ]] && mkdir -p $REMOTEBACKUPDIR && mv $DOTFILES_DIR $REMOTEBACKUPDIR.old
+                    git clone --recursive $ORIGIN \$HOME/$DOTFILES_DIR
+                    $REMOTEDSPATH/dotsync -d $DOTFILES_DIR -I $DOTSYNCOPT
+                    $REMOTEDSPATH/dotsync -d $DOTFILES_DIR -L $DOTSYNCOPT
+                "
+                DSHOST="$h" ssh $SSHOPT -t "$addr" "bash -c '$init_cmd'"
             fi
         else
             [[ "$h" == "termux" || "$addr" == "$TERMUX_IP" ]] && termux_trigger "$h" && gitremote "$h" "$action" || log "⚠️ Host $h is down, skipping git operations."
         fi
     done
 }
+
 
 # --- Git commit & push ---
 gitpull() {
@@ -269,12 +307,28 @@ push() {
   copy_local_to_repo "${HOSTNAME:-$(hostname -s)}"
   gitcommit "Auto-commit before push"
   git -C "$HOME/$DOTFILES_DIR" push $GITOPT
-  [[ -n "$DSHOST" ]] && {
+
+  if [[ -n "$DSHOST" ]]; then
       addr=$(gethostaddr "$DSHOST")
+      rsync_with_retry() {
+          local src="$1" dest="$2" port="$3" host="$4"
+          if rsync -az --delete -e "ssh -p $port $SSHOPT" "$src" "$dest"; then
+              log "✅ Rsync to $host succeeded"
+          else
+              log "⚠️ Rsync to $host failed. Attempting Termux wake-up..."
+              [[ "$host" == "termux" || "$addr" == "$TERMUX_IP" ]] && termux_trigger "$host" \
+                  && rsync -az --delete -e "ssh -p $port $SSHOPT" "$src" "$dest" \
+                  && log "✅ Rsync retry to $host succeeded" \
+                  || log "❌ Rsync retry to $host failed"
+          fi
+      }
+
       rsync_with_retry "$HOME/$DOTFILES_DIR/" "user@$addr:$HOME/$DOTFILES_DIR/" "$TERMUX_PORT" "$DSHOST"
-  }
+  fi
+
   echo -e "${GREEN}✅ Push and remote sync completed${NC}"
 }
+
 checkupdate() {
     getgitorigin
     git -C "$HOME/$DOTFILES_DIR" fetch --quiet
