@@ -1,14 +1,14 @@
 {
   "files": {
-    "bin/dotsync": ".local/bin/dotsync",
-    "termux/tasker": ".termux/tasker"
+    "bin/dotsync": ".local/bin/dotsync"
   },
   "hosts": {
     "mike_550XDA": {
       "pc/zshrc.sh": ".zshrc"
     },
     "termux": {
-      "termux/zshrc.sh": ".zshrc"
+      "termux/zshrc.sh": ".zshrc",
+      "termux/tasker": ".termux/tasker"
     },
     "chroot_env": {
       "chroot/zshrc.sh": ".zshrc"
