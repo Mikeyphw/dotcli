@@ -163,7 +163,7 @@ def copy_local_to_repo(mapping_path, host_key, home_dir, repo_dir, verbose=False
         if verbose:
             print(f"Copied local {src_path} → repo {dst_path}")
 
-    def copy_repo_to_local(mapping_path, host_key, repo_dir, home_dir, verbose=False):
+def copy_repo_to_local(mapping_path, host_key, repo_dir, home_dir, verbose=False):
         files_common, hosts = load_mapping(mapping_path)
         files_host = hosts.get(host_key, {})
         verbose = True
