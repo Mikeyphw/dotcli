@@ -95,6 +95,16 @@ getrealdotfile() {
   DOTFILE="$HOME/$DSTFILE"
   DOTFILE_DIR="$(dirname "$DOTFILE")"
 }
+gethost_ip_port() {
+    local host="$1"
+    # Use Python helper to fetch IP and port from the JSON config
+    local info
+    info=$(jsonjson "hosts.$host")
+    local ip port
+    ip=$(echo "$info" | python3 -c 'import sys, json; print(json.load(sys.stdin).get("ip",""))')
+    port=$(echo "$info" | python3 -c 'import sys, json; print(json.load(sys.stdin).get("port",22))')
+    echo "$ip:$port"
+}
 
 symlink() {
   local hostname="${DSHOST:-$(hostname -s)}"
@@ -127,31 +137,20 @@ copy_repo_to_local() {
 
 rsync_push_files() {
     local host="$1"
-    local addr
-    addr=$(gethostaddr "$host")
+    local host_info ip port
+    host_info=$(gethost_ip_port "$host")
+    ip="${host_info%%:*}"
+    port="${host_info##*:}"
+    port="${port:-22}"
 
-    # Try rsync via SSH first
-    if rsync -az --delete -e "ssh " "$HOME/$DOTFILES_DIR/" "user@$addr:$HOME/$DOTFILES_DIR/"; then
-        log "✅ Rsync to $host completed successfully"
+    if rsync -az --delete -e "ssh -p $port" "$HOME/$DOTFILES_DIR/" "user@$ip:$HOME/$DOTFILES_DIR/"; then
+        log "✅ Rsync to $host ($ip:$port) completed successfully"
     else
-        log "⚠️ Rsync to $host failed. Checking if Termux wake-up is needed..."
-
-        # Termux host detection
-        if [[ "$host" == "termux" || "$addr" == "$TERMUX_IP" ]]; then
-            log "⚠️ Host $host appears down — attempting Termux wake-up..."
-            if termux_trigger "$host"; then
-                log "🔁 Retrying rsync to $host after Termux wake-up..."
-                if rsync -az --delete -e "ssh " "$HOME/$DOTFILES_DIR/" "user@$addr:$HOME/$DOTFILES_DIR/"; then
-                    log "✅ Rsync retry to $host succeeded"
-                else
-                    log "❌ Rsync retry to $host failed"
-                fi
-            else
-                log "❌ Could not wake Termux host $host — skipping rsync"
-            fi
-        else
-            log "⚠️ Host $host is down, skipping rsync"
-        fi
+        log "⚠️ Rsync to $host ($ip:$port) failed, checking Termux wake-up..."
+        [[ "$host" == "termux" ]] && termux_trigger "$host" \
+            && rsync -az --delete -e "ssh -p $port" "$HOME/$DOTFILES_DIR/" "user@$ip:$HOME/$DOTFILES_DIR/" \
+            && log "✅ Rsync retry to $host ($ip:$port) succeeded" \
+            || log "❌ Rsync retry to $host ($ip:$port) failed"
     fi
 }
 
@@ -190,110 +189,128 @@ termux_trigger() {
 
 # --- SSH / Rsync retry helpers ---
 ssh_with_retry() {
-    local addr="$1"
+    local host="$1"
     local cmd="$2"
-    local host_name="$3"
     local retries=10
 
-    if ssh  -o ConnectTimeout=2 "$addr" "$cmd"; then
-        return 0
-    fi
+    # Fetch host IP and port
+    local host_info ip port
+    host_info=$(gethost_ip_port "$host")
+    ip="${host_info%%:*}"
+    port="${host_info##*:}"
+    port="${port:-22}"
 
-    [[ "$host_name" == "termux" || "$addr" == "$TERMUX_IP" ]] && termux_trigger "$host_name"
-
-    for i in $(seq 1 $retries); do
-        sleep 1
-        if ssh  "$addr" "$cmd"; then
-            log "✅ SSH command succeeded on retry #$i to $host_name"
+    for i in $(seq 0 $retries); do
+        if ssh -p "$port" -o ConnectTimeout=2 "user@$ip" "$cmd"; then
+            log "✅ SSH to $host ($ip:$port) succeeded on attempt #$((i+1))"
             return 0
+        else
+            log "⚠️ SSH attempt #$((i+1)) to $host ($ip:$port) failed"
+            [[ "$host" == "termux" ]] && termux_trigger "$host"
+            sleep 1
         fi
-        log "⏳ Retry #$i failed for $host_name"
     done
 
-    log "❌ SSH command failed after $retries retries for $host_name"
+    log "❌ SSH failed to $host ($ip:$port) after $retries attempts"
     return 1
 }
-
 rsync_with_retry() {
     local src="$1"
     local dest="$2"
-    local port="$3"
-    local host_name="$4"
+    local host="$3"
     local retries=10
 
-    if rsync -az --delete -e "ssh -p $port" "$src" "$dest"; then
-        log "✅ Rsync to $host_name succeeded"
-        return 0
-    fi
+    # Fetch IP and port
+    local host_info ip port
+    host_info=$(gethost_ip_port "$host")
+    ip="${host_info%%:*}"
+    port="${host_info##*:}"
+    port="${port:-22}"
 
-    [[ "$host_name" == "termux" || "$dest" == *"$TERMUX_IP"* ]] && termux_trigger "$host_name"
-
-    for i in $(seq 1 $retries); do
-        sleep 1
-        if rsync -az --delete -e "ssh -p $port" "$src" "$dest"; then
-            log "✅ Rsync to $host_name succeeded on retry #$i"
+    for i in $(seq 0 $retries); do
+        if rsync -az --delete -e "ssh -p $port" "$src" "user@$ip:$dest"; then
+            log "✅ Rsync to $host ($ip:$port) succeeded on attempt #$((i+1))"
             return 0
+        else
+            log "⚠️ Rsync attempt #$((i+1)) to $host ($ip:$port) failed"
+            [[ "$host" == "termux" ]] && termux_trigger "$host"
+            sleep 1
         fi
-        log "⏳ Retry #$i failed for Rsync to $host_name"
     done
 
-    log "❌ Rsync failed to $host_name after $retries retries"
-    notify_user "Rsync to $host_name failed"
+    log "❌ Rsync failed to $host ($ip:$port) after $retries attempts"
+    notify_user "Rsync to $host failed"
     return 1
 }
 
-# --- Git remote function with retry ---
 gitremote() {
     getgitorigin
-    local target="$1" action="$2" hosts
-    if [[ "$target" == "all" ]]; then
-        gethosts git
-        hosts="$HOSTS"
+    local action="$2"
+    local hosts host addr ip port
+
+    # If target is "all" or empty, use all hosts from JSON
+    if [[ -z "$1" || "$1" == "all" ]]; then
+        hosts=$(python3 -c "import sys, json; cfg=json.load(open('$CONFIG')); print(' '.join(cfg.get('hosts', {}).keys()))")
     else
-        validhosttype git "$target"
-        hosts="$target"
+        hosts="$1"
     fi
 
-    for h in $hosts; do
-        local addr
-        addr=$(gethostaddr "$h")
+    for host in $hosts; do
+        # Skip localhost
+        [[ "$host" == "$(hostname -s)" || "$host" == "localhost" ]] && continue
 
-        if ssh  -o ConnectTimeout=2 "$addr" date >/dev/null 2>&1; then
+        # Get IP and port from helper
+        ip_port=$(gethost_ip_port "$host")
+        ip="${ip_port%%:*}"
+        port="${ip_port##*:}"
+
+        log "🔁 Starting git $action on host: $host ($ip:$port)"
+
+        # Check SSH connectivity
+        if ssh -p "$port" -o ConnectTimeout=2 "user@$ip" date >/dev/null 2>&1; then
             if [[ "$action" == "pull" ]]; then
-                local cmd="
+                cmd="
                     set -e
                     cd \$HOME/$DOTFILES_DIR
                     git fetch --quiet
                     git reset --hard origin/main --quiet
                     $REMOTEDSPATH/dotsync -L $DOTSYNCOPT
                 "
-                DSHOST="$h" ssh  "$addr" "bash -c '$cmd'"
+                ssh -p "$port" "user@$ip" "bash -c '$cmd'"
+
             elif [[ "$action" == "init" ]]; then
-                local init_cmd="
+                init_cmd="
                     set -e
                     [[ -e $DOTFILES_DIR ]] && mkdir -p $REMOTEBACKUPDIR && mv $DOTFILES_DIR $REMOTEBACKUPDIR.old
                     git clone --recursive $ORIGIN \$HOME/$DOTFILES_DIR
                     $REMOTEDSPATH/dotsync -d $DOTFILES_DIR -I $DOTSYNCOPT
                     $REMOTEDSPATH/dotsync -d $DOTFILES_DIR -L $DOTSYNCOPT
                 "
-                DSHOST="$h" ssh  -t "$addr" "bash -c '$init_cmd'"
+                ssh -t -p "$port" "user@$ip" "bash -c '$init_cmd'"
             fi
         else
-            [[ "$h" == "termux" || "$addr" == "$TERMUX_IP" ]] && termux_trigger "$h" && gitremote "$h" "$action" || log "⚠️ Host $h is down, skipping git operations."
+            [[ "$host" == "termux" || "$ip" == "$TERMUX_IP" ]] && termux_trigger "$host" && gitremote "$host" "$action" \
+                || log "⚠️ Host $host is down, skipping git operations."
         fi
     done
 }
 
 
+
 # --- Git commit & push ---
-gitpull() {
-  local sub="$1"
-  getgitorigin
-  git -C "$HOME/$DOTFILES_DIR" pull --rebase $GITOPT
-  [[ "$sub" == "all" ]] && git -C "$HOME/$DOTFILES_DIR" submodule $GITSUBOPT update --init --recursive
-  copy_repo_to_local "${HOSTNAME:-$(hostname -s)}"
-  echo -e "${GREEN}✅ Git pull and local update completed${NC}"
+pull() {
+    # If SERVER is empty, pull for all hosts
+    if [[ -z "$SERVER" || "$SERVER" == "all" ]]; then
+        gitremote "all" pull
+    else
+        gitremote "$SERVER" pull
+    fi
+
+    # Also update local files from repo after git pull
+    copy_repo_to_local "${HOSTNAME:-$(hostname -s)}"
+    echo -e "${GREEN}✅ Pull and local update completed${NC}"
 }
+
 
 gitcommit() {
   git -C "$HOME/$DOTFILES_DIR" add -A
@@ -303,31 +320,34 @@ gitcommit() {
 }
 
 push() {
-  getgitorigin
-  copy_local_to_repo "${HOSTNAME:-$(hostname -s)}"
-  gitcommit "Auto-commit before push"
-  git -C "$HOME/$DOTFILES_DIR" push $GITOPT
+    getgitorigin
+    copy_local_to_repo "${HOSTNAME:-$(hostname -s)}"
+    gitcommit "Auto-commit before push"
+    git -C "$HOME/$DOTFILES_DIR" push $GITOPT
 
-  if [[ -n "$DSHOST" ]]; then
-      addr=$(gethostaddr "$DSHOST")
-      rsync_with_retry() {
-          local src="$1" dest="$2" port="$3" host="$4"
-          if rsync -az --delete -e "ssh -p $port " "$src" "$dest"; then
-              log "✅ Rsync to $host succeeded"
-          else
-              log "⚠️ Rsync to $host failed. Attempting Termux wake-up..."
-              [[ "$host" == "termux" || "$addr" == "$TERMUX_IP" ]] && termux_trigger "$host" \
-                  && rsync -az --delete -e "ssh -p $port " "$src" "$dest" \
-                  && log "✅ Rsync retry to $host succeeded" \
-                  || log "❌ Rsync retry to $host failed"
-          fi
-      }
+    # Determine which hosts to sync
+    local hosts host ip port
+    if [[ -z "$DSHOST" || "$DSHOST" == "all" ]]; then
+        hosts=$(python3 -c "import sys, json; cfg=json.load(open('$CONFIG')); print(' '.join(cfg.get('hosts', {}).keys()))")
+    else
+        hosts="$DSHOST"
+    fi
 
-      rsync_with_retry "$HOME/$DOTFILES_DIR/" "user@$addr:$HOME/$DOTFILES_DIR/" "$TERMUX_PORT" "$DSHOST"
-  fi
+    for host in $hosts; do
+        # Skip localhost
+        [[ "$host" == "$(hostname -s)" || "$host" == "localhost" ]] && continue
 
-  echo -e "${GREEN}✅ Push and remote sync completed${NC}"
+        ip_port=$(gethost_ip_port "$host")
+        ip="${ip_port%%:*}"
+        port="${ip_port##*:}"
+
+        log "🔁 Rsync push to host: $host ($ip:$port)"
+        rsync_with_retry "$HOME/$DOTFILES_DIR/" "user@$ip:$HOME/$DOTFILES_DIR/" "$port" "$host"
+    done
+
+    echo -e "${GREEN}✅ Push and remote sync completed${NC}"
 }
+
 
 checkupdate() {
     getgitorigin
