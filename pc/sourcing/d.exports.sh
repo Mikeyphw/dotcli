@@ -3,7 +3,7 @@ export MEDIA="/media/$USER"
 export MOBILE="/run/user/1000/gvfs/sftp:host=192.168.15.20,port=1739/storage/emulated/0"
 
 # Game-related paths
-export GAMESFOLDER="/media/mike/Games"
+export HOMEII="/media/mike/HomeII"
 export AOMX="$HOME/Games/age-of-mythology-extended-edition/drive_c/Program Files/Age.of.Mythology.Extended.Edition.v2.8"
 export STARDEWMODS="/home/mike/.var/app/io.github.Adda0.Stardrop/config/Stardrop/Data/Selected Mods"
 export FAVORITES="$HOME/.wine/drive_c/users/mike/Favorites"
