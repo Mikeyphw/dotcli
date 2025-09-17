@@ -1,3 +1,12 @@
+ya() {
+  if [[ "$1" == "pack" ]]; then
+    shift
+    command ya pkg "$@"
+  else
+    command ya "$@"
+  fi
+}
+
 remove_hiberfile() {
     if [ -z "$1" ]; then
         echo "Usage: remove_hiberfile /dev/sdXY"
