@@ -6,6 +6,42 @@ ya() {
     command ya "$@"
   fi
 }
+chroot_manjaro_auto() {
+    local vdi_path="$HOMEII/VirtualBox VMs/PopOS/PopOS.vdi"
+    local device="/dev/nbd0"
+    local partition="${device}p1"
+    local mount_point="/mnt/manjaro"
+
+    echo "🔌 Loading nbd kernel module..."
+    sudo modprobe nbd max_part=8
+
+    echo "🔗 Connecting VDI to $device..."
+    sudo qemu-nbd --connect="$device" "$vdi_path"
+
+    echo "📦 Mounting Btrfs subvolume '@'..."
+    sudo mkdir -p "$mount_point"
+    sudo mount -o subvol=@ "$partition" "$mount_point"
+
+    echo "📁 Mounting subvolume '@home'..."
+    sudo mkdir -p "$mount_point/home"
+    sudo mount -o subvol=@home "$partition" "$mount_point/home"
+
+    echo "🔧 Binding system directories..."
+    for dir in dev proc sys run; do
+        sudo mount --bind /$dir "$mount_point/$dir"
+    done
+
+    echo "🚪 Entering chroot (type 'exit' when done)..."
+    sudo chroot "$mount_point"
+
+    echo "🚿 Cleaning up after chroot..."
+    for dir in run sys proc dev home; do
+        sudo umount "$mount_point/$dir"
+    done
+    sudo umount "$mount_point"
+    sudo qemu-nbd --disconnect "$device"
+    echo "✅ All cleaned up!"
+}
 
 remove_hiberfile() {
     if [ -z "$1" ]; then
