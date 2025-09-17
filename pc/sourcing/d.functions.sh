@@ -11,6 +11,12 @@ chroot_manjaro_auto() {
     local device="/dev/nbd0"
     local partition="${device}p1"
     local mount_point="/mnt/manjaro"
+    local start_vnc=false
+
+    # Check for --vnc flag
+    if [[ "$1" == "--vnc" ]]; then
+        start_vnc=true
+    fi
 
     echo "🔌 Loading nbd kernel module..."
     sudo modprobe nbd max_part=8
@@ -20,23 +26,36 @@ chroot_manjaro_auto() {
 
     echo "📦 Mounting Btrfs subvolume '@'..."
     sudo mkdir -p "$mount_point"
-    sudo mount -o subvol=@ "$partition" "$mount_point"
+    if ! sudo mount -o subvol=@ "$partition" "$mount_point"; then
+        echo "❌ Failed to mount subvolume '@'. Trying base mount for inspection..."
+        sudo mount "$partition" "$mount_point"
+        echo "📋 Subvolumes available:"
+        sudo btrfs subvolume list "$mount_point"
+        echo "🛑 Aborting. Please verify subvolume names and rerun."
+        sudo umount "$mount_point"
+        sudo qemu-nbd --disconnect "$device"
+        return 1
+    fi
 
     echo "📁 Mounting subvolume '@home'..."
     sudo mkdir -p "$mount_point/home"
     sudo mount -o subvol=@home "$partition" "$mount_point/home"
 
-    echo "🔧 Binding system directories..."
-    for dir in dev proc sys run; do
-        sudo mount --bind /$dir "$mount_point/$dir"
+    echo "🔧 Binding system directories with --rbind..."
+    for dir in dev proc sys run dev/pts dev/shm; do
+        sudo mount --rbind /$dir "$mount_point/$dir"
     done
 
     echo "🚪 Entering chroot (type 'exit' when done)..."
-    sudo chroot "$mount_point"
+    if $start_vnc; then
+        sudo chroot "$mount_point" /bin/bash -c "vncserver :1 && bash"
+    else
+        sudo chroot "$mount_point"
+    fi
 
     echo "🚿 Cleaning up after chroot..."
-    for dir in run sys proc dev home; do
-        sudo umount "$mount_point/$dir"
+    for dir in dev/pts dev/shm run sys proc dev home; do
+        sudo umount -R "$mount_point/$dir" 2>/dev/null
     done
     sudo umount "$mount_point"
     sudo qemu-nbd --disconnect "$device"
