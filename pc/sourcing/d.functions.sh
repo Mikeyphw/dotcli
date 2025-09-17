@@ -28,16 +28,26 @@ chroot_manjaro_auto() {
     fi
 
     echo "🔌 Loading nbd kernel module..."
-    sudo modprobe nbd max_part=8
+    if ! sudo modprobe nbd max_part=8; then
+        echo "❌ Failed to load nbd kernel module."
+        return 1
+    fi
 
     echo "🔗 Connecting VDI to $device..."
-    sudo qemu-nbd --connect="$device" "$vdi_path"
+    if ! sudo qemu-nbd --connect="$device" "$vdi_path"; then
+        echo "❌ Failed to connect VDI to $device."
+        return 1
+    fi
 
     echo "📦 Mounting Btrfs subvolume '@'..."
     sudo mkdir -p "$mount_point"
     if ! sudo mount -o subvol=@ "$partition" "$mount_point"; then
         echo "❌ Failed to mount subvolume '@'. Trying base mount for inspection..."
-        sudo mount "$partition" "$mount_point"
+        if ! sudo mount "$partition" "$mount_point"; then
+            echo "❌ Failed to mount partition $partition."
+            sudo qemu-nbd --disconnect "$device"
+            return 1
+        fi
         echo "📋 Subvolumes available:"
         sudo btrfs subvolume list "$mount_point"
         echo "🛑 Aborting. Please verify subvolume names and rerun."
@@ -48,11 +58,19 @@ chroot_manjaro_auto() {
 
     echo "📁 Mounting subvolume '@home'..."
     sudo mkdir -p "$mount_point/home"
-    sudo mount -o subvol=@home "$partition" "$mount_point/home"
+    if ! sudo mount -o subvol=@home "$partition" "$mount_point/home"; then
+        echo "⚠️ Failed to mount '@home' subvolume. Continuing without it."
+    fi
 
     echo "🔧 Binding system directories..."
-    for dir in dev proc sys run dev/pts dev/shm; do
-        sudo mount --rbind /$dir "$mount_point/$dir"
+    local sys_dirs=(dev proc sys run dev/pts dev/shm)
+    for dir in "${sys_dirs[@]}"; do
+        if [ -d "/$dir" ]; then
+            sudo mount --rbind "/$dir" "$mount_point/$dir"
+            sudo mount --make-rslave "$mount_point/$dir"
+        else
+            echo "⚠️ Host directory /$dir does not exist, skipping bind mount."
+        fi
     done
 
     echo "🚪 Entering chroot as '$chroot_user'..."
@@ -64,22 +82,46 @@ chroot_manjaro_auto() {
 
     echo "🚿 Cleaning up after chroot..."
 
-    # Kill lingering processes
-    echo "🧨 Checking for busy targets..."
+    echo "🧨 Killing processes using $mount_point..."
     sudo fuser -km "$mount_point" || echo "⚠️ No active processes found or already killed."
 
-    # Lazy unmount to avoid "target is busy"
-    for dir in dev/pts dev/shm run sys proc dev home; do
-        sudo umount -l "$mount_point/$dir" 2>/dev/null
+    local unmount_dirs=(home dev/pts dev/shm run sys proc dev)
+    for dir in "${unmount_dirs[@]}"; do
+        local target="$mount_point/$dir"
+        if mountpoint -q "$target"; then
+            echo "Unmounting $target"
+            if ! sudo umount -l "$target"; then
+                echo "⚠️ Failed to unmount $target"
+            fi
+        fi
     done
-    sudo umount -l "$mount_point"
+
+    if mountpoint -q "$mount_point"; then
+        echo "Unmounting $mount_point"
+        if ! sudo umount -l "$mount_point"; then
+            echo "⚠️ Failed to unmount $mount_point"
+        fi
+    fi
 
     echo "🔌 Disconnecting NBD device..."
-    sudo qemu-nbd --disconnect "$device"
+    if ! sudo qemu-nbd --disconnect "$device"; then
+        echo "⚠️ Failed to disconnect $device"
+    fi
+
+    # Verify /dev/pts is still mounted on the host and remount if missing
+    if ! mount | grep -q '/dev/pts'; then
+        echo "⚠️ /dev/pts is not mounted on the host. Remounting..."
+        if sudo mount -t devpts devpts /dev/pts; then
+            echo "✅ /dev/pts remounted successfully."
+        else
+            echo "❌ Failed to remount /dev/pts. You may need to remount it manually."
+        fi
+    else
+        echo "✅ /dev/pts is properly mounted on the host."
+    fi
 
     echo "✅ All cleaned up!"
 }
-
 remove_hiberfile() {
     if [ -z "$1" ]; then
         echo "Usage: remove_hiberfile /dev/sdXY"
