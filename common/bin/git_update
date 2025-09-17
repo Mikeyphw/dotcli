@@ -1,0 +1,76 @@
+#!/usr/bin/env zsh
+
+set -e
+
+# 🧭 Default values
+REPO=""
+ARCH="x86_64"
+FORMAT="zip"
+INSTALL_DIR="/usr/local/bin"
+
+# 🧪 Parse flags
+zparseopts -D -repo:=REPO -arch:=ARCH -format:=FORMAT -dir:=INSTALL_DIR
+
+# 🧠 Extract values from arrays
+REPO="${REPO[2]:-}"
+ARCH="${ARCH[2]:-$ARCH}"
+FORMAT="${FORMAT[2]:-$FORMAT}"
+INSTALL_DIR="${INSTALL_DIR[2]:-$INSTALL_DIR}"
+
+if [[ -z "$REPO" ]]; then
+  echo "❌ Error: --repo is required (e.g. --repo sxyazi/yazi)"
+  exit 1
+fi
+
+echo "🔧 Updating binary from $REPO"
+echo "📦 Architecture: $ARCH | Format: $FORMAT | Install Dir: $INSTALL_DIR"
+
+# 🗂️ Temp setup
+TMP_DIR=$(mktemp -d)
+EXTRACT_DIR="$TMP_DIR/extracted"
+mkdir -p "$EXTRACT_DIR"
+
+# 📡 Fetch latest release metadata
+RELEASE_JSON=$(curl -s "https://api.github.com/repos/$REPO/releases/latest")
+LATEST_TAG=$(echo "$RELEASE_JSON" | grep '"tag_name":' | sed -E 's/.*"([^"]+)".*/\1/')
+echo "🔍 Latest release: $LATEST_TAG"
+
+# 🔍 Find matching asset
+ASSET_NAME=$(echo "$RELEASE_JSON" | grep '"name":' | grep -i "$ARCH" | grep -i "$FORMAT" | sed -E 's/.*"([^"]+)".*/\1/' | head -n 1)
+
+if [[ -z "$ASSET_NAME" ]]; then
+  echo "❌ No matching asset found for architecture '$ARCH' and format '$FORMAT'"
+  exit 1
+fi
+
+echo "📥 Downloading asset: $ASSET_NAME"
+ASSET_URL="https://github.com/$REPO/releases/download/$LATEST_TAG/$ASSET_NAME"
+curl -L -o "$TMP_DIR/$ASSET_NAME" "$ASSET_URL"
+
+# 📦 Extract archive
+case "$FORMAT" in
+  zip)
+    unzip -q "$TMP_DIR/$ASSET_NAME" -d "$EXTRACT_DIR"
+    ;;
+  tar.gz)
+    tar -xzf "$TMP_DIR/$ASSET_NAME" -C "$EXTRACT_DIR"
+    ;;
+  *)
+    echo "❌ Unsupported format: $FORMAT"
+    exit 1
+    ;;
+esac
+
+# 🚀 Install executables
+BINARIES=($(find "$EXTRACT_DIR" -type f -exec file {} \; | grep -i 'executable' | cut -d: -f1))
+
+for BIN in $BINARIES; do
+  BASENAME=$(basename "$BIN")
+  echo "🚀 Installing $BASENAME to $INSTALL_DIR"
+  chmod +x "$BIN"
+  sudo mv "$BIN" "$INSTALL_DIR/$BASENAME"
+done
+
+# 🧹 Cleanup
+rm -rf "$TMP_DIR"
+echo "✅ Update complete for $REPO"
