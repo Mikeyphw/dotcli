@@ -12,10 +12,19 @@ chroot_manjaro_auto() {
     local partition="${device}p1"
     local mount_point="/mnt/manjaro"
     local start_vnc=false
+    local login_as_root=false
+    local chroot_user="mike"
 
-    # Check for --vnc flag
-    if [[ "$1" == "--vnc" ]]; then
-        start_vnc=true
+    # Parse flags
+    for arg in "$@"; do
+        case "$arg" in
+            --vnc) start_vnc=true ;;
+            --root) login_as_root=true ;;
+        esac
+    done
+
+    if $login_as_root; then
+        chroot_user="root"
     fi
 
     echo "🔌 Loading nbd kernel module..."
@@ -41,24 +50,33 @@ chroot_manjaro_auto() {
     sudo mkdir -p "$mount_point/home"
     sudo mount -o subvol=@home "$partition" "$mount_point/home"
 
-    echo "🔧 Binding system directories with --rbind..."
+    echo "🔧 Binding system directories..."
     for dir in dev proc sys run dev/pts dev/shm; do
         sudo mount --rbind /$dir "$mount_point/$dir"
     done
 
-    echo "🚪 Entering chroot (type 'exit' when done)..."
+    echo "🚪 Entering chroot as '$chroot_user'..."
     if $start_vnc; then
-        sudo chroot "$mount_point" /bin/bash -c "vncserver :1 && bash"
+        sudo chroot "$mount_point" /bin/bash -c "vncserver :1 && su - $chroot_user"
     else
-        sudo chroot "$mount_point"
+        sudo chroot "$mount_point" /bin/su - "$chroot_user"
     fi
 
     echo "🚿 Cleaning up after chroot..."
+
+    # Kill lingering processes
+    echo "🧨 Checking for busy targets..."
+    sudo fuser -km "$mount_point" || echo "⚠️ No active processes found or already killed."
+
+    # Lazy unmount to avoid "target is busy"
     for dir in dev/pts dev/shm run sys proc dev home; do
-        sudo umount -R "$mount_point/$dir" 2>/dev/null
+        sudo umount -l "$mount_point/$dir" 2>/dev/null
     done
-    sudo umount "$mount_point"
+    sudo umount -l "$mount_point"
+
+    echo "🔌 Disconnecting NBD device..."
     sudo qemu-nbd --disconnect "$device"
+
     echo "✅ All cleaned up!"
 }
 
@@ -79,9 +97,9 @@ remove_hiberfile() {
 }
 
 gitcl() {
-    if [ ! -d "$HOME/Git" ]; then    
+    if [ ! -d "$HOME/Git" ]; then
         mkdir "$HOME/Git"
-    fi    
+    fi
     cd "$HOME/Git" || return
     git clone "$1"
 }
