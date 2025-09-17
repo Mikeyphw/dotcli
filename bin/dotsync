@@ -705,39 +705,51 @@ listconfig() {
   fi
 
   echo -e "${GREEN}Configured dotfiles (from rsync mapping):${NC}"
-MAPPINGS=$("$PYHELPER" extract_mapping "$RSYNC_MAPPING" "$HOSTNAME")
-while IFS= read -r line; do
-  [[ -z "$line" || "$line" == "null" ]] && continue
-  IFS=':' read -r src dst <<< "$line"
-  [[ -z "$dst" || "$dst" == "null" ]] && dst="(none)"
-  src_path="\$DOTFILES/$src"
-  if [[ "$dst" == "(none)" ]]; then
-    dst_path="${RED}(none)${NC}"
-  else
-    dst_path="\$HOME/$dst"
-  fi
-  echo -e "  ${YELLOW}${src_path}${NC} -> ${CYAN}${dst_path}${NC}"
-done <<< "$MAPPINGS"
-echo
-
-getfiles
-if [[ -n "$SRCFILES" ]]; then
-  echo -e "${GREEN}Configured dotfiles (from config):${NC}"
-  while IFS= read -r file; do
-    getrealdotfile "$file"
-    IFS=':' read -r src dst <<< "$file"
-    [[ -z "$dst" || "$dst" == "None" || "$dst" == "null" ]] && dst="(none)"
-    src_path="\$DOTFILES/$src"
-    if [[ "$dst" == "(none)" ]]; then
-      dst_path="${RED}(none)${NC}"
-    else
-      dst_path="\$HOME/$dst"
+  MAPPINGS=$("$PYHELPER" extract_mapping "$RSYNC_MAPPING" "$HOSTNAME")
+  while IFS= read -r line; do
+    [[ -z "$line" || "$line" == "null" ]] && continue
+    IFS=':' read -r src dst <<< "$line"
+    # Skip entries with no destination or "none"
+    if [[ -z "$dst" || "$dst" == "null" || "$dst" == "none" || "$dst" == "(none)" ]]; then
+      continue
     fi
-    echo -e "  ${YELLOW}${src_path}${NC} -> ${CYAN}${dst_path}${NC}"
-  done <<< "$SRCFILES"
+    src_path="\$HOME/.dotfiles/$src"
+    dst_path="\$HOME/$dst"
+    # Do NOT check symlink status here, so just print paths
+    status_symbol=" "
+    echo -e "  ${status_symbol} ${YELLOW}${src_path}${NC} -> ${CYAN}${dst_path}${NC}"
+  done <<< "$MAPPINGS"
   echo
-fi
 
+  getfiles
+  if [[ -n "$SRCFILES" ]]; then
+    echo -e "${GREEN}Configured dotfiles (from config):${NC}"
+    while IFS= read -r file; do
+      getrealdotfile "$file"
+      IFS=':' read -r src dst <<< "$file"
+      # Skip entries with no destination or "none"
+      if [[ -z "$dst" || "$dst" == "None" || "$dst" == "null" || "$dst" == "none" || "$dst" == "(none)" ]]; then
+        continue
+      fi
+      src_path="\$HOME/.dotfiles/$src"
+      dst_path="\$HOME/$dst"
+      if [[ -L "${dst_path/#\$HOME/$HOME}" ]]; then
+        link_target=$(readlink "${dst_path/#\$HOME/$HOME}")
+        if [[ "$link_target" != /* ]]; then
+          link_target="$(cd "$(dirname "${dst_path/#\$HOME/$HOME}")" && cd "$(dirname "$link_target")" && pwd)/$(basename "$link_target")"
+        fi
+        if [[ "$link_target" == "$HOME/.dotfiles/$src" ]]; then
+          status_symbol="\uf058"
+        else
+          status_symbol="\uebfb"
+        fi
+      else
+        status_symbol="\uebfb"
+      fi
+      echo -e "  ${status_symbol} ${YELLOW}${src_path}${NC} -> ${CYAN}${dst_path}${NC}"
+    done <<< "$SRCFILES"
+    echo
+  fi
 }
 
 # --- Entry point ---
