@@ -1,18 +1,19 @@
 # ─── Environment Setup ──────────────────────────────────────────────
-export DOTFILES="$HOME/.dotfiles"
+export MIKE_HOME="/home/mike"
+export DOTFILES="$MIKE_HOME/.dotfiles"
 export HOSTFOLDER=pc
 export HOSTNAME=mike_550XDA
 export ENV_PLATFORM="pc"
 REPO="git@github.com:Mikeyphw/MyDotFiles.git"
 ZSH_AUTOSUGGEST_STRATEGY=match_prev_cmd
 ZSH_AUTOSUGGEST_USE_ASYNC=true
-alias dotsync="$HOME/.dotfiles/bin/dotsync"
+alias dotsync="$MIKE_HOME/.dotfiles/bin/dotsync"
 # ─── PATH Setup ─────────────────────────────────────────────────────
 path_add() { [[ ":$PATH:" != *":$1:"* ]] && export PATH="$1:$PATH"; }
-path_add "$HOME/.local/bin"
-path_add "$HOME/.cargo/bin"
-path_add "$HOME/.local/bin/common"
-path_add "$HOME/.local/bin/specific"
+path_add "$MIKE_HOME/.local/bin"
+path_add "$MIKE_HOME/.cargo/bin"
+path_add "$MIKE_HOME/.local/bin/common"
+path_add "$MIKE_HOME/.local/bin/specific"
 path_add "/home/linuxbrew/.linuxbrew/bin"
 
 # ─── Homebrew Setup ────────────────────────────────────────────────
@@ -22,11 +23,11 @@ fi
 
 # ─── Dotfiles Repo ──────────────────────────────────────────────────
 if [[ ! -d "$DOTFILES" ]]; then
-  git clone "$REPO" "$DOTFILES" >/dev/null 2>&1 && source "$HOME/.zshrc" || exit 1
+  git clone "$REPO" "$DOTFILES" >/dev/null 2>&1 && source "$MIKE_HOME/.zshrc" || exit 1
 fi
 
 # ─── Zinit Setup ────────────────────────────────────────────────────
-ZINIT_HOME="$HOME/.local/share/zinit/zinit.git"
+ZINIT_HOME="$MIKE_HOME/.local/share/zinit/zinit.git"
 if [[ ! -f "$ZINIT_HOME/zinit.zsh" ]]; then
   echo "Installing Zinit..."
   mkdir -p "$ZINIT_HOME" && chmod g-rwX "$ZINIT_HOME"
@@ -43,11 +44,11 @@ neofetch --ascii --source ~/.config/neofetch/alien.sh
 # ─── Dotfiles Sync (Truly Silent Background) ────────────────────────
 ( exec nohup zsh -c '
   DOTSYNC_NOTIFY=true
-  updated_flag="$HOME/.dotfiles/.dotsync-updated"
+  updated_flag="$MIKE_HOME/.dotfiles/.dotsync-updated"
 
-  if ! "$HOME/.dotfiles/bin/dotsync" -X >/dev/null 2>&1; then
-      "$HOME/.dotfiles/bin/dotsync" -U >/dev/null 2>&1 && \
-      "$HOME/.dotfiles/bin/dotsync" -L --verbose >/dev/null 2>&1
+  if ! "$MIKE_HOME/.dotfiles/bin/dotsync" -X >/dev/null 2>&1; then
+      "$MIKE_HOME/.dotfiles/bin/dotsync" -U >/dev/null 2>&1 && \
+      "$MIKE_HOME/.dotfiles/bin/dotsync" -L --verbose >/dev/null 2>&1
 
       touch "$updated_flag"
 
@@ -60,15 +61,15 @@ neofetch --ascii --source ~/.config/neofetch/alien.sh
   if [[ -f "$updated_flag" ]]; then
       rm -f "$updated_flag"
       echo -e "\n\033[1;32m✔ Dotfiles updated.\033[0m"
-      source "$HOME/.zshrc"
+      source "$MIKE_HOME/.zshrc"
   fi
 ' >/dev/null 2>&1 & )
 
 # ─── Zinit Plugin Loading (Turbo Mode) ──────────────────────────────
-touch "$HOME/.config/dummy.zsh"
+touch "$MIKE_HOME/.config/dummy.zsh"
 
 zinit ice wait lucid blockf
-zinit snippet "$HOME/.config/dummy.zsh"
+zinit snippet "$MIKE_HOME/.config/dummy.zsh"
 
 zinit ice wait lucid blockf
 zinit light zdharma-continuum/zinit-annex-as-monitor
@@ -87,22 +88,22 @@ export OMPTHEME=sonicboom_dark
 
 [[ -f ~/.fzf.zsh ]] && source ~/.fzf.zsh
 
-theme_path=$(find "$HOME/.config/oh-my-posh/themes" -type f | grep -i "$OMPTHEME" | head -n 1)
+theme_path=$(find "$MIKE_HOME/.config/oh-my-posh/themes" -type f | grep -i "$OMPTHEME" | head -n 1)
 [[ -n "$theme_path" ]] && eval "$(oh-my-posh init zsh --config "$theme_path")"
 
 # ─── Tool Integrations (Turbo Mode) ─────────────────────────────────
 zinit ice wait lucid blockf atload"{ [[ -f /home/mike/.config/broot/launcher/bash/br ]] && source /home/mike/.config/broot/launcher/bash/br }"
-zinit snippet "$HOME/.config/dummy.zsh"
+zinit snippet "$MIKE_HOME/.config/dummy.zsh"
 
 zinit ice wait lucid blockf atload"{ command -v zoxide >/dev/null && eval \"\$(zoxide init zsh)\" }"
-zinit snippet "$HOME/.config/dummy.zsh"
+zinit snippet "$MIKE_HOME/.config/dummy.zsh"
 
 zinit ice wait lucid blockf atload"{ command -v direnv >/dev/null && eval \"\$(direnv hook zsh)\" }"
-zinit snippet "$HOME/.config/dummy.zsh"
+zinit snippet "$MIKE_HOME/.config/dummy.zsh"
 
 # ─── Sourcing Custom Configs (Immediate) ────────────────────────────
 source "$DOTFILES/pc/sourcing.sh"
-[[ -f "$HOME/.zsh_plugins" ]] && source "$HOME/.zsh_plugins"
+[[ -f "$MIKE_HOME/.zsh_plugins" ]] && source "$MIKE_HOME/.zsh_plugins"
 
 # ─── Dotfiles Sync on Exit ──────────────────────────────────────────
 on_exit_sync() {
@@ -119,6 +120,6 @@ zstyle ':completion:*' matcher-list 'm:{a-z}={A-Z}'
 autoload -Uz compinit
 compinit
 
-. "$HOME/.atuin/bin/env"
+. "$MIKE_HOME/.atuin/bin/env"
 
 eval "$(atuin init zsh)"

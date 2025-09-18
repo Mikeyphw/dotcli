@@ -1,44 +1,34 @@
-#compdef encryptor encryptor.py
+#compdef encryptor.py
 
-# Zsh completion for encryptor CLI with fzf integration
+_encryptor_py() {
+    local ret=1
+    local curcontext="$curcontext" state line
+    typeset -A opt_args
 
-_encryptor() {
-  local -a opts
-  local context state line
-  typeset -A opt_args
+    _arguments -C \
+        '(-a --action)'{-a,--action}'[Encrypt (e) or Decrypt (d)]:action:(e d)' \
+        '(-d --directory)'{-d,--directory}'[Target directory]:directory:_directories' \
+        '(-p --password)'{-p,--password}'[Encryption password]:password:' \
+        '(-r --recursive)'{-r,--recursive}'[Include subdirectories]' \
+        '(-m --mode)'{-m,--mode}'[Encryption mode]:mode:(both filename content)' \
+        '(-n --dry-run)'{-n,--dry-run}'[Simulate actions]' \
+        '(-g --glob)'{-g,--glob}'[Filter files by pattern (e.g. *.mp4)]:pattern:_encryptor_glob_files' \
+        '--force[Skip confirmation prompt]' \
+        && ret=0
 
-  _arguments -C \
-    '(-a --action)'{-a,--action}'[Encrypt or Decrypt]:action:(e d)' \
-    '(-d --directory)'{-d,--directory}'[Target directory]:directory:_encryptor_dirs' \
-    '(-p --password)'{-p,--password}'[Encryption password]:password:' \
-    '(-r --recursive)'{-r,--recursive}'[Include subdirectories]' \
-    '(-m --mode)'{-m,--mode}'[Encryption mode]:mode:(both filename content)' \
-    '(-n --dry-run)'{-n,--dry-run}'[Simulate actions]' \
-    '(-g --glob)'{-g,--glob}'[File pattern filter]:glob pattern:_encryptor_globs' \
-    '--force[Skip confirmation prompt]' \
-    '--help[Show help message]' \
-    '*::args:->args'
-
-  case $state in
-    args)
-      _values 'encryptor arguments' \
-        'encrypt[e: Encrypt files]' \
-        'decrypt[d: Decrypt files]'
-      ;;
-  esac
+    return $ret
 }
 
-_encryptor_dirs() {
-  local dir
-  dir=$(find . -type d 2>/dev/null | fzf --height=10 --reverse --prompt="📁 Select directory: ")
-  [[ -n $dir ]] && compadd -- "$dir"
+# Function to complete files based on glob pattern using fzf
+_encryptor_glob_files() {
+    local expl
+    local dir="${${(Q)words[(I)--directory]}:-.}"  # get directory if already typed
+    local pattern="${words[(I)--glob+1]}"           # current glob pattern
+    # fallback if pattern is empty
+    [[ -z $pattern ]] && pattern='*'
+
+    # Use fzf to select files
+    compadd -Q -- ${(f)"$(find $dir -type f -name "$pattern" | fzf --height 40% --reverse --prompt='Select file> ' )"}
 }
 
-_encryptor_globs() {
-  local glob
-  glob=$(echo "*.sh\n*.py\n*.txt\n*.mp4\n*.jpg\n*.zip" | fzf --height=10 --reverse --prompt="🔍 Select glob pattern: ")
-  [[ -n $glob ]] && compadd -- "$glob"
-}
-
-# Load completion
-compdef _encryptor encryptor encryptor.py
+_encryptor_py "$@"
