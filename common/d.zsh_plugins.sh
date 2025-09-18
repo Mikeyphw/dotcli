@@ -1,8 +1,8 @@
-zinit ice wait"1" lucid light-mode
-zinit light lincheney/fzf-tab-completion
+#zinit ice wait"1" lucid light-mode
+#zinit light lincheney/fzf-tab-completion
 
-zinit ice wait"1" lucid light-mode
-zinit light ppcamp/zsh-fzf-rg
+#zinit ice wait"1" lucid light-mode
+#zinit light ppcamp/zsh-fzf-rg
 
 zinit ice wait"1" lucid light-mode
 zinit light z-shell/zsh-fancy-completions

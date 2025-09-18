@@ -19,10 +19,12 @@ usage() {
 
 parse_host() {
   local input=$1
-  if [[ -n ${HOSTS_IP[$input]} ]]; then
-    USER=${HOSTS_USER[$input]}
-    IP=${HOSTS_IP[$input]}
-    PORT=${HOSTS_PORT[$input]}
+  local key=${(C)input}   # normalize: MOBILE → Mobile
+
+  if [[ -n ${HOSTS_IP[$key]} ]]; then
+    USER=${HOSTS_USER[$key]}
+    IP=${HOSTS_IP[$key]}
+    PORT=${HOSTS_PORT[$key]}
   elif [[ $input =~ ^([^@]+)@([^:]+)(:([0-9]+))?$ ]]; then
     USER=${match[1]}
     IP=${match[2]}

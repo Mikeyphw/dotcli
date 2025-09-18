@@ -117,9 +117,13 @@ autoload -Uz add-zsh-hook
 add-zsh-hook zshexit on_exit_sync
 
 zstyle ':completion:*' matcher-list 'm:{a-z}={A-Z}'
-autoload -Uz compinit
-compinit
 
 . "$MIKE_HOME/.atuin/bin/env"
 
 eval "$(atuin init zsh)"
+# Add custom completion directories to fpath
+fpath=($HOME/.completions/common $HOME/.completions/specific $fpath)
+
+# Reinitialize completion system
+autoload -Uz compinit
+compinit
