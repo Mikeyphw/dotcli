@@ -1,70 +1,171 @@
-#compdef sshhelper
+#!/usr/bin/env zsh
 
-# Path to your main script
-local sshhelper_bin=${SSHHELPER_BIN:-$HOME/.local/bin/common/sshhelper}
+# Host definitions
+typeset -A HOSTS_USER=( ["Mobile"]="mike" ["PC"]="mike" ["TV"]="mike" )
+typeset -A HOSTS_IP=( ["Mobile"]="192.168.0.101" ["PC"]="192.168.0.102" ["TV"]="192.168.0.103" )
+typeset -A HOSTS_PORT=( ["Mobile"]=8022 ["PC"]=22 ["TV"]=8022 )
 
-# Load host definitions safely (no execution of commands)
-if [[ -f $sshhelper_bin ]]; then
-  eval "$(grep -E 'declare -A HOSTS_' $sshhelper_bin)"
-  local -a hosts
-  hosts=(${(k)HOSTS_USER})
-else
-  local -a hosts=("Mobile" "PC" "TV")
-fi
+# Interactive host picker
+pick_host_interactively() {
+  local selected
+  selected=$(for key in "${(@k)HOSTS_IP}"; do
+    echo "$key | ${HOSTS_USER[$key]}@${HOSTS_IP[$key]}:${HOSTS_PORT[$key]}"
+  done | fzf --prompt="Select host: " \
+             --preview="echo 'User: ${HOSTS_USER[${(C)selected%% *}]}\nIP: ${HOSTS_IP[${(C)selected%% *}]}\nPort: ${HOSTS_PORT[${(C)selected%% *}]}'" \
+             --preview-window=down:3:wrap \
+             --height=40% --border)
+  echo "${selected%% *}"
+}
 
-# Make case-insensitive list
-local -a hosts_ci
-for h in $hosts; do
-  hosts_ci+="$h" "${(L)h}" "${(U)h}"
-done
+# Host parser
+parse_host() {
+  local input=${1:-$(pick_host_interactively)}
+  local key=${(C)input}
 
-# Subcommands
-local -a subcmds
-subcmds=(
-  'connect:Connect to a host via SSH'
-  'rsync:Sync files between local and remote'
-  'exec:Execute command on a host'
-  'setup-passwordless:Setup SSH key-based login'
-  'browse:Interactive browse with fzf'
-)
+  if [[ -n ${HOSTS_IP[$key]} ]]; then
+    USER=${HOSTS_USER[$key]}
+    IP=${HOSTS_IP[$key]}
+    PORT=${HOSTS_PORT[$key]}
+  elif [[ $input =~ '^([^@]+)@([^:]+)(:([0-9]+))?$' ]]; then
+    USER=${match[1]}
+    IP=${match[2]}
+    PORT=${match[4]:-22}
+  else
+    return 1
+  fi
+  return 0
+}
 
-_arguments \
-  '1:command:->cmds' \
-  '*::args:->args'
+# Path expander
+expand_path() {
+  local path=$1
+  if [[ $path =~ '^([A-Za-z0-9_-]+):(.*)$' ]]; then
+    local host=${match[1]}
+    local subpath=${match[2]}
+    if parse_host $host; then
+      echo "$USER@$IP:$subpath"
+    else
+      echo "$path"
+    fi
+  else
+    echo "$path"
+  fi
+}
 
-case $state in
-  cmds)
-    _describe -t commands 'sshhelper command' subcmds
-    ;;
-  args)
-    case $words[2] in
-      connect)
-        _arguments '2:host:->hosts' '3:--tmux:attach tmux session'
-        ;;
-      rsync)
-        _arguments \
-          '2:source:->path' \
-          '3:destination:->path' \
-          '*:flags:->flags'
-        ;;
-      exec)
-        _arguments '2:host:->hosts' '*:command:_command_names'
-        ;;
-      setup-passwordless)
-        _arguments '2:host:->hosts'
-        ;;
-      browse)
-        _arguments '2:target:->hosts'
-        ;;
-    esac
-    ;;
-esac
+# Remote dir cache
+cache_remote_listing() {
+  local host=$1 path=$2
+  local cache="/tmp/sshhelper_cache_${host}_${path//\//_}.txt"
+  parse_host $host || return 1
 
-case $state in
-  hosts)
-    _values 'hosts' $hosts_ci
-    ;;
-  path)
-    _files
-    ;;
+  if [[ ! -f $cache || $(find $cache -mmin +5) ]]; then
+    ssh -p $PORT $USER@$IP "lsd -1 --group-dirs first \"$path\"" > $cache 2>/dev/null
+  fi
+  cat $cache
+}
+
+# Interactive browser
+browse_path() {
+  local target=$1 path="." host selected
+  if [[ "$target" == *:* ]]; then
+    host="${target%%:*}"
+    path="${target#*:}"
+    parse_host $host || { echo "Invalid host: $host"; exit 1; }
+
+    selected=$(cache_remote_listing $host $path | \
+      fzf --prompt="$host:$path > " \
+          --preview="ssh -p $PORT $USER@$IP '[[ -d \"$path/{}\" ]] && lsd -l --color=always \"$path/{}\" || bat --style=numbers --color=always \"$path/{}\"'" \
+          --preview-window=right:60%:wrap)
+    echo "$host:$path/$selected"
+  else
+    path="$target"
+    selected=$(lsd -1 --group-dirs first "$path" 2>/dev/null | \
+      fzf --prompt="Local:$path > " \
+          --preview="[[ -d \"$path/{}\" ]] && lsd -l --color=always \"$path/{}\" || bat --style=numbers --color=always \"$path/{}\"" \
+          --preview-window=right:60%:wrap)
+    echo "$path/$selected"
+  fi
+}
+
+# Live file editing
+edit_file() {
+  local target=$1
+  if [[ "$target" == *:* ]]; then
+    local host="${target%%:*}"
+    local filepath="${target#*:}"
+    parse_host $host || { echo "Invalid host: $host"; exit 1; }
+
+    tmpfile=$(mktemp)
+    scp -P $PORT $USER@$IP:"$filepath" "$tmpfile"
+    ${EDITOR:-nano} "$tmpfile"
+    scp -P $PORT "$tmpfile" $USER@$IP:"$filepath"
+    rm "$tmpfile"
+    echo "Edited and synced: $host:$filepath"
+  else
+    ${EDITOR:-nano} "$target"
+  fi
+}
+
+# SSH connect
+connect_ssh() {
+  local host=${1:-$(pick_host_interactively)}
+  local use_tmux=$2
+  parse_host $host || { echo "Invalid host: $host"; exit 1; }
+
+  if [[ $use_tmux == "true" ]]; then
+    ssh -p $PORT $USER@$IP "tmux attach || tmux new"
+  else
+    ssh -p $PORT $USER@$IP
+  fi
+}
+
+# Rsync
+rsync_files() {
+  local src=$1 dst=$2; shift 2
+  local flags=("$@")
+  local src_expanded=$(expand_path "$src")
+  local dst_expanded=$(expand_path "$dst")
+
+  rsync -avz -e "ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null" "${flags[@]}" "$src_expanded" "$dst_expanded"
+}
+
+# Remote exec
+exec_command() {
+  local host=${1:-$(pick_host_interactively)}; shift
+  parse_host $host || { echo "Invalid host: $host"; exit 1; }
+  ssh -p $PORT $USER@$IP "$*"
+}
+
+# Setup passwordless SSH
+setup_passwordless() {
+  local host=${1:-$(pick_host_interactively)}
+  parse_host $host || { echo "Invalid host: $host"; exit 1; }
+
+  [[ ! -f ~/.ssh/id_rsa.pub ]] && ssh-keygen -t rsa -b 4096 -N "" -f ~/.ssh/id_rsa
+  ssh-copy-id -p $PORT $USER@$IP
+  echo "Passwordless SSH setup complete for $USER@$IP:$PORT"
+}
+
+# Usage
+usage() {
+  echo "Usage:"
+  echo "  sshhelper connect [host] [--tmux]"
+  echo "  sshhelper rsync <src> <dst> [flags]"
+  echo "  sshhelper exec [host] <command>"
+  echo "  sshhelper setup-passwordless [host]"
+  echo "  sshhelper browse [host[:path]]"
+  echo "  sshhelper edit [host[:path]]"
+  exit 1
+}
+
+# Main
+cmd=$1; shift
+case $cmd in
+  connect) connect_ssh "$@" ;;
+  rsync) rsync_files "$@" ;;
+  exec) exec_command "$@" ;;
+  setup-passwordless) setup_passwordless "$@" ;;
+  browse) browse_path "$1" ;;
+  edit) edit_file "$1" ;;
+  *) usage ;;
 esac

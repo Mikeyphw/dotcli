@@ -1,0 +1,67 @@
+#compdef sshhelper
+
+# Path to your main script
+local sshhelper_bin=$HOME/.local/bin/common/sshhelper
+
+# Load host definitions safely (no execution of commands)
+if [[ -f $sshhelper_bin ]]; then
+  eval "$(grep -E 'declare -A HOSTS_' $sshhelper_bin)"
+  local -a hosts
+  hosts=(${(k)HOSTS_USER})
+else
+  local -a hosts=("Mobile" "PC" "TV")
+fi
+
+# Make case-insensitive list
+local -a hosts_ci
+for h in $hosts; do
+  hosts_ci+="$h" "${(L)h}" "${(U)h}"
+done
+
+# Subcommands
+local -a subcmds
+subcmds=(
+  'connect:Connect to a host via SSH'
+  'rsync:Sync files between local and remote'
+  'exec:Execute command on a host'
+  'setup-passwordless:Setup SSH key-based login'
+  'browse:Interactive browse with fzf'
+)
+
+_arguments \
+  '1:command:->cmds' \
+  '*::args:->args'
+
+case $state in
+  cmds)
+    _describe -t commands 'sshhelper command' subcmds
+    ;;
+  args)
+    case $words[2] in
+      connect)
+        _arguments \
+          '2:host:_values -w hosts '"${(j: :)hosts_ci}" \
+          '3:--tmux:attach tmux session'
+        ;;
+      rsync)
+        _arguments \
+          '2:source:_files' \
+          '3:destination:_files' \
+          '*:flags:->flags'
+        ;;
+      exec)
+        _arguments \
+          '2:host:_values -w hosts '"${(j: :)hosts_ci}" \
+          '*:command:_command_names'
+        ;;
+      setup-passwordless)
+        _arguments \
+          '2:host:_values -w hosts '"${(j: :)hosts_ci}"
+        ;;
+      browse)
+        _arguments \
+          '2:target:_values -w hosts '"${(j: :)hosts_ci}"
+        ;;
+    esac
+    ;;
+esac
