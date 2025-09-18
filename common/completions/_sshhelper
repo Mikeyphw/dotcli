@@ -1,0 +1,89 @@
+#compdef sshhelper
+
+# Hosts defined in main script
+local -a hosts
+hosts=("Mobile" "PC" "TV")
+
+local -a subcmds
+subcmds=(
+  'connect:Connect to a host via SSH'
+  'rsync:Sync files between local and remote'
+  'exec:Execute command on a host'
+  'setup-passwordless:Setup SSH key-based login'
+)
+
+# Helper: expand predefined host into user@ip:port
+_expand_host() {
+  case $1 in
+    Mobile) echo "mike@$IP_MOBILE:${HOSTS_PORT[Mobile]:-22}" ;;
+    PC)     echo "mike@$IP_PC:${HOSTS_PORT[PC]:-22}" ;;
+    TV)     echo "mike@$IP_TV:${HOSTS_PORT[TV]:-22}" ;;
+    *)      echo "$1" ;;
+  esac
+}
+
+# Helper: fzf-powered path selection with bat preview
+_sshhelper_fzf_path() {
+  local arg="$1"
+
+  # Remote path?
+  if [[ "$arg" == *:* ]]; then
+    local host="${arg%%:*}"
+    local prefix="${arg#*:}"
+
+    local expanded=$(_expand_host "$host")
+    local user_host="${expanded%%:*}"
+    local port="${expanded##*:}"
+
+    local chosen=$(ssh -p "$port" "$user_host" "lsd -1 --group-dirs first \"$prefix\"" 2>/dev/null | \
+      fzf --preview "ssh -p $port $user_host 'bat --style=numbers --color=always \"$prefix{}\" 2>/dev/null || lsd -l --color=always \"$prefix{}\"'" \
+          --preview-window=right:60%:wrap)
+
+    [[ -n "$chosen" ]] && compadd "$host:$prefix$chosen"
+  else
+    # Local path
+    local chosen=$(lsd -1 --group-dirs first 2>/dev/null | \
+      fzf --preview "bat --style=numbers --color=always {} 2>/dev/null || lsd -l --color=always {}" \
+          --preview-window=right:60%:wrap)
+
+    [[ -n "$chosen" ]] && compadd "$chosen"
+  fi
+}
+
+_arguments \
+  '1:command:->cmds' \
+  '*::args:->args'
+
+case $state in
+  cmds)
+    _describe -t commands 'sshhelper command' subcmds
+    ;;
+  args)
+    case $words[2] in
+      connect)
+        _arguments '2:host:->hosts' '3:--tmux:attach tmux session'
+        ;;
+      rsync)
+        _arguments \
+          '2:source:->path' \
+          '3:destination:->path' \
+          '*:flags:->flags'
+        ;;
+      exec)
+        _arguments '2:host:->hosts' '*:command:_command_names'
+        ;;
+      setup-passwordless)
+        _arguments '2:host:->hosts'
+        ;;
+    esac
+    ;;
+esac
+
+case $state in
+  hosts)
+    _values 'hosts' $hosts
+    ;;
+  path)
+    _sshhelper_fzf_path "$words[$CURRENT]"
+    ;;
+esac

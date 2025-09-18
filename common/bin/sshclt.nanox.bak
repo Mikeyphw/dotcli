@@ -1,0 +1,130 @@
+#!/usr/bin/env zsh
+
+# Predefined hosts
+declare -A HOSTS_USER=( ["Mobile"]="mike" ["PC"]="mike" ["TV"]="mike" )
+declare -A HOSTS_IP=( ["Mobile"]="$IP_MOBILE" ["PC"]="$IP_PC" ["TV"]="$IP_TV" )
+declare -A HOSTS_PORT=( ["Mobile"]=8022 ["PC"]=22 ["TV"]=8022 )
+
+usage() {
+  echo "Usage:"
+  echo "  $0 connect <host> [--tmux]"
+  echo "  $0 rsync <source> <destination> [rsync_flags]"
+  echo "  $0 exec <host> <command>"
+  echo "  $0 setup-passwordless <host>"
+  echo
+  echo "Hosts: Mobile, PC, TV or specify user@ip[:port]"
+  exit 1
+}
+
+parse_host() {
+  local input=$1
+  if [[ -n ${HOSTS_IP[$input]} ]]; then
+    USER=${HOSTS_USER[$input]}
+    IP=${HOSTS_IP[$input]}
+    PORT=${HOSTS_PORT[$input]}
+  elif [[ $input =~ ^([^@]+)@([^:]+)(:([0-9]+))?$ ]]; then
+    USER=${match[1]}
+    IP=${match[2]}
+    PORT=${match[4]:-22}
+  else
+    return 1
+  fi
+  return 0
+}
+
+expand_path() {
+  local path=$1
+  if [[ $path =~ ^([A-Za-z0-9_-]+):(.*)$ ]]; then
+    local host=${match[1]}
+    local subpath=${match[2]}
+    if parse_host $host; then
+      echo "$USER@$IP:$subpath"
+    else
+      echo "$path"
+    fi
+  else
+    echo "$path"
+  fi
+}
+
+connect_ssh() {
+  local host=$1
+  local use_tmux=$2
+  parse_host $host || { echo "Invalid host: $host"; exit 1; }
+
+  if [[ $use_tmux == "true" ]]; then
+    ssh -p $PORT $USER@$IP "tmux attach || tmux new"
+  else
+    ssh -p $PORT $USER@$IP
+  fi
+}
+
+rsync_files() {
+  if (( $# < 2 )); then
+    echo "rsync requires at least source and destination"
+    exit 1
+  fi
+
+  local src=$1
+  local dst=$2
+  shift 2
+  local flags=("$@")
+
+  local src_expanded=$(expand_path "$src")
+  local dst_expanded=$(expand_path "$dst")
+
+  rsync -avz -e "ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null" "${flags[@]}" "$src_expanded" "$dst_expanded"
+}
+
+exec_command() {
+  local host=$1
+  shift
+  parse_host $host || { echo "Invalid host: $host"; exit 1; }
+  ssh -p $PORT $USER@$IP "$*"
+}
+
+setup_passwordless() {
+  local host=$1
+  parse_host $host || { echo "Invalid host: $host"; exit 1; }
+
+  if [[ ! -f ~/.ssh/id_rsa.pub ]]; then
+    echo "Generating SSH key..."
+    ssh-keygen -t rsa -b 4096 -N "" -f ~/.ssh/id_rsa
+  fi
+
+  echo "Copying public key to $USER@$IP:$PORT"
+  ssh-copy-id -p $PORT $USER@$IP
+  echo "Passwordless SSH setup complete for $USER@$IP:$PORT"
+}
+
+if (( $# < 2 )); then
+  usage
+fi
+
+cmd=$1
+shift
+
+case $cmd in
+  connect)
+    host=$1; shift
+    use_tmux="false"
+    if [[ $1 == "--tmux" ]]; then
+      use_tmux="true"
+    fi
+    connect_ssh $host $use_tmux
+    ;;
+  rsync)
+    rsync_files "$@"
+    ;;
+  exec)
+    host=$1; shift
+    (( $# < 1 )) && { echo "exec requires a command"; exit 1; }
+    exec_command $host "$@"
+    ;;
+  setup-passwordless)
+    setup_passwordless $1
+    ;;
+  *)
+    usage
+    ;;
+esac
