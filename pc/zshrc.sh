@@ -93,15 +93,13 @@ neofetch --ascii --source ~/.config/neofetch/alien.sh
 
 # ─── Homebrew Setup ────────────────────────────────────────────────
 if command -v brew >/dev/null; then
-  smartcache eval $(brew --prefix)/bin/brew shellenv)
+  smartcache eval $(brew --prefix)/bin/brew shellenv > /dev/null 2>&1
 fi
 
 # ─── Prompt Setup (Foreground) ──────────────────────────────────────
-export OMPTHEME=sonicboom_dark
-
 [[ -f ~/.fzf.zsh ]] && source ~/.fzf.zsh
 
-smartcache eval oh-my-posh init zsh --config "$HOME/.config/oh-my-posh/themes/json.omp.json"  > /dev/null 2>&1
+smartcache eval oh-my-posh init zsh --config "$HOME/.config/oh-my-posh/themes/space.omp.json"  > /dev/null 2>&1
 
 
 # ─── Sourcing Custom Configs (Immediate) ────────────────────────────

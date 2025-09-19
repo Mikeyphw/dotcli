@@ -8,11 +8,14 @@ from rich.console import Console
 from rich.progress import Progress, BarColumn, TimeRemainingColumn, TextColumn, SpinnerColumn, TransferSpeedColumn
 from rich.table import Table
 
+
 def is_termux():
     return 'com.termux' in os.environ.get('PREFIX', '')
 
+
 def command_exists(cmd):
     return shutil.which(cmd) is not None
+
 
 def get_rclone_path():
     rclone_path = shutil.which("rclone")
@@ -20,10 +23,11 @@ def get_rclone_path():
         return rclone_path
     return os.path.expanduser("~/.local/bin/rclone")
 
+
 def run_in_tmux(console):
     """Run entire script in persistent tmux session with live Rich output."""
     if "TMUX" in os.environ:
-        return  # already inside tmux
+        return
 
     session_name = "encode"
     python_cmd = shutil.which("python3") or "python3"
@@ -38,6 +42,7 @@ def run_in_tmux(console):
     )
     subprocess.run(tmux_cmd, shell=True)
     sys.exit(0)
+
 
 def get_video_resolution(file_path):
     try:
@@ -63,6 +68,7 @@ def get_video_resolution(file_path):
         return None
     except Exception:
         return None
+
 
 def run_handbrake_cli(source_path, output_file, preset, console: Console, verbose=False):
     """Run HandBrakeCLI and display live Rich progress bar with FPS & ETA."""
@@ -111,11 +117,9 @@ def run_handbrake_cli(source_path, output_file, preset, console: Console, verbos
 
             if "Encoding:" in line and "%" in line:
                 try:
-                    # Extract percent done
                     percent_str = line.split("%")[0].split()[-1]
                     percent = float(percent_str)
 
-                    # Extract FPS (looks like "123.45 fps")
                     fps_val = "?"
                     if "fps" in line:
                         try:
@@ -123,7 +127,6 @@ def run_handbrake_cli(source_path, output_file, preset, console: Console, verbos
                         except Exception:
                             pass
 
-                    # Extract ETA (looks like "ETA 00h12m34s")
                     eta_val = "--:--:--"
                     if "ETA" in line:
                         try:
@@ -143,8 +146,10 @@ def run_handbrake_cli(source_path, output_file, preset, console: Console, verbos
     process.wait()
     return process
 
+
 def format_size_mb(size_bytes):
     return size_bytes / (1024 * 1024)
+
 
 def handle_output_file(source_path, output_file, input_size, console, target_dir):
     try:
@@ -177,6 +182,7 @@ def handle_output_file(source_path, output_file, input_size, console, target_dir
         return False, 0, 0, 0
     except Exception:
         return False, 0, 0, 0
+
 
 def main(input_dir, target_dir, preset, sort_order, watch_mode=False, verbose=False):
     console = Console(force_terminal=True, log_path=os.path.expanduser("~/encode_tmux_debug.log"))
@@ -232,21 +238,34 @@ def main(input_dir, target_dir, preset, sort_order, watch_mode=False, verbose=Fa
                 success, in_mb, out_mb, change = handle_output_file(source_path, output_file, input_size, console, target_dir)
                 if success:
                     completed.append((source_file, in_mb, out_mb, change))
-                    console.log(f"[green]Completed {source_file}[/green]")
+                    if change >= 0:
+                        console.log(f"[green]Completed {source_file}[/green] "
+                                    f"[blue]({in_mb:.2f}MB → {out_mb:.2f}MB, {change:.2f}% smaller)[/blue]")
+                    else:
+                        console.log(f"[green]Completed {source_file}[/green] "
+                                    f"[red]({in_mb:.2f}MB → {out_mb:.2f}MB, {abs(change):.2f}% larger)[/red]")
 
-            table = Table(title="Encoding Summary")
-            table.add_column("File")
-            table.add_column("Original (MB)", justify="right")
-            table.add_column("Output (MB)", justify="right")
-            table.add_column("Change", justify="right")
+            if completed:
+                table = Table(title="Encoding Summary")
+                table.add_column("File")
+                table.add_column("Original (MB)", justify="right")
+                table.add_column("Output (MB)", justify="right")
+                table.add_column("Change", justify="right")
 
-            for file, orig, new, change in completed:
-                if change >= 0:
-                    table.add_row(file, f"{orig:.2f}", f"{new:.2f}", f"{change:.2f}% smaller")
-                else:
-                    table.add_row(file, f"{orig:.2f}", f"{new:.2f}", f"{abs(change):.2f}% larger")
+                total_in, total_out = 0, 0
+                for file, orig, new, change in completed:
+                    total_in += orig
+                    total_out += new
+                    if change >= 0:
+                        table.add_row(file, f"{orig:.2f}", f"{new:.2f}", f"{change:.2f}% smaller")
+                    else:
+                        table.add_row(file, f"{orig:.2f}", f"{new:.2f}", f"{abs(change):.2f}% larger")
 
-            console.print(table)
+                total_change = ((total_in - total_out) / total_in * 100) if total_in else 0
+                table.add_row("TOTAL", f"{total_in:.2f}", f"{total_out:.2f}",
+                              f"{total_change:.2f}% smaller" if total_change >= 0 else f"{abs(total_change):.2f}% larger")
+
+                console.print(table)
 
             if not watch_mode:
                 break
@@ -254,7 +273,24 @@ def main(input_dir, target_dir, preset, sort_order, watch_mode=False, verbose=Fa
 
     except KeyboardInterrupt:
         console.log("[yellow]Interrupted. Cleaning up...[/yellow]")
+        if completed:
+            console.log("[yellow]Showing summary of already completed encodes...[/yellow]")
+            table = Table(title="Encoding Summary (Partial)")
+            table.add_column("File")
+            table.add_column("Original (MB)", justify="right")
+            table.add_column("Output (MB)", justify="right")
+            table.add_column("Change", justify="right")
+            for file, orig, new, change in completed:
+                if change >= 0:
+                    table.add_row(file, f"{orig:.2f}", f"{new:.2f}", f"{change:.2f}% smaller")
+                else:
+                    table.add_row(file, f"{orig:.2f}", f"{new:.2f}", f"{abs(change):.2f}% larger")
+            console.print(table)
         sys.exit(0)
+
+    if not watch_mode:
+        input("All videos processed. Press Enter to exit...")
+
 
 if __name__ == "__main__":
     console = Console(force_terminal=True, log_path=os.path.expanduser("~/encode_tmux_debug.log"))
