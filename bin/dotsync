@@ -3,20 +3,32 @@
 
 DOTSYNC_VERSION=2.1.1
 
+# --- Determine REAL_HOME ---
+# Default to ARCH_HOME if set, else HOME
+REAL_HOME="${ARCH_HOME:-$HOME}"
+
+# If running inside chroot (detected by ARCH_HOME or hostname), override REAL_HOME to Termux home
+TERMUX_HOME="/home/termux"
+TERMUX_HOSTNAME="termux"
+
+if [[ -n "$ARCH_HOME" || "$HOSTNAME" == "$TERMUX_HOSTNAME" ]]; then
+  # If inside chroot, use Termux home for dotfiles repo and helpers
+  REAL_HOME="$TERMUX_HOME"
+fi
+
 # --- Defaults ---
 DOTFILES_DIR="${DOTFILES_DIR:-.dotfiles}"
-CONFIG="$HOME/.dotfiles/bin/dotsyncrc.json"
-BACKUPDIR="$HOME/.backup/${DOTFILES//^\;//}"
+CONFIG="$REAL_HOME/.dotfiles/bin/dotsyncrc.json"
+BACKUPDIR="$REAL_HOME/.backup/${DOTFILES//^\;//}"
 GITOPT="-q"
 GITSUBOPT="--quiet"
 DOTSYNCOPT=""
 UPDATEOPT=""
 ALLOPT=""
-REMOTEDSPATH="$HOME/$DOTFILES_DIR/bin"
-REMOTEBACKUPDIR="\$HOME/.backup/${DOTFILES//^\.//}"
-SYMLINK_RECORD="$HOME/.dotsync_symlinks"
-TERMUX_HOSTNAME="termux"
-RSYNC_MAPPING="$HOME/.dotfiles/bin/rsync_files.json"
+REMOTEDSPATH="$REAL_HOME/$DOTFILES_DIR/bin"
+REMOTEBACKUPDIR="\$REAL_HOME/.backup/${DOTFILES//^\.//}"
+SYMLINK_RECORD="$REAL_HOME/.dotsync_symlinks"
+RSYNC_MAPPING="$REAL_HOME/.dotfiles/bin/rsync_files.json"
 RED='\033[0;31m'
 GREEN='\033[0;32m'
 YELLOW='\033[0;33m'
@@ -33,7 +45,7 @@ SERVER=""
 CLEAN=false
 
 # --- Helpers ---
-PYHELPER="$HOME/$DOTFILES_DIR/bin/json_helper.py"
+PYHELPER="$REAL_HOME/$DOTFILES_DIR/bin/json_helper.py"
 
 jsonq() { "$PYHELPER" get_value "$1" "$CONFIG"; }
 jsonjson() { "$PYHELPER" get_json "$1" "$CONFIG"; }
@@ -42,13 +54,14 @@ checknotroot() { [[ $USER == "root" ]] && { echo -e "${RED}Error:${NC} Not runni
 gethostaddr() { "$PYHELPER" get_host_ip_port "$1" "$CONFIG"; }
 copy_local_to_repo() {
   local host_key="${1:-$HOSTNAME}"
-  "$PYHELPER" copy_local_to_repo "$RSYNC_MAPPING" "$host_key" "$HOME" "$HOME/$DOTFILES_DIR" $([ "$VERBOSE" = true ] && echo "--verbose")
+  "$PYHELPER" copy_local_to_repo "$RSYNC_MAPPING" "$host_key" "$REAL_HOME" "$REAL_HOME/$DOTFILES_DIR" $([ "$VERBOSE" = true ] && echo "--verbose")
 }
 
 copy_repo_to_local() {
   local host_key="${1:-$HOSTNAME}"
-  "$PYHELPER" copy_repo_to_local "$RSYNC_MAPPING" "$host_key" "$HOME/$DOTFILES_DIR" "$HOME" $([ "$VERBOSE" = true ] && echo "--verbose")
+  "$PYHELPER" copy_repo_to_local "$RSYNC_MAPPING" "$host_key" "$REAL_HOME/$DOTFILES_DIR" "$REAL_HOME" $([ "$VERBOSE" = true ] && echo "--verbose")
 }
+
 # --- Config & dotfiles ---
 getconfig() {
   [[ ! -s "$CONFIG" ]] && { echo -e "${RED}Error:${NC} $CONFIG doesn't exist"; exit 1; }
@@ -58,14 +71,14 @@ getconfig() {
     DOTFILES="$dir"
     local norm_dir
     norm_dir=$("$PYHELPER" normalize_host "$DOTFILES")
-    BACKUPDIR="$HOME/.backup/$norm_dir"
+    BACKUPDIR="$REAL_HOME/.backup/$norm_dir"
     REMOTEDSPATH="$DOTFILES_DIR/dotsync/bin"
-    REMOTEBACKUPDIR="$HOME/.backup/$norm_dir"
+    REMOTEBACKUPDIR="$REAL_HOME/.backup/$norm_dir"
   }
 }
 
 checkdirs() {
-  [[ ! -d "$HOME/$DOTFILES_DIR" && "$ACTION" != "init" ]] && { echo -e "${RED}Error:${NC} $HOME/$DOTFILES_DIR doesn't exist, run dotsync -I"; exit 1; }
+  [[ ! -d "$REAL_HOME/$DOTFILES_DIR" && "$ACTION" != "init" ]] && { echo -e "${RED}Error:${NC} $REAL_HOME/$DOTFILES_DIR doesn't exist, run dotsync -I"; exit 1; }
   [[ ! -e "$BACKUPDIR" ]] && mkdir -p "$BACKUPDIR"
 }
 
@@ -91,14 +104,14 @@ getrealdotfile() {
     [[ -z "$v" ]] && continue
     local norm_v
     norm_v=$("$PYHELPER" normalize_host "$v")
-    local candidate="$HOME/$DOTFILES_DIR/$SRCFILE.d/$norm_v"
+    local candidate="$REAL_HOME/$DOTFILES_DIR/$SRCFILE.d/$norm_v"
     [[ -e "$candidate" ]] && { REALFILE="$candidate"; break; }
   done
-  [[ -z "$REALFILE" ]] && REALFILE="$HOME/$DOTFILES_DIR/$SRCFILE"
+  [[ -z "$REALFILE" ]] && REALFILE="$REAL_HOME/$DOTFILES_DIR/$SRCFILE"
 
-  [[ "$REALFILE" == "$HOME/"* && "$DSTFILE" == *.sh ]] && DSTFILE="${DSTFILE%.sh}"
+  [[ "$REALFILE" == "$REAL_HOME/"* && "$DSTFILE" == *.sh ]] && DSTFILE="${DSTFILE%.sh}"
 
-  DOTFILE="$HOME/$DSTFILE"
+  DOTFILE="$REAL_HOME/$DSTFILE"
   DOTFILE_DIR="$(dirname "$DOTFILE")"
 }
 
@@ -117,7 +130,7 @@ symlink() {
 
   # Now create new symlinks and generate fresh record file
   local hostname="${DSHOST:-$HOSTNAME}"
-  local dotfiles_dir="$HOME/$DOTFILES_DIR"
+  local dotfiles_dir="$REAL_HOME/$DOTFILES_DIR"
   local backup_dir="$BACKUPDIR"
   local symlink_record="$SYMLINK_RECORD"
   "$PYHELPER" symlink_dotfiles "$CONFIG" "$hostname" "$dotfiles_dir" "$backup_dir" "$symlink_record" $([ "$VERBOSE" = true ] && echo "--verbose")
@@ -133,7 +146,7 @@ termux_trigger() {
     [[ "$port" == "$addr_port" ]] && port="22"  # default port if none
     local TMPDIR="${TMPDIR:-/tmp}"
     local TRIGGER_OUT="$TMPDIR/trigger.out"
-    timeout 3s "$HOME/.dotfiles/common/bin/send_command" "termux-wake-lock && sshd && exit 0" > "$TRIGGER_OUT"
+    timeout 3s "$TERMUX_HOME/.dotfiles/common/bin/send_command" "sshd && exit 0" > "$TRIGGER_OUT"
     local trigger_pid=$!
     sleep 1
 
@@ -163,7 +176,7 @@ run_remote_action() {
     port=$("$PYHELPER" get_host_field "$host" port "$CONFIG")
     port=${port:-22}
 
-    local local_bin="$HOME/.dotfiles/bin"
+    local local_bin="$REAL_HOME/.dotfiles/bin"
     local remote_tmp="$TMPDIR/dtf"
 
     # Copy the entire bin folder to the remote temp folder
@@ -181,10 +194,10 @@ run_remote_action() {
         opt="-${action:0:1}"
     fi
 
-    # Run dotsync remotely from temp folder, but operate on real dotfiles repo in $HOME/.dotfiles
+    # Run dotsync remotely from temp folder, but operate on real dotfiles repo in $REAL_HOME/.dotfiles
     echo -e "${CYAN}Running dotsync $action on $host ($addr)...${NC}"
     ssh -p "$port" $SSHOPT "$addr" "
-        export DOTFILES_DIR='$HOME/.dotfiles'               # actual dotfiles repo
+        export DOTFILES_DIR='$REAL_HOME/.dotfiles'               # actual dotfiles repo
         export CONFIG='$remote_tmp/dotsyncrc.json'          # config in temp folder
         export RSYNC_MAPPING='$remote_tmp/rsync_files.json' # mapping in temp folder
         export PYHELPER='$remote_tmp/json_helper.py'        # helper in temp folder
@@ -198,7 +211,7 @@ run_remote_action() {
             if termux_trigger "$host"; then
                 echo -e "${GREEN}Termux host $host woke up, retrying remote action...${NC}"
                 ssh -p "$port" $SSHOPT "$addr" "
-                    export DOTFILES_DIR='$HOME/.dotfiles'
+                    export DOTFILES_DIR='$REAL_HOME/.dotfiles'
                     export CONFIG='$remote_tmp/dotsyncrc.json'
                     export RSYNC_MAPPING='$remote_tmp/rsync_files.json'
                     export PYHELPER='$remote_tmp/json_helper.py'
@@ -213,8 +226,6 @@ run_remote_action() {
         fi
     }
 }
-
-
 
 ssh_check_with_trigger() {
     local host="$1"
@@ -239,7 +250,7 @@ ssh_check_with_trigger() {
     fi
 }
 
-getgitorigin() { ORIGIN=$( [[ -d "$HOME/$DOTFILES_DIR/.git" ]] && git -C "$HOME/$DOTFILES_DIR" config --get remote.origin.url || echo "" ); }
+getgitorigin() { ORIGIN=$( [[ -d "$REAL_HOME/$DOTFILES_DIR/.git" ]] && git -C "$REAL_HOME/$DOTFILES_DIR" config --get remote.origin.url || echo "" ); }
 
 gitremote() {
   getgitorigin
@@ -299,20 +310,20 @@ gitpull() {
   getgitorigin
 
   # Commit local changes before pulling
-  if ! git -C "$HOME/$DOTFILES_DIR" diff --quiet || ! git -C "$HOME/$DOTFILES_DIR" diff --cached --quiet; then
+  if ! git -C "$REAL_HOME/$DOTFILES_DIR" diff --quiet || ! git -C "$REAL_HOME/$DOTFILES_DIR" diff --cached --quiet; then
     echo -e "${YELLOW}⚠️ Local changes detected — committing before pull${NC}"
     gitcommit "Auto-commit before git pull"
   fi
 
-  if ! git -C "$HOME/$DOTFILES_DIR" pull --rebase $GITOPT; then
+  if ! git -C "$REAL_HOME/$DOTFILES_DIR" pull --rebase $GITOPT; then
     echo -e "${RED}Error:${NC} Git pull failed."
     return 1
   fi
 
   if [[ "$sub" == "all" ]]; then
-    git -C "$HOME/$DOTFILES_DIR" submodule $GITSUBOPT sync
-    git -C "$HOME/$DOTFILES_DIR" submodule $GITSUBOPT foreach --recursive git fetch
-    git -C "$HOME/$DOTFILES_DIR" submodule $GITSUBOPT update --init --recursive
+    git -C "$REAL_HOME/$DOTFILES_DIR" submodule $GITSUBOPT sync
+    git -C "$REAL_HOME/$DOTFILES_DIR" submodule $GITSUBOPT foreach --recursive git fetch
+    git -C "$REAL_HOME/$DOTFILES_DIR" submodule $GITSUBOPT update --init --recursive
   fi
 
   # Copy files from repo folder back to local paths after pulling
@@ -322,15 +333,15 @@ gitpull() {
 }
 
 gitcommit() {
-  git -C "$HOME/$DOTFILES_DIR" add -A
-  if git -C "$HOME/$DOTFILES_DIR" diff --cached --quiet; then echo -e "${YELLOW}ℹ️ No changes to commit${NC}"; return 0; fi
+  git -C "$REAL_HOME/$DOTFILES_DIR" add -A
+  if git -C "$REAL_HOME/$DOTFILES_DIR" diff --cached --quiet; then echo -e "${YELLOW}ℹ️ No changes to commit${NC}"; return 0; fi
   local msg="${1:-"Update dotfiles"}"
-  git -C "$HOME/$DOTFILES_DIR" commit -m "$msg" $GITOPT && echo -e "${GREEN}✅ Committed: '$msg'${NC}" || echo -e "${RED}❌ Commit failed${NC}"
+  git -C "$REAL_HOME/$DOTFILES_DIR" commit -m "$msg" $GITOPT && echo -e "${GREEN}✅ Committed: '$msg'${NC}" || echo -e "${RED}❌ Commit failed${NC}"
 }
 
-gitpush() { git -C "$HOME/$DOTFILES_DIR" push $GITOPT && echo -e "${GREEN}✅ Pushed to remote${NC}" || { echo -e "${RED}❌ Push failed — pull first${NC}"; return 1; }; }
+gitpush() { git -C "$REAL_HOME/$DOTFILES_DIR" push $GITOPT && echo -e "${GREEN}✅ Pushed to remote${NC}" || { echo -e "${RED}❌ Push failed — pull first${NC}"; return 1; }; }
 
-initlocal() { git -C "$HOME/$DOTFILES_DIR" submodule $GITSUBOPT update --init --recursive; }
+initlocal() { git -C "$REAL_HOME/$DOTFILES_DIR" submodule $GITSUBOPT update --init --recursive; }
 
 validhosttype() {
   local chk="${DSHOST:-$2}"; [[ -z "$chk" ]] && { echo "*** Host not specified ***"; exit 1; }
@@ -353,10 +364,16 @@ gethosts() {
   $VERBOSE && echo -e "${CYAN}*** Hosts for $type: ***${NC}"$'\n'"$HOSTS"
 }
 
-
 shellremote() {
   local list
-  if [[ "$1" == "all" ]]; then gethosts git; list="$HOSTS"; else validhosttype ANY "$1"; list="$1"; fi
+  if [[ "$1" == "all" ]]; then
+    gethosts git
+    list="$HOSTS"
+  else
+    validhosttype ANY "$1"
+    list="$1"
+  fi
+
   for h in $list; do
     local addr port
     addr_port=$(gethostaddr "$h")
@@ -382,6 +399,25 @@ shellremote() {
       fi
     fi
   done
+
+  # If running on Termux host, also run on chroot host if configured
+  if [[ "$HOSTNAME" == "$TERMUX_HOSTNAME" ]]; then
+    local chroot_host="chroot"
+    if "$PYHELPER" get_json "hosts.$chroot_host" "$CONFIG" >/dev/null 2>&1; then
+      local addr port
+      addr_port=$(gethostaddr "$chroot_host")
+      addr="${addr_port%%:*}"
+      port="${addr_port#*:}"
+      [[ "$port" == "$addr_port" ]] && port="22"
+
+      echo -e "${CYAN}Also executing on chroot host ($addr)...${NC}"
+      if ssh -p "$port" $SSHOPT "$addr" "cd \$HOME/$DOTFILES_DIR && $REMOTE_COMMAND"; then
+        echo -e "${GREEN}Command executed successfully on chroot host.${NC}"
+      else
+        echo -e "${YELLOW}Failed to execute command on chroot host.${NC}"
+      fi
+    fi
+  fi
 }
 
 allhosts() { gitremote all pull "$ALLOPT"; }
@@ -395,27 +431,27 @@ run_build() {
   [[ ! -x "$build_script" && ! -f "$build_script" ]] && { echo -e "${RED}Error:${NC} build.py not found in $script_dir"; exit 1; }
   python3 "$build_script" $BUILD_FLAGS
 }
+
 checkupdate() {
   getgitorigin
-  git -C "$HOME/$DOTFILES_DIR" fetch --quiet
+  git -C "$REAL_HOME/$DOTFILES_DIR" fetch --quiet
 
-  # Determine remote branch name (default to origin/main)
   remote_branch="origin/main"
-  remote_head_branch=$(git -C "$HOME/$DOTFILES_DIR" symbolic-ref refs/remotes/origin/HEAD 2>/dev/null)
+  remote_head_branch=$(git -C "$REAL_HOME/$DOTFILES_DIR" symbolic-ref refs/remotes/origin/HEAD 2>/dev/null)
   if [[ -n "$remote_head_branch" ]]; then
     remote_branch="$remote_head_branch"
   fi
 
-  local_head=$(git -C "$HOME/$DOTFILES_DIR" rev-parse HEAD)
-  remote_head=$(git -C "$HOME/$DOTFILES_DIR" rev-parse "$remote_branch")
+  local_head=$(git -C "$REAL_HOME/$DOTFILES_DIR" rev-parse HEAD)
+  remote_head=$(git -C "$REAL_HOME/$DOTFILES_DIR" rev-parse "$remote_branch")
 
   if [[ "$local_head" == "$remote_head" ]]; then
     echo -e "${GREEN}✅ Local repository is up to date with remote.${NC}"
     exit 0
-  elif git -C "$HOME/$DOTFILES_DIR" merge-base --is-ancestor "$local_head" "$remote_head"; then
+  elif git -C "$REAL_HOME/$DOTFILES_DIR" merge-base --is-ancestor "$local_head" "$remote_head"; then
     echo -e "${RED}Error:${NC} Local repository is behind remote."
     exit 1
-  elif git -C "$HOME/$DOTFILES_DIR" merge-base --is-ancestor "$remote_head" "$local_head"; then
+  elif git -C "$REAL_HOME/$DOTFILES_DIR" merge-base --is-ancestor "$remote_head" "$local_head"; then
     echo -e "${YELLOW}Warning:${NC} Local repository is ahead of remote."
     exit 0
   else
@@ -426,41 +462,39 @@ checkupdate() {
 
 push() {
   getgitorigin
-  git -C "$HOME/$DOTFILES_DIR" fetch --quiet
+  git -C "$REAL_HOME/$DOTFILES_DIR" fetch --quiet
 
   remote_branch="origin/main"
-  remote_head_branch=$(git -C "$HOME/$DOTFILES_DIR" symbolic-ref refs/remotes/origin/HEAD 2>/dev/null)
+  remote_head_branch=$(git -C "$REAL_HOME/$DOTFILES_DIR" symbolic-ref refs/remotes/origin/HEAD 2>/dev/null)
   if [[ -n "$remote_head_branch" ]]; then
     remote_branch="$remote_head_branch"
   fi
 
-  local_head=$(git -C "$HOME/$DOTFILES_DIR" rev-parse HEAD)
-  remote_head=$(git -C "$HOME/$DOTFILES_DIR" rev-parse "$remote_branch")
+  local_head=$(git -C "$REAL_HOME/$DOTFILES_DIR" rev-parse HEAD)
+  remote_head=$(git -C "$REAL_HOME/$DOTFILES_DIR" rev-parse "$remote_branch")
 
   if [[ "$local_head" == "$remote_head" ]]; then
     echo -e "${GREEN}✅ Local repository is up to date with remote.${NC}"
-  elif git -C "$HOME/$DOTFILES_DIR" merge-base --is-ancestor "$local_head" "$remote_head"; then
+  elif git -C "$REAL_HOME/$DOTFILES_DIR" merge-base --is-ancestor "$local_head" "$remote_head"; then
     echo -e "${YELLOW}⚠️ Local repository is behind remote, pulling first...${NC}"
 
-    # Check for unstaged or staged changes
-    if ! git -C "$HOME/$DOTFILES_DIR" diff --quiet || ! git -C "$HOME/$DOTFILES_DIR" diff --cached --quiet; then
+    if ! git -C "$REAL_HOME/$DOTFILES_DIR" diff --quiet || ! git -C "$REAL_HOME/$DOTFILES_DIR" diff --cached --quiet; then
       echo -e "${YELLOW}⚠️ Local changes detected — committing before pull${NC}"
       gitcommit "Auto-commit before git pull"
     fi
 
-    # Abort any ongoing rebase to avoid conflicts
-    git -C "$HOME/$DOTFILES_DIR" rebase --abort 2>/dev/null || true
+    git -C "$REAL_HOME/$DOTFILES_DIR" rebase --abort 2>/dev/null || true
 
-    if ! git -C "$HOME/$DOTFILES_DIR" pull --rebase $GITOPT; then
+    if ! git -C "$REAL_HOME/$DOTFILES_DIR" pull --rebase $GITOPT; then
       echo -e "${YELLOW}⚠️ Pull with rebase failed, trying stash and pull...${NC}"
-      git -C "$HOME/$DOTFILES_DIR" stash push -m "Auto-stash before pull"
-      if ! git -C "$HOME/$DOTFILES_DIR" pull --rebase $GITOPT; then
+      git -C "$REAL_HOME/$DOTFILES_DIR" stash push -m "Auto-stash before pull"
+      if ! git -C "$REAL_HOME/$DOTFILES_DIR" pull --rebase $GITOPT; then
         echo -e "${RED}Error:${NC} Git pull failed even after stashing, aborting push."
-        git -C "$HOME/$DOTFILES_DIR" stash pop # try to reapply stash
+        git -C "$REAL_HOME/$DOTFILES_DIR" stash pop
         exit 1
       fi
       echo -e "${GREEN}✅ Pull succeeded after stashing${NC}"
-      git -C "$HOME/$DOTFILES_DIR" stash pop || echo -e "${YELLOW}Warning: Could not reapply stash cleanly, manual resolution needed.${NC}"
+      git -C "$REAL_HOME/$DOTFILES_DIR" stash pop || echo -e "${YELLOW}Warning: Could not reapply stash cleanly, manual resolution needed.${NC}"
     fi
   else
     echo -e "${YELLOW}⚠️ Local repository is ahead of remote or diverged.${NC}"
@@ -492,55 +526,10 @@ options() {
       f) CONFIG=$OPTARG ;;
       X) ACTION=checkupdate ;;
       c|g) ACTION=shell; REMOTE_COMMAND=$OPTARG ;;
-      B) ACTION=build; BUILD_FLAGS=$OPTARG ;;
       *) usage; exit 1 ;;
     esac
   done
 }
-
-run_remote_action() {
-  local host="$1"
-  local action="$2"
-
-  local addr port remote_home
-  addr=$("$PYHELPER" get_host_field "$host" ip "$CONFIG")
-  port=$("$PYHELPER" get_host_field "$host" port "$CONFIG")
-  remote_home=$("$PYHELPER" get_host_field "$host" home "$CONFIG")
-  remote_home=${remote_home:-/home/mike}
-
-  local local_script="$HOME/.dotfiles/bin/dotsync"
-  local remote_script="$remote_home/.dotfilesdotsync"
-
-  echo -e "${CYAN}Syncing dotsync script to $host ($addr:$port)...${NC}"
-  ssh -p "$port" $SSHOPT "$addr" "mkdir -p $(dirname "$remote_script")"
-  rsync -azc -e "ssh -p $port" "$local_script" "$addr:$remote_script"
-
-  # Map action to option
-  local opt=""
-  if [[ "$action" == "pull" ]]; then
-    opt="-u"
-  elif [[ "$action" == "push" ]]; then
-    opt="-p"
-  else
-    opt="-${action:0:1}"
-  fi
-
-  echo -e "${CYAN}Running dotsync $action on $host ($addr)...${NC}"
-  ssh -p "$port" $SSHOPT "$addr" "bash -c '$remote_script $opt $DOTSYNCOPT'" || {
-    if [[ "$host" == "$TERMUX_HOSTNAME" ]]; then
-      echo -e "${YELLOW}Host $host appears down, attempting Termux trigger...${NC}"
-      if termux_trigger "$host"; then
-        echo -e "${GREEN}Termux host $host woke up, retrying remote action...${NC}"
-        ssh -p "$port" $SSHOPT "$addr" "bash -c '$remote_script $opt $DOTSYNCOPT'"
-      else
-        echo -e "${RED}Failed to wake Termux host $host, skipping.${NC}"
-      fi
-    else
-      echo -e "${YELLOW}Host $host unreachable, skipping.${NC}"
-    fi
-  }
-}
-
 
 doaction() {
   case $ACTION in
@@ -566,21 +555,20 @@ doaction() {
       exit
       ;;
     pull_local)
-        echo "Updating local host: $HOSTNAME"
-        gitpull "$UPDATEOPT" "$HOSTNAME"
-        exit
-        ;;
+      echo "Updating local host: $HOSTNAME"
+      gitpull "$UPDATEOPT" "$HOSTNAME"
+      exit
+      ;;
     push_local)
-        echo "Pushing local host: $HOSTNAME"
-        push "$HOSTNAME"
-        exit
-        ;;
-        pull)
+      echo "Pushing local host: $HOSTNAME"
+      push "$HOSTNAME"
+      exit
+      ;;
+    pull)
       gethosts git
       LOCALHOST=$HOSTNAME
 
       if [[ "$UPDATEOPT" == "all" ]]; then
-        # -U: others push, then local pulls
         for h in $HOSTS; do
           [[ "$h" =~ ^chroot ]] && {
             echo -e "${YELLOW}Skipping non-remote host: $h${NC}"
@@ -595,7 +583,6 @@ doaction() {
         echo "Updating local host: $LOCALHOST"
         gitpull "$UPDATEOPT" "$LOCALHOST"
       else
-        # Original pull behavior (-u)
         for h in $HOSTS; do
           [[ "$h" =~ ^chroot ]] && {
             echo -e "${YELLOW}Skipping non-remote host: $h${NC}"
@@ -612,12 +599,10 @@ doaction() {
       fi
       exit
       ;;
-
     push)
       gethosts git
       LOCALHOST=$HOSTNAME
 
-      # -P: local push, then others pull
       echo "Pushing local host: $LOCALHOST"
       push "$LOCALHOST"
 
@@ -687,6 +672,13 @@ usage() {
 listconfig() {
   echo -e "${CYAN}dotsync $DOTSYNC_VERSION configuration:${NC}\n"
 
+  local mode="normal"
+  if [[ -n "$ARCH_HOME" ]]; then
+    mode="chroot"
+  fi
+  echo -e "${GREEN}Running mode:${NC} ${YELLOW}$mode${NC}"
+  echo -e "${GREEN}REAL_HOME:${NC} ${YELLOW}$REAL_HOME${NC}\n"
+
   getgitorigin
   [[ -n "$ORIGIN" ]] && echo -e "${GREEN}Origin Git server:${NC} $ORIGIN\n"
 
@@ -709,13 +701,11 @@ listconfig() {
   while IFS= read -r line; do
     [[ -z "$line" || "$line" == "null" ]] && continue
     IFS=':' read -r src dst <<< "$line"
-    # Skip entries with no destination or "none"
     if [[ -z "$dst" || "$dst" == "null" || "$dst" == "none" || "$dst" == "(none)" ]]; then
       continue
     fi
-    src_path="\$HOME/.dotfiles/$src"
-    dst_path="\$HOME/$dst"
-    # Do NOT check symlink status here, so just print paths
+    src_path="$REAL_HOME/.dotfiles/$src"
+    dst_path="$REAL_HOME/$dst"
     status_symbol=" "
     echo -e "  ${status_symbol} ${YELLOW}${src_path}${NC} -> ${CYAN}${dst_path}${NC}"
   done <<< "$MAPPINGS"
@@ -727,18 +717,17 @@ listconfig() {
     while IFS= read -r file; do
       getrealdotfile "$file"
       IFS=':' read -r src dst <<< "$file"
-      # Skip entries with no destination or "none"
       if [[ -z "$dst" || "$dst" == "None" || "$dst" == "null" || "$dst" == "none" || "$dst" == "(none)" ]]; then
         continue
       fi
-      src_path="\$HOME/.dotfiles/$src"
-      dst_path="\$HOME/$dst"
-      if [[ -L "${dst_path/#\$HOME/$HOME}" ]]; then
-        link_target=$(readlink "${dst_path/#\$HOME/$HOME}")
+      src_path="$REAL_HOME/.dotfiles/$src"
+      dst_path="$REAL_HOME/$dst"
+      if [[ -L "${dst_path/#\$REAL_HOME/$REAL_HOME}" ]]; then
+        link_target=$(readlink "${dst_path/#\$REAL_HOME/$REAL_HOME}")
         if [[ "$link_target" != /* ]]; then
-          link_target="$(cd "$(dirname "${dst_path/#\$HOME/$HOME}")" && cd "$(dirname "$link_target")" && pwd)/$(basename "$link_target")"
+          link_target="$(cd "$(dirname "${dst_path/#\$REAL_HOME/$REAL_HOME}")" && cd "$(dirname "$link_target")" && pwd)/$(basename "$link_target")"
         fi
-        if [[ "$link_target" == "$HOME/.dotfiles/$src" ]]; then
+        if [[ "$link_target" == "$REAL_HOME/.dotfiles/$src" ]]; then
           status_symbol="\uf058"
         else
           status_symbol="\uebfb"
