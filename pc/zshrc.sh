@@ -16,11 +16,6 @@ path_add "$MIKE_HOME/.local/bin/common"
 path_add "$MIKE_HOME/.local/bin/specific"
 path_add "/home/linuxbrew/.linuxbrew/bin"
 
-# ─── Homebrew Setup ────────────────────────────────────────────────
-if command -v brew >/dev/null; then
-  eval "$($(brew --prefix)/bin/brew shellenv)"
-fi
-
 # ─── Dotfiles Repo ──────────────────────────────────────────────────
 if [[ ! -d "$DOTFILES" ]]; then
   git clone "$REPO" "$DOTFILES" >/dev/null 2>&1 && source "$MIKE_HOME/.zshrc" || exit 1
@@ -37,6 +32,36 @@ fi
 source "$ZINIT_HOME/zinit.zsh"
 autoload -Uz _zinit
 (( ${+_comps} )) && _comps[zinit]=_zinit
+
+# ─── Zinit Plugin Loading (Turbo Mode) ──────────────────────────────
+touch "$MIKE_HOME/.config/dummy.zsh"
+
+zinit ice wait lucid blockf
+zinit snippet "$MIKE_HOME/.config/dummy.zsh"
+
+zinit ice wait lucid blockf
+zinit light zdharma-continuum/zinit-annex-as-monitor
+
+zinit ice wait lucid blockf
+zinit light zdharma-continuum/zinit-annex-bin-gem-node
+
+zinit ice wait lucid blockf
+zinit light zdharma-continuum/zinit-annex-patch-dl
+
+zinit ice wait lucid blockf
+zinit light zdharma-continuum/zinit-annex-rust
+
+# ─── Tool Integrations (Turbo Mode) ─────────────────────────────────
+zinit ice wait lucid blockf atload"{ [[ -f /home/mike/.config/broot/launcher/bash/br ]] && source /home/mike/.config/broot/launcher/bash/br }"
+zinit snippet "$MIKE_HOME/.config/dummy.zsh"
+
+zinit ice wait lucid blockf atload"{ command -v zoxide >/dev/null && smartcache eval zoxide init zsh }"
+zinit snippet "$MIKE_HOME/.config/dummy.zsh"
+
+zinit ice wait lucid blockf atload"{ command -v direnv >/dev/null && smartcache eval direnv hook zsh }"
+zinit snippet "$MIKE_HOME/.config/dummy.zsh"
+
+[[ -f "$MIKE_HOME/.zsh_plugins" ]] && source "$MIKE_HOME/.zsh_plugins"
 
 # ─── Visual Greeting ────────────────────────────────────────────────
 neofetch --ascii --source ~/.config/neofetch/alien.sh
@@ -65,45 +90,22 @@ neofetch --ascii --source ~/.config/neofetch/alien.sh
   fi
 ' >/dev/null 2>&1 & )
 
-# ─── Zinit Plugin Loading (Turbo Mode) ──────────────────────────────
-touch "$MIKE_HOME/.config/dummy.zsh"
 
-zinit ice wait lucid blockf
-zinit snippet "$MIKE_HOME/.config/dummy.zsh"
-
-zinit ice wait lucid blockf
-zinit light zdharma-continuum/zinit-annex-as-monitor
-
-zinit ice wait lucid blockf
-zinit light zdharma-continuum/zinit-annex-bin-gem-node
-
-zinit ice wait lucid blockf
-zinit light zdharma-continuum/zinit-annex-patch-dl
-
-zinit ice wait lucid blockf
-zinit light zdharma-continuum/zinit-annex-rust
+# ─── Homebrew Setup ────────────────────────────────────────────────
+if command -v brew >/dev/null; then
+  smartcache eval $(brew --prefix)/bin/brew shellenv)
+fi
 
 # ─── Prompt Setup (Foreground) ──────────────────────────────────────
 export OMPTHEME=sonicboom_dark
 
 [[ -f ~/.fzf.zsh ]] && source ~/.fzf.zsh
 
-theme_path=$(find "$MIKE_HOME/.config/oh-my-posh/themes" -type f | grep -i "$OMPTHEME" | head -n 1)
-[[ -n "$theme_path" ]] && eval "$(oh-my-posh init zsh --config "$theme_path")"
+smartcache eval oh-my-posh init zsh --config "$HOME/.config/oh-my-posh/themes/json.omp.json"  > /dev/null 2>&1
 
-# ─── Tool Integrations (Turbo Mode) ─────────────────────────────────
-zinit ice wait lucid blockf atload"{ [[ -f /home/mike/.config/broot/launcher/bash/br ]] && source /home/mike/.config/broot/launcher/bash/br }"
-zinit snippet "$MIKE_HOME/.config/dummy.zsh"
-
-zinit ice wait lucid blockf atload"{ command -v zoxide >/dev/null && eval \"\$(zoxide init zsh)\" }"
-zinit snippet "$MIKE_HOME/.config/dummy.zsh"
-
-zinit ice wait lucid blockf atload"{ command -v direnv >/dev/null && eval \"\$(direnv hook zsh)\" }"
-zinit snippet "$MIKE_HOME/.config/dummy.zsh"
 
 # ─── Sourcing Custom Configs (Immediate) ────────────────────────────
 source "$DOTFILES/pc/sourcing.sh"
-[[ -f "$MIKE_HOME/.zsh_plugins" ]] && source "$MIKE_HOME/.zsh_plugins"
 
 # ─── Dotfiles Sync on Exit ──────────────────────────────────────────
 on_exit_sync() {
@@ -120,7 +122,7 @@ zstyle ':completion:*' matcher-list 'm:{a-z}={A-Z}'
 
 . "$MIKE_HOME/.atuin/bin/env"
 
-eval "$(atuin init zsh)"
+smartcache eval atuin init zsh
 # Add custom completion directories to fpath
 fpath=($HOME/.completions/common $HOME/.completions/specific $fpath)
 
