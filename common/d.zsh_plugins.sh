@@ -17,8 +17,8 @@ zinit wait lucid nocd depth=1 \
 zinit ice wait"1" lucid light-mode
 zinit light marcelohmdias/zsh-atuin
 
-zinit ice wait"1" lucid light-mode
-zinit light clavelm/yt-dlp-omz-plugin
+#zinit ice wait"1" lucid light-mode
+zinit light QuarticCat/zsh-smartcache
 
 zinit ice wait"1" lucid light-mode
 zinit light jnooree/zoxide-zsh-completion
@@ -97,8 +97,8 @@ zinit light zpm-zsh/colorize
 zinit ice wait"1" lucid light-mode
 zinit light marlonrichert/zcolors
 
-zinit ice wait"1" lucid light-mode
-zinit light wintermi/zsh-oh-my-posh
+#zinit ice wait"1" lucid light-mode
+#zinit light wintermi/zsh-oh-my-posh
 
 # ┌────────────────────────────────────────────┐
 # │           Feedback & Notifications         │
