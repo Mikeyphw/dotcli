@@ -1,18 +1,18 @@
-#zinit ice wait"1" lucid light-mode
-#zinit light lincheney/fzf-tab-completion
-
-#zinit ice wait"1" lucid light-mode
-#zinit light ppcamp/zsh-fzf-rg
+zinit ice wait"1" lucid light-mode
+zinit light lincheney/fzf-tab-completion
 
 zinit ice wait"1" lucid light-mode
-zinit light z-shell/zsh-fancy-completions
+zinit light ppcamp/zsh-fzf-rg
+
+#zinit ice wait"1" lucid light-mode
+#zinit light z-shell/zsh-fancy-completions
 
 zinit ice wait"1" lucid light-mode
 zinit light MenkeTechnologies/zsh-cargo-completion
 
-zinit wait lucid nocd depth=1 \
-  atinit='ZSH_BASH_COMPLETIONS_FALLBACK_LAZYLOAD_DISABLE=true' \
-    for 3v1n0/zsh-bash-completions-fallback
+#zinit wait lucid nocd depth=1 \
+#  atinit='ZSH_BASH_COMPLETIONS_FALLBACK_LAZYLOAD_DISABLE=true' \
+#    for 3v1n0/zsh-bash-completions-fallback
 
 zinit ice wait"1" lucid light-mode
 zinit light marcelohmdias/zsh-atuin
