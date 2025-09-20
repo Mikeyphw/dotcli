@@ -1,3 +1,15 @@
+if [[ "$HOSTNAME" == "mike_550XDA" ]]; then
+  # Plugins intended only for PC
+
+  zinit ice wait"1" lucid light-mode
+zinit light amyreese/zsh-titles
+
+zinit ice wait"1" lucid light-mode
+zinit light MichaelAquilina/zsh-auto-notify
+ 
+fi
+
+
 zinit ice wait"1" lucid light-mode
 zinit light lincheney/fzf-tab-completion
 
@@ -10,9 +22,9 @@ zinit light ppcamp/zsh-fzf-rg
 zinit ice wait"1" lucid light-mode
 zinit light MenkeTechnologies/zsh-cargo-completion
 
-#zinit wait lucid nocd depth=1 \
-#  atinit='ZSH_BASH_COMPLETIONS_FALLBACK_LAZYLOAD_DISABLE=true' \
-#    for 3v1n0/zsh-bash-completions-fallback
+zinit wait lucid nocd depth=1 \
+ atinit='ZSH_BASH_COMPLETIONS_FALLBACK_LAZYLOAD_DISABLE=true' \
+    for 3v1n0/zsh-bash-completions-fallback
 
 zinit ice wait"1" lucid light-mode
 zinit light marcelohmdias/zsh-atuin
@@ -64,11 +76,7 @@ zinit light babarot/enhancd
 zinit ice wait"1" lucid light-mode
 zinit light fdw/yazi-zoxide-zsh
 
-zinit ice wait"1" lucid light-mode
 zinit light qoomon/zsh-lazyload
-
-zinit ice wait"1" lucid light-mode
-zinit light aubreypwd/zsh-plugin-require
 
 zinit ice wait"1" lucid light-mode
 zinit light kjhaber/tm.zsh
@@ -82,8 +90,6 @@ zinit light z-shell/zsh-lsd
 zinit ice wait"1" lucid light-mode
 zinit light atuinsh/atuin
 
-zinit ice wait"1" lucid light-mode
-zinit light amyreese/zsh-titles
 
 # ┌────────────────────────────────────────────┐
 # │           Prompt & Visual Enhancements     │
@@ -103,14 +109,9 @@ zinit light marlonrichert/zcolors
 # ┌────────────────────────────────────────────┐
 # │           Feedback & Notifications         │
 # └────────────────────────────────────────────┘
-zinit ice wait"1" lucid light-mode
-zinit light MichaelAquilina/zsh-auto-notify
 
 zinit ice wait"1" lucid light-mode
 zinit light brymck/print-alias
-
-zinit ice wait"1" lucid light-mode
-zinit light molovo/revolver
 
 # ┌────────────────────────────────────────────┐
 # │           Error Handling & UX Helpers      │
@@ -118,7 +119,6 @@ zinit light molovo/revolver
 zinit ice wait"1" lucid light-mode
 zinit light laggardkernel/zsh-thefuck
 
-zinit ice wait"1" lucid light-mode
 zinit light bepisdev/zshclean
 
 zinit ice wait"1" lucid light-mode
