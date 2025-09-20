@@ -1,184 +1,476 @@
 #!/usr/bin/env python3
-"""
-json_helper.py - Helper for dotsync
-Respects ARCH_HOME for chroot environments.
-"""
-
 import os
 import sys
-import json
 import shutil
-import subprocess
+import stat
+import json
 from pathlib import Path
+from datetime import datetime
 
-# --- Globals ---
-REAL_HOME = Path(os.environ.get("ARCH_HOME", str(Path.home())))
-
-
-# --- Helpers ---
-def load_json(config_path: str) -> dict:
-    with open(config_path, "r") as f:
+def load_config(path):
+    with open(path, "r", encoding="utf-8") as f:
         return json.load(f)
 
+def normalize_host(hostname):
+    """Normalize hostname: replace '.' and '-' with '_'"""
+    return hostname.replace(".", "_").replace("-", "_")
 
-def normalize_host(host: str) -> str:
-    return host.replace(".", "_").replace("-", "_").lower()
+def symlink_dotfiles(config_file, hostname, dotfiles_dir, backup_dir, symlink_record, verbose=False):
+    RESET   = "\033[0m"
+    RED     = "\033[91m"
+    GREEN   = "\033[92m"
+    YELLOW  = "\033[93m"
+    CYAN    = "\033[96m"
 
+    dotfiles_dir = Path(dotfiles_dir).expanduser()
+    backup_dir = Path(backup_dir).expanduser()
+    symlink_record = Path(symlink_record).expanduser()
 
-def get_value(key: str, config_path: str) -> str:
-    cfg = load_json(config_path)
-    return str(cfg.get(key, ""))
+    def get_files(doc, host_key):
+        files = {}
+        if "files" in doc:
+            files.update(doc["files"])
+        if "hosts" in doc and host_key in doc["hosts"]:
+            host_section = doc["hosts"][host_key]
+            if "files" in host_section:
+                files.update(host_section["files"])
+        return files
 
+    def resolve_realfile(src, host_variants):
+        for variant in host_variants:
+            candidate = dotfiles_dir / f"{src}.d" / variant
+            if candidate.exists():
+                return candidate
+        return dotfiles_dir / src
 
-def get_json(key: str, config_path: str) -> str:
-    cfg = load_json(config_path)
-    parts = key.split(".")
-    val = cfg
-    for p in parts:
-        if isinstance(val, dict) and p in val:
-            val = val[p]
-        else:
-            return ""
-    return json.dumps(val)
+    with open(config_file, "r", encoding="utf-8") as f:
+        doc = json.load(f)
 
+    host_key = normalize_host(hostname)
+    files = get_files(doc, host_key)
 
-def get_host_ip_port(host: str, config_path: str) -> str:
-    cfg = load_json(config_path)
-    norm = normalize_host(host)
-    entry = cfg.get("hosts", {}).get(norm, {})
-    ip = entry.get("ip", "")
-    port = entry.get("port", "22")
-    return f"{ip}:{port}" if ip else ""
+    host_variants = ["localhost", hostname]
+    host_variants += [os.environ.get("DSHOST", ""), os.environ.get("DOMAIN", "")]
+    host_variants = [v for v in host_variants if v]
 
+    # Overwrite symlink record file with header
+    with symlink_record.open("w", encoding="utf-8") as f:
+        f.write(f"# Symlinked on {datetime.now()}\n")
 
-def get_host_field(host: str, field: str, config_path: str) -> str:
-    cfg = load_json(config_path)
-    norm = normalize_host(host)
-    entry = cfg.get("hosts", {}).get(norm, {})
-    return str(entry.get(field, ""))
-
-
-def get_hosts_list(host_type: str, current_host: str, config_path: str) -> str:
-    cfg = load_json(config_path)
-    hosts = []
-    for name, entry in cfg.get("hosts", {}).items():
-        if host_type and not entry.get("git", False):
+    print(f"{CYAN}\n=== Symlinking dotfiles from {dotfiles_dir} to {Path.home()} ==={RESET}\n")
+    for src, dst in files.items():
+        # Skip entries with None or "null" values
+        if dst is None or (isinstance(dst, str) and dst.lower() == "null"):
+            if verbose:
+                print(f"{YELLOW}⚠️  Skipping entry with null value: {src}{RESET}\n")
             continue
-        hosts.append(name)
-    return "\n".join(hosts)
 
+        # dst may have #folder comment in TOML; ignore it
+        if isinstance(dst, str):
+            dst_path_str = dst.split("#")[0].strip()
+        else:
+            dst_path_str = str(dst)
+        dst_path = Path.home() / dst_path_str
+        src_path = Path(src)
+        realfile = resolve_realfile(src, host_variants)
 
-def get_files_lines(host: str, config_path: str) -> str:
-    cfg = load_json(config_path)
-    norm = normalize_host(host)
-    files = cfg.get("files", {}).get(norm, [])
-    return "\n".join(files)
+        if not realfile.exists():
+            print(f"{YELLOW}⚠️  Skipping: source not found → {realfile}{RESET}\n")
+            continue
 
+        # Backup existing non-symlink
+        if dst_path.exists() and not dst_path.is_symlink():
+            backup_dir.mkdir(parents=True, exist_ok=True)
+            backup_target = backup_dir / dst_path.name
+            if dst_path.is_dir():
+                shutil.copytree(dst_path, backup_target)
+                shutil.rmtree(dst_path)
+            else:
+                shutil.copy2(dst_path, backup_target)
+                dst_path.unlink()
 
-def extract_mapping(mapping_file: str, host: str) -> str:
-    with open(mapping_file, "r") as f:
-        cfg = json.load(f)
-    norm = normalize_host(host)
-    mappings = cfg.get(norm, [])
-    return "\n".join(f"{m['src']}:{m['dst']}" for m in mappings)
+        # Parent dirs
+        dst_path.parent.mkdir(parents=True, exist_ok=True)
 
+        # Skip self-symlink
+        if dst_path.exists() and realfile.exists():
+            dst_stat = dst_path.stat()
+            real_stat = realfile.stat()
+            if (dst_stat.st_dev, dst_stat.st_ino) == (real_stat.st_dev, real_stat.st_ino):
+                if verbose:
+                    print(f"{YELLOW}⚠️  Skipping self-symlink {dst_path}{RESET}\n")
+                continue
 
-def symlink_dotfiles(config_path: str, hostname: str, dotfiles_dir: str, backup_dir: str, record_file: str, verbose: bool = False):
-    cfg = load_json(config_path)
-    norm = normalize_host(hostname)
-    mappings = cfg.get("files", {}).get(norm, [])
+        # Symlink
+        if dst_path.exists() or dst_path.is_symlink():
+            dst_path.unlink()
+        dst_path.symlink_to(realfile)
 
-    record_lines = []
-    for entry in mappings:
-        src, dst = entry.split(":", 1)
-        src_path = Path(dotfiles_dir) / src
-        dst_path = REAL_HOME / dst
+        # Append only the symlink path to the record file (no target)
+        with symlink_record.open("a", encoding="utf-8") as f:
+            f.write(f"{dst_path}\n")
+
+        # Restore SELinux context
+        if dst_path == Path.home() / ".ssh" and Path("/sbin/restorecon").exists():
+            os.system(f"/sbin/restorecon -R {realfile}")
+
+        if verbose:
+            ftype = "directory" if realfile.is_dir() else "file"
+            print(f"{GREEN}✔️  Symlinked {ftype}: {dst_path} → {realfile}{RESET}\n")
+
+# Utility functions
+
+def load_mapping(mapping_path):
+    with open(mapping_path) as f:
+        data = json.load(f)
+    files_common = data.get("files", {})
+    hosts = data.get("hosts", {})
+    return files_common, hosts
+
+def copy_local_to_repo(mapping_path, host_key, home_dir, repo_dir, verbose=False):
+    files_common, hosts = load_mapping(mapping_path)
+    files_host = hosts.get(host_key, {})
+    verbose = True
+    merged = dict(files_common)
+    merged.update(files_host)
+
+    home = Path(home_dir).expanduser()
+    repo = Path(repo_dir).expanduser()
+
+    for src_rel, dst_rel in merged.items():
+        if dst_rel is None or (isinstance(dst_rel, str) and dst_rel.lower() == "null"):
+            if verbose:
+                print(f"Skipping null mapping for {src_rel}")
+            continue
+
+        src_path = home / dst_rel
+        dst_path = repo / src_rel
 
         if not src_path.exists():
+            if verbose:
+                print(f"Source local path {src_path} does not exist, skipping")
             continue
 
         dst_path.parent.mkdir(parents=True, exist_ok=True)
 
-        if dst_path.is_symlink() or dst_path.exists():
-            backup_path = Path(backup_dir) / dst
-            backup_path.parent.mkdir(parents=True, exist_ok=True)
-            shutil.move(str(dst_path), str(backup_path))
+        if src_path.is_dir():
+            if dst_path.exists():
+                shutil.rmtree(dst_path)
+            shutil.copytree(src_path, dst_path, symlinks=True)  # <-- preserve symlinks
+        else:
+            shutil.copy(src_path, dst_path, follow_symlinks=False)  # <-- keep symlink as symlink
 
-        # Use sudo ln -s for chroot compatibility
-        try:
-            subprocess.run(
-                ["sudo", "ln", "-sf", str(src_path), str(dst_path)],
-                check=True,
-            )
+        if verbose:
+            print(f"Copied local {src_path} → repo {dst_path}")
+
+def copy_repo_to_local(mapping_path, host_key, repo_dir, home_dir, verbose=False):
+        files_common, hosts = load_mapping(mapping_path)
+        files_host = hosts.get(host_key, {})
+        verbose = True
+        merged = dict(files_common)
+        merged.update(files_host)
+
+        home = Path(home_dir).expanduser()
+        repo = Path(repo_dir).expanduser()
+
+        for src_rel, dst_rel in merged.items():
+            if dst_rel is None or (isinstance(dst_rel, str) and dst_rel.lower() == "null"):
+                if verbose:
+                    print(f"Skipping null mapping for {src_rel}")
+                continue
+
+            src_path = repo / src_rel
+            dst_path = home / dst_rel
+
+            if not src_path.exists():
+                if verbose:
+                    print(f"Source repo path {src_path} does not exist, skipping")
+                continue
+
+            dst_path.parent.mkdir(parents=True, exist_ok=True)
+
+            if src_path.is_dir():
+                if dst_path.exists():
+                    shutil.rmtree(dst_path)
+                shutil.copytree(src_path, dst_path, symlinks=True)  # <-- preserve symlinks
+            else:
+                shutil.copy(src_path, dst_path, follow_symlinks=False)  # <-- keep symlink as symlink
+
             if verbose:
-                print(f"Linked {dst_path} -> {src_path}")
-            record_lines.append(str(dst_path))
-        except subprocess.CalledProcessError as e:
-            print(f"Failed to link {dst_path}: {e}", file=sys.stderr)
+                print(f"Copied repo {src_path} → local {dst_path}")
 
-    with open(record_file, "w") as f:
-        f.write("\n".join(record_lines))
+def extract_mapping(mapping_path, host_key):
+    with open(mapping_path, 'r') as f:
+        data = json.load(f)
+
+    files_common = data.get("common", {})
+    hosts = data.get("hosts", {})
+    files_host = hosts.get(host_key, {})
+
+    merged = dict(files_common)
+    merged.update(files_host)
+
+    for src, dst in merged.items():
+        if dst is None or (isinstance(dst, str) and dst.lower() == "null"):
+            continue
+        print(f"{src}:{dst}")
 
 
-def copy_local_to_repo(mapping_file: str, host: str, local_home: str, repo_dir: str, verbose: bool = False):
-    with open(mapping_file, "r") as f:
-        cfg = json.load(f)
-    norm = normalize_host(host)
-    mappings = cfg.get(norm, [])
-    for m in mappings:
-        src = REAL_HOME / m["dst"]
-        dst = Path(repo_dir) / m["src"]
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        if src.exists():
-            shutil.copy2(src, dst)
+def rsync_files(mapping_path, host_key, repo_dir, remote_addr, remote_repo_dir, ssh_opts="", verbose=False):
+    files_common, hosts = load_mapping(mapping_path)
+    files_host = hosts.get(host_key, {})
+    merged = dict(files_common)
+    merged.update(files_host)
+
+    repo = Path(repo_dir).expanduser()
+
+    for src_rel, dst_rel in merged.items():
+        if dst_rel is None or (isinstance(dst_rel, str) and dst_rel.lower() == "null"):
             if verbose:
-                print(f"Copied {src} -> {dst}")
+                print(f"Skipping null mapping for {src_rel}")
+            continue
 
+        local_path = repo / src_rel
+        remote_path = f"{remote_addr}:{remote_repo_dir}/{src_rel}"
 
-def copy_repo_to_local(mapping_file: str, host: str, repo_dir: str, local_home: str, verbose: bool = False):
-    with open(mapping_file, "r") as f:
-        cfg = json.load(f)
-    norm = normalize_host(host)
-    mappings = cfg.get(norm, [])
-    for m in mappings:
-        src = Path(repo_dir) / m["src"]
-        dst = REAL_HOME / m["dst"]
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        if src.exists():
-            shutil.copy2(src, dst)
+        if not local_path.exists():
             if verbose:
-                print(f"Copied {src} -> {dst}")
+                print(f"Local repo file {local_path} does not exist, skipping rsync")
+            continue
+
+        cmd = [
+            "rsync",
+            "-azc",  # archive, compress, checksum
+            "-e", f"ssh {ssh_opts}",
+            str(local_path),
+            remote_path
+        ]
+        if verbose:
+            print(f"Running: {' '.join(cmd)}")
+        result = subprocess.run(cmd, capture_output=not verbose)
+        if result.returncode == 0:
+            if verbose:
+                print(f"Rsync succeeded for {src_rel}")
+        else:
+            print(f"Rsync failed for {src_rel}: {result.stderr.decode()}")
 
 
-# --- CLI ---
-if __name__ == "__main__":
-    if len(sys.argv) < 2:
-        sys.exit(1)
+def get_value(query, config_file):
+    doc = load_config(config_file)
+    parts = query.strip(".").split(".")
+    cur = doc
+    for p in parts:
+        if p not in cur:
+            return ""
+        cur = cur[p]
+    print(cur)
+
+def get_json(query, config_file):
+    verbose = "--verbose" in sys.argv
+    doc = load_config(config_file)
+
+    if verbose:
+        print(f"[DEBUG] Loaded config file: {config_file}")
+        print(f"[DEBUG] Query received: '{query}'")
+
+    if query in ("", "."):
+        if verbose:
+            print("[DEBUG] Returning entire config as JSON")
+        print(json.dumps(doc))
+        return
+
+    parts = query.strip(".").split(".")
+    cur = doc
+
+    for p in parts:
+        if verbose:
+            print(f"[DEBUG] Looking up key: '{p}'")
+        if p not in cur:
+            if verbose:
+                print(f"[DEBUG] Key '{p}' not found. Returning empty dict.")
+            print("{}")
+            return
+        cur = cur[p]
+
+    if verbose:
+        print("[DEBUG] Query result:")
+        print(json.dumps(cur, indent=2))
+    print(json.dumps(cur))
+
+def get_files(hostname, config_file):
+    doc = load_config(config_file)
+    host = normalize_host(hostname)
+    files = {}
+
+    # Add common files
+    if "files" in doc:
+        files.update(doc["files"])
+
+    # Add host-specific files
+    if "hosts" in doc and host in doc["hosts"]:
+        host_section = doc["hosts"][host]
+        # host_section may have a "files" key or be a flat dict
+        if isinstance(host_section, dict):
+            if "files" in host_section:
+                files.update(host_section["files"])
+            else:
+                files.update(host_section)
+    print(json.dumps(files))
+
+def get_files_lines(hostname, config_file):
+    doc = load_config(config_file)
+    host = normalize_host(hostname)
+    files = {}
+    if "files" in doc:
+        files.update(doc["files"])
+    if "hosts" in doc and host in doc["hosts"]:
+        files.update(doc["hosts"][host].get("files", {}))
+    for k, v in files.items():
+        print(f"{k}:{v}")
+
+def get_host_ip_port(hostname, config_file):
+    doc = load_config(config_file)
+    host = normalize_host(hostname)
+    if "hosts" in doc and host in doc["hosts"]:
+        h = doc["hosts"][host]
+        ip = h.get("ip", host)
+        port = h.get("port", "")
+        print(f"-p {port} {ip}" if port else ip)
+    else:
+        print(host)
+
+def get_hosts_list(htype, hostname, config_file):
+    doc = load_config(config_file)
+    hosts = []
+    if "hosts" in doc:
+        for h, v in doc["hosts"].items():
+            if v.get("ip") is None:
+                continue
+            if htype == "masters":
+                git_val = v.get("git")
+                if git_val not in ("ANY", "NONE"):
+                    hosts.append(h)
+            else:
+                tval = v.get(htype)
+                if tval == "ANY" or tval == hostname:
+                    hosts.append(h)
+    print("\n".join(hosts))
+
+def validate_host(hostname, config_file):
+    doc = load_config(config_file)
+    host = normalize_host(hostname)
+    print("true" if "hosts" in doc and host in doc["hosts"] else "false")
+
+def validate_host_type(htype, hostname, config_file):
+    doc = load_config(config_file)
+    host = normalize_host(hostname)
+    if "hosts" in doc and host in doc["hosts"]:
+        types = doc["hosts"][host].get("type", [])
+        if isinstance(types, str):
+            types = [types]
+        print("true" if htype in types else "false")
+    else:
+        print("false")
+
+def get_host_field(host, field, config_file):
+    doc = load_config(config_file)
+    if "hosts" in doc and host in doc["hosts"]:
+        val = doc["hosts"][host].get(field)
+        if val is None and field == "port":
+            val = 22  # default
+        print(val if val is not None else "")
+
+
+def get_hosts(htype, hostname, config_file):
+    doc = load_config(config_file)
+    hosts = []
+    if "hosts" in doc:
+        for h, v in doc["hosts"].items():
+            types = v.get("type", [])
+            if isinstance(types, str):
+                types = [types]
+            if htype in types:
+                hosts.append(h)
+    print("\n".join(hosts))
+
+def list_config(config_file):
+    doc = load_config(config_file)
+    print("Configured hosts:")
+    if "hosts" in doc:
+        for h, v in doc["hosts"].items():
+            print(f"  {h}: {dict(v)}")
+
+def write_json(json_str, path):
+    data = json.loads(json_str)
+
+    # Write JSON pretty-printed
+    json_string = json.dumps(data, indent=2)
+
+    if "--verbose" in sys.argv:
+        print("\033[1;34m[DEBUG]\033[0m JSON to be written to", path)
+        print(json_string)
+
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(json_string)
+
+def main():
     cmd = sys.argv[1]
     args = sys.argv[2:]
-
     if cmd == "get_value":
-        print(get_value(*args))
+        get_value(args[0], args[1])
     elif cmd == "get_json":
-        print(get_json(*args))
-    elif cmd == "normalize_host":
-        print(normalize_host(*args))
-    elif cmd == "get_host_ip_port":
-        print(get_host_ip_port(*args))
-    elif cmd == "get_host_field":
-        print(get_host_field(*args))
-    elif cmd == "get_hosts_list":
-        print(get_hosts_list(*args))
+        get_json(args[0], args[1])
+    elif cmd == "get_files":
+        get_files(args[0], args[1])
     elif cmd == "get_files_lines":
-        print(get_files_lines(*args))
-    elif cmd == "extract_mapping":
-        print(extract_mapping(*args))
+        get_files_lines(args[0], args[1])
     elif cmd == "symlink_dotfiles":
         symlink_dotfiles(*args)
+    elif cmd == "extract_mapping":
+        extract_mapping(*args)
     elif cmd == "copy_local_to_repo":
         copy_local_to_repo(*args)
     elif cmd == "copy_repo_to_local":
         copy_repo_to_local(*args)
+    elif cmd == "get_host_ip_port":
+        get_host_ip_port(args[0], args[1])
+    elif cmd == "validate_host":
+        validate_host(args[0], args[1])
+    elif cmd == "validate_host_type":
+        validate_host_type(args[0], args[1], args[2])
+    elif cmd == "get_hosts":
+        get_hosts(args[0], args[1], args[2])
+    elif cmd == "list_config":
+        list_config(args[0])
+    elif sys.argv[1] == "get_hosts_list":
+        htype = sys.argv[2]
+        hostname = sys.argv[3]
+        config_file = sys.argv[4]
+        get_hosts_list(htype, hostname, config_file)
+    elif sys.argv[1] == "get_host_field":
+        host = sys.argv[2]
+        field = sys.argv[3]
+        config_file = sys.argv[4]
+        get_host_field(host, field, config_file)
+    elif cmd == "normalize_host":
+        print(normalize_host(args[0]))
+    elif cmd == "write_json":
+        if len(args) == 1:
+            json_str = sys.stdin.read()
+            path = args[0]
+        else:
+            json_str = args[0]
+            path = args[1]
+
+        if "--verbose" in sys.argv:
+            print("==== JSON passed to write_json ====")
+            print(json_str)
+            print("===================================")
+
+        write_json(json_str, path)
     else:
+        print("Unknown command", cmd)
         sys.exit(1)
-        
+
+if __name__ == "__main__":
+    main()
