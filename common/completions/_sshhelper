@@ -112,4 +112,4 @@ _ssh_helper() {
   esac
 }
 
-compdef _ssh_helper ssh_helper.py
+compdef _sshhelper sshhelper.py
