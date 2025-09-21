@@ -6,6 +6,7 @@ ya() {
     command ya "$@"
   fi
 }
+
 chroot_manjaro_auto() {
     local vdi_path="$HOMEII/VirtualBox VMs/PopOS/PopOS.vdi"
     local device="/dev/nbd0"

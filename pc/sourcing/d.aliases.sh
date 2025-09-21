@@ -7,6 +7,8 @@ alias hi='sudo nala update && sudo nala upgrade -y && flatpak update -y && delCa
 alias ftpki='flatpak install'
 alias encoded="python3 $(command -v encode.py) ~/dwhelper ~/Videos "480p30" d"
 alias encodea="python3 $(command -v encode.py) ~/dwhelper ~/Videos "480p30" a"
+alias sudo="sudo env "PATH=$PATH""
+
 # ─── Clipboard ────────────────────────────────────────────────────────
 alias cb="flatpak run app.getclipboard.Clipboard"
 alias xcpp='xclip -selection clipboard'
