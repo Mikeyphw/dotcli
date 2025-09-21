@@ -6,12 +6,26 @@ zinit light amyreese/zsh-titles
 
 zinit ice wait"1" lucid light-mode
 zinit light MichaelAquilina/zsh-auto-notify
- 
+
 fi
 
+zinit ice wait'1' lucid
+zinit light chrissicool/zsh-256color
+zinit ice wait'1' lucid
+zinit light none9632/zsh-sudo
+zinit ice wait'1' lucid
+zinit light mattmc3/zsh-safe-rm
+zinit ice wait'1' lucid
+zinit light Aloxaf/fzf-tab
+zinit ice wait'1' lucid
+zinit light mrjohannchang/fz.sh
+zinit ice wait'1' lucid
+zinit light mattmc3/ez-compinit
+zinit ice wait'1' lucid
+zinit light hlissner/zsh-autopair
 
-zinit ice wait"1" lucid light-mode
-zinit light lincheney/fzf-tab-completion
+zinit ice wait'1' lucid
+zinit light mellbourn/zabb
 
 zinit ice wait"1" lucid light-mode
 zinit light ppcamp/zsh-fzf-rg
