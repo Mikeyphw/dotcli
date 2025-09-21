@@ -15,7 +15,10 @@
     "common/topgrade.toml": ".config/topgrade.toml",
     "common/atuin.toml": ".config/atuin/config.toml",
     "pc/sourcing.sh": null,
-    "termux/sourcing.sh": null
+    "termux/sourcing.sh": null,
+    "chroot/sourcing.sh": null,
+    "common/sourcing/.fzf.zsh": ".common-env/fzf.zsh",
+    "common/sourcing/zoxide.zsh": ".common-env/zoxide.zsh"
   },
   "hosts": {
     "mike_550XDA": {
@@ -28,7 +31,8 @@
         "pc/sourcing/d.exports.sh": ".exports",
         "pc/sourcing/d.functions.sh": ".functions",
         "pc/sourcing.sh": null,
-        "pc/zshrc.sh": null
+        "pc/zshrc.sh": null,
+        "pc/yazi": null
       },
       "ip": "192.168.15.15",
       "port": 22,
@@ -57,7 +61,8 @@
         "chroot/sourcing/d.aliases.sh": ".aliases",
         "chroot/sourcing/d.autostart.sh": ".autostart",
         "chroot/sourcing/d.exports.sh": ".exports",
-        "chroot/sourcing.sh": null
+        "chroot/sourcing.sh": null,
+        "chroot/zshrc.sh": null
       },
       "ip": "192.168.15.20",
       "port": 8022,

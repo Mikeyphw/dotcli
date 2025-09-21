@@ -32,13 +32,14 @@ alias mv='rcu mv -i'
 alias rm='rcu rm -I --preserve-root'
 
 # ─── Navigation Shortcuts ─────────────────────────────────────────────
-alias .....='cd ../../../../..'
-alias ....='cd ../../../../'
-alias ...='cd ../../../'
-alias ..='cd ..'
-alias cd..='cd ..'
-alias .4='cd ../../../../'
-alias .5='cd ../../../../..'
+alias cd=z
+alias .....='z ../../../../..'
+alias ....='z ../../../../'
+alias ...='z ../../../'
+alias ..='z ..'
+alias cd..='z ..'
+alias .4='z ../../../../'
+alias .5='z ../../../../..'
 
 # ─── Rust-Based Replacements ──────────────────────────────────────────
 alias cat='bat --paging=never'

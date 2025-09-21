@@ -13,12 +13,12 @@ zinit ice wait'1' lucid
 zinit light chrissicool/zsh-256color
 zinit ice wait'1' lucid
 zinit light none9632/zsh-sudo
-zinit ice wait'1' lucid
-zinit light mattmc3/zsh-safe-rm
+#zinit ice wait'1' lucid
+#zinit light mattmc3/zsh-safe-rm
 zinit ice wait'1' lucid
 zinit light Aloxaf/fzf-tab
-zinit ice wait'1' lucid
-zinit light mrjohannchang/fz.sh
+#zinit ice wait'1' lucid
+#zinit light mrjohannchang/fz.sh
 zinit ice wait'1' lucid
 zinit light mattmc3/ez-compinit
 zinit ice wait'1' lucid
@@ -30,8 +30,8 @@ zinit light mellbourn/zabb
 zinit ice wait"1" lucid light-mode
 zinit light ppcamp/zsh-fzf-rg
 
-#zinit ice wait"1" lucid light-mode
-#zinit light z-shell/zsh-fancy-completions
+zinit ice wait"1" lucid light-mode
+zinit light z-shell/zsh-fancy-completions
 
 zinit ice wait"1" lucid light-mode
 zinit light MenkeTechnologies/zsh-cargo-completion
@@ -84,8 +84,6 @@ zinit light ohmyzsh/ohmyzsh
 # │         Navigation & Productivity Tools    │
 # └────────────────────────────────────────────┘
 
-zinit ice wait"1" lucid light-mode
-zinit light babarot/enhancd
 
 zinit ice wait"1" lucid light-mode
 zinit light fdw/yazi-zoxide-zsh
