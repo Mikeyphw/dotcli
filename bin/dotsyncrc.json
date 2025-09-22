@@ -18,7 +18,8 @@
     "termux/sourcing.sh": null,
     "chroot/sourcing.sh": null,
     "common/sourcing/.fzf.zsh": ".common-env/fzf.zsh",
-    "common/sourcing/zoxide.zsh": ".common-env/zoxide.zsh"
+    "common/sourcing/zoxide.zsh": ".common-env/zoxide.zsh",
+    "manjaro/sourcing.sh": null
   },
   "hosts": {
     "mike_550XDA": {
@@ -32,7 +33,8 @@
         "pc/sourcing/d.functions.sh": ".functions",
         "pc/sourcing.sh": null,
         "pc/zshrc.sh": null,
-        "pc/yazi": null
+        "pc/yazi": null,
+        "pc/alien.sh": "pc/alien.sh"
       },
       "ip": "192.168.15.15",
       "port": 22,
@@ -49,7 +51,8 @@
         "termux/sourcing/d.exports.sh": ".exports",
         "termux/sourcing.sh": null,
         "termux/zshrc.sh": null,
-        "termux/tasker": null
+        "termux/tasker": null,
+        "termux/sc.zsh": "termux/sc.zsh"
       },
       "ip": "192.168.15.20",
       "port": 8022,
@@ -67,6 +70,16 @@
       "ip": "192.168.15.20",
       "port": 8022,
       "home": "/home/mike"
+    },
+    "manjaro": {
+      "git": "ANY",
+      "files": {
+        "manjaro/sourcing/d.aliases.sh": ".aliases",
+        "manjaro/sourcing/d.exports.sh": ".exports",
+        "manjaro/sourcing/d.functions.sh": ".functions",
+        "manjaro/zshrc.sh": null,
+        "manjaro/sourcing.sh": null
+      }
     }
   }
 }

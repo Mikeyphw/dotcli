@@ -20,7 +20,8 @@ BACKUPDIR = DOTSYNCDIR / "backups"
 HOSTS = {
     "mike_550XDA": "pc",
     "termux": "termux",
-    "chroot-env": "chroot"
+    "chroot-env": "chroot",
+    "manjaro": "manjaro"
 }
 
 VERBOSE = False
