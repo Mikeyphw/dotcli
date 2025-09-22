@@ -67,28 +67,28 @@ zinit snippet "$MIKE_HOME/.config/dummy.zsh"
 neofetch --ascii --source ~/.config/neofetch/alien.sh
 
 # ─── Dotfiles Sync (Truly Silent Background) ────────────────────────
-( exec nohup zsh -c '
-  DOTSYNC_NOTIFY=true
-  updated_flag="$MIKE_HOME/.dotfiles/.dotsync-updated"
+#( exec nohup zsh -c '
+#  DOTSYNC_NOTIFY=true
+#  updated_flag="$MIKE_HOME/.dotfiles/.dotsync-updated"
 
-  if ! "$MIKE_HOME/.dotfiles/bin/dotsync" -X >/dev/null 2>&1; then
-      "$MIKE_HOME/.dotfiles/bin/dotsync" -U >/dev/null 2>&1 && \
-      "$MIKE_HOME/.dotfiles/bin/dotsync" -L --verbose >/dev/null 2>&1
+#  if ! "$MIKE_HOME/.dotfiles/bin/dotsync" -X >/dev/null 2>&1; then
+#      "$MIKE_HOME/.dotfiles/bin/dotsync" -U >/dev/null 2>&1 && \
+#      "$MIKE_HOME/.dotfiles/bin/dotsync" -L --verbose >/dev/null 2>&1
+#
+ #     touch "$updated_flag"
+#
+ #     if [[ "$DOTSYNC_NOTIFY" == "true" ]]; then
+  #        command -v termux-toast >/dev/null && termux-toast "✔ Dotfiles updated. Reload shell?"
+    #      command -v notify-send >/dev/null && notify-send "Dotfiles updated" "Reload shell to apply changes?"
+   #   fi
+  #fi
 
-      touch "$updated_flag"
-
-      if [[ "$DOTSYNC_NOTIFY" == "true" ]]; then
-          command -v termux-toast >/dev/null && termux-toast "✔ Dotfiles updated. Reload shell?"
-          command -v notify-send >/dev/null && notify-send "Dotfiles updated" "Reload shell to apply changes?"
-      fi
-  fi
-
-  if [[ -f "$updated_flag" ]]; then
-      rm -f "$updated_flag"
-      echo -e "\n\033[1;32m✔ Dotfiles updated.\033[0m"
-      source "$MIKE_HOME/.zshrc"
-  fi
-' >/dev/null 2>&1 & )
+  #if [[ -f "$updated_flag" ]]; then
+   #   rm -f "$updated_flag"
+    #  echo -e "\n\033[1;32m✔ Dotfiles updated.\033[0m"
+     # source "$MIKE_HOME/.zshrc"
+  #fi
+#' >/dev/null 2>&1 & )
 
 
 # ─── Homebrew Setup ────────────────────────────────────────────────

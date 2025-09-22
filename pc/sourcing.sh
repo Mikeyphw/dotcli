@@ -4,6 +4,8 @@
 [[ -f "$HOME/.common-env/.aliases.sh" ]] && source "$HOME/.common-env/.aliases.sh"
 [[ -f "$HOME/.common-env/.exports.sh" ]] && source "$HOME/.common-env/.exports.sh"
 [[ -f "$HOME/.common-env/.functions.sh" ]] && source "$HOME/.common-env/.functions.sh"
+[[ -f "$HOME/.common-env/fzf.zsh" ]] && source "$HOME/.common-env/fzf.zsh"
+[[ -f "$HOME/.common-env/zoxide.zsh" ]] && source "$HOME/.common-env/zoxide.zsh"
 [[ -f "$HOME/.aliases" ]] && source "$HOME/.aliases"
 [[ -f "$HOME/.autostart" ]] && source "$HOME/.autostart"
 [[ -f "$HOME/.exports" ]] && source "$HOME/.exports"
