@@ -25,7 +25,7 @@ Usage: ${0##*/} [OPTIONS]
 This script mounts a Pop!_OS VDI file (Btrfs subvolumes) via NBD, sets up a chroot environment using systemd-nspawn, and allows interactive access. It handles cleanup on exit. Requires sudo privileges and qemu-nbd.
 
 Options:
-  --vnc          Start a VNC server inside the chroot (as \$chroot_user) and drop to bash.
+  --vnc          Start a VNC server inside the chroot (as \$chroot_user) and drop to zsh.
   --root         Login as root inside the chroot (default: user 'mike').
   --boot         Boot the full system (init/systemd) instead of dropping to a shell.
   --unmount      ONLY perform cleanup: unmount /mnt/manjaro and disconnect NBD (no chroot).
@@ -41,7 +41,7 @@ Defaults:
 Examples:
   ${0##*/}                  # Enter as 'mike' in shell
   ${0##*/} --root --boot    # Boot as root
-  ${0##*/} --vnc            # Start VNC and bash as 'mike'
+  ${0##*/} --vnc            # Start VNC and zsh as 'mike'
   ${0##*/} --unmount        # Just cleanup stuck mounts/NBD
 
 Notes:
@@ -224,7 +224,7 @@ if $use_boot; then
 else
     if $start_vnc; then
         sudo systemd-nspawn -D "$mount_point" -u "$chroot_user" \
-            /bin/bash -c "vncserver :1 && exec bash"
+            /bin/zsh -c "vncserver :1 && exec zsh"
     else
         sudo systemd-nspawn -D "$mount_point" -u "$chroot_user"
     fi
