@@ -1,22 +1,32 @@
-# ─── General Utilities ────────────────────────────────────────────────
-alias ni='sudo nala install'
-alias apt-get="sudo apt-get"
-alias fuy='sudo nala update && sudo nala upgrade -y && flatpak update -y'
-alias fullupdate='sudo nala update && sudo nala upgrade && flatpak update'
-alias hi='sudo nala update && sudo nala upgrade -y && flatpak update -y && delCache'
-alias ftpki='flatpak install'
-alias encoded="python3 $(command -v encode.py) ~/dwhelper ~/Videos "480p30" d"
-alias encodea="python3 $(command -v encode.py) ~/dwhelper ~/Videos "480p30" a"
-alias sudo="sudo env "PATH=$PATH""
+# ─── Package Management ─────────────────────────────────────────────
+alias pi='sudo pacman -S'                             # Install package
+alias fuy='sudo pacman -Syu && flatpak update -y'     # Full system + flatpak update (auto-confirm)
+alias fullupdate='sudo pacman -Syu && flatpak update' # Full update (manual confirm)
+alias hi='sudo pacman -Syu && flatpak update -y && delCache' # Update + cleanup
+alias ftpki='flatpak install'                         # Flatpak install
+alias sudo='sudo env "PATH=$PATH"'                    # Preserve PATH with sudo
 
-# ─── Clipboard ────────────────────────────────────────────────────────
-alias cb="flatpak run app.getclipboard.Clipboard"
-alias xcpp='xclip -selection clipboard'
+# ─── AUR Support (if yay is installed) ──────────────────────────────
+command -v yay >/dev/null && alias yni='yay -S'       # AUR install
+command -v yay >/dev/null && alias yupdate='yay -Syu' # AUR update
 
-# ─── Game Launchers ───────────────────────────────────────────────────
-alias sv='SMAPI_MODS_PATH="$STARDEWMODS" /home/mike/Games/gog/stardew-valley/game/StardewModdingAPI'
-alias w32='WINEPREFIX=$HOME/.wine32'
-alias wineRunnerMan='wineRunnersManager && source $HOME/.zshrc'
+# ─── Clipboard Utilities ────────────────────────────────────────────
+alias cb='flatpak run app.getclipboard.Clipboard'     # Clipboard manager
+alias xcpp='xclip -selection clipboard'               # Copy to clipboard
 
+# ─── Cache Cleaning & Maintenance ───────────────────────────────────
+alias delCache='command -v paccache >/dev/null && sudo paccache -r'       # Clean old package cache
+alias delAllCache='command -v paccache >/dev/null && sudo paccache -rk0'  # Clean all cached packages
+alias cleanOrphans='sudo pacman -Rns $(pacman -Qdtq)'                     # Remove orphaned packages
+alias cleanFlatpak='flatpak uninstall --unused'                          # Remove unused Flatpak apps
+alias cleanAll='delCache && cleanOrphans && cleanFlatpak'                # Full cleanup
+alias update='yay -Syu'
+alias install='yay -S'
+alias remove='yay -Rns'
+alias search='yay -Ss'
+alias info='yay -Si'
+alias clean='yay -Sc'
+alias purge='yay -Scc'
+alias orphans='yay -Qdtq'
+alias remove-orphans='yay -Rns $(yay -Qdtq)'
 
-alias encode="python3 $MYSCRIPTS/encode.py"
