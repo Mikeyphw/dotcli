@@ -7,6 +7,7 @@ ya() {
   fi
 }
 
+# ~/.local/bin/chroot_manjaro_auto
 chroot_manjaro_auto() {
     local vdi_path="$HOMEII/VirtualBox VMs/PopOS/PopOS.vdi"
     local device="/dev/nbd0"
@@ -14,115 +15,74 @@ chroot_manjaro_auto() {
     local mount_point="/mnt/manjaro"
     local start_vnc=false
     local login_as_root=false
+    local use_boot=false
     local chroot_user="mike"
 
-    # Parse flags
     for arg in "$@"; do
         case "$arg" in
-            --vnc) start_vnc=true ;;
-            --root) login_as_root=true ;;
+            (--vnc) start_vnc=true ;;
+            (--root) login_as_root=true ;;
+            (--boot) use_boot=true ;;
         esac
     done
-
     if $login_as_root; then
         chroot_user="root"
     fi
 
+    cleanup() {
+        echo "🚿 Cleaning up..."
+        sudo umount -R "$mount_point/home" 2>/dev/null || true
+        sudo umount -R "$mount_point" 2>/dev/null || true
+        sudo qemu-nbd --disconnect "$device" 2>/dev/null || true
+        echo "✅ Cleanup done."
+    }
+    trap cleanup EXIT INT TERM
+
     echo "🔌 Loading nbd kernel module..."
     if ! sudo modprobe nbd max_part=8; then
         echo "❌ Failed to load nbd kernel module."
+        trap - EXIT
         return 1
     fi
 
     echo "🔗 Connecting VDI to $device..."
     if ! sudo qemu-nbd --connect="$device" "$vdi_path"; then
         echo "❌ Failed to connect VDI to $device."
+        trap - EXIT
         return 1
     fi
 
     echo "📦 Mounting Btrfs subvolume '@'..."
     sudo mkdir -p "$mount_point"
     if ! sudo mount -o subvol=@ "$partition" "$mount_point"; then
-        echo "❌ Failed to mount subvolume '@'. Trying base mount for inspection..."
-        if ! sudo mount "$partition" "$mount_point"; then
-            echo "❌ Failed to mount partition $partition."
-            sudo qemu-nbd --disconnect "$device"
-            return 1
-        fi
-        echo "📋 Subvolumes available:"
-        sudo btrfs subvolume list "$mount_point"
-        echo "🛑 Aborting. Please verify subvolume names and rerun."
-        sudo umount "$mount_point"
-        sudo qemu-nbd --disconnect "$device"
+        echo "❌ Failed to mount subvolume '@'."
+        trap - EXIT
+        cleanup
         return 1
     fi
 
     echo "📁 Mounting subvolume '@home'..."
     sudo mkdir -p "$mount_point/home"
-    if ! sudo mount -o subvol=@home "$partition" "$mount_point/home"; then
-        echo "⚠️ Failed to mount '@home' subvolume. Continuing without it."
-    fi
+    sudo mount -o subvol=@home "$partition" "$mount_point/home" || \
+        echo "⚠️ Failed to mount '@home' subvolume. Continuing."
 
-    echo "🔧 Binding system directories..."
-    local sys_dirs=(dev proc sys run dev/pts dev/shm)
-    for dir in "${sys_dirs[@]}"; do
-        if [ -d "/$dir" ]; then
-            sudo mount --rbind "/$dir" "$mount_point/$dir"
-            sudo mount --make-rslave "$mount_point/$dir"
+    echo "🚪 Entering systemd-nspawn as '$chroot_user'..."
+    if $use_boot; then
+        if $login_as_root; then
+            sudo systemd-nspawn -D "$mount_point" --boot
         else
-            echo "⚠️ Host directory /$dir does not exist, skipping bind mount."
-        fi
-    done
-
-    echo "🚪 Entering chroot as '$chroot_user'..."
-    if $start_vnc; then
-        sudo chroot "$mount_point" /bin/bash -c "vncserver :1 && su - $chroot_user"
-    else
-        sudo chroot "$mount_point" /bin/su - "$chroot_user"
-    fi
-
-    echo "🚿 Cleaning up after chroot..."
-
-    echo "🧨 Killing processes using $mount_point..."
-    sudo fuser -km "$mount_point" || echo "⚠️ No active processes found or already killed."
-
-    local unmount_dirs=(home dev/pts dev/shm run sys proc dev)
-    for dir in "${unmount_dirs[@]}"; do
-        local target="$mount_point/$dir"
-        if mountpoint -q "$target"; then
-            echo "Unmounting $target"
-            if ! sudo umount -l "$target"; then
-                echo "⚠️ Failed to unmount $target"
-            fi
-        fi
-    done
-
-    if mountpoint -q "$mount_point"; then
-        echo "Unmounting $mount_point"
-        if ! sudo umount -l "$mount_point"; then
-            echo "⚠️ Failed to unmount $mount_point"
-        fi
-    fi
-
-    echo "🔌 Disconnecting NBD device..."
-    if ! sudo qemu-nbd --disconnect "$device"; then
-        echo "⚠️ Failed to disconnect $device"
-    fi
-
-    # Verify /dev/pts is still mounted on the host and remount if missing
-    if ! mount | grep -q '/dev/pts'; then
-        echo "⚠️ /dev/pts is not mounted on the host. Remounting..."
-        if sudo mount -t devpts devpts /dev/pts; then
-            echo "✅ /dev/pts remounted successfully."
-        else
-            echo "❌ Failed to remount /dev/pts. You may need to remount it manually."
+            sudo systemd-nspawn -D "$mount_point" --boot --setenv=USER="$chroot_user"
         fi
     else
-        echo "✅ /dev/pts is properly mounted on the host."
+        if $start_vnc; then
+            sudo systemd-nspawn -D "$mount_point" -u "$chroot_user" \
+                /bin/bash -c "vncserver :1 && exec bash"
+        else
+            sudo systemd-nspawn -D "$mount_point" -u "$chroot_user"
+        fi
     fi
-
-    echo "✅ All cleaned up!"
 }
+
 remove_hiberfile() {
     if [ -z "$1" ]; then
         echo "Usage: remove_hiberfile /dev/sdXY"
