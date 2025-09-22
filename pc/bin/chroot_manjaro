@@ -5,7 +5,7 @@
 
 set -euo pipefail  # Exit on error, undefined vars, pipe failures (zsh-compatible)
 
-local vdi_path="$HOME/VirtualBox VMs/PopOS/PopOS.vdi"
+local vdi_path="/media/mike/HomeII/VirtualBox VMs/PopOS/PopOS.vdi"
 local device="/dev/nbd0"
 local partition="${device}p1"
 local mount_point="/mnt/manjaro"
