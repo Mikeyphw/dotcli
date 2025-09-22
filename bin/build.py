@@ -20,8 +20,8 @@ BACKUPDIR = DOTSYNCDIR / "backups"
 HOSTS = {
     "mike_550XDA": "pc",
     "termux": "termux",
-    "chroot-env": "chroot",
-    "manjaro": "manjaro"
+    "chroot-env": "chroot", 
+    "manjaro_chroot": "manjaro"
 }
 
 VERBOSE = False
@@ -412,6 +412,7 @@ def buildconfigfile():
         "mike_550XDA": {"ip": "192.168.15.15", "port": 22, "home": "/home/mike"},
         "termux": {"ip": "192.168.15.20", "port": 8022, "home": "/data/data/com.termux/files/home"},
         "chroot_env": {"ip": "192.168.15.20", "port": 8022, "home": "/home/mike"},
+        "manjaro_chroot": {"ip": "192.168.15.15", "port": 22, "home": "/home/mike"},
     }
 
     # Host-specific files and additional keys
