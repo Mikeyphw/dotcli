@@ -1,0 +1,58 @@
+#compdef chroot_manjaro
+
+# Zsh completion for chroot_manjaro_auto
+# Supports all flags with descriptions.
+# Enhanced with fzf for interactive selection of common actions.
+
+local -a actions
+actions=(
+    'default:Enter as mike in shell'
+    'vnc:Start VNC and bash as mike'
+    'root:Enter as root in shell'
+    'boot:Boot as root'
+    'root-boot:Boot as root'
+    'unmount:Only cleanup mounts/NBD'
+    'help:Show usage'
+)
+
+_chroot_manjaro_auto() {
+    # Basic argument completion for flags
+    _arguments \
+        '--vnc[Start a VNC server inside the chroot (as mike) and drop to bash]:' \
+        '--root[Login as root inside the chroot (default: user mike)]:' \
+        '--boot[Boot the full system (init/systemd) instead of dropping to a shell]:' \
+        '--unmount[ONLY perform cleanup: unmount /mnt/manjaro and disconnect NBD (no chroot)]:' \
+        '(-h --help)--help[Show this help message]:' \
+        '(-h --help)-h[Show this help message]:' \
+        && return 0
+
+    # If no args or partial, offer fzf menu for common actions (requires fzf)
+    if [[ $# -eq 0 || $words[2] == "" ]]; then
+        if command -v fzf >/dev/null 2>&1; then
+            local selected=$(printf "%s\n" "${actions[@]}" | fzf --prompt="Select action for chroot_manjaro_auto: " --height=40% --border)
+            case $selected in
+                "default:" ) _describe 'action' 'default' ;;  # No-op, just complete
+                "vnc:" ) compadd --vnc ;;
+                "root:" ) compadd --root ;;
+                "boot:" ) compadd --boot ;;
+                "root-boot:" ) compadd --root --boot ;;
+                "unmount:" ) compadd --unmount ;;
+                "help:" ) compadd --help -h ;;
+                * ) return 0 ;;
+            esac
+        else
+            # Fallback without fzf: List options
+            _describe 'options' '(--vnc --root --boot --unmount --help -h)'
+        fi
+    fi
+}
+
+# Register the completion
+_chroot_manjaro "$@"
+
+# Optional: If you use lsd, add this alias to your .zshrc for colorful ls (unrelated to script but useful)
+# alias ls='lsd'
+# Complete lsd as ls if aliased
+if [[ -n $(whence -w ls) && $(whence -w ls) == 'alias' && $(alias ls | grep lsd) ]]; then
+    compdef _ls lsd  # Reuse zsh's ls completion for lsd
+fi
