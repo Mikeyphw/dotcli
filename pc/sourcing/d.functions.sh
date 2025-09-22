@@ -31,9 +31,15 @@ chroot_manjaro_auto() {
 
     cleanup() {
         echo "🚿 Cleaning up..."
-        sudo umount -R "$mount_point/home" 2>/dev/null || true
-        sudo umount -R "$mount_point" 2>/dev/null || true
+        # Try normal unmount
+        if ! sudo umount -R "$mount_point" 2>/dev/null; then
+            echo "⚠️ Failed to unmount $mount_point, killing processes..."
+            sudo fuser -km "$mount_point" 2>/dev/null || true
+            sleep 1
+            sudo umount -R "$mount_point" 2>/dev/null || true
+        fi
         sudo qemu-nbd --disconnect "$device" 2>/dev/null || true
+        sleep 1
         echo "✅ Cleanup done."
     }
     trap cleanup EXIT INT TERM
@@ -50,6 +56,22 @@ chroot_manjaro_auto() {
         echo "❌ Failed to connect VDI to $device."
         trap - EXIT
         return 1
+    fi
+
+    # Ensure mountpoint is clean before proceeding
+    if mountpoint -q "$mount_point"; then
+        echo "⚠️ $mount_point is already mounted, unmounting..."
+        if ! sudo umount -R "$mount_point"; then
+            echo "⚠️ Force killing processes holding $mount_point..."
+            sudo fuser -km "$mount_point" 2>/dev/null || true
+            sleep 1
+            sudo umount -R "$mount_point" || {
+                echo "❌ Could not unmount $mount_point, aborting."
+                trap - EXIT
+                cleanup
+                return 1
+            }
+        fi
     fi
 
     echo "📦 Mounting Btrfs subvolume '@'..."
