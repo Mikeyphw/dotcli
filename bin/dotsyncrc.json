@@ -71,15 +71,18 @@
       "port": 8022,
       "home": "/home/mike"
     },
-    "manjaro": {
+    "manjaro_chroot": {
       "git": "ANY",
       "files": {
-        "manjaro/sourcing/d.aliases.sh": ".aliases",
-        "manjaro/sourcing/d.exports.sh": ".exports",
-        "manjaro/sourcing/d.functions.sh": ".functions",
-        "manjaro/zshrc.sh": null,
+        "manjaro/sourcing/d.aliases.sh": "d.aliases.sh",
+        "manjaro/sourcing/d.exports.sh": "d.exports.sh",
+        "manjaro/sourcing/d.functions.sh": "d.functions.sh",
+        "manjaro/zshrc.sh": "manjaro/zshrc.sh",
         "manjaro/sourcing.sh": null
-      }
+      },
+      "ip": "192.168.15.15",
+      "port": 22,
+      "home": "/home/mike"
     }
   }
 }

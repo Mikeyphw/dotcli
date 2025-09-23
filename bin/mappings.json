@@ -52,11 +52,11 @@
       "chroot/sourcing.sh": null,
       "chroot/zshrc.sh": null
     },
-    "manjaro": {
-      "manjaro/sourcing/d.aliases.sh": ".aliases",
-      "manjaro/sourcing/d.exports.sh": ".exports",
-      "manjaro/sourcing/d.functions.sh": ".functions",
-      "manjaro/zshrc.sh": null,
+    "manjaro_chroot": {
+      "manjaro/sourcing/d.aliases.sh": "d.aliases.sh",
+      "manjaro/sourcing/d.exports.sh": "d.exports.sh",
+      "manjaro/sourcing/d.functions.sh": "d.functions.sh",
+      "manjaro/zshrc.sh": "manjaro/zshrc.sh",
       "manjaro/sourcing.sh": null
     }
   }
