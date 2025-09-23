@@ -34,7 +34,7 @@
         "pc/sourcing.sh": null,
         "pc/zshrc.sh": null,
         "pc/yazi": null,
-        "pc/alien.sh": "pc/alien.sh"
+        "pc/alien.sh": null
       },
       "ip": "192.168.15.15",
       "port": 22,
@@ -52,7 +52,7 @@
         "termux/sourcing.sh": null,
         "termux/zshrc.sh": null,
         "termux/tasker": null,
-        "termux/sc.zsh": "termux/sc.zsh"
+        "termux/sc.zsh": null
       },
       "ip": "192.168.15.20",
       "port": 8022,

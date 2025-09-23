@@ -31,7 +31,7 @@
       "pc/sourcing.sh": null,
       "pc/zshrc.sh": null,
       "pc/yazi": null,
-      "pc/alien.sh": "pc/alien.sh"
+      "pc/alien.sh": null
     },
     "termux": {
       "termux/_rclone": null,
@@ -43,7 +43,7 @@
       "termux/sourcing.sh": null,
       "termux/zshrc.sh": null,
       "termux/tasker": null,
-      "termux/sc.zsh": "termux/sc.zsh"
+      "termux/sc.zsh": null
     },
     "chroot_env": {
       "chroot/sourcing/d.aliases.sh": ".aliases",
@@ -53,10 +53,10 @@
       "chroot/zshrc.sh": null
     },
     "manjaro_chroot": {
-      "manjaro/sourcing/d.aliases.sh": "d.aliases.sh",
-      "manjaro/sourcing/d.exports.sh": "d.exports.sh",
-      "manjaro/sourcing/d.functions.sh": "d.functions.sh",
-      "manjaro/zshrc.sh": "manjaro/zshrc.sh",
+      "manjaro/sourcing/d.aliases.sh": ".aliases",
+      "manjaro/sourcing/d.exports.sh": ".exports",
+      "manjaro/sourcing/d.functions.sh": ".functions",
+      "manjaro/zshrc.sh": null,
       "manjaro/sourcing.sh": null
     }
   }
