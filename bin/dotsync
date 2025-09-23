@@ -184,8 +184,9 @@ run_remote_action() {
     local chroot_host=false
     if is_termux_host "$host"; then
         termux_host=true
+        remote_tmp=/data/data/com.termux/files/usr/tmp
     fi
-    if is_chroot_host "$host"; then
+    if is_chroot_host "$host" || $host == "manjaro"; then
         chroot_host=true
     fi
 
