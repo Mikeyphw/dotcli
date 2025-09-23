@@ -1,272 +1,133 @@
-#!/usr/bin/env python3
-# File: ssh_helper.py
+#!/usr/bin/env zsh
 
-import argparse
-import subprocess
-import sys
-import time
-from typing import Optional
+typeset -A HOSTS_USER=( ["Mobile"]="mike" ["PC"]="mike" ["TV"]="mike" )
+typeset -A HOSTS_IP=( ["Mobile"]="192.168.0.101" ["PC"]="192.168.0.102" ["TV"]="192.168.0.103" )
+typeset -A HOSTS_PORT=( ["Mobile"]=8022 ["PC"]=22 ["TV"]=8022 )
 
-REMOTES = {
-    "mobile": "root@192.168.15.20:8022",
-    "tv": "root@192.168.15.9:8022",
-    "pc": "user@192.168.15.15:22",
+pick_host_interactively() {
+  local selected
+  selected=$(for key in "${(@k)HOSTS_IP}"; do
+    echo "$key | ${HOSTS_USER[$key]}@${HOSTS_IP[$key]}:${HOSTS_PORT[$key]}"
+  done | fzf --prompt="Select host: " --height=40% --border)
+  echo "${selected%% *}"
 }
 
+parse_host() {
+  local input=${1:-$(pick_host_interactively)}
+  local key=${(C)input}
+  if [[ -n ${HOSTS_IP[$key]} ]]; then
+    USER=${HOSTS_USER[$key]}
+    IP=${HOSTS_IP[$key]}
+    PORT=${HOSTS_PORT[$key]}
+  else
+    return 1
+  fi
+  return 0
+}
 
-# ---------------- Helpers ---------------- #
-def safe_run(cmd: list[str], capture: bool = False) -> Optional[str]:
-    try:
-        if capture:
-            return subprocess.check_output(cmd, text=True, stderr=subprocess.STDOUT).strip()
-        subprocess.run(cmd, check=True)
-        return ""
-    except subprocess.CalledProcessError as e:
-        print(f"[ERROR] {cmd[0]} failed: {e}")
-    except FileNotFoundError:
-        print(f"[ERROR] Command not found: {cmd[0]}")
-    return None
+browse_path() {
+  local target=$1 path="." host selected
+  if [[ "$target" == *:* ]]; then
+    host="${target%%:*}"
+    path="${target#*:}"
+    parse_host $host || { echo "Invalid host: $host"; exit 1; }
+    selected=$(ssh -p $PORT $USER@$IP "lsd -1 --group-dirs first \"$path\"" 2>/dev/null | \
+      fzf --prompt="$host:$path > " \
+          --preview="ssh -p $PORT $USER@$IP '[[ -d \"$path/{}\" ]] && lsd -l --color=always \"$path/{}\" || bat --style=numbers --color=always \"$path/{}\"'" \
+          --preview-window=right:60%:wrap)
+    echo "$host:$path/$selected"
+  else
+    path="$target"
+    selected=$(lsd -1 --group-dirs first "$path" 2>/dev/null | \
+      fzf --prompt="Local:$path > " \
+          --preview="[[ -d \"$path/{}\" ]] && lsd -l --color=always \"$path/{}\" || bat --style=numbers --color=always \"$path/{}\"" \
+          --preview-window=right:60%:wrap)
+    echo "$path/$selected"
+  fi
+}
 
+edit_file() {
+  local target=$1
+  if [[ "$target" == *:* ]]; then
+    local host="${target%%:*}"
+    local filepath="${target#*:}"
+    parse_host $host || { echo "Invalid host: $host"; exit 1; }
+    tmpfile=$(mktemp)
+    scp -P $PORT $USER@$IP:"$filepath" "$tmpfile"
+    ${EDITOR:-nano} "$tmpfile"
+    scp -P $PORT "$tmpfile" $USER@$IP:"$filepath"
+    rm "$tmpfile"
+    echo "Edited and synced: $host:$filepath"
+  else
+    ${EDITOR:-nano} "$target"
+  fi
+}
 
-def fzf_select(options: list[str], prompt: str, preview: Optional[str] = None) -> Optional[str]:
-    if not options:
-        return None
-    cmd = ["fzf", "--prompt", prompt]
-    if preview:
-        cmd += ["--preview", preview]
-    proc = subprocess.Popen(
-        cmd,
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        text=True,
-    )
-    out, _ = proc.communicate("\n".join(options))
-    return out.strip() if proc.returncode == 0 and out else None
+fuzzy_remote_search() {
+  local host=${1:-$(pick_host_interactively)}
+  local base_path=${2:-~}
+  parse_host $host || { echo "Invalid host: $host"; exit 1; }
+  local query=$(echo "" | fzf --prompt="Enter search query: " --print-query --height=5 --border)
+  [[ -z $query ]] && return
+  local results=$(ssh -p $PORT $USER@$IP "rg --no-heading --line-number --color=always '$query'" 2>/dev/null)
+  [[ -z $results ]] && return
+  local selected=$(echo "$results" | \
+    fzf --ansi --prompt="$host › $query > " \
+        --preview="echo {} | awk -F: '{print \$1}' | xargs -I{} ssh -p $PORT $USER@$IP 'bat --style=numbers --color=always {} 2>/dev/null || head -n 50 {}'" \
+        --preview-window=right:60%:wrap)
+  [[ -n $selected ]] && echo "$host:$(echo $selected | cut -d: -f1)"
+}
 
+connect_ssh() {
+  local host=${1:-$(pick_host_interactively)}
+  local use_tmux=$2
+  parse_host $host || { echo "Invalid host: $host"; exit 1; }
+  if [[ $use_tmux == "true" ]]; then
+    ssh -p $PORT $USER@$IP "tmux attach || tmux new"
+  else
+    ssh -p $PORT $USER@$IP
+  fi
+}
 
-def has_cmd(name: str) -> bool:
-    return subprocess.run(["which", name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+rsync_files() {
+  local src=$1 dst=$2; shift 2
+  rsync -avz -e "ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null" "$@" "$src" "$dst"
+}
 
+exec_command() {
+  local host=${1:-$(pick_host_interactively)}; shift
+  parse_host $host || { echo "Invalid host: $host"; exit 1; }
+  ssh -p $PORT $USER@$IP "$*"
+}
 
-# ---------------- Host utils ---------------- #
-def pick_remote(remote: Optional[str]) -> Optional[str]:
-    if remote:
-        key = remote.lower()
-        if key in REMOTES:
-            return REMOTES[key]
-    choice = fzf_select(list(REMOTES.keys()), "Remote: ")
-    return REMOTES.get(choice.lower()) if choice else None
+setup_passwordless() {
+  local host=${1:-$(pick_host_interactively)}
+  parse_host $host || { echo "Invalid host: $host"; exit 1; }
+  [[ ! -f ~/.ssh/id_rsa.pub ]] && ssh-keygen -t rsa -b 4096 -N "" -f ~/.ssh/id_rsa
+  ssh-copy-id -p $PORT $USER@$IP
+  echo "Passwordless SSH setup complete for $USER@$IP:$PORT"
+}
 
+usage() {
+  echo "Usage:"
+  echo "  sshhelper connect [host] [--tmux]"
+  echo "  sshhelper rsync <src> <dst> [flags]"
+  echo "  sshhelper exec [host] <command>"
+  echo "  sshhelper setup-passwordless [host]"
+  echo "  sshhelper browse [host[:path]]"
+  echo "  sshhelper edit [host[:path]]"
+  echo "  sshhelper search [host[:path]]"
+  exit 1
+}
 
-def split_host_port(remote: str) -> tuple[str, str]:
-    if ":" in remote:
-        host, port = remote.split(":")
-        return host, port
-    return remote, "22"
-
-
-# ---------------- Termux Trigger ---------------- #
-def termux_trigger(addr: str, port: str) -> bool:
-    tmpfile = "/tmp/trigger.out"
-    try:
-        subprocess.run(
-            ["timeout", "3s", f"$HOME/.dotfiles/common/bin/send_command", "termux-wake-lock && sshd && exit 0"],
-            stdout=open(tmpfile, "w"),
-            stderr=subprocess.DEVNULL,
-        )
-    except Exception as e:
-        print(f"[ERROR] Failed to send Termux trigger: {e}")
-        return False
-
-    for _ in range(10):
-        time.sleep(1)
-        if subprocess.run(
-            ["ssh", "-p", port, "-o", "ConnectTimeout=2", addr, "date"],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        ).returncode == 0:
-            return True
-    return False
-
-
-# ---------------- Core actions ---------------- #
-def pick_session(host: str, port: str, session_type: str) -> Optional[str]:
-    """Use fzf to pick an existing tmux/zellij session, or None if none selected."""
-    if session_type == "tmux":
-        sessions = safe_run(["ssh", "-p", port, host, "tmux ls -F '#S'"], capture=True)
-    elif session_type == "zellij":
-        sessions = safe_run(["ssh", "-p", port, host, "zellij list-sessions -n"], capture=True)
-    else:
-        return None
-    if not sessions:
-        return None
-    return fzf_select(sessions.splitlines(), f"{session_type} session: ")
-
-
-def connect_to_host(remote: str, session_type: str = "tmux", session_name: Optional[str] = "auto", command: Optional[str] = None) -> None:
-    host, port = split_host_port(remote)
-
-    if command:
-        subprocess.run(["ssh", "-t", "-p", port, host, command])
-        return
-
-    if session_name == "pick":
-        picked = pick_session(host, port, session_type)
-        if not picked:
-            print(f"[INFO] No {session_type} session picked.")
-            return
-        session_name = picked
-
-    if session_type == "tmux":
-        cmd = f"tmux has-session -t {session_name} 2>/dev/null || tmux new -d -s {session_name}; exec tmux attach -t {session_name}"
-    elif session_type == "zellij":
-        cmd = f"zellij attach {session_name} || zellij --session {session_name}"
-    else:
-        print(f"[ERROR] Unknown session type: {session_type}")
-        return
-
-    subprocess.run(["ssh", "-t", "-p", port, host, cmd])
-
-
-def copy_files_local_to_remote(remote: str, local_path: str, remote_path: str) -> None:
-    host, port = split_host_port(remote)
-    safe_run(["rsync", "-avz", "-e", f"ssh -p {port}", local_path, f"{host}:{remote_path}"])
-
-
-def copy_files_remote_to_local(remote: str, remote_path: str, local_path: str) -> None:
-    host, port = split_host_port(remote)
-    safe_run(["rsync", "-avz", "-e", f"ssh -p {port}", f"{host}:{remote_path}", local_path])
-
-
-def browse_remote_files(remote: str) -> None:
-    host, port = split_host_port(remote)
-    listing = safe_run(["ssh", "-p", port, host, "lsd -la --group-dirs=first"], capture=True)
-    if not listing:
-        return
-    selection = fzf_select(listing.splitlines(), "Browse: ")
-    if selection:
-        print(f"Selected: {selection}")
-
-
-def exec_command_on_host(remote: str, command: str) -> None:
-    host, port = split_host_port(remote)
-    subprocess.run(["ssh", "-t", "-p", port, host, command])
-
-
-def search_files_on_host(remote: str, pattern: str) -> None:
-    host, port = split_host_port(remote)
-    if has_cmd("rg"):
-        search_cmd = f"rg --files | rg '{pattern}'"
-    else:
-        search_cmd = f"find . -iname '*{pattern}*'"
-    results = safe_run(["ssh", "-p", port, host, search_cmd], capture=True)
-    if not results:
-        return
-    selection = fzf_select(results.splitlines(), "Search: ", preview="bat --style=numbers --color=always {} || cat {}")
-    if selection:
-        print(f"Selected file: {selection}")
-
-
-def setup_passwordless(remote: str) -> None:
-    host, port = split_host_port(remote)
-    safe_run(["ssh-copy-id", "-p", port, host])
-
-
-# ---------------- Menu ---------------- #
-def menu() -> None:
-    remote = pick_remote(None)
-    if not remote:
-        sys.exit(0)
-
-    action = fzf_select(
-        [
-            "Connect",
-            "Connect (Pick Tmux Session)",
-            "Connect (Pick Zellij Session)",
-            "Connect (Named Tmux)",
-            "Connect (Named Zellij)",
-            "Run Command",
-            "Copy Local → Remote",
-            "Copy Remote → Local",
-            "Browse Files",
-            "Search Files",
-            "Setup Passwordless",
-        ],
-        "Action: ",
-    )
-    if not action:
-        sys.exit(0)
-
-    if action == "Connect":
-        connect_to_host(remote)  # tmux:auto
-    elif action == "Connect (Pick Tmux Session)":
-        connect_to_host(remote, "tmux", "pick")
-    elif action == "Connect (Pick Zellij Session)":
-        connect_to_host(remote, "zellij", "pick")
-    elif action == "Connect (Named Tmux)":
-        session_name = input("Tmux session name: ")
-        connect_to_host(remote, "tmux", session_name)
-    elif action == "Connect (Named Zellij)":
-        session_name = input("Zellij session name: ")
-        connect_to_host(remote, "zellij", session_name)
-    elif action == "Run Command":
-        cmd = input("Command: ")
-        connect_to_host(remote, command=cmd)
-    elif action == "Copy Local → Remote":
-        local_path = input("Local path: ")
-        remote_path = input("Remote path: ")
-        copy_files_local_to_remote(remote, local_path, remote_path)
-    elif action == "Copy Remote → Local":
-        remote_path = input("Remote path: ")
-        local_path = input("Local path: ")
-        copy_files_remote_to_local(remote, remote_path, local_path)
-    elif action == "Browse Files":
-        browse_remote_files(remote)
-    elif action == "Search Files":
-        pattern = input("Search pattern: ")
-        search_files_on_host(remote, pattern)
-    elif action == "Setup Passwordless":
-        setup_passwordless(remote)
-
-
-# ---------------- CLI ---------------- #
-def main() -> None:
-    parser = argparse.ArgumentParser(description="SSH Helper Tool")
-    sub = parser.add_subparsers(dest="command")
-
-    sub.add_parser("menu")
-
-    c = sub.add_parser("connect")
-    c.add_argument("remote", nargs="?", help="Pick from fzf if not provided")
-    c.add_argument("--session", choices=["tmux", "zellij"], default="tmux")
-    c.add_argument("--name", help="Session name (or 'pick' to fzf select)", default="auto")
-    c.add_argument("--command", help="Run arbitrary command instead of session")
-
-    b = sub.add_parser("browse")
-    b.add_argument("remote", nargs="?", help="Pick from fzf if not provided")
-
-    s = sub.add_parser("setup")
-    s.add_argument("remote", nargs="?", help="Pick from fzf if not provided")
-
-    args = parser.parse_args()
-
-    if args.command == "menu":
-        menu()
-    elif args.command == "connect":
-        remote = pick_remote(args.remote)
-        if remote:
-            connect_to_host(remote, args.session, args.name, args.command)
-    elif args.command == "browse":
-        remote = pick_remote(args.remote)
-        if remote:
-            browse_remote_files(remote)
-    elif args.command == "setup":
-        remote = pick_remote(args.remote)
-        if remote:
-            setup_passwordless(remote)
-    else:
-        parser.print_help()
-
-
-if __name__ == "__main__":
-    main()
+cmd=$1; shift
+case $cmd in
+  connect) connect_ssh "$@" ;;
+  rsync) rsync_files "$@" ;;
+  exec) exec_command "$@" ;;
+  setup-passwordless) setup_passwordless "$@" ;;
+  browse) browse_path "$1" ;;
+  edit) edit_file "$1" ;;
+  search) fuzzy_remote_search "$1" ;;
+  *) usage ;;
+esac
