@@ -39,7 +39,7 @@ autoload -Uz _zinit
 (( ${+_comps} )) && _comps[zinit]=_zinit
 
 [[ -f "$HOME/.zsh_plugins" ]] && source "$HOME/.zsh_plugins"
-smartcache eval oh-my-posh init zsh --config "/data/data/com.termux/files/home/.config/oh-my-posh/themes/multiverse-neon.omp.json"
+smartcache eval oh-my-posh init zsh --config "/data/data/com.termux/files/home/.config/oh-my-posh/themes/multiverse-neon.omp.json" > /dev/null 2>&1
 
 # ─── Zinit Plugin Loading ───────────────────────────────────────────
 touch "$HOME/.config/dummy.zsh"
