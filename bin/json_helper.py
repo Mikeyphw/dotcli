@@ -158,21 +158,306 @@ def get_host_field(host, field, config_file=None):
     else:
         print("")
 
-def validate_host(hostname, config_file=None):
-    hosts = load_hosts_json()
+# Utility functions
+
+def load_mapping(mapping_path):
+    with open(mapping_path) as f:
+        data = json.load(f)
+    files_common = data.get("files", {})
+    hosts = data.get("hosts", {})
+    return files_common, hosts
+
+def copy_local_to_repo(mapping_path, host_key, home_dir, repo_dir, verbose=False):
+    files_common, hosts = load_mapping(mapping_path)
+    files_host = hosts.get(host_key, {})
+    merged = dict(files_common)
+    merged.update(files_host)
+
+    home = Path(home_dir).expanduser()
+    repo = Path(repo_dir).expanduser()
+
+    for src_rel, dst_rel in merged.items():
+        if dst_rel is None or (isinstance(dst_rel, str) and dst_rel.lower() == "null"):
+            if verbose:
+                print(f"Skipping null mapping for {src_rel}")
+            continue
+
+        src_path = home / dst_rel
+        dst_path = repo / src_rel
+
+        if not src_path.exists():
+            if verbose:
+                print(f"Source local path {src_path} does not exist, skipping")
+            continue
+
+        # Ensure parent directory exists (using sudo)
+        parent_cmd = ['sudo', 'mkdir', '-p', str(dst_path.parent)]
+        if verbose:
+            print(f"Running: {' '.join(parent_cmd)}")
+        result = subprocess.run(parent_cmd, capture_output=not verbose, check=True)
+
+        # Remove existing destination if it exists (using sudo)
+        if dst_path.exists():
+            rm_flags = '-rf' if src_path.is_dir() else '-f'
+            rm_cmd = ['sudo', 'rm', rm_flags, str(dst_path)]
+            if verbose:
+                print(f"Running: {' '.join(rm_cmd)}")
+            subprocess.run(rm_cmd, capture_output=not verbose, check=True)
+
+        # Copy using rsync with sudo (preserves symlinks)
+        if src_path.is_dir():
+            rsync_cmd = ['sudo', 'rsync', '-a', f"{src_path}/", f"{dst_path}/"]
+        else:
+            rsync_cmd = ['sudo', 'rsync', '-a', str(src_path), str(dst_path)]
+        if verbose:
+            print(f"Running: {' '.join(rsync_cmd)}")
+        result = subprocess.run(rsync_cmd, capture_output=not verbose, check=True)
+
+        if verbose:
+            print(f"Copied local {src_path} → repo {dst_path}")
+
+def copy_repo_to_local(mapping_path, host_key, repo_dir, home_dir, verbose=False):
+    files_common, hosts = load_mapping(mapping_path)
+    files_host = hosts.get(host_key, {})
+    merged = dict(files_common)
+    merged.update(files_host)
+
+    home = Path(home_dir).expanduser()
+    repo = Path(repo_dir).expanduser()
+
+    for src_rel, dst_rel in merged.items():
+        if dst_rel is None or (isinstance(dst_rel, str) and dst_rel.lower() == "null"):
+            if verbose:
+                print(f"Skipping null mapping for {src_rel}")
+            continue
+
+        src_path = repo / src_rel
+        dst_path = home / dst_rel
+
+        if not src_path.exists():
+            if verbose:
+                print(f"Source repo path {src_path} does not exist, skipping")
+            continue
+
+        # Ensure parent directory exists (using sudo)
+        parent_cmd = ['sudo', 'mkdir', '-p', str(dst_path.parent)]
+        if verbose:
+            print(f"Running: {' '.join(parent_cmd)}")
+        result = subprocess.run(parent_cmd, capture_output=not verbose, check=True)
+
+        # Remove existing destination if it exists (using sudo)
+        if dst_path.exists():
+            rm_flags = '-rf' if src_path.is_dir() else '-f'
+            rm_cmd = ['sudo', 'rm', rm_flags, str(dst_path)]
+            if verbose:
+                print(f"Running: {' '.join(rm_cmd)}")
+            subprocess.run(rm_cmd, capture_output=not verbose, check=True)
+
+        # Copy using rsync with sudo (preserves symlinks)
+        if src_path.is_dir():
+            rsync_cmd = ['sudo', 'rsync', '-a', f"{src_path}/", f"{dst_path}/"]
+        else:
+            rsync_cmd = ['sudo', 'rsync', '-a', str(src_path), str(dst_path)]
+        if verbose:
+            print(f"Running: {' '.join(rsync_cmd)}")
+        result = subprocess.run(rsync_cmd, capture_output=not verbose, check=True)
+
+        if verbose:
+            print(f"Copied repo {src_path} → local {dst_path}")
+
+def extract_mapping(mapping_path, host_key):
+    with open(mapping_path, 'r') as f:
+        data = json.load(f)
+
+    files_common = data.get("common", {})
+    hosts = data.get("hosts", {})
+    files_host = hosts.get(host_key, {})
+
+    merged = dict(files_common)
+    merged.update(files_host)
+
+    for src, dst in merged.items():
+        if dst is None or (isinstance(dst, str) and dst.lower() == "null"):
+            continue
+        print(f"{src}:{dst}")
+
+
+def rsync_files(mapping_path, host_key, repo_dir, remote_addr, remote_repo_dir, ssh_opts="", verbose=False):
+    files_common, hosts = load_mapping(mapping_path)
+    files_host = hosts.get(host_key, {})
+    merged = dict(files_common)
+    merged.update(files_host)
+
+    repo = Path(repo_dir).expanduser()
+
+    for src_rel, dst_rel in merged.items():
+        if dst_rel is None or (isinstance(dst_rel, str) and dst_rel.lower() == "null"):
+            if verbose:
+                print(f"Skipping null mapping for {src_rel}")
+            continue
+
+        local_path = repo / src_rel
+        remote_path = f"{remote_addr}:{remote_repo_dir}/{src_rel}"
+
+        if not local_path.exists():
+            if verbose:
+                print(f"Local repo file {local_path} does not exist, skipping rsync")
+            continue
+
+        cmd = [
+            "rsync",
+            "-azc",  # archive, compress, checksum
+            "-e", f"ssh {ssh_opts}",
+            str(local_path),
+            remote_path
+        ]
+        if verbose:
+            print(f"Running: {' '.join(cmd)}")
+        result = subprocess.run(cmd, capture_output=not verbose)
+        if result.returncode == 0:
+            if verbose:
+                print(f"Rsync succeeded for {src_rel}")
+        else:
+            print(f"Rsync failed for {src_rel}: {result.stderr.decode()}")
+
+
+def get_value(query, config_file):
+    doc = load_config(config_file)
+    parts = query.strip(".").split(".")
+    cur = doc
+    for p in parts:
+        if p not in cur:
+            return ""
+        cur = cur[p]
+    print(cur)
+
+def get_json(query, config_file):
+    verbose = "--verbose" in sys.argv
+    doc = load_config(config_file)
+
+    if verbose:
+        print(f"[DEBUG] Loaded config file: {config_file}")
+        print(f"[DEBUG] Query received: '{query}'")
+
+    if query in ("", "."):
+        if verbose:
+            print("[DEBUG] Returning entire config as JSON")
+        print(json.dumps(doc))
+        return
+
+    parts = query.strip(".").split(".")
+    cur = doc
+
+    for p in parts:
+        if verbose:
+            print(f"[DEBUG] Looking up key: '{p}'")
+        if p not in cur:
+            if verbose:
+                print(f"[DEBUG] Key '{p}' not found. Returning empty dict.")
+            print("{}")
+            return
+        cur = cur[p]
+
+    if verbose:
+        print("[DEBUG] Query result:")
+        print(json.dumps(cur, indent=2))
+    print(json.dumps(cur))
+
+def get_files(hostname, config_file):
+    doc = load_config(config_file)
     host = normalize_host(hostname)
-    print("true" if host in hosts else "false")
+    files = {}
 
-def list_config(config_file=None):
-    hosts = load_hosts_json()
-    print("Configured hosts (from hosts.json):")
-    for h, v in hosts.items():
-        print(f"  {h}: {dict(v)}")
+    # Add common files
+    if "files" in doc:
+        files.update(doc["files"])
 
-# ---------------------------
-# (Other existing functions unchanged)
-# ---------------------------
-# copy_local_to_repo, copy_repo_to_local, rsync_files, get_value, get_json, etc.
+    # Add host-specific files
+    if "hosts" in doc and host in doc["hosts"]:
+        host_section = doc["hosts"][host]
+        # host_section may have a "files" key or be a flat dict
+        if isinstance(host_section, dict):
+            if "files" in host_section:
+                files.update(host_section["files"])
+            else:
+                files.update(host_section)
+    print(json.dumps(files))
+
+def get_files_lines(hostname, config_file):
+    doc = load_config(config_file)
+    host = normalize_host(hostname)
+    files = {}
+    if "files" in doc:
+        files.update(doc["files"])
+    if "hosts" in doc and host in doc["hosts"]:
+        files.update(doc["hosts"][host].get("files", {}))
+    for k, v in files.items():
+        print(f"{k}:{v}")
+
+def get_hosts_list(htype, hostname, config_file):
+    doc = load_config(config_file)
+    hosts = []
+    if "hosts" in doc:
+        for h, v in doc["hosts"].items():
+            if v.get("ip") is None:
+                continue
+            if htype == "masters":
+                git_val = v.get("git")
+                if git_val not in ("ANY", "NONE"):
+                    hosts.append(h)
+            else:
+                tval = v.get(htype)
+                if tval == "ANY" or tval == hostname:
+                    hosts.append(h)
+    print("\n".join(hosts))
+
+def validate_host(hostname, config_file):
+    doc = load_config(config_file)
+    host = normalize_host(hostname)
+    print("true" if "hosts" in doc and host in doc["hosts"] else "false")
+
+def validate_host_type(htype, hostname, config_file):
+    doc = load_config(config_file)
+    host = normalize_host(hostname)
+    if "hosts" in doc and host in doc["hosts"]:
+        types = doc["hosts"][host].get("type", [])
+        if isinstance(types, str):
+            types = [types]
+        print("true" if htype in types else "false")
+    else:
+        print("false")
+
+def get_hosts(htype, hostname, config_file):
+    doc = load_config(config_file)
+    hosts = []
+    if "hosts" in doc:
+        for h, v in doc["hosts"].items():
+            types = v.get("type", [])
+            if isinstance(types, str):
+                types = [types]
+            if htype in types:
+                hosts.append(h)
+    print("\n".join(hosts))
+
+def list_config(config_file):
+    doc = load_config(config_file)
+    print("Configured hosts:")
+    if "hosts" in doc:
+        for h, v in doc["hosts"].items():
+            print(f"  {h}: {dict(v)}")
+
+def write_json(json_str, path):
+    data = json.loads(json_str)
+
+    # Write JSON pretty-printed
+    json_string = json.dumps(data, indent=2)
+
+    if "--verbose" in sys.argv:
+        print("\033[1;34m[DEBUG]\033[0m JSON to be written to", path)
+        print(json_string)
+
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(json_string)
 
 # ---------------------------
 # Main
