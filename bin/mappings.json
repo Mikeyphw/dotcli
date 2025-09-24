@@ -18,7 +18,8 @@
     "chroot/sourcing.sh": null,
     "common/sourcing/.fzf.zsh": ".common-env/fzf.zsh",
     "common/sourcing/zoxide.zsh": ".common-env/zoxide.zsh",
-    "manjaro/sourcing.sh": null
+    "manjaro/sourcing.sh": null,
+    "common/config": "common/config"
   },
   "hosts": {
     "mike_550XDA": {

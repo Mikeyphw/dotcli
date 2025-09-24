@@ -23,7 +23,7 @@ path_add "$DOTFILES/bin"
 
 # ─── Homebrew Setup ────────────────────────────────────────────────
 if command -v brew >/dev/null; then
-  smartcache "$($(brew --prefix)/bin/brew shellenv)"
+  smartcache eval "$($(brew --prefix)/bin/brew shellenv)"
 fi
 
 # ─── Zinit Setup ────────────────────────────────────────────────────
@@ -70,17 +70,16 @@ $DOTFILES/termux/bin/alien.sh
       echo -e "\n[1;32m✔ Dotfiles updated.[0m"
       source "$HOME/.zshrc"
   fi
-'
- >/dev/null 2>&1 & )
+' >/dev/null 2>&1 & )
 
 # ─── Tool Integrations ──────────────────────────────────────────────
 zinit ice wait lucid blockf atload"{ [[ -f $HOME/.config/broot/launcher/bash/br ]] && source $HOME/.config/broot/launcher/bash/br }"
 zinit snippet "$HOME/.config/dummy.zsh"
 
-zinit ice wait lucid blockf atload"{ command -v zoxide >/dev/null && smartcache zoxide init zsh }"
+zinit ice wait lucid blockf atload"{ command -v zoxide >/dev/null && smartcache eval zoxide init zsh }"
 zinit snippet "$HOME/.config/dummy.zsh"
 
-zinit ice wait lucid blockf atload"{ command -v direnv >/dev/null && smartcache direnv hook zsh }"
+zinit ice wait lucid blockf atload"{ command -v direnv >/dev/null && smartcache eval direnv hook zsh }"
 zinit snippet "$HOME/.config/dummy.zsh"
 
 # ─── Sourcing Custom Configs ────────────────────────────────────────
@@ -90,4 +89,6 @@ fpath+=("$HOME/.zsh-plugins/safe-rm-zsh")
 autoload -Uz compinit && compinit
 alias rms="$HOME/.zsh-plugins/safe-rm-zsh/safe-rm.zsh"
 
-smartcache oh-my-posh init zsh --config "/data/data/com.termux/files/home/.config/oh-my-posh/themes/multiverse-neon.omp.json"
+smartcache eval oh-my-posh init zsh --config "/data/data/com.termux/files/home/.config/oh-my-posh/themes/multiverse-neon.omp.json"
+autoload -Uz compinit
+compinit
