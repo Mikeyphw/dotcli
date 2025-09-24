@@ -37,6 +37,7 @@
         "pc/yazi": null,
         "pc/alien.sh": null
       },
+      "user": "mike",
       "ip": "192.168.15.15",
       "port": 22,
       "home": "/home/mike"
@@ -55,6 +56,7 @@
         "termux/tasker": null,
         "termux/sc.zsh": null
       },
+      "user": "u0_a524",
       "ip": "192.168.15.20",
       "port": 8022,
       "home": "/data/data/com.termux/files/home"
@@ -68,6 +70,7 @@
         "chroot/sourcing.sh": null,
         "chroot/zshrc.sh": null
       },
+      "user": "mike",
       "ip": "192.168.15.20",
       "port": 8022,
       "home": "/home/mike"
@@ -81,6 +84,7 @@
         "manjaro/zshrc.sh": null,
         "manjaro/sourcing.sh": null
       },
+      "user": "mike",
       "ip": "192.168.15.15",
       "port": 22,
       "home": "/home/mike"
