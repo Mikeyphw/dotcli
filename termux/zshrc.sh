@@ -39,6 +39,7 @@ autoload -Uz _zinit
 (( ${+_comps} )) && _comps[zinit]=_zinit
 
 [[ -f "$HOME/.zsh_plugins" ]] && source "$HOME/.zsh_plugins"
+smartcache eval oh-my-posh init zsh --config "/data/data/com.termux/files/home/.config/oh-my-posh/themes/multiverse-neon.omp.json"
 
 # ─── Zinit Plugin Loading ───────────────────────────────────────────
 touch "$HOME/.config/dummy.zsh"
@@ -89,6 +90,5 @@ fpath+=("$HOME/.zsh-plugins/safe-rm-zsh")
 autoload -Uz compinit && compinit
 alias rms="$HOME/.zsh-plugins/safe-rm-zsh/safe-rm.zsh"
 
-smartcache eval oh-my-posh init zsh --config "/data/data/com.termux/files/home/.config/oh-my-posh/themes/multiverse-neon.omp.json"
 autoload -Uz compinit
 compinit
