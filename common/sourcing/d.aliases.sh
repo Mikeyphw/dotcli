@@ -64,14 +64,14 @@ alias sshpc='ssh_tmux pc'
 alias sshmobile='ssh_tmux mobile'
 alias sshtv='ssh_tmux tv'
 # ─── Rclone Operations ────────────────────────────────────────────────
-alias rclone='$HOME/.local/bin/specific/rcw'
-alias rcp='rclone copy'
-alias rls='rclone ls'
-alias rlsd='rclone lsd'
-alias rrm='rclone delete'
-alias rmv='rclone move'
-alias rmvt='rclone moveto'
-alias rtree='rclone tree'
+alias rclone='$HOME/.local/bin/common/rcw'
+alias rcp='rcw copy'
+alias rls='rcw ls'
+alias rlsd='rcw lsd'
+alias rrm='rcw delete'
+alias rmv='rcw move'
+alias rmvt='rcw moveto'
+alias rtree='rcw tree'
 
 
 # ─── Session & Exit ───────────────────────────────────────────────────
