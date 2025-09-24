@@ -31,7 +31,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 HOSTS_JSON="$SCRIPT_DIR/hosts.json"
 
 # Predetermined hosts to skip for -P and -U actions (expand as needed)
-SKIP_HOSTS=("chroot" "manjaro" "termux")
+SKIP_HOSTS=("chroot" "manjaro")
 
 # Default SSH options
 SSHOPT=""
