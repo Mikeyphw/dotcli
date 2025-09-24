@@ -1,6 +1,0 @@
-[FlatpakSources]
-Sources=flathub,flathub-beta,flathub,flathub-beta
-
-[Window]
-geometry=110,272,1272,665
-visibility=2

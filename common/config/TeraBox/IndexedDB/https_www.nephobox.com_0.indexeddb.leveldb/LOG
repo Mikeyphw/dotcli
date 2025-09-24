@@ -1,6 +1,0 @@
-2025/06/20-13:23:41.973 aaee Creating DB /home/mike/.config/TeraBox/IndexedDB/https_www.nephobox.com_0.indexeddb.leveldb since it was missing.
-2025/06/20-13:23:41.981 aaee Reusing MANIFEST /home/mike/.config/TeraBox/IndexedDB/https_www.nephobox.com_0.indexeddb.leveldb/MANIFEST-000001
-2025/06/20-13:23:42.171 aab2 Level-0 table #5: started
-2025/06/20-13:23:42.174 aab2 Level-0 table #5: 616 bytes OK
-2025/06/20-13:23:42.176 aab2 Delete type=0 #3
-2025/06/20-13:23:42.178 aa93 Manual compaction at level-0 from '\x00\x01\x00\x00\x00' @ 72057594037927935 : 1 .. '\x00\x02\x00\x00\x00' @ 0 : 0; will stop at (end)

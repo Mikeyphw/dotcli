@@ -1,9 +1,0 @@
-[Appearance]
-Skin=src
-SkinInstalledWithKns=true
-
-[Dialogs]
-FirstRun=false
-
-[KFileDialog Settings]
-detailViewIconSize=16

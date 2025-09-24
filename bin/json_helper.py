@@ -4,6 +4,7 @@ import sys
 import shutil
 import stat
 import json
+import subprocess
 from pathlib import Path
 from datetime import datetime
 
@@ -130,7 +131,6 @@ def load_mapping(mapping_path):
 def copy_local_to_repo(mapping_path, host_key, home_dir, repo_dir, verbose=False):
     files_common, hosts = load_mapping(mapping_path)
     files_host = hosts.get(host_key, {})
-    verbose = True
     merged = dict(files_common)
     merged.update(files_host)
 
@@ -151,53 +151,80 @@ def copy_local_to_repo(mapping_path, host_key, home_dir, repo_dir, verbose=False
                 print(f"Source local path {src_path} does not exist, skipping")
             continue
 
-        dst_path.parent.mkdir(parents=True, exist_ok=True)
+        # Ensure parent directory exists (using sudo)
+        parent_cmd = ['sudo', 'mkdir', '-p', str(dst_path.parent)]
+        if verbose:
+            print(f"Running: {' '.join(parent_cmd)}")
+        result = subprocess.run(parent_cmd, capture_output=not verbose, check=True)
 
+        # Remove existing destination if it exists (using sudo)
+        if dst_path.exists():
+            rm_flags = '-rf' if src_path.is_dir() else '-f'
+            rm_cmd = ['sudo', 'rm', rm_flags, str(dst_path)]
+            if verbose:
+                print(f"Running: {' '.join(rm_cmd)}")
+            subprocess.run(rm_cmd, capture_output=not verbose, check=True)
+
+        # Copy using rsync with sudo (preserves symlinks)
         if src_path.is_dir():
-            if dst_path.exists():
-                shutil.rmtree(dst_path)
-            shutil.copytree(src_path, dst_path, symlinks=True)  # <-- preserve symlinks
+            rsync_cmd = ['sudo', 'rsync', '-a', f"{src_path}/", f"{dst_path}/"]
         else:
-            shutil.copy(src_path, dst_path, follow_symlinks=False)  # <-- keep symlink as symlink
+            rsync_cmd = ['sudo', 'rsync', '-a', str(src_path), str(dst_path)]
+        if verbose:
+            print(f"Running: {' '.join(rsync_cmd)}")
+        result = subprocess.run(rsync_cmd, capture_output=not verbose, check=True)
 
         if verbose:
             print(f"Copied local {src_path} → repo {dst_path}")
 
 def copy_repo_to_local(mapping_path, host_key, repo_dir, home_dir, verbose=False):
-        files_common, hosts = load_mapping(mapping_path)
-        files_host = hosts.get(host_key, {})
-        verbose = True
-        merged = dict(files_common)
-        merged.update(files_host)
+    files_common, hosts = load_mapping(mapping_path)
+    files_host = hosts.get(host_key, {})
+    merged = dict(files_common)
+    merged.update(files_host)
 
-        home = Path(home_dir).expanduser()
-        repo = Path(repo_dir).expanduser()
+    home = Path(home_dir).expanduser()
+    repo = Path(repo_dir).expanduser()
 
-        for src_rel, dst_rel in merged.items():
-            if dst_rel is None or (isinstance(dst_rel, str) and dst_rel.lower() == "null"):
-                if verbose:
-                    print(f"Skipping null mapping for {src_rel}")
-                continue
-
-            src_path = repo / src_rel
-            dst_path = home / dst_rel
-
-            if not src_path.exists():
-                if verbose:
-                    print(f"Source repo path {src_path} does not exist, skipping")
-                continue
-
-            dst_path.parent.mkdir(parents=True, exist_ok=True)
-
-            if src_path.is_dir():
-                if dst_path.exists():
-                    shutil.rmtree(dst_path)
-                shutil.copytree(src_path, dst_path, symlinks=True)  # <-- preserve symlinks
-            else:
-                shutil.copy(src_path, dst_path, follow_symlinks=False)  # <-- keep symlink as symlink
-
+    for src_rel, dst_rel in merged.items():
+        if dst_rel is None or (isinstance(dst_rel, str) and dst_rel.lower() == "null"):
             if verbose:
-                print(f"Copied repo {src_path} → local {dst_path}")
+                print(f"Skipping null mapping for {src_rel}")
+            continue
+
+        src_path = repo / src_rel
+        dst_path = home / dst_rel
+
+        if not src_path.exists():
+            if verbose:
+                print(f"Source repo path {src_path} does not exist, skipping")
+            continue
+
+        # Ensure parent directory exists (using sudo)
+        parent_cmd = ['sudo', 'mkdir', '-p', str(dst_path.parent)]
+        if verbose:
+            print(f"Running: {' '.join(parent_cmd)}")
+        result = subprocess.run(parent_cmd, capture_output=not verbose, check=True)
+
+        # Remove existing destination if it exists (using sudo)
+        if dst_path.exists():
+            rm_flags = '-rf' if src_path.is_dir() else '-f'
+            rm_cmd = ['sudo', 'rm', rm_flags, str(dst_path)]
+            if verbose:
+                print(f"Running: {' '.join(rm_cmd)}")
+            subprocess.run(rm_cmd, capture_output=not verbose, check=True)
+
+        # Copy using rsync with sudo (preserves symlinks)
+        if src_path.is_dir():
+            rsync_cmd = ['sudo', 'rsync', '-a', f"{src_path}/", f"{dst_path}/"]
+        else:
+            rsync_cmd = ['sudo', 'rsync', '-a', str(src_path), str(dst_path)]
+        if verbose:
+            print(f"Running: {' '.join(rsync_cmd)}")
+        result = subprocess.run(rsync_cmd, capture_output=not verbose, check=True)
+
+        if verbose:
+            print(f"Copied repo {src_path} → local {dst_path}")
 
 def extract_mapping(mapping_path, host_key):
     with open(mapping_path, 'r') as f:
@@ -474,3 +501,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

@@ -1,7 +1,0 @@
-2025/07/03-16:04:46.725 230c4 Reusing MANIFEST /home/mike/.config/TeraBox/IndexedDB/https_nephobox.com_0.indexeddb.leveldb/MANIFEST-000001
-2025/07/03-16:04:46.725 230c4 Recovering log #3
-2025/07/03-16:04:46.726 230c4 Reusing old log /home/mike/.config/TeraBox/IndexedDB/https_nephobox.com_0.indexeddb.leveldb/000003.log 
-2025/07/03-16:11:08.763 234e1 Level-0 table #5: started
-2025/07/03-16:11:08.766 234e1 Level-0 table #5: 2397 bytes OK
-2025/07/03-16:11:08.768 234e1 Delete type=0 #3
-2025/07/03-16:11:08.768 234e1 Manual compaction at level-0 from (begin) .. (end); will stop at (end)
