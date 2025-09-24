@@ -1,0 +1,19 @@
+# settings
+
+(compression-format "bc2")
+(perceptual-metric no)
+(format "default")
+(save-type "layer")
+(flip-image no)
+(transparent-color no)
+(transparent-index 0)
+(mipmaps "none")
+(mipmap-filter "default")
+(mipmap-wrap "default")
+(gamma-correct no)
+(srgb no)
+(gamma 2.2000000000000002)
+(preserve-alpha-coverage no)
+(alpha-test-threshold 0.5)
+
+# end of settings

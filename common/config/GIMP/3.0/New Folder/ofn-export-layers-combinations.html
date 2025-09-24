@@ -1,0 +1,149 @@
+<!docttype HTML PUBLIC "-//W3C//DTD HTML 4.01//EN" "http://www.w3.org/TR/html4/strict.dtd">
+<html>
+<head>
+<title>ofn-export-layers-combinations</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+</head>
+<style>
+
+div.background {
+    padding: 20px; 
+    width: 800px; 
+    font-size:120%; 
+    color: #000040; 
+    background: #fcfcfc;
+}
+
+h1, h2, h3, h4{
+    color: #2020A0;
+}
+
+h1 {
+    background: #fefefe; 
+    border-style: solid; 
+    border-width: 3px; 
+    border-color: #303080; 
+    border-radius: 8px; 
+    padding-left: 8px;
+}
+
+code { 
+    color: #000000; 
+    background: #fefefe; 
+    border-style: solid; 
+    border-width: 1px; 
+    border-color: #e0e0e0; 
+    border-radius: 2px; 
+    padding-left: 2px;
+    padding-right: 2px;
+    font-family:monospace;
+    font-size:90%;
+}
+
+pre { 
+    color: #000000; 
+    background: #fffff8; 
+    border-style: solid; 
+    border-width: 1px; 
+    border-color: #c0c0c0; 
+    border-radius: 5px; 
+    padding-top: 8px;
+    padding-bottom: 5px;    
+    padding-left: 8px;
+    padding-right: 8px;
+    font-family:monospace;
+    font-size:90%;
+}
+
+pre > code {
+    border-style: none; 
+    background: none;     
+    font-size:none;
+}
+
+li {
+    margin: 5px 0;
+}
+
+img {
+    border-style: solid; 
+    border-width: 1px; 
+    border-color: #e0e0e0; 
+}
+</style>
+<body>
+<div class="background">
+<a name="ofn-2d-export-2d-layers-2d-combinations"></a>
+<h1>ofn-export-layers-combinations</h1>
+
+<p>This plugin is started from <code>File ➤ Export layers combinations</code>.</p>
+
+<p>This plugin exports multiple layer combinations from an image.</p>
+
+<ul>
+<li>The plugin iterates the visible children of the top-level groups that are &ldquo;linked&rdquo;</li>
+<li>The plugin toggles top-level layers that are &ldquo;linked&rdquo;</li>
+</ul>
+
+
+<p>For instance:</p>
+
+<p>With this image:</p>
+
+<p><img src="Test-All.png" alt="Image" /></p>
+
+<p>That has this layer structure:</p>
+
+<p><img src="LayersList.png" alt="Layers" /></p>
+
+<p>You get:</p>
+
+<p><img src="LayersResult.png" alt="Result" /></p>
+
+<p>From top to bottom:</p>
+
+<ul>
+<li>Layer <code>A</code> is linked so all combinations exists where <code>A</code> is visible or <code>A</code> is not</li>
+<li>Layer <code>B</code> is linked so all combinations exists where <code>B</code> is visible or <code>B</code> is not</li>
+<li>So with these two layers you get (<code>A</code>,<code>B</code>,<code>A</code>+<code>B</code>,and none)</li>
+<li>The next group is linked so combinations include either <code>C</code>, <code>D</code> or <code>E</code></li>
+<li>The group with <code>X</code>, <code>Y</code> is not linked so is used as shown and <code>X</code> and <code>Y</code> will always be visible</li>
+<li>Likewise <code>Z</code> and the background are not linked and will always be visible</li>
+</ul>
+
+
+<a name="Export-parameters"></a>
+<h3>Export parameters</h3>
+
+<p>The type of the saved/exported images is specified by the extension given in the name pattern.</p>
+
+<p>When the first image is generated the appropriate save parameters dialog is shown. Parameters given
+in this dialog will be used for all saved images.</p>
+
+<a name="File-name-pattern"></a>
+<h3>File name pattern</h3>
+
+<p>The file name pattern specifies how the combination image files are named using specific combination data.
+In the pattern, names in braces are replaced by the values of these data for the combination.
+For instance, a pattern of <code>Combinations-{index1}.png</code> will produce the name <code>Combinations-2.png</code> for the <strong>2nd</strong> combination produced.</p>
+
+<p>The available values are:</p>
+
+<ul>
+<li><code>imageName</code>: the base name of the image (original name, stripped of its directory and extension). If the image</li>
+<li><code>index0</code>, <code>index1</code>: sequence numbers, where <code>index0</code> starts at 0 (as computers count) and <code>index1</code> starts at <code>1</code> (as humans count).
+These numbers are mostly used to generate a unique file name for each combination.
+It is difficult to predict which index will be assigned to which combination, but the number should remain the same in repeated runs.</li>
+<li><code>layersShown</code>: the names of the visible involved layers, separated by dashes</li>
+<li><code>layersAll</code>: the names of the involved layers, separated by dashes. Single layers that are toggled off have their name in parentheses.</li>
+</ul>
+
+
+<a name="Hints:"></a>
+<h3>Hints:</h3>
+
+<p>The name pattern is actually directly used as a Python format specification, so modifiers can be used. The most
+useful modifier for numbers is the ability to define a minimal length with zero-padding. This is done by adding <code>:0Nd</code>
+to the variable name in the braces, for instance <code>{index1:03d}</code> will insert the sequence number on at least three digits,
+with zeroes added to the left if necessary: <code>001</code>, <code>013</code>, <code>099</code>, <code>100</code>.</p>
+</div></body></html>

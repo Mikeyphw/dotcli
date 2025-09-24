@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en-us">
+  <head>
+  <meta charset="utf-8">
+
+  
+
+  <link rel="preconnect" href="https://fonts.gstatic.com">
+  <link rel="preload" href="https://fonts.googleapis.com/css?family=Open+Sans:400,700&amp;display=swap" as="style" type="text/css" crossorigin="">
+  
+
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0099cc">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+
+  
+    <link rel="stylesheet" href="../assets/css/style.css">
+  
+  <link rel="icon" href="../favicon.ico">
+</head>
+
+  
+  <body>
+    <section class="navbar">
+  <div class="navbar-container" role="navigation">
+    <div>
+      <ul><li><a href="../index.html"><img class="navbar-logo" src="../images/logo.svg" alt="">Batcher</a></li>
+        <li><a href="../sections/Installation.html">Installation</a></li>
+        <li><a href="../sections/Usage.html">Usage</a></li>
+        <li><a href="../sections/Customization.html">Customization</a></li>
+        <li><a href="../news/index.html">News</a></li>
+      </ul>
+    </div>
+    <div class="right">
+      <ul class="right">
+        <li>
+          <a href="https://github.com/kamilburda/batcher"><img class="navbar-logo" src="../images/github-mark-white.svg" alt=""></a>
+          <a href="https://github.com/kamilburda/batcher">GitHub</a>
+        </li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+    
+    <main id="content" class="main-content" role="main">
+      <article itemscope="" itemtype="https://schema.org/BlogPosting">
+  <header>
+    <h1 class="post-header p-name" itemprop="name headline">Batcher 0.3 Released</h1>
+    <p class="post-meta"><time class="dt-published" datetime="2024-06-17T00:00:00+02:00" itemprop="datePublished">
+        Jun 17, 2024
+      </time>• 
+          <span itemprop="author" itemscope="" itemtype="https://schema.org/Person">
+            <span class="p-author h-card" itemprop="name">Kamil Burda</span></span></p>
+
+    
+  </header>
+
+  <div class="post-content e-content" itemprop="articleBody">
+    
+
+<p>Redesigned user interface:</p>
+<ul>
+  <li>Replaced the folder chooser widget with a folder chooser button.</li>
+  <li>Procedures and constraints are now aligned vertically.</li>
+  <li>Adjusting settings for procedures and constraints now immediately updates the preview for improved feedback and interactivity.</li>
+  <li>Multiple edit dialogs (one for each procedure/constraint) can now be displayed simultaneously.</li>
+  <li>Edit dialogs for procedures and constraints are no longer separate windows and are hidden/shown simultaneously with the main dialog.</li>
+  <li>Completely reworked the custom procedure browser. You may now preview and tinker with a procedure/plug-in/script directly from the browser dialog before adding it to the list of procedures permanently.</li>
+  <li>In edit dialogs, replaced PDB parameter names with human-readable descriptions where available. The names are displayed as tooltips in case a user wants to track down issues with a procedure.</li>
+  <li>Moved detailed information about a procedure/constraint from a tooltip to a button showing a popup.</li>
+  <li>Given the changes above, adjusted dialog dimensions, positions of separators and spacing/margins/border width.</li>
+</ul>
+
+<p>Bug fixes:</p>
+<ul>
+  <li>Added executable bit to the main <code class="language-plaintext highlighter-rouge">batcher.py</code> file. This could otherwise prevent the plug-in from being registered (i.e. from appearing in GIMP) on Unix-like platforms.</li>
+  <li>Fixed a crash for PDB procedures containing GIMP resources (brushes, palettes, gradients, patterns) as settings.</li>
+  <li>Prevented errors for PDB procedures with array arguments requiring a non-zero number of elements (e.g. pencil).</li>
+  <li>Fixed an issue where color parameters for some PDB procedures could not be adjusted.</li>
+  <li>Fixed redundant preview updates when the main, edit or procedure browser dialogs (re)gained focus.</li>
+</ul>
+
+<p>Other changes:</p>
+<ul>
+  <li>Renamed the <code class="language-plaintext highlighter-rouge">Export Layers Now</code> menu entry to <code class="language-plaintext highlighter-rouge">Export Layers (Quick)</code> for hopefully greater clarity.</li>
+</ul>
+
+<p><a href="https://github.com/kamilburda/batcher/releases/tag/0.3">Download at GitHub</a></p>
+
+  </div>
+</article>
+
+    </main>
+  </body>
+</html>

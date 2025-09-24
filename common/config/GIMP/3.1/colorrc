@@ -1,0 +1,12 @@
+# GIMP colorrc
+# 
+# This file holds a list of recently used colors.
+
+(color-history
+    (color "R'G'B'A float" 16 "\245\237\37\77\262\252\52\77\271\257\57\77\0\0\200\77" 0)
+    (color "R'G'B'A float" 16 "\266\253\53\77\277\266\66\77\301\273\73\77\0\0\200\77" 0)
+    (color "R'G'B'A float" 16 "\317\304D\77\333\317O\77\325\324T\77\0\0\200\77" 0)
+    (color "R'G'B'A float" 16 "\326\321Q\77\335\334\134\77\347\341a\77\0\0\200\77" 0)
+    (color "R'G'B'A float" 16 "\0\0\200\77\0\0\200\77\0\0\200\77\0\0\200\77" 0))
+
+# end of colorrc

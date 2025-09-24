@@ -1,0 +1,19 @@
+game:
+  core: mame
+  main_file: /media/mike/Games/Games/ROMs/MAME/kof10th.zip
+game_slug: the-king-of-fighters-2002
+libretro: {}
+name: The King of Fighters 2002
+requires: null
+script:
+  files:
+  - rom: N/A:Select the game's ROM file
+  game:
+    core: mame2003_plus
+    main_file: rom
+  version: arcade
+slug: the-king-of-fighters-2002-arcade
+system: {}
+variables: {}
+version: Arcade
+year: 2002

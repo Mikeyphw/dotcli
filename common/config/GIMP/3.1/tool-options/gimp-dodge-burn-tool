@@ -1,0 +1,11 @@
+# GIMP gimp-dodge-burn-tool options
+
+(foreground
+    (color "CIE LCH(ab) alpha float" 16 "\331\204\232BI\66\302\100\76\242\137C\0\0\200\77" 0))
+(brush "2. Hardness 050")
+(dynamics "Pressure Size")
+(palette "Color History")
+(brush-size 51)
+(brush-hardness 0.5)
+
+# end of gimp-dodge-burn-tool options

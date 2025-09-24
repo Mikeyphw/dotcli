@@ -1,0 +1,45 @@
+{
+	"appID": {
+		"id": "bf75877d-5335-4006-9923-c30cce40541d",
+		"hash": "69a4e2eb477f2a43a2c6154cc1da84c9912aff941195a995425097ef0c9e4a15",
+		"distribution": 0.4126722168361964
+	},
+	"settings": {
+		"spellChecker": true,
+		"overrideError": false,
+		"releaseCategory": "EarlyAccess",
+		"rolloutProportion": 0.28391955613481534
+	},
+	"defaultProtocols": {
+		"mailto": {
+			"shouldBeDefault": true,
+			"wasDefaultInPast": false,
+			"lastReport": {
+				"wasDefault": false,
+				"timestamp": 0
+			},
+			"canUpdateDefault": true
+		}
+	},
+	"windowBounds": {
+		"x": 240,
+		"y": 103,
+		"width": 1440,
+		"height": 977,
+		"maximized": false,
+		"zoom": 1
+	},
+	"telemetry": {
+		"dailyStats": {
+			"releaseCategory": "EarlyAccess",
+			"isDefaultMailto": "false",
+			"isDefaultMailtoChanged": "no_change",
+			"mailtoClicks": 0,
+			"switchViewMailToCalendar": 0,
+			"switchViewCalendarToMail": 0,
+			"userLogin": 0,
+			"userLogout": 0,
+			"lastReport": 1748630310
+		}
+	}
+}

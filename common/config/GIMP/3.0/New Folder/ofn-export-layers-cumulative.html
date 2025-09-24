@@ -1,0 +1,131 @@
+<!docttype HTML PUBLIC "-//W3C//DTD HTML 4.01//EN" "http://www.w3.org/TR/html4/strict.dtd">
+<html>
+<head>
+<title>ofn-export-layers-cumulative</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+</head>
+<style>
+
+div.background {
+    padding: 20px; 
+    width: 800px; 
+    font-size:120%; 
+    color: #000040; 
+    background: #fcfcfc;
+}
+
+h1, h2, h3, h4{
+    color: #2020A0;
+}
+
+h1 {
+    background: #fefefe; 
+    border-style: solid; 
+    border-width: 3px; 
+    border-color: #303080; 
+    border-radius: 8px; 
+    padding-left: 8px;
+}
+
+code { 
+    color: #000000; 
+    background: #fefefe; 
+    border-style: solid; 
+    border-width: 1px; 
+    border-color: #e0e0e0; 
+    border-radius: 2px; 
+    padding-left: 2px;
+    padding-right: 2px;
+    font-family:monospace;
+    font-size:90%;
+}
+
+pre { 
+    color: #000000; 
+    background: #fffff8; 
+    border-style: solid; 
+    border-width: 1px; 
+    border-color: #c0c0c0; 
+    border-radius: 5px; 
+    padding-top: 8px;
+    padding-bottom: 5px;    
+    padding-left: 8px;
+    padding-right: 8px;
+    font-family:monospace;
+    font-size:90%;
+}
+
+pre > code {
+    border-style: none; 
+    background: none;     
+    font-size:none;
+}
+
+li {
+    margin: 5px 0;
+}
+
+img {
+    border-style: solid; 
+    border-width: 1px; 
+    border-color: #e0e0e0; 
+}
+</style>
+<body>
+<div class="background">
+<a name="ofn-2d-export-2d-layers-2d-cumulative"></a>
+<h1>ofn-export-layers-cumulative</h1>
+
+<p>This plugin is started from <code>File ➤ Export layers accumulations</code>.</p>
+
+<p>This plugin exports successive accumulations of layers.</p>
+
+<ul>
+<li>The plugin iterates the visible top layers or groups that are &ldquo;linked&rdquo;</li>
+<li>The plugin initially makes all these layers invisible and exports a first image</li>
+<li>It then makes the linked layers visible one by one starting from the bottom and exports the corresponding image</li>
+<li>Other layers or groups are kept unchanged</li>
+</ul>
+
+
+<a name="Export-parameters"></a>
+<h3>Export parameters</h3>
+
+<p>The type of the saved/exported images is specified by the extension given in the name pattern.</p>
+
+<p>When the first image is generated the appropriate save parameters dialog is shown. Parameters given
+in this dialog will be used for all saved images.</p>
+
+<a name="File-name-pattern"></a>
+<h3>File name pattern</h3>
+
+<p>The file name pattern specifies how the output image files are named using specific combination data.
+In the pattern, names in braces are replaced by the values of these data for the combination.
+For instance, a pattern of <code>Accumulation-{index1}.png</code> will produce the name <code>Accumulation-2.png</code> for the <strong>2nd</strong> image produced.</p>
+
+<p>The available values are:</p>
+
+<ul>
+<li><code>imageName</code>: the base name of the image (original name, stripped of its directory and extension). If the image</li>
+<li><code>index0</code>, <code>index1</code>: sequence numbers, where <code>index0</code> starts at 0 (as computers count) and <code>index1</code> starts at <code>1</code> (as humans count).
+The first index corresponds to the image with no visible layers.</li>
+<li><code>topLayer</code>: the name of the last layer added to the stack.</li>
+<li><code>layersAll</code>: the names of the combinable layers, separated by dashes.</li>
+<li><code>layersCombined</code>: the names of the layers combined used that specific image, separated by dashes.</li>
+</ul>
+
+
+<p>Note that with many layers or long layer names the values <code>layersAll</code> and <code>layersCombined</code>
+can produce names that are longer that what is allowed on your specific operating system
+and make the script fail.</p>
+
+<a name="Hints:"></a>
+<h3>Hints:</h3>
+
+<p>The name pattern is actually directly used as a Python format specification, so modifiers can be used. The most
+useful modifier for numbers is the ability to define a minimal length with zero-padding. This is done by adding <code>:0Nd</code>
+to the variable name in the braces, for instance <code>{index1:03d}</code> will insert the sequence number on at least three digits,
+with zeroes added to the left if necessary: <code>001</code>, <code>013</code>, <code>099</code>, <code>100</code>.</p>
+
+<p>Layers can be mass-linked/mass-delinked by shift-clicking on the link icon of any of them.</p>
+</div></body></html>

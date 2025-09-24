@@ -1,0 +1,6 @@
+# GIMP gimp-crop-tool options
+
+(foreground (color-rgb 0.59607845544815063 0.58431375026702881 0.59607845544815063))
+(pattern "Pine")
+
+# end of gimp-crop-tool options

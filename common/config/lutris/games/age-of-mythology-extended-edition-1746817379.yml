@@ -1,0 +1,17 @@
+game:
+  arch: win64
+  exe: /home/mike/Games/age-of-mythology-extended-edition/drive_c/Program Files/Age.of.Mythology.Extended.Edition.v2.8/AoMX.exe
+  prefix: /home/mike/Games/age-of-mythology-extended-edition
+  working_dir: /home/mike/Games/age-of-mythology-extended-edition/drive_c/Program
+    Files/Age.of.Mythology.Extended.Edition.v2.8
+system:
+  locale: ''
+  terminal: false
+wine:
+  Desktop: false
+  WineDesktop: 1920x1080
+  battleye: false
+  eac: false
+  fsr: false
+  system_winetricks: true
+  version: winehq-staging

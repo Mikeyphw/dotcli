@@ -1,0 +1,839 @@
+[file:///etc/hosts]
+Bookmarks=
+Checksum=992fbff382bae36265fbf7211cca4493a53175eb
+Encoding=UTF-8
+Highlighting=None
+Highlighting Set By User=false
+Indentation Mode=normal
+Mode=Normal
+Mode Set By User=false
+Time=2025,7,28,2,39,6.341
+URL=file:///etc/hosts
+
+[file:///home/mike/.config/rclone/rclone.conf]
+Bookmarks=
+Checksum=1bdd09970537e51c8d60dbe91560289389f9fea0
+Encoding=UTF-8
+Highlighting=TOML
+Highlighting Set By User=false
+Indentation Mode=normal
+Mode=TOML
+Mode Set By User=false
+Time=2025,8,1,13,47,54.08
+URL=file:///home/mike/.config/rclone/rclone.conf
+
+[file:///home/mike/.local/bin/myScripts/delCache.py]
+Bookmarks=
+Checksum=7d22afb6fc4abb9e9f4c2f5d337009e36b7b43cb
+Encoding=UTF-8
+Highlighting=Python
+Highlighting Set By User=false
+Indentation Mode=python
+Mode=Python
+Mode Set By User=false
+Time=2025,7,8,18,9,6.921
+URL=file:///home/mike/.local/bin/myScripts/delCache.py
+
+[file:///home/mike/.local/bin/myScripts/dls]
+Bookmarks=
+Checksum=77c062095dc7b1e6a66ff3f021b125fe15a1883a
+Encoding=UTF-8
+Highlighting=Bash
+Highlighting Set By User=false
+Indentation Mode=normal
+Mode=Bash
+Mode Set By User=false
+Time=2025,7,9,18,59,27.992
+URL=file:///home/mike/.local/bin/myScripts/dls
+
+[file:///home/mike/.local/bin/myScripts/drc]
+Bookmarks=
+Checksum=75ecb835618413c0f46d978e0b100077b3fd4055
+Encoding=UTF-8
+Highlighting=Bash
+Highlighting Set By User=false
+Indentation Mode=normal
+Mode=Bash
+Mode Set By User=false
+Time=2025,7,9,18,56,12.393
+URL=file:///home/mike/.local/bin/myScripts/drc
+
+[file:///home/mike/.local/bin/myScripts/dtree]
+Bookmarks=
+Checksum=23f6a2ed664cf25147304bdc153d51324989b74f
+Encoding=UTF-8
+Highlighting=Bash
+Highlighting Set By User=false
+Indentation Mode=normal
+Mode=Bash
+Mode Set By User=false
+Time=2025,7,9,19,1,49.848
+URL=file:///home/mike/.local/bin/myScripts/dtree
+
+[file:///home/mike/.local/bin/myScripts/encode.py]
+Bookmarks=
+Checksum=8f6b78fd1e2eb2159f24392e585c01e1d1c6c896
+Encoding=UTF-8
+Highlighting=Python
+Highlighting Set By User=false
+Indentation Mode=python
+Mode=Python
+Mode Set By User=false
+Time=2025,7,27,2,15,23.104
+URL=file:///home/mike/.local/bin/myScripts/encode.py
+
+[file:///home/mike/.local/bin/myScripts/encode2.py]
+Bookmarks=
+Checksum=c05f3e208bdac9cc0793213fb446271b6be4a844
+Encoding=UTF-8
+Highlighting=Python
+Highlighting Set By User=false
+Indentation Mode=python
+Mode=Python
+Mode Set By User=false
+Time=2025,7,25,14,26,43.206
+URL=file:///home/mike/.local/bin/myScripts/encode2.py
+
+[file:///home/mike/.local/bin/myScripts/encryptor.py]
+Bookmarks=
+Checksum=1b472220fe5e405b56d7579140be90f255c9dbd5
+Encoding=UTF-8
+Highlighting=Python
+Highlighting Set By User=false
+Indentation Mode=python
+Mode=Python
+Mode Set By User=false
+Time=2025,7,25,3,48,13.688
+URL=file:///home/mike/.local/bin/myScripts/encryptor.py
+
+[file:///home/mike/.local/bin/myScripts/scrcpy]
+Bookmarks=
+Checksum=13ec2e1d6aab98affe3df04820f8671deac56972
+Encoding=UTF-8
+Highlighting=Bash
+Highlighting Set By User=false
+Indentation Mode=normal
+Mode=Bash
+Mode Set By User=false
+Time=2025,7,10,17,39,37.609
+URL=file:///home/mike/.local/bin/myScripts/scrcpy
+
+[file:///home/mike/.local/bin/myScripts/update_system.py]
+Bookmarks=
+Checksum=6577002561cb3868658210aff28db18620301403
+Encoding=UTF-8
+Highlighting=Python
+Highlighting Set By User=false
+Indentation Mode=python
+Mode=Python
+Mode Set By User=false
+Time=2025,7,8,12,26,38.883
+URL=file:///home/mike/.local/bin/myScripts/update_system.py
+
+[file:///home/mike/.local/share/applications/net.lutris.age-of-empires-iii-wars-of-liberty-8.desktop]
+Bookmarks=
+Checksum=37ea22a3d245e9c678fa6bd86759363460fbed89
+Encoding=UTF-8
+Highlighting=.desktop
+Highlighting Set By User=false
+Indentation Mode=normal
+Mode=.desktop
+Mode Set By User=false
+Time=2025,7,25,18,23,46.796
+URL=file:///home/mike/.local/share/applications/net.lutris.age-of-empires-iii-wars-of-liberty-8.desktop
+
+[file:///home/mike/.local/share/applications/net.lutris.age-of-empires-iii-wol.desktop]
+Bookmarks=
+Checksum=ee8d2e67dddb68239eafe058eebf4069c3de0565
+Encoding=UTF-8
+Highlighting=.desktop
+Highlighting Set By User=false
+Indentation Mode=normal
+Mode=.desktop
+Mode Set By User=false
+Time=2025,7,25,18,24,5.42
+URL=file:///home/mike/.local/share/applications/net.lutris.age-of-empires-iii-wol.desktop
+
+[file:///home/mike/.local/share/applications/scrcpy-mobile.desktop]
+Bookmarks=
+Checksum=119bd06cdee7728ef443196a25d5dd34fbd7892d
+Encoding=UTF-8
+Highlighting=.desktop
+Highlighting Set By User=false
+Indentation Mode=normal
+Mode=.desktop
+Mode Set By User=false
+Time=2025,7,10,17,10,30.865
+URL=file:///home/mike/.local/share/applications/scrcpy-mobile.desktop
+
+[file:///home/mike/.local/share/applications/scrcpy-tv.desktop]
+Bookmarks=
+Checksum=ac08dcc3fab3585bdea1dc75a8128027918cb46b
+Encoding=UTF-8
+Highlighting=.desktop
+Highlighting Set By User=false
+Indentation Mode=normal
+Mode=.desktop
+Mode Set By User=false
+Time=2025,7,10,17,14,1.067
+URL=file:///home/mike/.local/share/applications/scrcpy-tv.desktop
+
+[file:///home/mike/.myaliases]
+Bookmarks=
+Checksum=cb92cb6319335b7dd3d7455669b4600cd36ab016
+Encoding=UTF-8
+Highlighting=None
+Highlighting Set By User=false
+Indentation Mode=normal
+Mode=Normal
+Mode Set By User=false
+Time=2025,7,10,14,10,6.237
+URL=file:///home/mike/.myaliases
+
+[file:///home/mike/AgentDVR/HD-IPC/rclone.conf]
+Bookmarks=
+Checksum=80e2e5b415cb7d77da081bddb2cb1102b35dce7a
+Encoding=UTF-8
+Highlighting=TOML
+Highlighting Set By User=false
+Indentation Mode=normal
+Mode=TOML
+Mode Set By User=false
+Time=2025,7,11,16,0,50.117
+URL=file:///home/mike/AgentDVR/HD-IPC/rclone.conf
+
+[file:///home/mike/Downloads/adblock-svgrepo-com.svg]
+Bookmarks=
+Checksum=d31c4b39314d66184063978f17e3f1540a879f8b
+Encoding=UTF-8
+Highlighting=XML
+Highlighting Set By User=false
+Indentation Mode=xml
+Mode=XML
+Mode Set By User=false
+Time=2025,7,28,2,39,6.341
+URL=file:///home/mike/Downloads/adblock-svgrepo-com.svg
+
+[file:///home/mike/Games/gog/stardew-valley/game/Mods/Stardrop Installed Mods/(AT) Pet Facelift/manifest.json]
+Bookmarks=
+Checksum=5d0e4795bb3008c72fb7b4e81f537a20f700de2e
+Encoding=UTF-8
+Highlighting=JSON
+Highlighting Set By User=false
+Indentation Mode=normal
+Mode=JSON
+Mode Set By User=false
+Time=2025,7,7,18,11,46.23
+URL=file:///home/mike/Games/gog/stardew-valley/game/Mods/Stardrop Installed Mods/(AT) Pet Facelift/manifest.json
+
+[file:///home/mike/Games/gog/stardew-valley/game/Mods/Stardrop Installed Mods/BetterSpecialOrders/manifest.json]
+Bookmarks=
+Checksum=cd62394f654c39eb20b10345680a9bd3949af32f
+Encoding=UTF-8
+Highlighting=JSON
+Highlighting Set By User=false
+Indentation Mode=normal
+Mode=JSON
+Mode Set By User=false
+Time=2025,7,7,18,12,7.087
+URL=file:///home/mike/Games/gog/stardew-valley/game/Mods/Stardrop Installed Mods/BetterSpecialOrders/manifest.json
+
+[file:///home/mike/Games/gog/stardew-valley/game/Mods/Stardrop Installed Mods/Cape Stardew 1.6/(CP)OrbOfTheTides/manifest.json]
+Bookmarks=
+Checksum=1c4f2cd0d08768a1612d80827045cae59eedd76a
+Encoding=UTF-8
+Highlighting=JSON
+Highlighting Set By User=false
+Indentation Mode=normal
+Mode=JSON
+Mode Set By User=false
+Time=2025,7,7,18,15,25.355
+URL=file:///home/mike/Games/gog/stardew-valley/game/Mods/Stardrop Installed Mods/Cape Stardew 1.6/(CP)OrbOfTheTides/manifest.json
+
+[file:///home/mike/Games/gog/stardew-valley/game/Mods/Stardrop Installed Mods/Cape Stardew 1.6/(FTM) Cape Stardew/manifest.json]
+Bookmarks=
+Checksum=a68f1a487c1f22cd90c0e2170f4d0ebe1bda1024
+Encoding=UTF-8
+Highlighting=JSON
+Highlighting Set By User=false
+Indentation Mode=normal
+Mode=JSON
+Mode Set By User=false
+Time=2025,7,7,18,15,14.045
+URL=file:///home/mike/Games/gog/stardew-valley/game/Mods/Stardrop Installed Mods/Cape Stardew 1.6/(FTM) Cape Stardew/manifest.json
+
+[file:///home/mike/Games/gog/stardew-valley/game/Mods/Stardrop Installed Mods/Cape Stardew 1.6/Cape Stardew/manifest.json]
+Bookmarks=
+Checksum=6fb2a3d00498dfa5c80a9152e68c6e1bad23a539
+Encoding=UTF-8
+Highlighting=JSON
+Highlighting Set By User=false
+Indentation Mode=normal
+Mode=JSON
+Mode Set By User=false
+Time=2025,7,7,18,14,52.666
+URL=file:///home/mike/Games/gog/stardew-valley/game/Mods/Stardrop Installed Mods/Cape Stardew 1.6/Cape Stardew/manifest.json
+
+[file:///home/mike/Games/gog/stardew-valley/game/Mods/Stardrop Installed Mods/Cape Stardew 1.6/\x5bCP\x5dAnnetta/manifest.json]
+Bookmarks=
+Checksum=5c362c4c1754e56b49638aa9e524f76dc23ddbab
+Encoding=UTF-8
+Highlighting=JSON
+Highlighting Set By User=false
+Indentation Mode=normal
+Mode=JSON
+Mode Set By User=false
+Time=2025,7,7,18,15,4.187
+URL=file:///home/mike/Games/gog/stardew-valley/game/Mods/Stardrop Installed Mods/Cape Stardew 1.6/[CP]Annetta/manifest.json
+
+[file:///home/mike/Games/gog/stardew-valley/game/Mods/Stardrop Installed Mods/DeadBoyDetectives/manifest.json]
+Bookmarks=
+Checksum=76eccd7856bb268fbdc34c9011c388e03dc74a3e
+Encoding=UTF-8
+Highlighting=JSON
+Highlighting Set By User=false
+Indentation Mode=normal
+Mode=JSON
+Mode Set By User=false
+Time=2025,7,7,18,12,16.195
+URL=file:///home/mike/Games/gog/stardew-valley/game/Mods/Stardrop Installed Mods/DeadBoyDetectives/manifest.json
+
+[file:///home/mike/Games/gog/stardew-valley/game/Mods/Stardrop Installed Mods/FertilizerBubbles/manifest.json]
+Bookmarks=
+Checksum=e95fef2c7c5d649c27d3ca888f0ebdb4a808f3e4
+Encoding=UTF-8
+Highlighting=JSON
+Highlighting Set By User=false
+Indentation Mode=normal
+Mode=JSON
+Mode Set By User=false
+Time=2025,7,7,18,10,31.427
+URL=file:///home/mike/Games/gog/stardew-valley/game/Mods/Stardrop Installed Mods/FertilizerBubbles/manifest.json
+
+[file:///home/mike/Games/gog/stardew-valley/game/Mods/Stardrop Installed Mods/Geese/\x5bCP\x5d Goose/manifest.json]
+Bookmarks=
+Checksum=6091676167a0ba8a35f7af851a590324f2b86b76
+Encoding=UTF-8
+Highlighting=JSON
+Highlighting Set By User=false
+Indentation Mode=normal
+Mode=JSON
+Mode Set By User=false
+Time=2025,7,7,18,14,18.707
+URL=file:///home/mike/Games/gog/stardew-valley/game/Mods/Stardrop Installed Mods/Geese/[CP] Goose/manifest.json
+
+[file:///home/mike/Games/gog/stardew-valley/game/Mods/Stardrop Installed Mods/Iridium Bombs/IridiumBombs/manifest.json]
+Bookmarks=
+Checksum=67089e4bedcb1e13b6db340ab913615a18a8cf3d
+Encoding=UTF-8
+Highlighting=JSON
+Highlighting Set By User=false
+Indentation Mode=normal
+Mode=JSON
+Mode Set By User=false
+Time=2025,7,7,18,11,20.99
+URL=file:///home/mike/Games/gog/stardew-valley/game/Mods/Stardrop Installed Mods/Iridium Bombs/IridiumBombs/manifest.json
+
+[file:///home/mike/Games/gog/stardew-valley/game/Mods/Stardrop Installed Mods/Make Gil Real/MakeGilReal/manifest.json]
+Bookmarks=
+Checksum=8b394a99689f70e210c9dabd2d95ffb7e55e302d
+Encoding=UTF-8
+Highlighting=JSON
+Highlighting Set By User=false
+Indentation Mode=normal
+Mode=JSON
+Mode Set By User=false
+Time=2025,7,7,18,11,35.906
+URL=file:///home/mike/Games/gog/stardew-valley/game/Mods/Stardrop Installed Mods/Make Gil Real/MakeGilReal/manifest.json
+
+[file:///home/mike/Games/gog/stardew-valley/game/Mods/Stardrop Installed Mods/MoreSecretNotes (CP)/PEEM 1.0.1/PEEM/manifest.json]
+Bookmarks=
+Checksum=ecc01bd189f874c138a69fc3bbc73818aeab27fa
+Encoding=UTF-8
+Highlighting=JSON
+Highlighting Set By User=false
+Indentation Mode=normal
+Mode=JSON
+Mode Set By User=false
+Time=2025,7,7,18,14,7.378
+URL=file:///home/mike/Games/gog/stardew-valley/game/Mods/Stardrop Installed Mods/MoreSecretNotes (CP)/PEEM 1.0.1/PEEM/manifest.json
+
+[file:///home/mike/Games/gog/stardew-valley/game/Mods/Stardrop Installed Mods/Northwest Coast by MK215/\x5bCP\x5d Northwestcoast/manifest.json]
+Bookmarks=
+Checksum=84282fb3bb4315dc62070dfd58f4319e32609a7e
+Encoding=UTF-8
+Highlighting=JSON
+Highlighting Set By User=false
+Indentation Mode=normal
+Mode=JSON
+Mode Set By User=false
+Time=2025,7,7,18,9,58.502
+URL=file:///home/mike/Games/gog/stardew-valley/game/Mods/Stardrop Installed Mods/Northwest Coast by MK215/[CP] Northwestcoast/manifest.json
+
+[file:///home/mike/Games/gog/stardew-valley/game/Mods/Stardrop Installed Mods/Slimes in Stardew/manifest.json]
+Bookmarks=
+Checksum=4adce52f34adbe5d859913273575516133195827
+Encoding=UTF-8
+Highlighting=JSON
+Highlighting Set By User=false
+Indentation Mode=normal
+Mode=JSON
+Mode Set By User=false
+Time=2025,7,7,18,9,46.307
+URL=file:///home/mike/Games/gog/stardew-valley/game/Mods/Stardrop Installed Mods/Slimes in Stardew/manifest.json
+
+[file:///home/mike/Games/gog/stardew-valley/game/Mods/Stardrop Installed Mods/Vanilla Forage Crops and Bushes/\x5bAT\x5d Vanilla Forage Crops and Bushes/manifest.json]
+Bookmarks=
+Checksum=5e9c140bce39ad451fc214b993f806147a5a8763
+Encoding=UTF-8
+Highlighting=JSON
+Highlighting Set By User=false
+Indentation Mode=normal
+Mode=JSON
+Mode Set By User=false
+Time=2025,7,7,18,12,40.71
+URL=file:///home/mike/Games/gog/stardew-valley/game/Mods/Stardrop Installed Mods/Vanilla Forage Crops and Bushes/[AT] Vanilla Forage Crops and Bushes/manifest.json
+
+[file:///home/mike/Games/gog/stardew-valley/game/Mods/Stardrop Installed Mods/\x5bAT\x5d IdaIda's Goth Buildings/manifest.json]
+Bookmarks=
+Checksum=5daa84c22413c5ae3051d178c64847ce69d2b94c
+Encoding=UTF-8
+Highlighting=JSON
+Highlighting Set By User=false
+Indentation Mode=normal
+Mode=JSON
+Mode Set By User=false
+Time=2025,7,7,18,11,4.329
+URL=file:///home/mike/Games/gog/stardew-valley/game/Mods/Stardrop Installed Mods/[AT] IdaIda's Goth Buildings/manifest.json
+
+[file:///home/mike/Games/gog/stardew-valley/game/Mods/Stardrop Installed Mods/\x5bAT\x5d Italian Countryside Buildings/manifest.json]
+Bookmarks=
+Checksum=0f6ecfe26b08aeda4084a447213fced079f7f372
+Encoding=UTF-8
+Highlighting=JSON
+Highlighting Set By User=false
+Indentation Mode=normal
+Mode=JSON
+Mode Set By User=false
+Time=2025,7,7,18,10,8.483
+URL=file:///home/mike/Games/gog/stardew-valley/game/Mods/Stardrop Installed Mods/[AT] Italian Countryside Buildings/manifest.json
+
+[file:///home/mike/Games/gog/stardew-valley/game/Mods/Stardrop Installed Mods/\x5bAT\x5d Moe Alpaca/manifest.json]
+Bookmarks=
+Checksum=56ef348e7e17d80d499b974c2c2cf9750cafd5d5
+Encoding=UTF-8
+Highlighting=JSON
+Highlighting Set By User=false
+Indentation Mode=normal
+Mode=JSON
+Mode Set By User=false
+Time=2025,7,7,18,11,57.051
+URL=file:///home/mike/Games/gog/stardew-valley/game/Mods/Stardrop Installed Mods/[AT] Moe Alpaca/manifest.json
+
+[file:///home/mike/Games/gog/stardew-valley/game/Mods/Stardrop Installed Mods/\x5bAT\x5d Molamole's Seasonal Mailbox/manifest.json]
+Bookmarks=
+Checksum=44ef693b1eaf43fa60f4986cb8652680a377ddd1
+Encoding=UTF-8
+Highlighting=JSON
+Highlighting Set By User=false
+Indentation Mode=normal
+Mode=JSON
+Mode Set By User=false
+Time=2025,7,7,18,13,45.143
+URL=file:///home/mike/Games/gog/stardew-valley/game/Mods/Stardrop Installed Mods/[AT] Molamole's Seasonal Mailbox/manifest.json
+
+[file:///home/mike/Games/gog/stardew-valley/game/Mods/Stardrop Installed Mods/\x5bAT\x5d Molamole's Seasonal ShippingBin/manifest.json]
+Bookmarks=
+Checksum=6c8d6ff829305126af3391fde32cc4de93ffbcf6
+Encoding=UTF-8
+Highlighting=JSON
+Highlighting Set By User=false
+Indentation Mode=normal
+Mode=JSON
+Mode Set By User=false
+Time=2025,7,7,18,13,35.466
+URL=file:///home/mike/Games/gog/stardew-valley/game/Mods/Stardrop Installed Mods/[AT] Molamole's Seasonal ShippingBin/manifest.json
+
+[file:///home/mike/Games/gog/stardew-valley/game/Mods/Stardrop Installed Mods/\x5bAT\x5d Seasonal Open Windows/manifest.json]
+Bookmarks=
+Checksum=e18f23a1aadd2cd8822a2fee016359e50dd9f737
+Encoding=UTF-8
+Highlighting=JSON
+Highlighting Set By User=false
+Indentation Mode=normal
+Mode=JSON
+Mode Set By User=false
+Time=2025,7,7,18,12,50.714
+URL=file:///home/mike/Games/gog/stardew-valley/game/Mods/Stardrop Installed Mods/[AT] Seasonal Open Windows/manifest.json
+
+[file:///home/mike/Games/gog/stardew-valley/game/Mods/Stardrop Installed Mods/\x5bAT\x5d Tanga forest Building/manifest.json]
+Bookmarks=
+Checksum=5811b399dfbdab16e3e577befc7a773296828908
+Encoding=UTF-8
+Highlighting=JSON
+Highlighting Set By User=false
+Indentation Mode=normal
+Mode=JSON
+Mode Set By User=false
+Time=2025,7,7,18,12,25.364
+URL=file:///home/mike/Games/gog/stardew-valley/game/Mods/Stardrop Installed Mods/[AT] Tanga forest Building/manifest.json
+
+[file:///home/mike/Games/gog/stardew-valley/game/Mods/Stardrop Installed Mods/\x5bCP\x5d Aspen/manifest.json]
+Bookmarks=
+Checksum=9c5adee1be90c1a95639fb862319c05c7f66db61
+Encoding=UTF-8
+Highlighting=JSON
+Highlighting Set By User=false
+Indentation Mode=normal
+Mode=JSON
+Mode Set By User=false
+Time=2025,7,7,18,9,33.551
+URL=file:///home/mike/Games/gog/stardew-valley/game/Mods/Stardrop Installed Mods/[CP] Aspen/manifest.json
+
+[file:///home/mike/Games/gog/stardew-valley/game/Mods/Stardrop Installed Mods/\x5bCP\x5d Digimon/manifest.json]
+Bookmarks=
+Checksum=7ad8d5a2ba471880ed2e3ffcddf6783d96dca27c
+Encoding=UTF-8
+Highlighting=JSON
+Highlighting Set By User=false
+Indentation Mode=normal
+Mode=JSON
+Mode Set By User=false
+Time=2025,7,7,18,14,42.205
+URL=file:///home/mike/Games/gog/stardew-valley/game/Mods/Stardrop Installed Mods/[CP] Digimon/manifest.json
+
+[file:///home/mike/Games/gog/stardew-valley/game/Mods/Stardrop Installed Mods/\x5bCP\x5d Ginger Island NPC Overhaul/manifest.json]
+Bookmarks=
+Checksum=e98d39f5b377c072f4b22285add28a37d7df4309
+Encoding=UTF-8
+Highlighting=JSON
+Highlighting Set By User=false
+Indentation Mode=normal
+Mode=JSON
+Mode Set By User=false
+Time=2025,7,7,18,13,21.615
+URL=file:///home/mike/Games/gog/stardew-valley/game/Mods/Stardrop Installed Mods/[CP] Ginger Island NPC Overhaul/manifest.json
+
+[file:///home/mike/Games/gog/stardew-valley/game/Mods/Stardrop Installed Mods/\x5bCP\x5d More Custom Gems Conversion/manifest.json]
+Bookmarks=
+Checksum=b98d4b7d61366301568b0d308b7b0285cd293522
+Encoding=UTF-8
+Highlighting=JSON
+Highlighting Set By User=false
+Indentation Mode=normal
+Mode=JSON
+Mode Set By User=false
+Time=2025,7,7,18,13,1.416
+URL=file:///home/mike/Games/gog/stardew-valley/game/Mods/Stardrop Installed Mods/[CP] More Custom Gems Conversion/manifest.json
+
+[file:///home/mike/Games/gog/stardew-valley/game/Mods/Stardrop Installed Mods/\x5bCP\x5d Music of Ridgeside Village/manifest.json]
+Bookmarks=
+Checksum=663295731f2e627b6601a36100736b25ddab2655
+Encoding=UTF-8
+Highlighting=JSON
+Highlighting Set By User=false
+Indentation Mode=normal
+Mode=JSON
+Mode Set By User=false
+Time=2025,7,7,18,14,28.945
+URL=file:///home/mike/Games/gog/stardew-valley/game/Mods/Stardrop Installed Mods/[CP] Music of Ridgeside Village/manifest.json
+
+[file:///home/mike/Games/gog/stardew-valley/game/Mods/Stardrop Installed Mods/\x5bCP\x5d Simply Shane/manifest.json]
+Bookmarks=
+Checksum=a475dfc2f6d7d2d14323193e402a75c83ad35976
+Encoding=UTF-8
+Highlighting=JSON
+Highlighting Set By User=false
+Indentation Mode=normal
+Mode=JSON
+Mode Set By User=false
+Time=2025,7,7,18,10,46.874
+URL=file:///home/mike/Games/gog/stardew-valley/game/Mods/Stardrop Installed Mods/[CP] Simply Shane/manifest.json
+
+[file:///home/mike/Games/gog/stardew-valley/game/Mods/Stardrop Installed Mods/\x5bCP\x5d Witch Hazel Mod/\x5bCP\x5d Witch Hazel Tree/manifest.json]
+Bookmarks=
+Checksum=bf021d6197aa241fe3b02130d55793a1ab2365f6
+Encoding=UTF-8
+Highlighting=JSON
+Highlighting Set By User=false
+Indentation Mode=normal
+Mode=JSON
+Mode Set By User=false
+Time=2025,7,7,18,13,55.368
+URL=file:///home/mike/Games/gog/stardew-valley/game/Mods/Stardrop Installed Mods/[CP] Witch Hazel Mod/[CP] Witch Hazel Tree/manifest.json
+
+[file:///home/mike/Games/gog/stardew-valley/game/Mods/Stardrop Installed Mods/\x5bFTM\x5d Project Danger Weather/manifest.json]
+Bookmarks=
+Checksum=737928be7576627d0881ac4cdd6f85d6597d26e2
+Encoding=UTF-8
+Highlighting=JSON
+Highlighting Set By User=false
+Indentation Mode=normal
+Mode=JSON
+Mode Set By User=false
+Time=2025,7,7,18,13,13.271
+URL=file:///home/mike/Games/gog/stardew-valley/game/Mods/Stardrop Installed Mods/[FTM] Project Danger Weather/manifest.json
+
+[file:///home/mike/Git/eddy/build/.myaliases]
+Bookmarks=
+Checksum=cb92cb6319335b7dd3d7455669b4600cd36ab016
+Encoding=UTF-8
+Highlighting=None
+Highlighting Set By User=false
+Indentation Mode=normal
+Mode=Normal
+Mode Set By User=false
+Time=2025,7,10,13,25,21.648
+URL=file:///home/mike/Git/eddy/build/.myaliases
+
+[file:///home/mike/MEGA/rclone.conf]
+Bookmarks=
+Checksum=c1479a8f50ac2f6a958a66febf44b00f9f27ec48
+Encoding=UTF-8
+Highlighting=TOML
+Highlighting Set By User=false
+Indentation Mode=normal
+Mode=TOML
+Mode Set By User=false
+Time=2025,7,8,18,17,25.819
+URL=file:///home/mike/MEGA/rclone.conf
+
+[file:///home/mike/Videos/gAAAAABogvml1AhuBa5pltmS5mbP_5at5kwUn_tVTx6ECD7vhdVjRER44AAQqIhECeWdmNV813alGCeGRNlMMKjIMRDDACWiYgqk0f1TK02XgRmDgaQHOGlPaX6a-HQoDW25K2C5s1hu9TOs7nbkE9fuzBtaa7SWBctm6FmjB8zMUtZ2EKmbETI=]
+Bookmarks=
+Checksum=78c3ac7e90d32d4e6ccba3e7d90f8a38c790a786
+Encoding=UTF-8
+Highlighting=None
+Highlighting Set By User=false
+Indentation Mode=normal
+Mode=Normal
+Mode Set By User=false
+Time=2025,7,25,3,28,46.88
+URL=file:///home/mike/Videos/gAAAAABogvml1AhuBa5pltmS5mbP_5at5kwUn_tVTx6ECD7vhdVjRER44AAQqIhECeWdmNV813alGCeGRNlMMKjIMRDDACWiYgqk0f1TK02XgRmDgaQHOGlPaX6a-HQoDW25K2C5s1hu9TOs7nbkE9fuzBtaa7SWBctm6FmjB8zMUtZ2EKmbETI=
+
+[file:///home/mike/Videos/trim.sh]
+Bookmarks=
+Checksum=5b9b64e58af5eaca6844bee692ec376b431d0f0b
+Encoding=UTF-8
+Highlighting=Bash
+Highlighting Set By User=false
+Indentation Mode=normal
+Mode=Bash
+Mode Set By User=false
+Time=2025,7,18,13,5,2.979
+URL=file:///home/mike/Videos/trim.sh
+
+[file:///home/mike/dwhelper/.ptmpA7D29C/Wars of Liberty Special Maps/zz Readme.txt]
+Bookmarks=
+Checksum=3f849b8a4faee0d6cb69fedeaf6ad88ded4f231c
+Encoding=UTF-8
+Highlighting=None
+Highlighting Set By User=false
+Indentation Mode=normal
+Mode=Normal
+Mode Set By User=false
+Time=2025,7,26,20,10,30.817
+URL=file:///home/mike/dwhelper/.ptmpA7D29C/Wars of Liberty Special Maps/zz Readme.txt
+
+[file:///home/mike/file_list.txt]
+Bookmarks=
+Checksum=ac3a637a3809f8ef8e080a3946ef8b56f221ad43
+Encoding=UTF-8
+Highlighting=None
+Highlighting Set By User=false
+Indentation Mode=normal
+Mode=Normal
+Mode Set By User=false
+Time=2025,7,26,14,57,45.932
+URL=file:///home/mike/file_list.txt
+
+[file:///home/mike/stardewvalley.targets]
+Bookmarks=
+Checksum=fd71640e4499212640820bac9ac5798104ab222d
+Encoding=UTF-8
+Highlighting=None
+Highlighting Set By User=false
+Indentation Mode=normal
+Mode=Normal
+Mode Set By User=false
+Time=2025,7,8,23,20,32.426
+URL=file:///home/mike/stardewvalley.targets
+
+[file:///home/mike/start-servers.sh]
+Bookmarks=
+Checksum=6477bfaeeaedfd413c5080db2073c9c707c0042b
+Encoding=UTF-8
+Highlighting=Bash
+Highlighting Set By User=false
+Indentation Mode=normal
+Mode=Bash
+Mode Set By User=false
+Time=2025,8,5,1,55,50.161
+URL=file:///home/mike/start-servers.sh
+
+[file:///home/mike/winerunners.sh]
+Bookmarks=
+Checksum=b631f9ef1ab30a30e530bec01ca2abcee9db8ecc
+Encoding=UTF-8
+Highlighting=Bash
+Highlighting Set By User=false
+Indentation Mode=normal
+Mode=Bash
+Mode Set By User=false
+Time=2025,7,25,2,48,2.168
+URL=file:///home/mike/winerunners.sh
+
+[file:///media/mike/Games/.ptmp721EA7/Bonus Expansion Pack 1.2/yy Readme.txt]
+Bookmarks=
+Checksum=93349a8efe1f8e6ea830db8837e096195bf9dc68
+Encoding=UTF-8
+Highlighting=None
+Highlighting Set By User=false
+Indentation Mode=normal
+Mode=Normal
+Mode Set By User=false
+Time=2025,7,23,22,43,10.821
+URL=file:///media/mike/Games/.ptmp721EA7/Bonus Expansion Pack 1.2/yy Readme.txt
+
+[file:///media/mike/Games/.ptmp84D070/My Level 131 Homecities/Homecites goes into Savegame.txt]
+Bookmarks=
+Checksum=e89d379cad315f028bfb051a08c524d3df967cbf
+Encoding=UTF-8
+Highlighting=None
+Highlighting Set By User=false
+Indentation Mode=normal
+Mode=Normal
+Mode Set By User=false
+Time=2025,7,25,23,37,36.434
+URL=file:///media/mike/Games/.ptmp84D070/My Level 131 Homecities/Homecites goes into Savegame.txt
+
+[file:///media/mike/Games/Bonus Expansion Pack 1.2/Bonus Expansion Pack 1.2/Custom Mercenaries File + Water Trade Route/zz Readme.txt]
+Bookmarks=
+Checksum=431905b826c6bd0bd01f6e9bf89a84cc568998d4
+Encoding=UTF-8
+Highlighting=None
+Highlighting Set By User=false
+Indentation Mode=normal
+Mode=Normal
+Mode Set By User=false
+Time=2025,7,23,22,43,10.821
+URL=file:///media/mike/Games/Bonus Expansion Pack 1.2/Bonus Expansion Pack 1.2/Custom Mercenaries File + Water Trade Route/zz Readme.txt
+
+[file:///media/mike/Games/Bonus Expansion Pack 1.2/Bonus Expansion Pack 1.2/xx Build anywhere during Treaty/zz Allows Free Placement during Treaty.txt]
+Bookmarks=
+Checksum=cc48d8832c9d5d9e958c495b8cbfbf407aeb9cc7
+Encoding=UTF-8
+Highlighting=None
+Highlighting Set By User=false
+Indentation Mode=normal
+Mode=Normal
+Mode Set By User=false
+Time=2025,7,25,18,15,46.618
+URL=file:///media/mike/Games/Bonus Expansion Pack 1.2/Bonus Expansion Pack 1.2/xx Build anywhere during Treaty/zz Allows Free Placement during Treaty.txt
+
+[file:///media/mike/Games/Bonus Expansion Pack 1.2/yy Readme.txt]
+Bookmarks=
+Checksum=93349a8efe1f8e6ea830db8837e096195bf9dc68
+Encoding=UTF-8
+Highlighting=None
+Highlighting Set By User=false
+Indentation Mode=normal
+Mode=Normal
+Mode Set By User=false
+Time=2025,7,25,18,15,46.618
+URL=file:///media/mike/Games/Bonus Expansion Pack 1.2/yy Readme.txt
+
+[file:///media/mike/Games/Bonus Expansion Pack 1.2/zz High Res Civs File/zz For High-Res Starts.txt]
+Bookmarks=
+Checksum=0bb38872b1a3c352aaf89dd458b8ec82e8b46e16
+Encoding=UTF-8
+Highlighting=None
+Highlighting Set By User=false
+Indentation Mode=normal
+Mode=Normal
+Mode Set By User=false
+Time=2025,7,25,18,13,23.812
+URL=file:///media/mike/Games/Bonus Expansion Pack 1.2/zz High Res Civs File/zz For High-Res Starts.txt
+
+[file:///media/mike/Games/Bonus Expansion Pack 1.2/zz New Cards.txt]
+Bookmarks=
+Checksum=93a1d4ae66a63362e82091c6bccb92506c25d3d0
+Encoding=UTF-8
+Highlighting=None
+Highlighting Set By User=false
+Indentation Mode=normal
+Mode=Normal
+Mode Set By User=false
+Time=2025,7,25,23,31,44.976
+URL=file:///media/mike/Games/Bonus Expansion Pack 1.2/zz New Cards.txt
+
+[file:///media/mike/Games/My Level 131 Homecities/yy homecities go into data.txt]
+Bookmarks=
+Checksum=1b6e83d1fe2b80e85c59982af5c17e035dd2b587
+Encoding=UTF-8
+Highlighting=None
+Highlighting Set By User=false
+Indentation Mode=normal
+Mode=Normal
+Mode Set By User=false
+Time=2025,7,25,23,38,51.584
+URL=file:///media/mike/Games/My Level 131 Homecities/yy homecities go into data.txt
+
+[file:///media/mike/Games/My_Level_131_Homecities.55/My Level 131 Homecities/Homecites goes into Savegame.txt]
+Bookmarks=
+Checksum=e89d379cad315f028bfb051a08c524d3df967cbf
+Encoding=UTF-8
+Highlighting=None
+Highlighting Set By User=false
+Indentation Mode=normal
+Mode=Normal
+Mode Set By User=false
+Time=2025,7,25,23,43,38.395
+URL=file:///media/mike/Games/My_Level_131_Homecities.55/My Level 131 Homecities/Homecites goes into Savegame.txt
+
+[file:///media/mike/Games/N3O Patch 1.4a Added Pack (Inside)/N3O Added Pack Readme.txt]
+Bookmarks=
+Checksum=b300cd27787a1f0c4aaaae081f01fb04fb40ed25
+Encoding=UTF-8
+Highlighting=None
+Highlighting Set By User=false
+Indentation Mode=normal
+Mode=Normal
+Mode Set By User=false
+Time=2025,7,25,23,35,28.056
+URL=file:///media/mike/Games/N3O Patch 1.4a Added Pack (Inside)/N3O Added Pack Readme.txt
+
+[file:///media/mike/Games/N3O Patch 1.4a Added Pack (Inside)/yy Custom Mercenaries File + Water Trade Route/zz Readme.txt]
+Bookmarks=
+Checksum=7099e7dc9fbc395281d14a057668bbc4a26600c9
+Encoding=UTF-8
+Highlighting=None
+Highlighting Set By User=false
+Indentation Mode=normal
+Mode=Normal
+Mode Set By User=false
+Time=2025,7,25,23,35,28.056
+URL=file:///media/mike/Games/N3O Patch 1.4a Added Pack (Inside)/yy Custom Mercenaries File + Water Trade Route/zz Readme.txt
+
+[file:///media/mike/Games/age-of-empires-iii-collection/Age of Empires III/install readme - instructions.txt]
+Bookmarks=
+Checksum=f80b5d900ef6942b7662f8b1f9ce2f020ed6ddb6
+Encoding=UTF-8
+Highlighting=None
+Highlighting Set By User=false
+Indentation Mode=normal
+Mode=Normal
+Mode Set By User=false
+Time=2025,7,25,2,48,2.168
+URL=file:///media/mike/Games/age-of-empires-iii-collection/Age of Empires III/install readme - instructions.txt
+
+[file:///media/mike/android/webdav_server.sh]
+Bookmarks=
+Checksum=22f93c4afbd23bd216916b8b718ca37612c0df95
+Encoding=UTF-8
+Highlighting=Bash
+Highlighting Set By User=false
+Indentation Mode=normal
+Mode=Bash
+Mode Set By User=false
+Time=2025,8,4,0,35,19.553
+URL=file:///media/mike/android/webdav_server.sh

@@ -1,0 +1,6 @@
+# GIMP gimp-rect-select-tool options
+
+(aspect-denominator 15)
+(aspect-numerator 11)
+
+# end of gimp-rect-select-tool options

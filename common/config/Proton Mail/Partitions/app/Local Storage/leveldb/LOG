@@ -1,0 +1,5 @@
+2025/06/27-23:14:26.463 1c34f Reusing MANIFEST /home/mike/.config/Proton Mail/Partitions/app/Local Storage/leveldb/MANIFEST-000001
+2025/06/27-23:14:26.464 1c34f Recovering log #7
+2025/06/27-23:14:26.467 1c34f Level-0 table #10: started
+2025/06/27-23:14:26.470 1c34f Level-0 table #10: 15305 bytes OK
+2025/06/27-23:14:26.471 1c34f Delete type=0 #7

@@ -1,0 +1,7 @@
+[Desktop Entry]
+Name[en_US]=IBus Daemon
+Comment[en_US]=Use and manage input methods
+Exec=ibus-daemon -drx
+Icon=ibus-setup
+Type=Application
+X-GNOME-Autostart-enabled=false

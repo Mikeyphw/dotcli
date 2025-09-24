@@ -1,0 +1,1178 @@
+# SOME DESCRIPTIVE TITLE.
+# Copyright (C) YEAR Kamil Burda
+# This file is distributed under the same license as the 'batcher' package.
+# FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: batcher 0.4.0\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2024-10-12 10:11+0200\n"
+"PO-Revision-Date: 2017-10-21 17:20+0300\n"
+"Last-Translator: \n"
+"Language-Team: \n"
+"Language: uk_UA\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"X-Generator: Poedit 2.0.4\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && "
+"n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+
+#: ../../batcher/batcher.py:80
+msgid "Export Layers (Quick)"
+msgstr ""
+
+#: ../../batcher/batcher.py:98
+msgid "Export Selected Layers"
+msgstr ""
+
+#: ../../batcher/batcher.py:142
+msgid "Edit Layers (Quick)"
+msgstr ""
+
+#: ../../batcher/batcher.py:160
+msgid "Edit Selected Layers"
+msgstr ""
+
+#: ../../batcher/batcher.py:267
+msgid ""
+"Settings for this plug-in could not be updated to the latest version and "
+"must be reset."
+msgstr ""
+
+#: ../../batcher/batcher.py:270
+msgid ""
+"If you believe this is an error in the plug-in, you can help fix it by "
+"sending a report with the text under the details."
+msgstr ""
+
+#: ../../batcher/batcher.py:275
+msgid ""
+"Send a report with the text in the details above to one of the following "
+"sites"
+msgstr ""
+
+#: ../../batcher/batcher.py:288
+msgid "Settings could not be loaded and had to be reset."
+msgstr ""
+
+#: ../../batcher/batcher.py:290 ../../batcher/batcher.py:311
+msgid "Details: {}"
+msgstr ""
+
+#: ../../batcher/batcher.py:301
+msgid "\"{}\" is not a valid file with settings"
+msgstr ""
+
+#: ../../batcher/batcher.py:308
+msgid "Failed to import settings from file \"{}\"."
+msgstr ""
+
+#: ../../batcher/batcher.py:345
+msgid "E_xport Layers..."
+msgstr "Експортування шарів..."
+
+#: ../../batcher/batcher.py:352
+msgid "Export layers as separate images"
+msgstr "Експортувати шари як окремі зображення"
+
+#: ../../batcher/batcher.py:359
+msgid "E_xport Layers (Quick)"
+msgstr ""
+
+#: ../../batcher/batcher.py:366
+msgid "Quickly export layers as separate images"
+msgstr ""
+
+#: ../../batcher/batcher.py:373
+msgid "E_xport Selected Layers"
+msgstr ""
+
+#: ../../batcher/batcher.py:379
+msgid "Quickly export selected layers as separate images"
+msgstr ""
+
+#: ../../batcher/batcher.py:387
+msgid "E_dit Layers..."
+msgstr ""
+
+#: ../../batcher/batcher.py:394
+msgid "Batch-edit layers"
+msgstr ""
+
+#: ../../batcher/batcher.py:401
+msgid "E_dit Layers (Quick)"
+msgstr ""
+
+#: ../../batcher/batcher.py:408
+msgid "Batch-edit layers instantly"
+msgstr ""
+
+#: ../../batcher/batcher.py:415
+msgid "E_dit Selected Layers"
+msgstr ""
+
+#: ../../batcher/batcher.py:421
+msgid "Batch-edit selected layers instantly"
+msgstr ""
+
+#: ../../batcher/config/config.py:14 ../../batcher/config/config_dev.py:14
+msgid "Batcher"
+msgstr ""
+
+#: ../../batcher/src/actions.py:424
+msgid "Built-in"
+msgstr ""
+
+#: ../../batcher/src/actions.py:425
+msgid "GIMP PDB procedure"
+msgstr ""
+
+#: ../../batcher/src/actions.py:472
+msgid "_More options"
+msgstr ""
+
+#: ../../batcher/src/actions.py:482
+msgid "Enable for previews"
+msgstr ""
+
+#: ../../batcher/src/actions.py:545
+msgid "Also apply to parent folders"
+msgstr ""
+
+#: ../../batcher/src/background_foreground.py:171
+msgid "There are no background layers."
+msgstr ""
+
+#: ../../batcher/src/background_foreground.py:180
+msgid "There are no foreground layers."
+msgstr ""
+
+#: ../../batcher/src/builtin_constraints.py:84
+msgid "Layers"
+msgstr ""
+
+#: ../../batcher/src/builtin_constraints.py:91
+msgid "Layer groups"
+msgstr ""
+
+#. FOR TRANSLATORS: Think of "Only layers that are not background" when translating this
+#: ../../batcher/src/builtin_constraints.py:99
+msgid "Not background"
+msgstr ""
+
+#: ../../batcher/src/builtin_constraints.py:108
+#: ../../batcher/src/builtin_constraints.py:134
+#: ../../batcher/src/builtin_procedures.py:376
+#: ../../batcher/src/builtin_procedures.py:407
+msgid "Color tag"
+msgstr ""
+
+#. FOR TRANSLATORS: Think of "Only layers that are not foreground" when translating this
+#: ../../batcher/src/builtin_constraints.py:125
+msgid "Not foreground"
+msgstr ""
+
+#. FOR TRANSLATORS: Think of "Only layers matching file extension" when translating this
+#: ../../batcher/src/builtin_constraints.py:151
+msgid "Matching file extension"
+msgstr ""
+
+#. FOR TRANSLATORS: Think of "Only layers selected in GIMP" when translating this
+#: ../../batcher/src/builtin_constraints.py:159
+msgid "Selected in GIMP"
+msgstr ""
+
+#. FOR TRANSLATORS: Think of "Only layers selected in preview" when translating this
+#: ../../batcher/src/builtin_constraints.py:167
+msgid "Selected in preview"
+msgstr ""
+
+#: ../../batcher/src/builtin_constraints.py:174
+#: ../../batcher/src/plugin_settings.py:75
+#: ../../batcher/src/plugin_settings.py:196
+msgid "Selected layers"
+msgstr ""
+
+#. FOR TRANSLATORS: Think of "Only top-level layers" when translating this
+#: ../../batcher/src/builtin_constraints.py:184
+msgid "Top-level"
+msgstr ""
+
+#. FOR TRANSLATORS: Think of "Only visible layers" when translating this
+#: ../../batcher/src/builtin_constraints.py:192
+msgid "Visible"
+msgstr ""
+
+#. FOR TRANSLATORS: Think of "Only layers with color tags" when translating this
+#: ../../batcher/src/builtin_constraints.py:200
+msgid "With color tags"
+msgstr ""
+
+#: ../../batcher/src/builtin_constraints.py:206
+#: ../../batcher/src/builtin_constraints.py:226
+msgid "Color tags"
+msgstr ""
+
+#. FOR TRANSLATORS: Think of "Only layers without color tags" when translating this
+#: ../../batcher/src/builtin_constraints.py:220
+msgid "Without color tags"
+msgstr ""
+
+#: ../../batcher/src/builtin_procedures.py:229 ../../batcher/src/renamer.py:450
+#: ../../batcher/src/update.py:561
+msgid "Replace"
+msgstr ""
+
+#: ../../batcher/src/builtin_procedures.py:230 ../../batcher/src/update.py:562
+msgid "Skip"
+msgstr ""
+
+#: ../../batcher/src/builtin_procedures.py:231 ../../batcher/src/update.py:563
+msgid "Rename new file"
+msgstr ""
+
+#: ../../batcher/src/builtin_procedures.py:232 ../../batcher/src/update.py:564
+msgid "Rename existing file"
+msgstr ""
+
+#: ../../batcher/src/builtin_procedures.py:242 ../../batcher/src/update.py:560
+msgid "Ask"
+msgstr ""
+
+#: ../../batcher/src/builtin_procedures.py:250
+msgid "Also export as..."
+msgstr ""
+
+#: ../../batcher/src/builtin_procedures.py:251
+msgid "Exports a layer to another file format."
+msgstr ""
+
+#: ../../batcher/src/builtin_procedures.py:259
+#: ../../batcher/src/plugin_settings.py:43
+msgid "Output folder"
+msgstr ""
+
+#: ../../batcher/src/builtin_procedures.py:266
+#: ../../batcher/src/plugin_settings.py:34
+msgid "File extension"
+msgstr ""
+
+#: ../../batcher/src/builtin_procedures.py:277 ../../batcher/src/update.py:593
+msgid "Interactively"
+msgstr ""
+
+#: ../../batcher/src/builtin_procedures.py:280 ../../batcher/src/update.py:596
+msgid "Use options below"
+msgstr ""
+
+#: ../../batcher/src/builtin_procedures.py:282 ../../batcher/src/update.py:598
+msgid "How to adjust file format options:"
+msgstr ""
+
+#: ../../batcher/src/builtin_procedures.py:284 ../../batcher/src/update.py:600
+msgid ""
+"Native dialogs usually allow you to adjust more options such as image "
+"metadata, while adjusting options in place is more convenient as no extra "
+"dialog is displayed before the export."
+msgstr ""
+
+#: ../../batcher/src/builtin_procedures.py:295 ../../batcher/src/update.py:581
+msgid "File format options"
+msgstr ""
+
+#: ../../batcher/src/builtin_procedures.py:302 ../../batcher/src/update.py:566
+msgid "If a file already exists:"
+msgstr ""
+
+#: ../../batcher/src/builtin_procedures.py:309
+msgid "For each layer"
+msgstr ""
+
+#: ../../batcher/src/builtin_procedures.py:311
+msgid "For each top-level layer or group"
+msgstr ""
+
+#: ../../batcher/src/builtin_procedures.py:314
+msgid "For the entire image at once"
+msgstr ""
+
+#: ../../batcher/src/builtin_procedures.py:317
+msgid "Perform export:"
+msgstr ""
+
+#: ../../batcher/src/builtin_procedures.py:323
+msgid "Image filename pattern"
+msgstr ""
+
+#: ../../batcher/src/builtin_procedures.py:330
+msgid "Use file extension in layer name"
+msgstr ""
+
+#: ../../batcher/src/builtin_procedures.py:337
+msgid "Convert file extension to lowercase"
+msgstr ""
+
+#: ../../batcher/src/builtin_procedures.py:349
+msgid "Export"
+msgstr ""
+
+#: ../../batcher/src/builtin_procedures.py:350
+msgid "Exports a layer to the specified file format."
+msgstr ""
+
+#: ../../batcher/src/builtin_procedures.py:359
+msgid "Apply opacity from layer groups"
+msgstr ""
+
+#: ../../batcher/src/builtin_procedures.py:360
+msgid "Combines opacity from all parent layer groups and the current layer."
+msgstr ""
+
+#: ../../batcher/src/builtin_procedures.py:366
+msgid "Insert background"
+msgstr ""
+
+#: ../../batcher/src/builtin_procedures.py:367
+msgid "Inserts layers having the specified color tag behind the current layer."
+msgstr ""
+
+#: ../../batcher/src/builtin_procedures.py:396
+msgid "Insert foreground"
+msgstr ""
+
+#: ../../batcher/src/builtin_procedures.py:398
+msgid ""
+"Inserts layers having the specified color tag in front of the current layer."
+msgstr ""
+
+#: ../../batcher/src/builtin_procedures.py:429
+msgid "Merge background"
+msgstr ""
+
+#: ../../batcher/src/builtin_procedures.py:439
+#: ../../batcher/src/builtin_procedures.py:462
+msgid "Merge type"
+msgstr ""
+
+#: ../../batcher/src/builtin_procedures.py:452
+msgid "Merge foreground"
+msgstr ""
+
+#: ../../batcher/src/builtin_procedures.py:475
+#: ../../batcher/src/builtin_procedures.py:481
+msgid "Remove folder structure"
+msgstr ""
+
+#: ../../batcher/src/builtin_procedures.py:488
+msgid "Consider visibility of parent folders"
+msgstr ""
+
+#: ../../batcher/src/builtin_procedures.py:496
+#: ../../batcher/src/builtin_procedures.py:526
+msgid "Rename"
+msgstr ""
+
+#: ../../batcher/src/builtin_procedures.py:504
+#: ../../batcher/src/plugin_settings.py:50
+msgid "Layer filename pattern"
+msgstr ""
+
+#: ../../batcher/src/builtin_procedures.py:511
+#: ../../batcher/src/builtin_procedures.py:541
+msgid "Rename layers"
+msgstr ""
+
+#: ../../batcher/src/builtin_procedures.py:518
+msgid "Rename folders"
+msgstr ""
+
+#: ../../batcher/src/builtin_procedures.py:534
+msgid "Layer name pattern"
+msgstr ""
+
+#: ../../batcher/src/builtin_procedures.py:548
+msgid "Rename layer groups"
+msgstr ""
+
+#: ../../batcher/src/builtin_procedures.py:556
+msgid "Scale"
+msgstr ""
+
+#: ../../batcher/src/builtin_procedures.py:563
+msgid "Image"
+msgstr ""
+
+#: ../../batcher/src/builtin_procedures.py:568
+msgid "Layer"
+msgstr ""
+
+#: ../../batcher/src/builtin_procedures.py:574
+msgid "New width"
+msgstr ""
+
+#: ../../batcher/src/builtin_procedures.py:581
+#: ../../batcher/src/builtin_procedures.py:600
+#, python-format
+msgid "% of layer width"
+msgstr ""
+
+#: ../../batcher/src/builtin_procedures.py:582
+#: ../../batcher/src/builtin_procedures.py:601
+#, python-format
+msgid "% of layer height"
+msgstr ""
+
+#: ../../batcher/src/builtin_procedures.py:583
+#: ../../batcher/src/builtin_procedures.py:602
+#, python-format
+msgid "% of image width"
+msgstr ""
+
+#: ../../batcher/src/builtin_procedures.py:584
+#: ../../batcher/src/builtin_procedures.py:603
+#, python-format
+msgid "% of image height"
+msgstr ""
+
+#: ../../batcher/src/builtin_procedures.py:585
+#: ../../batcher/src/builtin_procedures.py:604
+msgid "Pixels"
+msgstr ""
+
+#: ../../batcher/src/builtin_procedures.py:587
+msgid "Unit for width"
+msgstr ""
+
+#: ../../batcher/src/builtin_procedures.py:593
+msgid "New height"
+msgstr ""
+
+#: ../../batcher/src/builtin_procedures.py:606
+msgid "Unit for height"
+msgstr ""
+
+#: ../../batcher/src/builtin_procedures.py:612
+msgid "Interpolation"
+msgstr ""
+
+#: ../../batcher/src/builtin_procedures.py:618
+msgid "Use local origin"
+msgstr ""
+
+#: ../../batcher/src/builtin_procedures.py:626
+msgid "Use layer size"
+msgstr ""
+
+#: ../../batcher/src/builtin_procedures.py:627
+msgid ""
+"Resizes the current layer to use the layer size rather than the image size."
+msgstr ""
+
+#: ../../batcher/src/core.py:710
+msgid ""
+"An error occurred. Please check the GIMP error message or the error console "
+"for details, if any."
+msgstr ""
+
+#: ../../batcher/src/core.py:956
+msgid "Processing \"{}\""
+msgstr ""
+
+#: ../../batcher/src/exceptions.py:47
+msgid "Layer:"
+msgstr "Шар:"
+
+#: ../../batcher/src/exceptions.py:49
+msgid "File extension:"
+msgstr "Розширення файлу:"
+
+#: ../../batcher/src/export.py:354
+msgid "Saving \"{}\""
+msgstr ""
+
+#: ../../batcher/src/file_formats.py:189
+msgid "{} image"
+msgstr ""
+
+#: ../../batcher/src/gui/actions/browser.py:76
+msgid "Plug-ins"
+msgstr ""
+
+#: ../../batcher/src/gui/actions/browser.py:77
+msgid "GIMP Procedures"
+msgstr ""
+
+#: ../../batcher/src/gui/actions/browser.py:78
+msgid "Other"
+msgstr ""
+
+#: ../../batcher/src/gui/actions/browser.py:286
+msgid "Name"
+msgstr ""
+
+#: ../../batcher/src/gui/actions/browser.py:302
+msgid "Menu Name"
+msgstr ""
+
+#: ../../batcher/src/gui/actions/browser.py:331
+msgid "Search"
+msgstr ""
+
+#: ../../batcher/src/gui/actions/browser.py:346
+msgid "by name"
+msgstr ""
+
+#: ../../batcher/src/gui/actions/browser.py:350
+msgid "by menu name"
+msgstr ""
+
+#: ../../batcher/src/gui/actions/browser.py:354
+msgid "by description"
+msgstr ""
+
+#: ../../batcher/src/gui/actions/browser.py:394
+msgid "Select a procedure"
+msgstr ""
+
+#: ../../batcher/src/gui/actions/browser.py:419
+msgid "_Add"
+msgstr ""
+
+#: ../../batcher/src/gui/actions/browser.py:420
+#: ../../batcher/src/gui/actions/editor.py:38
+#: ../../batcher/src/gui/main/export_settings.py:246
+#: ../../batcher/src/gui/main/main.py:160
+#: ../../batcher/src/gui/main/main.py:350 ../../batcher/src/gui/messages.py:40
+msgid "_Close"
+msgstr ""
+
+#: ../../batcher/src/gui/actions/editor.py:35
+#: ../../batcher/src/gui/actions/editor.py:153
+#: ../../batcher/src/gui/main/export_settings.py:241
+msgid "_Reset"
+msgstr ""
+
+#: ../../batcher/src/gui/actions/editor.py:150
+msgid "_Preview"
+msgstr ""
+
+#: ../../batcher/src/gui/actions/editor.py:215
+msgid "Edit Name"
+msgstr ""
+
+#: ../../batcher/src/gui/actions/editor.py:272
+msgid "Show More Information"
+msgstr ""
+
+#: ../../batcher/src/gui/actions/item.py:139
+msgid "Edit"
+msgstr ""
+
+#: ../../batcher/src/gui/actions/item.py:149
+msgid "Remove"
+msgstr ""
+
+#: ../../batcher/src/gui/file_format_options_box.py:46
+msgid "{} options"
+msgstr ""
+
+#: ../../batcher/src/gui/file_format_options_box.py:49
+msgid "File format not recognized"
+msgstr ""
+
+#: ../../batcher/src/gui/file_format_options_box.py:57
+msgid "File format has no options"
+msgstr ""
+
+#: ../../batcher/src/gui/main/action_lists.py:35
+msgid "Add P_rocedure..."
+msgstr ""
+
+#: ../../batcher/src/gui/main/action_lists.py:37
+msgid "Add Custom Procedure..."
+msgstr ""
+
+#: ../../batcher/src/gui/main/action_lists.py:38
+msgid "Add Custom Procedure"
+msgstr ""
+
+#: ../../batcher/src/gui/main/action_lists.py:48
+msgid "Add C_onstraint..."
+msgstr ""
+
+#: ../../batcher/src/gui/main/action_lists.py:81
+msgid "This procedure is skipped. Reason: {}"
+msgstr ""
+
+#: ../../batcher/src/gui/main/action_lists.py:87
+msgid "This constraint is skipped. Reason: {}"
+msgstr ""
+
+#: ../../batcher/src/gui/main/action_lists.py:121
+msgid "Procedures"
+msgstr ""
+
+#: ../../batcher/src/gui/main/action_lists.py:135
+msgid "Constraints"
+msgstr ""
+
+#: ../../batcher/src/gui/main/action_lists.py:433
+msgid "Export as {}"
+msgstr ""
+
+#: ../../batcher/src/gui/main/action_lists.py:435
+msgid "Also export as {}"
+msgstr ""
+
+#: ../../batcher/src/gui/main/batcher_manager.py:74
+#: ../../batcher/src/gui/main/batcher_manager.py:156
+msgid "No layers were exported."
+msgstr "Ніякі шари не експортувалися."
+
+#: ../../batcher/src/gui/main/export_settings.py:56
+msgid "Folder:"
+msgstr ""
+
+#: ../../batcher/src/gui/main/export_settings.py:79
+msgid "Name:"
+msgstr ""
+
+#: ../../batcher/src/gui/main/export_settings.py:111
+msgid "O_ptions..."
+msgstr ""
+
+#: ../../batcher/src/gui/main/export_settings.py:235
+msgid "Export Options"
+msgstr ""
+
+#: ../../batcher/src/gui/main/main.py:89
+msgid "Edit Layers"
+msgstr ""
+
+#: ../../batcher/src/gui/main/main.py:91
+msgid "Export Layers"
+msgstr "Експортувати шари"
+
+#: ../../batcher/src/gui/main/main.py:151
+#: ../../batcher/src/gui/main/main.py:446
+msgid "_Export"
+msgstr ""
+
+#: ../../batcher/src/gui/main/main.py:153
+msgid "_Run"
+msgstr ""
+
+#: ../../batcher/src/gui/main/main.py:158
+#: ../../batcher/src/gui/main/main.py:348
+#: ../../batcher/src/gui/main/main.py:449
+#: ../../batcher/src/gui/main/settings_manager.py:281
+msgid "_Cancel"
+msgstr "Відмінити"
+
+#: ../../batcher/src/gui/main/main.py:162
+msgid "_Stop"
+msgstr "_Стоп"
+
+#: ../../batcher/src/gui/main/main.py:361
+msgid "_Help"
+msgstr ""
+
+#: ../../batcher/src/gui/main/main.py:441
+msgid "Show this dialog"
+msgstr ""
+
+#: ../../batcher/src/gui/main/previews.py:117
+msgid "Preview"
+msgstr ""
+
+#: ../../batcher/src/gui/main/previews.py:268
+msgid ""
+"Disabling automatic preview update. The preview takes too long to update."
+msgstr ""
+
+#: ../../batcher/src/gui/main/settings_manager.py:49
+msgid "_Settings"
+msgstr ""
+
+#: ../../batcher/src/gui/main/settings_manager.py:71
+msgid "Save Settings"
+msgstr "Зберегти налаштування"
+
+#: ../../batcher/src/gui/main/settings_manager.py:72
+msgid "Load Settings from File..."
+msgstr ""
+
+#: ../../batcher/src/gui/main/settings_manager.py:73
+msgid "Save Settings to File..."
+msgstr ""
+
+#: ../../batcher/src/gui/main/settings_manager.py:74
+msgid "Reset Settings"
+msgstr ""
+
+#: ../../batcher/src/gui/main/settings_manager.py:110
+msgid "Failed to save settings."
+msgstr ""
+
+#: ../../batcher/src/gui/main/settings_manager.py:112
+msgid "Failed to save settings to file \"{}\"."
+msgstr ""
+
+#: ../../batcher/src/gui/main/settings_manager.py:140
+msgid "Settings successfully loaded."
+msgstr ""
+
+#: ../../batcher/src/gui/main/settings_manager.py:151
+msgid "Settings successfully saved to \"{}\"."
+msgstr ""
+
+#: ../../batcher/src/gui/main/settings_manager.py:167
+msgid "Settings reset."
+msgstr "Налаштування скинуті."
+
+#: ../../batcher/src/gui/main/settings_manager.py:179
+msgid "Are you sure you want to reset settings?"
+msgstr ""
+
+#: ../../batcher/src/gui/main/settings_manager.py:205
+msgid "Settings successfully saved."
+msgstr "Налаштування успішно збережено."
+
+#: ../../batcher/src/gui/main/settings_manager.py:263
+msgid "_Open"
+msgstr ""
+
+#: ../../batcher/src/gui/main/settings_manager.py:264
+msgid "Load Settings from File"
+msgstr ""
+
+#: ../../batcher/src/gui/main/settings_manager.py:267
+msgid "_Save"
+msgstr ""
+
+#: ../../batcher/src/gui/main/settings_manager.py:268
+msgid "Save Settings to File"
+msgstr ""
+
+#: ../../batcher/src/gui/main/settings_manager.py:285
+msgid "Load size-related settings"
+msgstr ""
+
+#: ../../batcher/src/gui/main/settings_manager.py:295
+msgid "JSON file ({})"
+msgstr ""
+
+#: ../../batcher/src/gui/main/settings_manager.py:303
+msgid "Any file"
+msgstr ""
+
+#: ../../batcher/src/gui/main/settings_manager.py:348
+msgid ""
+"If you believe this is an error in the plug-in, you can help fix it by "
+"sending a report with the file and the text in the details to one of the "
+"sites below"
+msgstr ""
+
+#: ../../batcher/src/gui/messages.py:90
+msgid "Oops. Something went wrong."
+msgstr ""
+
+#: ../../batcher/src/gui/messages.py:94
+msgid ""
+"An unexpected error occurred and the plug-in has to close. Sorry about that!"
+msgstr ""
+
+#: ../../batcher/src/gui/messages.py:98
+msgid ""
+"You can help fix this error by sending a report with the text in the details "
+"above to one of the following sites"
+msgstr ""
+"Ви можете допомогти усунути цю помилку, відправивши повідомлення з текстом в "
+"деталях на один з наступних сайтів"
+
+#: ../../batcher/src/gui/messages.py:158
+msgid "Details"
+msgstr "Деталі"
+
+#: ../../batcher/src/gui/messages.py:282
+msgid "Copy details to clipboard"
+msgstr ""
+
+#: ../../batcher/src/gui/messages.py:542
+msgid ""
+"If you believe this is an error in the plug-in, you can help fix it by "
+"sending a report with the text in the details to one of the sites below"
+msgstr ""
+
+#: ../../batcher/src/gui/messages.py:562
+msgid "There was a problem during processing:"
+msgstr ""
+
+#: ../../batcher/src/gui/messages.py:570
+msgid ""
+"There was a problem during processing. Do not close the image during "
+"processing, keep it open until the processing is finished successfully."
+msgstr ""
+
+#: ../../batcher/src/gui/messages.py:594
+msgid "Failed to apply procedure \"{}\" on \"{}\" because:"
+msgstr ""
+
+#: ../../batcher/src/gui/messages.py:596
+msgid "Failed to apply constraint \"{}\" on \"{}\" because:"
+msgstr ""
+
+#: ../../batcher/src/gui/messages.py:602
+msgid "Failed to apply procedure \"{}\" because:"
+msgstr ""
+
+#: ../../batcher/src/gui/messages.py:604
+msgid "Failed to apply constraint \"{}\" because:"
+msgstr ""
+
+#: ../../batcher/src/gui/message_box.py:52
+msgid "Plug-in errors occurred"
+msgstr ""
+
+#: ../../batcher/src/gui/message_box.py:75
+msgid "The plug-in encountered one or more errors."
+msgstr ""
+
+#: ../../batcher/src/gui/message_box.py:77
+msgid ""
+"The errors should not cause crashes, but you should exercise caution "
+"nonetheless."
+msgstr ""
+
+#: ../../batcher/src/gui/message_box.py:81
+msgid ""
+"You can help fix these errors by sending a report with the text in the "
+"details above to one of the following sites"
+msgstr ""
+
+#: ../../batcher/src/gui/overwrite_chooser.py:72
+msgid "_Apply action to all files"
+msgstr "_Застосувати дію до усіх файлів"
+
+#: ../../batcher/src/gui/overwrite_chooser.py:112
+msgid "A file named \"{}\" already exists in \"{}\"."
+msgstr ""
+
+#: ../../batcher/src/gui/overwrite_chooser.py:116
+msgid "A file named \"{}\" already exists."
+msgstr ""
+
+#: ../../batcher/src/gui/overwrite_chooser.py:119
+msgid "A file with the same name already exists."
+msgstr ""
+
+#: ../../batcher/src/gui/overwrite_chooser.py:122
+msgid "What would you like to do?"
+msgstr ""
+
+#: ../../batcher/src/gui/placeholders.py:81
+msgid "Cannot be modified"
+msgstr ""
+
+#: ../../batcher/src/gui/preview/image.py:264
+msgid "Update Image Preview Automatically"
+msgstr ""
+
+#: ../../batcher/src/gui/preview/image.py:275
+msgid "Update Preview"
+msgstr ""
+
+#: ../../batcher/src/gui/preview/image.py:382
+msgid "There was a problem with updating the image preview:"
+msgstr ""
+
+#: ../../batcher/src/gui/preview/image.py:531
+msgid "No selection"
+msgstr ""
+
+#: ../../batcher/src/gui/preview/name.py:400
+msgid "There was a problem with updating the name preview:"
+msgstr ""
+
+#: ../../batcher/src/path/validators.py:82
+msgid "Filename is not specified."
+msgstr "Ім'я файлу не вказано."
+
+#: ../../batcher/src/path/validators.py:84
+msgid "Filename contains invalid characters."
+msgstr "Назва файлу містить неприпустимі символи."
+
+#: ../../batcher/src/path/validators.py:86
+msgid "Filename cannot end with spaces."
+msgstr "Ім'я файлу не може закінчуватися пробілом."
+
+#: ../../batcher/src/path/validators.py:88
+msgid "Filename cannot end with a period."
+msgstr "Ім'я файлу не може закінчитися періодом."
+
+#: ../../batcher/src/path/validators.py:90
+msgid "\"{}\" is a reserved name that cannot be used in filenames.\n"
+msgstr ""
+"\"{}\" - зареєстроване ім'я, яке не може бути використане в іменах файлів.\n"
+
+#: ../../batcher/src/path/validators.py:138 ../../batcher/src/renamer.py:236
+msgid "Untitled"
+msgstr "Без назви"
+
+#: ../../batcher/src/path/validators.py:163
+msgid "File path is not specified."
+msgstr "Шлях до файлу не вказано."
+
+#: ../../batcher/src/path/validators.py:165
+#: ../../batcher/src/path/validators.py:264
+msgid "Drive letter contains invalid characters."
+msgstr "Буква диска містить неприпустимі символи."
+
+#: ../../batcher/src/path/validators.py:167
+msgid "File path contains invalid characters."
+msgstr "Шлях до файлу містить неприпустимі символи."
+
+#: ../../batcher/src/path/validators.py:169
+msgid "Path components in the file path cannot end with spaces."
+msgstr "Компоненти у шляху до файлу не можуть закінчуватися просторами."
+
+#: ../../batcher/src/path/validators.py:171
+msgid "Path components in the file path cannot end with a period."
+msgstr "Компоненти у шляху до файлу не можуть закінчуватися періодом."
+
+#: ../../batcher/src/path/validators.py:173
+msgid "\"{}\" is a reserved name that cannot be used in file paths.\n"
+msgstr ""
+"\"{}\" - зареєстроване ім'я, яке не може використовуватися у шляхах до "
+"файлу.\n"
+
+#: ../../batcher/src/path/validators.py:262
+msgid "Directory path is not specified."
+msgstr "Шлях каталогу не вказано."
+
+#: ../../batcher/src/path/validators.py:266
+msgid "Directory path contains invalid characters."
+msgstr "Шлях до каталогу містить неприпустимі символи."
+
+#: ../../batcher/src/path/validators.py:268
+msgid "Path components in the directory path cannot end with spaces."
+msgstr "Компоненти в шляху до каталогу не можуть закінчуватися просторами."
+
+#: ../../batcher/src/path/validators.py:270
+msgid "Path components in the directory path cannot end with a period."
+msgstr "Компоненти в шляху до каталогу не можуть закінчуватися періодом."
+
+#: ../../batcher/src/path/validators.py:272
+msgid "\"{}\" is a reserved name that cannot be used in directory paths.\n"
+msgstr ""
+"\"{}\" - зареєстроване ім'я, яке не може використовуватися в шляху до "
+"каталогу.\n"
+
+#: ../../batcher/src/path/validators.py:274
+msgid "Specified path is not a directory path."
+msgstr ""
+
+#: ../../batcher/src/path/validators.py:306
+msgid "File extension is not specified."
+msgstr "Розширення файлу не вказано."
+
+#: ../../batcher/src/path/validators.py:308
+msgid "File extension contains invalid characters."
+msgstr "Розширення файлу містить неприпустимі символи."
+
+#: ../../batcher/src/path/validators.py:310
+msgid "File extension cannot end with spaces."
+msgstr "Розширення файлу не може закінчуватися пробілом."
+
+#: ../../batcher/src/path/validators.py:312
+msgid "File extension cannot end with a period."
+msgstr "Розширення файлу не може закінчуватися періодом."
+
+#: ../../batcher/src/placeholders.py:72
+msgid "Current Image"
+msgstr ""
+
+#: ../../batcher/src/placeholders.py:73 ../../batcher/src/placeholders.py:74
+msgid "Current Layer"
+msgstr ""
+
+#: ../../batcher/src/placeholders.py:75 ../../batcher/src/placeholders.py:76
+msgid "Background Layer"
+msgstr ""
+
+#: ../../batcher/src/placeholders.py:77 ../../batcher/src/placeholders.py:78
+msgid "Foreground Layer"
+msgstr ""
+
+#: ../../batcher/src/plugin_settings.py:51
+msgid "Layer filename pattern (empty string = layer name)"
+msgstr ""
+
+#: ../../batcher/src/plugin_settings.py:59
+msgid "How to handle conflicting files (non-interactive run mode only)"
+msgstr ""
+
+#: ../../batcher/src/plugin_settings.py:66
+#: ../../batcher/src/plugin_settings.py:187
+msgid "File with saved settings"
+msgstr ""
+
+#: ../../batcher/src/plugin_settings.py:67
+#: ../../batcher/src/plugin_settings.py:188
+msgid "File with saved settings (optional)"
+msgstr ""
+
+#: ../../batcher/src/plugin_settings.py:348
+msgid "Close when Done"
+msgstr ""
+
+#: ../../batcher/src/renamer.py:84
+msgid "Examples"
+msgstr ""
+
+#. FOR TRANSLATORS: Translate only the "image" part
+#: ../../batcher/src/renamer.py:378
+msgid "image001"
+msgstr ""
+
+#: ../../batcher/src/renamer.py:384
+msgid "To continue numbering across layer groups, use %n."
+msgstr ""
+
+#: ../../batcher/src/renamer.py:386
+#, python-format
+msgid "To use descending numbers, use %d."
+msgstr ""
+
+#: ../../batcher/src/renamer.py:387
+msgid "Suppose that the number of layers is 5:"
+msgstr ""
+
+#: ../../batcher/src/renamer.py:396
+msgid "Layer name"
+msgstr ""
+
+#: ../../batcher/src/renamer.py:399
+msgid ""
+"Suppose that a layer is named \"Frame.png\" and the file extension is "
+"\"png\"."
+msgstr ""
+
+#: ../../batcher/src/renamer.py:403
+msgid "Suppose that a layer is named \"Frame.jpg\"."
+msgstr ""
+
+#: ../../batcher/src/renamer.py:413
+msgid "Full layer name"
+msgstr ""
+
+#: ../../batcher/src/renamer.py:421
+msgid "Image name"
+msgstr ""
+
+#: ../../batcher/src/renamer.py:424
+msgid "Suppose that the image is named \"Image.xcf\"."
+msgstr ""
+
+#: ../../batcher/src/renamer.py:433
+msgid "Layer path"
+msgstr ""
+
+#: ../../batcher/src/renamer.py:436
+msgid ""
+"Suppose that a layer named \"Left\" has parent groups named \"Hands\" and "
+"\"Body\"."
+msgstr ""
+
+#: ../../batcher/src/renamer.py:440
+msgid ""
+"Suppose that the layer is named \"Left.jpg\" and the file extension is "
+"\"png\"."
+msgstr ""
+
+#: ../../batcher/src/renamer.py:453
+msgid "Suppose that a layer is named \"Animal copy #1\"."
+msgstr ""
+
+#: ../../batcher/src/renamer.py:455
+msgid ""
+"You can use the regular expression syntax as defined in the \"re\" module "
+"for Python."
+msgstr ""
+
+#: ../../batcher/src/renamer.py:457
+msgid ""
+"You can specify the number of replacements and flags as defined in the "
+"\"re\" module for Python."
+msgstr ""
+
+#: ../../batcher/src/renamer.py:465
+msgid "Tags"
+msgstr ""
+
+#: ../../batcher/src/renamer.py:468
+msgid "Suppose that a layer has a green color tag."
+msgstr ""
+
+#: ../../batcher/src/renamer.py:470
+msgid "You can map a color to another name."
+msgstr ""
+
+#: ../../batcher/src/renamer.py:473
+msgid "Missing tags are ignored."
+msgstr ""
+
+#: ../../batcher/src/renamer.py:482
+msgid "Current date"
+msgstr ""
+
+#: ../../batcher/src/renamer.py:486
+msgid ""
+"Custom date format uses formatting as per the \"strftime\" function in "
+"Python."
+msgstr ""
+
+#: ../../batcher/src/renamer.py:494
+msgid "Attributes"
+msgstr ""
+
+#: ../../batcher/src/renamer.py:497
+msgid ""
+"Suppose that a layer has width, height, <i>x</i>-offset and <i>y</i>-offset\n"
+"of 1000, 270, 0 and 40 pixels, respectively,\n"
+"and the image has width and height of 1000 and 500 pixels, respectively."
+msgstr ""
+
+#: ../../batcher/src/update.py:68
+msgid "Failed to obtain the previous plug-in version."
+msgstr ""
+
+#: ../../batcher/src/utils.py:63
+msgid ""
+"Settings stored in \"{}\" may be corrupt. This could happen if the file was "
+"edited manually. To fix this, save the settings again."
+msgstr ""
+
+#: ../../batcher/src/utils.py:67
+msgid " More information: {}"
+msgstr ""
+
+#: ../../batcher/src/utils.py:71
+msgid ""
+"Settings for this plug-in may be corrupt. To fix this, save the settings "
+"again or reset them."
+msgstr ""
+
+#: ../../batcher/src/utils.py:74
+msgid "More information: {}"
+msgstr ""
+
+#: ../../batcher/src/utils.py:78
+msgid "Count not locate settings in file \"{}\" in \"{}\"."
+msgstr ""
+
+#: ../../batcher/src/utils.py:81
+msgid "Count not locate settings in \"{}\"."
+msgstr ""

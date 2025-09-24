@@ -1,0 +1,12 @@
+# settings
+
+(run-mode interactive)
+(inputs NULL)
+(max-num-inputs 2000)
+(file-extension "png")
+(output-directory "file:///home/mike/Pictures")
+(name-pattern "[image name]")
+(overwrite-mode "rename_new")
+(settings-file NULL)
+
+# end of settings

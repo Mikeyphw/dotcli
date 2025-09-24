@@ -1,0 +1,7 @@
+[Defaults]
+Profile=Default
+
+[PROFILE_Default]
+EmailClient[$e]=com.getmailspring.Mailspring.desktop
+ServerType=
+TerminalClient=false

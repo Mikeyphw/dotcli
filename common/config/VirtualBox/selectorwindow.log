@@ -1,0 +1,39 @@
+00:00:00.355305 VirtualBox GUI VM Selector Window 7.1.4 r165100 linux.amd64 (Oct 10 2024 18:25:43) release log
+00:00:00.355307 Log opened 2025-09-23T12:36:58.919494000Z
+00:00:00.355307 Build Type: release
+00:00:00.355310 OS Product: Linux
+00:00:00.355311 OS Release: 6.8.0-79-generic
+00:00:00.355311 OS Version: #79-Ubuntu SMP PREEMPT_DYNAMIC Tue Aug 12 14:42:46 UTC 2025
+00:00:00.355332 DMI Product Name: 550XDA
+00:00:00.355336 DMI Product Version: P21CFB
+00:00:00.355342 Firmware type: UEFI
+00:00:00.355562 Secure Boot: Disabled
+00:00:00.355594 Host RAM: 3639MB (3.5GB) total, 2110MB (2.0GB) available
+00:00:00.355597 Executable: /usr/lib/virtualbox/VirtualBox
+00:00:00.355598 Process ID: 180865
+00:00:00.355598 Package type: LINUX_64BITS_UBUNTU_24_04
+00:00:00.355616 Qt version: 6.4.2
+00:00:00.356436 GUI: UIMediumEnumerator: Initial medium-enumeration finished!
+00:00:00.406455 GUI: UIMediumEnumerator: Medium-enumeration started...
+00:00:01.040337 GUI: UIMediumEnumerator: Medium-enumeration finished!
+00:00:01.076815 GUI: UIDesktopWidgetWatchdog::sltHandleHostScreenAvailableGeometryCalculated: Screen 0 work area is actually resized to: 0x31 x 1920x1049
+00:00:23.157030 GUI: UIMediumEnumerator: Medium with key={{509db97d-d2a2-44e5-9e6e-d00bfec4f8da}} created
+00:00:23.653888 GUI: UIMediumEnumerator: Medium-enumeration finished!
+00:00:26.574642 GUI: UIMediumEnumerator: Medium-enumeration finished!
+00:00:29.477123 GUI: UIMediumEnumerator: Medium-enumeration finished!
+00:00:49.505454 GUI: UIMediumEnumerator: Medium-enumeration finished!
+00:06:35.649067 GUI: UIMediumEnumerator: Medium-enumeration finished!
+00:06:41.749705 GUI: UIMediumEnumerator: Medium with key={{5353e51d-60ae-43d3-bf62-f5587c8de481}} created
+00:06:41.831581 GUI: UIMediumEnumerator: Medium-enumeration finished!
+00:06:46.436096 GUI: UIMediumEnumerator: Medium-enumeration finished!
+00:06:51.741148 GUI: UIMediumEnumerator: Medium-enumeration finished!
+00:06:53.534283 GUI: UIMediumEnumerator: Medium-enumeration finished!
+00:07:54.405910 GUI: UIMediumEnumerator: Medium-enumeration finished!
+00:08:24.810584 GUI: UIMediumEnumerator: Medium-enumeration finished!
+00:08:29.343419 GUI: UIMediumEnumerator: Medium-enumeration finished!
+00:11:21.343843 GUI: UIMediumEnumerator: Medium-enumeration finished!
+00:11:22.077875 GUI: UIMediumEnumerator: Medium-enumeration finished!
+00:11:27.585892 GUI: UIMediumEnumerator: Medium-enumeration finished!
+00:11:27.954939 GUI: UIMediumEnumerator: Medium-enumeration finished!
+00:11:59.706076 GUI: UICommon: Handling aboutToQuit request..
+00:12:00.652863 GUI: UICommon: aboutToQuit request handled!

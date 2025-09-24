@@ -1,0 +1,17 @@
+# GIMP gimp-paintbrush-tool options
+
+(opacity 0.98999999999999999)
+(brush "roots2")
+(dynamics "Pressure Size")
+(pattern "Pine")
+(gradient "FG to BG (RGB)")
+(palette "Color History")
+(brush-size 116)
+(brush-angle 180)
+(brush-spacing 0.20000000000000001)
+(brush-force 0.40999999999999998)
+(brush-link-angle no)
+(fade-reverse yes)
+(brush-view-size 28)
+
+# end of gimp-paintbrush-tool options

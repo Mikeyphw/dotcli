@@ -1,0 +1,188 @@
+[1]
+1920x1080 screen: Height=444
+1920x1080 screen: Width=1847
+1920x1080 screen: XPosition=36
+1920x1080 screen: YPosition=103
+Active ViewSpace=0
+Kate-MDI-H-Splitter=0,1803,0
+Kate-MDI-Sidebar-0-Bar-0-TvList=kate_private_plugin_katefiletreeplugin,kateproject,kateprojectgit,lspclient_symbol_outline
+Kate-MDI-Sidebar-0-LastSize=200
+Kate-MDI-Sidebar-0-SectSizes=0
+Kate-MDI-Sidebar-0-Splitter=371
+Kate-MDI-Sidebar-1-Bar-0-TvList=
+Kate-MDI-Sidebar-1-LastSize=200
+Kate-MDI-Sidebar-1-SectSizes=0
+Kate-MDI-Sidebar-1-Splitter=0
+Kate-MDI-Sidebar-2-Bar-0-TvList=
+Kate-MDI-Sidebar-2-LastSize=200
+Kate-MDI-Sidebar-2-SectSizes=0
+Kate-MDI-Sidebar-2-Splitter=0
+Kate-MDI-Sidebar-3-Bar-0-TvList=output,diagnostics,kate_plugin_katesearch,kateprojectinfo,kate_private_plugin_katekonsoleplugin
+Kate-MDI-Sidebar-3-LastSize=200
+Kate-MDI-Sidebar-3-SectSizes=0
+Kate-MDI-Sidebar-3-Splitter=1465
+Kate-MDI-Sidebar-Style=2
+Kate-MDI-Sidebar-Visible=true
+Kate-MDI-ToolView-diagnostics-Position=3
+Kate-MDI-ToolView-diagnostics-Show-Button-In-Sidebar=true
+Kate-MDI-ToolView-diagnostics-Visible=false
+Kate-MDI-ToolView-kate_plugin_katesearch-Position=3
+Kate-MDI-ToolView-kate_plugin_katesearch-Show-Button-In-Sidebar=true
+Kate-MDI-ToolView-kate_plugin_katesearch-Visible=false
+Kate-MDI-ToolView-kate_private_plugin_katefiletreeplugin-Position=0
+Kate-MDI-ToolView-kate_private_plugin_katefiletreeplugin-Show-Button-In-Sidebar=true
+Kate-MDI-ToolView-kate_private_plugin_katefiletreeplugin-Visible=false
+Kate-MDI-ToolView-kate_private_plugin_katekonsoleplugin-Position=3
+Kate-MDI-ToolView-kate_private_plugin_katekonsoleplugin-Show-Button-In-Sidebar=true
+Kate-MDI-ToolView-kate_private_plugin_katekonsoleplugin-Visible=false
+Kate-MDI-ToolView-kateproject-Position=0
+Kate-MDI-ToolView-kateproject-Show-Button-In-Sidebar=true
+Kate-MDI-ToolView-kateproject-Visible=false
+Kate-MDI-ToolView-kateprojectgit-Position=0
+Kate-MDI-ToolView-kateprojectgit-Show-Button-In-Sidebar=true
+Kate-MDI-ToolView-kateprojectgit-Visible=false
+Kate-MDI-ToolView-kateprojectinfo-Position=3
+Kate-MDI-ToolView-kateprojectinfo-Show-Button-In-Sidebar=true
+Kate-MDI-ToolView-kateprojectinfo-Visible=false
+Kate-MDI-ToolView-lspclient_symbol_outline-Position=0
+Kate-MDI-ToolView-lspclient_symbol_outline-Show-Button-In-Sidebar=true
+Kate-MDI-ToolView-lspclient_symbol_outline-Visible=false
+Kate-MDI-ToolView-output-Position=3
+Kate-MDI-ToolView-output-Show-Button-In-Sidebar=true
+Kate-MDI-ToolView-output-Visible=false
+Kate-MDI-V-Splitter=0,371,0
+MenuBar=Disabled
+State=AAAA/wAAAAD9AAAAAAAABzcAAAGSAAAABAAAAAQAAAAIAAAACPwAAAABAAAAAgAAAAIAAAAWAG0AYQBpAG4AVABvAG8AbABCAGEAcgEAAAAA/////wAAAAAAAAAAAAAAGABoAGEAbQBiAHUAcgBnAGUAcgBCAGEAcgEAAAIa/////wAAAAAAAAAA
+ToolBarsMovable=Disabled
+eDP-1=eDP-1
+
+[1-Splitter 0]
+Children=1-ViewSpace 0
+Orientation=1
+Sizes=1803
+
+[1-ViewSpace 0]
+Active View=file:///home/mike/.local/share/applications/net.lutris.age-of-empires-iii-wars-of-liberty-8.desktop
+Count=1
+Documents=file:///home/mike/.local/share/applications/net.lutris.age-of-empires-iii-wars-of-liberty-8.desktop
+View 0=file:///home/mike/.local/share/applications/net.lutris.age-of-empires-iii-wars-of-liberty-8.desktop
+
+[1-ViewSpace 0 file:///home/mike/.local/share/applications/net.lutris.age-of-empires-iii-wars-of-liberty-8.desktop]
+CursorColumn=0
+CursorLine=0
+Dynamic Word Wrap=true
+JumpList=
+TextFolding={"checksum":"37ea22a3d245e9c678fa6bd86759363460fbed89","ranges":[]}
+ViMarks=
+
+[Document 0]
+Bookmarks=
+Encoding=UTF-8
+Highlighting=.desktop
+Highlighting Set By User=false
+Indentation Mode=normal
+Mode=.desktop
+Mode Set By User=false
+URL=file:///home/mike/.local/share/applications/net.lutris.age-of-empires-iii-wars-of-liberty-8.desktop
+
+[General]
+Last Session=
+
+[Kate Plugins]
+cmaketoolsplugin=false
+compilerexplorer=false
+eslintplugin=false
+externaltoolsplugin=true
+formatplugin=false
+katebacktracebrowserplugin=false
+katebuildplugin=false
+katecloseexceptplugin=false
+katecolorpickerplugin=false
+katectagsplugin=false
+katefilebrowserplugin=false
+katefiletreeplugin=true
+kategdbplugin=false
+kategitblameplugin=false
+katekonsoleplugin=true
+kateprojectplugin=true
+katereplicodeplugin=false
+katesearchplugin=true
+katesnippetsplugin=false
+katesqlplugin=false
+katesymbolviewerplugin=false
+katexmlcheckplugin=false
+katexmltoolsplugin=false
+keyboardmacrosplugin=false
+ktexteditorpreviewplugin=false
+latexcompletionplugin=false
+lspclientplugin=true
+openlinkplugin=false
+rainbowparens=false
+tabswitcherplugin=true
+textfilterplugin=true
+
+[Number]
+NumberOfWindows=1
+
+[Open Documents]
+Count=1
+
+[Plugin:kateprojectplugin:]
+projects=
+
+[Plugin:katesearchplugin:MainWindow:0]
+BinaryFiles=false
+CurrentExcludeFilter=0
+CurrentFilter=0
+ExcludeFilters=\\0
+ExpandSearchResults=false
+Filters=\\0
+FollowSymLink=false
+HiddenFiles=false
+MatchCase=false
+Place=1
+Recursive=true
+Replaces=Chicken,"Desert": false,"DeepIsland": true\\, "Desert": true,"DeepIsland": false\\, "Desert": true,fdfind -,telegram,/usr/bin/rm,MimeType=application/sims3.sims3pack;\n,MimeType=application/sims3.package;\n,runWithWine,MimeType=application/sims3.package;, ,-p Pinot,runBottle Pinot,runBottle,%f "/home/mike/Games/the-sims-3",s3pe,Icon=/media/mike/Games/TS3Stuff/SimsPrograms/Resources/icons/\\\\1 StartupWMClass=\\\\1.exe,Icon=/media/mike/Games/TS3Stuff/SimsPrograms/Resources/icons/\\\\1,runBottle '\\\\1' %f,runBottle \\\\1 %f,runBottle $1 %f
+Search=fd -,$HOME,MimeType=application/x-wine-extension-sims3pack;,MimeType=application/x-wine-extension-package;,runBottle Pinot,MimeType=application/x-wine-extensionackage;,MimeType=application/x-wine-extensionackage;\n, -p ,Pinot,-p,"/home/mike/Games/the-sims-3",runBottle,runWithWine,%f,Icon=/media/mike/Games/TS3Stuff/SimsPrograms/Resources/icons/([A-Za-z0-9]+),Icon=/media/mike/Games/TS3Stuff/SimsPrograms/[A-Za-z0-9]+/([A-Za-z0-9]+)\\\\.exe,Icon=/media/mike/Games/TS3Stuff/SimsPrograms/[A-Za-z0-9]+/[A-Za-z0-9]+\\\\.exe,flatpak run --command=bottles-cli com\\\\.usebottles\\\\.bottles run -p [A-Za-z0-9]+ -b 'Programs' -- %u, (x86),\\\\WOW6432Node,flatpak run --command=bottles-cli com\\\\.usebottles\\\\.bottles run -p ([A-Za-z]+) -b 'Programs' -- %u,flatpak run --command=bottles-cli com\\\\.usebottles\\\\.bottles run -p '([^']*)' -b 'Programs' -- %u,Exec=flatpak run --command=bottles-cli com\\\\.usebottles\\\\.bottles run -p '([^']*)' -b 'Programs' -- %u,Exec=flatpak run --command=bottles-cli com\\\\.usebottles\\\\.bottles run -p '[^']*' -b 'Programs' -- %u
+SearchAsYouTypeAllProjects=true
+SearchAsYouTypeCurrentFile=true
+SearchAsYouTypeFolder=true
+SearchAsYouTypeOpenFiles=true
+SearchAsYouTypeProject=true
+SearchDiskFiles=
+SearchDiskFiless=\\0
+UseRegExp=true
+
+[Recent Files]
+File1[$e]=/media/mike/Games/age-of-empires-iii-collection/Age of Empires III/install readme - instructions.txt
+File10[$e]=$HOME/.local/share/applications/net.lutris.age-of-empires-iii-wars-of-liberty-8.desktop
+File2[$e]=$HOME/winerunners.sh
+File3[$e]=$HOME/Videos/gAAAAABogvml1AhuBa5pltmS5mbP_5at5kwUn_tVTx6ECD7vhdVjRER44AAQqIhECeWdmNV813alGCeGRNlMMKjIMRDDACWiYgqk0f1TK02XgRmDgaQHOGlPaX6a-HQoDW25K2C5s1hu9TOs7nbkE9fuzBtaa7SWBctm6FmjB8zMUtZ2EKmbETI=
+File4[$e]=$HOME/.local/bin/myScripts/encryptor.py
+File5[$e]=$HOME/.local/bin/myScripts/encode2.py
+File6[$e]=/media/mike/Games/Bonus Expansion Pack 1.2/zz High Res Civs File/zz For High-Res Starts.txt
+File7[$e]=/media/mike/Games/Bonus Expansion Pack 1.2/yy Readme.txt
+File8[$e]=/media/mike/Games/Bonus Expansion Pack 1.2/Bonus Expansion Pack 1.2/xx Build anywhere during Treaty/zz Allows Free Placement during Treaty.txt
+File9[$e]=$HOME/.local/share/applications/net.lutris.age-of-empires-iii-wol.desktop
+Name1[$e]=install readme - instructions.txt
+Name10[$e]=net.lutris.age-of-empires-iii-wars-of-liberty-8.desktop
+Name2[$e]=winerunners.sh
+Name3[$e]=gAAAAABogvml1AhuBa5pltmS5mbP_5at5kwUn_tVTx6ECD7vhdVjRER44AAQqIhECeWdmNV813alGCeGRNlMMKjIMRDDACWiYgqk0f1TK02XgRmDgaQHOGlPaX6a-HQoDW25K2C5s1hu9TOs7nbkE9fuzBtaa7SWBctm6FmjB8zMUtZ2EKmbETI=
+Name4[$e]=encryptor.py
+Name5[$e]=encode2.py
+Name6[$e]=zz For High-Res Starts.txt
+Name7[$e]=yy Readme.txt
+Name8[$e]=zz Allows Free Placement during Treaty.txt
+Name9[$e]=net.lutris.age-of-empires-iii-wol.desktop
+
+[WindowProperties1]
+1920x1080 screen: Height=444
+1920x1080 screen: Width=1847
+1920x1080 screen: XPosition=36
+1920x1080 screen: YPosition=103
+ClassName=KateMainWindow
+MenuBar=Disabled
+ObjectName=MainWindow#1
+State=AAAA/wAAAAD9AAAAAAAABzcAAAGSAAAABAAAAAQAAAAIAAAACPwAAAABAAAAAgAAAAIAAAAWAG0AYQBpAG4AVABvAG8AbABCAGEAcgEAAAAA/////wAAAAAAAAAAAAAAGABoAGEAbQBiAHUAcgBnAGUAcgBCAGEAcgEAAAIa/////wAAAAAAAAAA
+ToolBarsMovable=Disabled
+eDP-1=eDP-1

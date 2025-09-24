@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en-us">
+  <head>
+  <meta charset="utf-8">
+
+  
+
+  <link rel="preconnect" href="https://fonts.gstatic.com">
+  <link rel="preload" href="https://fonts.googleapis.com/css?family=Open+Sans:400,700&amp;display=swap" as="style" type="text/css" crossorigin="">
+  
+
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0099cc">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+
+  
+    <link rel="stylesheet" href="../assets/css/style.css">
+  
+  <link rel="icon" href="../favicon.ico">
+</head>
+
+  
+  <body>
+    <section class="navbar">
+  <div class="navbar-container" role="navigation">
+    <div>
+      <ul><li><a href="../index.html"><img class="navbar-logo" src="../images/logo.svg" alt="">Batcher</a></li>
+        <li><a href="../sections/Installation.html">Installation</a></li>
+        <li><a href="../sections/Usage.html">Usage</a></li>
+        <li><a href="../sections/Customization.html">Customization</a></li>
+        <li><a href="../news/index.html">News</a></li>
+      </ul>
+    </div>
+    <div class="right">
+      <ul class="right">
+        <li>
+          <a href="https://github.com/kamilburda/batcher"><img class="navbar-logo" src="../images/github-mark-white.svg" alt=""></a>
+          <a href="https://github.com/kamilburda/batcher">GitHub</a>
+        </li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+    
+    <main id="content" class="main-content" role="main">
+      <article itemscope="" itemtype="https://schema.org/BlogPosting">
+  <header>
+    <h1 class="post-header p-name" itemprop="name headline">Batcher 0.5 Released</h1>
+    <p class="post-meta"><time class="dt-published" datetime="2024-10-12T00:00:00+02:00" itemprop="datePublished">
+        Oct 12, 2024
+      </time>• 
+          <span itemprop="author" itemscope="" itemtype="https://schema.org/Person">
+            <span class="p-author h-card" itemprop="name">Kamil Burda</span></span></p>
+
+    
+  </header>
+
+  <div class="post-content e-content" itemprop="articleBody">
+    
+
+<p>Changes to the export settings:</p>
+<ul>
+  <li>Added a button named <code class="language-plaintext highlighter-rouge">Options...</code> in the main dialog to adjust options previously only available when adding the <code class="language-plaintext highlighter-rouge">Export</code> procedure.</li>
+  <li>Rearranged export settings horizontally, both in Export Layers and Export Layers (Quick).</li>
+  <li>Renamed <code class="language-plaintext highlighter-rouge">Save in Folder</code> to <code class="language-plaintext highlighter-rouge">Folder</code> and <code class="language-plaintext highlighter-rouge">Save As</code> to <code class="language-plaintext highlighter-rouge">Name</code> for brevity.</li>
+  <li>The native file format dialog is no longer displayed by default. File format options are now adjusted in the export options (displayed by pressing the <code class="language-plaintext highlighter-rouge">Options...</code> button). This behavior can be toggled back if desired, particularly when you need to choose the image metadata to preserve (this can currently be adjusted only via native file format dialogs).</li>
+  <li>By default, when a file about to be exported already exists with the same name, the new file will be renamed. This was inconsistent previously (e.g. when running non-interactively, the default was to skip the new files).</li>
+  <li>The default export folder is now the <code class="language-plaintext highlighter-rouge">Pictures</code> user folder instead of <code class="language-plaintext highlighter-rouge">Documents</code>.</li>
+  <li>The file extension is now validated automatically. An invalid file extension is automatically reverted to the last valid value instead of displaying warnings.</li>
+  <li>The overwrite prompt is now displayed in Edit/Export Layers (Quick) if <code class="language-plaintext highlighter-rouge">Show This Dialog</code> is checked.</li>
+</ul>
+
+<p>Changes to the <code class="language-plaintext highlighter-rouge">Export</code> procedure:</p>
+<ul>
+  <li>For Export Layers, the <code class="language-plaintext highlighter-rouge">Export</code> procedure now performs additional export instead of overriding the default export. The procedure name for Export Layers is now <code class="language-plaintext highlighter-rouge">Also export as...</code> to reflect this change. The name changes automatically as you modify the file extension (e.g. <code class="language-plaintext highlighter-rouge">Also export as PNG</code> if the file extension is <code class="language-plaintext highlighter-rouge">png</code>).</li>
+  <li>For Export Layers, when the <code class="language-plaintext highlighter-rouge">Export</code> procedure is added, values of the options are copied from the default export (e.g. the output folder will be identical to the one currently selected in the main dialog).</li>
+  <li>Add a new option <code class="language-plaintext highlighter-rouge">If a file exists:</code> that allows skipping the dialog asking the user to handle existing files and setting a fixed mode for all files.</li>
+  <li>Removed the <code class="language-plaintext highlighter-rouge">Preserve layer name after export</code> option. The layer name is now always preserved.</li>
+</ul>
+
+<p>Other changes:</p>
+<ul>
+  <li>The <code class="language-plaintext highlighter-rouge">Rename</code> procedure for Export Layers now performs renaming on top of the default renaming (the text entry next to <code class="language-plaintext highlighter-rouge">Name</code>) instead of overriding it.</li>
+  <li>File load and file save procedures can no longer be added as custom procedures due to being redundant (loading a file would have no effect and file save procedures are already covered by the <code class="language-plaintext highlighter-rouge">Export</code> procedure).</li>
+  <li>The plug-in no longer crashes if the automatic update of plug-in settings to the latest version fails. Instead, the settings are reset.</li>
+</ul>
+
+<p>Bug fixes:</p>
+<ul>
+  <li>Fixed unchangeable file extension in Export Layers (Quick).</li>
+  <li>Fixed overwrite prompt not being displayed for <code class="language-plaintext highlighter-rouge">Export</code> procedures for Edit Layers.</li>
+  <li>Fixed a crash when starting the plug-in if text layer(s) were selected in the preview and plug-in settings were saved.</li>
+  <li>Fixed a crash when in-dialog warning messages were displayed on plug-in startup (e.g. if the plug-in was saved with an ill-formatted file extension).</li>
+  <li>Removed the “Flatten” option from <code class="language-plaintext highlighter-rouge">Merge Back-/Foreground</code> as it was unsupported and caused merging to fail.</li>
+</ul>
+
+<p><a href="https://github.com/kamilburda/batcher/releases/tag/0.5">Download at GitHub</a></p>
+
+  </div>
+</article>
+
+    </main>
+  </body>
+</html>

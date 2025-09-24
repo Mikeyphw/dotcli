@@ -1,5 +1,6 @@
 {
   "files": {
+    "common/config": ".config" 
   },
   "hosts": {
     "mike_550XDA": {

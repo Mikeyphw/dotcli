@@ -1,0 +1,180 @@
+[1]
+1920x1080 screen: Window-Maximized=true
+Active ViewSpace=0
+Kate-MDI-H-Splitter=0,596,0
+Kate-MDI-Sidebar-0-Bar-0-TvList=kate_private_plugin_katefiletreeplugin,kateproject,kateprojectgit,lspclient_symbol_outline
+Kate-MDI-Sidebar-0-LastSize=200
+Kate-MDI-Sidebar-0-SectSizes=0
+Kate-MDI-Sidebar-0-Splitter=407
+Kate-MDI-Sidebar-1-Bar-0-TvList=
+Kate-MDI-Sidebar-1-LastSize=200
+Kate-MDI-Sidebar-1-SectSizes=0
+Kate-MDI-Sidebar-1-Splitter=0
+Kate-MDI-Sidebar-2-Bar-0-TvList=
+Kate-MDI-Sidebar-2-LastSize=200
+Kate-MDI-Sidebar-2-SectSizes=0
+Kate-MDI-Sidebar-2-Splitter=0
+Kate-MDI-Sidebar-3-Bar-0-TvList=output,diagnostics,kate_plugin_katesearch,kateprojectinfo,kate_private_plugin_katekonsoleplugin
+Kate-MDI-Sidebar-3-LastSize=200
+Kate-MDI-Sidebar-3-SectSizes=0
+Kate-MDI-Sidebar-3-Splitter=235
+Kate-MDI-Sidebar-Style=2
+Kate-MDI-Sidebar-Visible=true
+Kate-MDI-ToolView-diagnostics-Position=3
+Kate-MDI-ToolView-diagnostics-Show-Button-In-Sidebar=true
+Kate-MDI-ToolView-diagnostics-Visible=false
+Kate-MDI-ToolView-kate_plugin_katesearch-Position=3
+Kate-MDI-ToolView-kate_plugin_katesearch-Show-Button-In-Sidebar=true
+Kate-MDI-ToolView-kate_plugin_katesearch-Visible=false
+Kate-MDI-ToolView-kate_private_plugin_katefiletreeplugin-Position=0
+Kate-MDI-ToolView-kate_private_plugin_katefiletreeplugin-Show-Button-In-Sidebar=true
+Kate-MDI-ToolView-kate_private_plugin_katefiletreeplugin-Visible=false
+Kate-MDI-ToolView-kate_private_plugin_katekonsoleplugin-Position=3
+Kate-MDI-ToolView-kate_private_plugin_katekonsoleplugin-Show-Button-In-Sidebar=true
+Kate-MDI-ToolView-kate_private_plugin_katekonsoleplugin-Visible=false
+Kate-MDI-ToolView-kateproject-Position=0
+Kate-MDI-ToolView-kateproject-Show-Button-In-Sidebar=true
+Kate-MDI-ToolView-kateproject-Visible=false
+Kate-MDI-ToolView-kateprojectgit-Position=0
+Kate-MDI-ToolView-kateprojectgit-Show-Button-In-Sidebar=true
+Kate-MDI-ToolView-kateprojectgit-Visible=false
+Kate-MDI-ToolView-kateprojectinfo-Position=3
+Kate-MDI-ToolView-kateprojectinfo-Show-Button-In-Sidebar=true
+Kate-MDI-ToolView-kateprojectinfo-Visible=false
+Kate-MDI-ToolView-lspclient_symbol_outline-Position=0
+Kate-MDI-ToolView-lspclient_symbol_outline-Show-Button-In-Sidebar=true
+Kate-MDI-ToolView-lspclient_symbol_outline-Visible=false
+Kate-MDI-ToolView-output-Position=3
+Kate-MDI-ToolView-output-Show-Button-In-Sidebar=true
+Kate-MDI-ToolView-output-Visible=false
+Kate-MDI-V-Splitter=0,407,0
+MenuBar=Disabled
+State=AAAA/wAAAAD9AAAAAAAAAoAAAAG2AAAABAAAAAQAAAAIAAAACPwAAAABAAAAAgAAAAIAAAAWAG0AYQBpAG4AVABvAG8AbABCAGEAcgEAAAAA/////wAAAAAAAAAAAAAAGABoAGEAbQBiAHUAcgBnAGUAcgBCAGEAcgEAAAIa/////wAAAAAAAAAA
+ToolBarsMovable=Disabled
+
+[1-Splitter 0]
+Children=1-ViewSpace 0
+Orientation=1
+Sizes=596
+
+[1-ViewSpace 0]
+Active View=file:///home/mike/.local/bin/myScripts/encodeRclone.py
+Count=1
+Documents=file:///home/mike/.local/bin/myScripts/encodeRclone.py
+View 0=file:///home/mike/.local/bin/myScripts/encodeRclone.py
+
+[1-ViewSpace 0 file:///home/mike/.local/bin/myScripts/encodeRclone.py]
+CursorColumn=103
+CursorLine=178
+Dynamic Word Wrap=true
+JumpList=
+TextFolding={"checksum":"988cf81d5f901c59671e2043cde62c9a9a23eec9","ranges":[]}
+ViMarks=
+
+[Document 0]
+Bookmarks=
+Encoding=UTF-8
+Highlighting=Python
+Highlighting Set By User=false
+Indentation Mode=python
+Mode=Python
+Mode Set By User=false
+URL=file:///home/mike/.local/bin/myScripts/encodeRclone.py
+
+[General]
+Last Session=
+
+[Kate Plugins]
+cmaketoolsplugin=false
+compilerexplorer=false
+eslintplugin=false
+externaltoolsplugin=true
+formatplugin=false
+katebacktracebrowserplugin=false
+katebuildplugin=false
+katecloseexceptplugin=false
+katecolorpickerplugin=false
+katectagsplugin=false
+katefilebrowserplugin=false
+katefiletreeplugin=true
+kategdbplugin=false
+kategitblameplugin=false
+katekonsoleplugin=true
+kateprojectplugin=true
+katereplicodeplugin=false
+katesearchplugin=true
+katesnippetsplugin=false
+katesqlplugin=false
+katesymbolviewerplugin=false
+katexmlcheckplugin=false
+katexmltoolsplugin=false
+keyboardmacrosplugin=false
+ktexteditorpreviewplugin=false
+latexcompletionplugin=false
+lspclientplugin=true
+openlinkplugin=false
+rainbowparens=false
+tabswitcherplugin=true
+textfilterplugin=true
+
+[Number]
+NumberOfWindows=1
+
+[Open Documents]
+Count=1
+
+[Plugin:kateprojectplugin:]
+projects=
+
+[Plugin:katesearchplugin:MainWindow:0]
+BinaryFiles=false
+CurrentExcludeFilter=0
+CurrentFilter=0
+ExcludeFilters=\\0
+ExpandSearchResults=false
+Filters=\\0
+FollowSymLink=false
+HiddenFiles=false
+MatchCase=false
+Place=1
+Recursive=true
+Replaces=Chicken,"Desert": false,"DeepIsland": true\\, "Desert": true,"DeepIsland": false\\, "Desert": true,fdfind -,telegram,/usr/bin/rm,MimeType=application/sims3.sims3pack;\n,MimeType=application/sims3.package;\n,runWithWine,MimeType=application/sims3.package;, ,-p Pinot,runBottle Pinot,runBottle,%f "/home/mike/Games/the-sims-3",s3pe,Icon=/media/mike/Games/TS3Stuff/SimsPrograms/Resources/icons/\\\\1 StartupWMClass=\\\\1.exe,Icon=/media/mike/Games/TS3Stuff/SimsPrograms/Resources/icons/\\\\1,runBottle '\\\\1' %f,runBottle \\\\1 %f,runBottle $1 %f
+Search=fd -,$HOME,MimeType=application/x-wine-extension-sims3pack;,MimeType=application/x-wine-extension-package;,runBottle Pinot,MimeType=application/x-wine-extensionackage;,MimeType=application/x-wine-extensionackage;\n, -p ,Pinot,-p,"/home/mike/Games/the-sims-3",runBottle,runWithWine,%f,Icon=/media/mike/Games/TS3Stuff/SimsPrograms/Resources/icons/([A-Za-z0-9]+),Icon=/media/mike/Games/TS3Stuff/SimsPrograms/[A-Za-z0-9]+/([A-Za-z0-9]+)\\\\.exe,Icon=/media/mike/Games/TS3Stuff/SimsPrograms/[A-Za-z0-9]+/[A-Za-z0-9]+\\\\.exe,flatpak run --command=bottles-cli com\\\\.usebottles\\\\.bottles run -p [A-Za-z0-9]+ -b 'Programs' -- %u, (x86),\\\\WOW6432Node,flatpak run --command=bottles-cli com\\\\.usebottles\\\\.bottles run -p ([A-Za-z]+) -b 'Programs' -- %u,flatpak run --command=bottles-cli com\\\\.usebottles\\\\.bottles run -p '([^']*)' -b 'Programs' -- %u,Exec=flatpak run --command=bottles-cli com\\\\.usebottles\\\\.bottles run -p '([^']*)' -b 'Programs' -- %u,Exec=flatpak run --command=bottles-cli com\\\\.usebottles\\\\.bottles run -p '[^']*' -b 'Programs' -- %u
+SearchAsYouTypeAllProjects=true
+SearchAsYouTypeCurrentFile=true
+SearchAsYouTypeFolder=true
+SearchAsYouTypeOpenFiles=true
+SearchAsYouTypeProject=true
+SearchDiskFiles=
+SearchDiskFiless=\\0
+UseRegExp=true
+
+[Recent Files]
+File1[$e]=$HOME/.local/share/applications/privatefox.desktop
+File10[$e]=$HOME/.local/bin/myScripts/encodeRclone.py
+File2[$e]=$HOME/Videos/2018/2018.txt
+File3[$e]=$HOME/archive2018.txt
+File4[$e]=$HOME/archive2019.txt
+File5[$e]=$HOME/Downloads/code.html
+File6[$e]=$HOME/Downloads/code(4).html
+File7[$e]=$HOME/Downloads/code(6).html
+File8[$e]=$HOME/Videos/Alberth/encoding_log.txt
+File9[$e]=$HOME/.local/bin/myScripts/encode.py
+Name1[$e]=privatefox.desktop
+Name10[$e]=encodeRclone.py
+Name2[$e]=2018.txt
+Name3[$e]=archive2018.txt
+Name4[$e]=archive2019.txt
+Name5[$e]=code.html
+Name6[$e]=code(4).html
+Name7[$e]=code(6).html
+Name8[$e]=encoding_log.txt
+Name9[$e]=encode.py
+
+[WindowProperties1]
+1920x1080 screen: Window-Maximized=true
+ClassName=KateMainWindow
+MenuBar=Disabled
+ObjectName=MainWindow#1
+State=AAAA/wAAAAD9AAAAAAAAAoAAAAG2AAAABAAAAAQAAAAIAAAACPwAAAABAAAAAgAAAAIAAAAWAG0AYQBpAG4AVABvAG8AbABCAGEAcgEAAAAA/////wAAAAAAAAAAAAAAGABoAGEAbQBiAHUAcgBnAGUAcgBCAGEAcgEAAAIa/////wAAAAAAAAAA
+ToolBarsMovable=Disabled

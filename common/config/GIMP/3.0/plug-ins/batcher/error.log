@@ -1,0 +1,93 @@
+
+================================================================================
+Batcher
+2025-03-26 10:38:20.877832
+
+Traceback (most recent call last):
+  File "/home/mike/.var/app/org.gimp.GIMP/config/GIMP/3.0/plug-ins/batcher/batcher.py", line 35, in <module>
+    from src import plugin_settings
+  File "/home/mike/.var/app/org.gimp.GIMP/config/GIMP/3.0/plug-ins/batcher/src/plugin_settings.py", line 18, in <module>
+    from src import setting_classes
+  File "/home/mike/.var/app/org.gimp.GIMP/config/GIMP/3.0/plug-ins/batcher/src/setting_classes.py", line 19, in <module>
+    from src.gui.entry import entries as entries_
+  File "/home/mike/.var/app/org.gimp.GIMP/config/GIMP/3.0/plug-ins/batcher/src/gui/entry/entries.py", line 22, in <module>
+    from src.gui import cell_renderers as cell_renderers_
+  File "/home/mike/.var/app/org.gimp.GIMP/config/GIMP/3.0/plug-ins/batcher/src/gui/cell_renderers.py", line 9, in <module>
+    class CellRendererTextList(Gtk.CellRendererText):
+  File "/usr/lib/python3.12/site-packages/gi/types.py", line 242, in __init__
+    cls._setup_vfuncs()
+  File "/usr/lib/python3.12/site-packages/gi/types.py", line 130, in _setup_vfuncs
+    raise TypeError('Method %s() on class %s.%s is ambiguous '
+TypeError: Method do_get_property() on class Gtk.CellRendererText is ambiguous with methods in base classes GObject.InitiallyUnowned and GObject.Object
+
+================================================================================
+Batcher
+2025-05-20 14:51:47.312664
+
+Traceback (most recent call last):
+  File "/home/mike/.var/app/org.gimp.GIMP/config/GIMP/3.0/plug-ins/batcher/batcher.py", line 42, in <module>
+    SETTINGS_CONVERT = plugin_settings.create_settings_for_convert()
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/mike/.var/app/org.gimp.GIMP/config/GIMP/3.0/plug-ins/batcher/src/plugin_settings.py", line 32, in create_settings_for_convert
+    settings['main'].add([
+  File "/home/mike/.var/app/org.gimp.GIMP/config/GIMP/3.0/plug-ins/batcher/pygimplib/setting/group.py", line 247, in add
+    setting = self._create_setting(setting, uniquify_name)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/mike/.var/app/org.gimp.GIMP/config/GIMP/3.0/plug-ins/batcher/pygimplib/setting/group.py", line 298, in _create_setting
+    setting = self._instantiate_setting(setting_type, setting_data_copy)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/mike/.var/app/org.gimp.GIMP/config/GIMP/3.0/plug-ins/batcher/pygimplib/setting/group.py", line 321, in _instantiate_setting
+    setting = setting_type(**setting_data_copy)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/mike/.var/app/org.gimp.GIMP/config/GIMP/3.0/plug-ins/batcher/pygimplib/setting/meta.py", line 179, in init_wrapper
+    orig_init(self, *args, **kwargs)
+  File "/home/mike/.var/app/org.gimp.GIMP/config/GIMP/3.0/plug-ins/batcher/pygimplib/setting/settings.py", line 1262, in __init__
+    super().__init__(name, **kwargs)
+  File "/home/mike/.var/app/org.gimp.GIMP/config/GIMP/3.0/plug-ins/batcher/pygimplib/setting/meta.py", line 179, in init_wrapper
+    orig_init(self, *args, **kwargs)
+  File "/home/mike/.var/app/org.gimp.GIMP/config/GIMP/3.0/plug-ins/batcher/pygimplib/setting/settings.py", line 226, in __init__
+    self._default_value = self._resolve_default_value(default_value)
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/mike/.var/app/org.gimp.GIMP/config/GIMP/3.0/plug-ins/batcher/pygimplib/setting/settings.py", line 802, in _resolve_default_value
+    return self._raw_to_value(default_value)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/mike/.var/app/org.gimp.GIMP/config/GIMP/3.0/plug-ins/batcher/pygimplib/setting/settings.py", line 1305, in _raw_to_value
+    if isinstance(raw_value, int) and raw_value in self.enum_type.__enum_values__:
+                                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: type object 'RunMode' has no attribute '__enum_values__'
+
+================================================================================
+Batcher
+2025-05-20 15:25:07.491237
+
+Traceback (most recent call last):
+  File "/home/mike/.var/app/org.gimp.GIMP/config/GIMP/3.0/plug-ins/batcher/batcher.py", line 42, in <module>
+    SETTINGS_CONVERT = plugin_settings.create_settings_for_convert()
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/mike/.var/app/org.gimp.GIMP/config/GIMP/3.0/plug-ins/batcher/src/plugin_settings.py", line 32, in create_settings_for_convert
+    settings['main'].add([
+  File "/home/mike/.var/app/org.gimp.GIMP/config/GIMP/3.0/plug-ins/batcher/pygimplib/setting/group.py", line 247, in add
+    setting = self._create_setting(setting, uniquify_name)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/mike/.var/app/org.gimp.GIMP/config/GIMP/3.0/plug-ins/batcher/pygimplib/setting/group.py", line 298, in _create_setting
+    setting = self._instantiate_setting(setting_type, setting_data_copy)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/mike/.var/app/org.gimp.GIMP/config/GIMP/3.0/plug-ins/batcher/pygimplib/setting/group.py", line 321, in _instantiate_setting
+    setting = setting_type(**setting_data_copy)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/mike/.var/app/org.gimp.GIMP/config/GIMP/3.0/plug-ins/batcher/pygimplib/setting/meta.py", line 179, in init_wrapper
+    orig_init(self, *args, **kwargs)
+  File "/home/mike/.var/app/org.gimp.GIMP/config/GIMP/3.0/plug-ins/batcher/pygimplib/setting/settings.py", line 1262, in __init__
+    super().__init__(name, **kwargs)
+  File "/home/mike/.var/app/org.gimp.GIMP/config/GIMP/3.0/plug-ins/batcher/pygimplib/setting/meta.py", line 179, in init_wrapper
+    orig_init(self, *args, **kwargs)
+  File "/home/mike/.var/app/org.gimp.GIMP/config/GIMP/3.0/plug-ins/batcher/pygimplib/setting/settings.py", line 226, in __init__
+    self._default_value = self._resolve_default_value(default_value)
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/mike/.var/app/org.gimp.GIMP/config/GIMP/3.0/plug-ins/batcher/pygimplib/setting/settings.py", line 802, in _resolve_default_value
+    return self._raw_to_value(default_value)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/mike/.var/app/org.gimp.GIMP/config/GIMP/3.0/plug-ins/batcher/pygimplib/setting/settings.py", line 1305, in _raw_to_value
+    if isinstance(raw_value, int) and raw_value in self.enum_type.__enum_values__:
+                                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: type object 'RunMode' has no attribute '__enum_values__'

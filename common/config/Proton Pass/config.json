@@ -1,0 +1,16 @@
+{
+	"__internal__": {
+		"migrations": {
+			"version": "1.32.0"
+		}
+	},
+	"windowConfig": {
+		"x": 138,
+		"y": 31,
+		"width": 1717,
+		"height": 869,
+		"maximized": false,
+		"zoomLevel": 0
+	},
+	"theme": "dark"
+}

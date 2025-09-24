@@ -1,0 +1,36 @@
+2025/05/29-11:01:05.909 5407 Reusing MANIFEST /home/mike/.config/Proton Mail/Partitions/app/IndexedDB/https_calendar.proton.me_0.indexeddb.leveldb/MANIFEST-000001
+2025/05/29-11:01:05.909 5407 Recovering log #80
+2025/05/29-11:01:05.909 5407 Reusing old log /home/mike/.config/Proton Mail/Partitions/app/IndexedDB/https_calendar.proton.me_0.indexeddb.leveldb/000080.log 
+2025/05/29-11:01:06.016 5407 Level-0 table #85: started
+2025/05/29-11:01:06.018 5407 Level-0 table #85: 745 bytes OK
+2025/05/29-11:01:06.021 5407 Delete type=0 #80
+2025/05/29-11:01:06.025 5407 Manual compaction at level-0 from '\x00\x1f\x00\x00\x00' @ 72057594037927935 : 1 .. '\x00 \x00\x00\x00' @ 0 : 0; will stop at '\x00 \x00\x00\x05' @ 692 : 1
+2025/05/29-11:01:06.025 5407 Compacting 1@0 + 1@1 files
+2025/05/29-11:01:06.029 5407 Generated table #86@0: 72 keys, 1242 bytes
+2025/05/29-11:01:06.032 5407 Compacted 1@0 + 1@1 files => 1242 bytes
+2025/05/29-11:01:06.033 5407 compacted to: files[ 0 1 1 0 0 0 0 ]
+2025/05/29-11:01:06.034 5407 Delete type=2 #85
+2025/05/29-11:01:06.035 5407 Manual compaction at level-0 from '\x00 \x00\x00\x05' @ 692 : 1 .. '\x00 \x00\x00\x00' @ 0 : 0; will stop at (end)
+2025/05/29-11:01:06.068 5426 Level-0 table #88: started
+2025/05/29-11:01:06.074 5426 Level-0 table #88: 751 bytes OK
+2025/05/29-11:01:06.076 5426 Delete type=2 #82
+2025/05/29-11:01:06.076 5426 Delete type=0 #84
+2025/05/29-11:01:06.076 5407 Manual compaction at level-0 from '\x00 \x00\x00\x00' @ 72057594037927935 : 1 .. '\x00!\x00\x00\x00' @ 0 : 0; will stop at '\x00 \x00\x00\x05' @ 707 : 0
+2025/05/29-11:01:06.076 5407 Compacting 1@0 + 1@1 files
+2025/05/29-11:01:06.078 5407 Generated table #89@0: 70 keys, 1240 bytes
+2025/05/29-11:01:06.078 5407 Compacted 1@0 + 1@1 files => 1240 bytes
+2025/05/29-11:01:06.079 5407 compacted to: files[ 0 1 1 0 0 0 0 ]
+2025/05/29-11:01:06.080 5407 Delete type=2 #88
+2025/05/29-11:01:06.081 5407 Manual compaction at level-0 from '\x00 \x00\x00\x05' @ 707 : 0 .. '\x00!\x00\x00\x00' @ 0 : 0; will stop at (end)
+2025/05/29-11:01:06.134 5407 Manual compaction at level-0 from '\x00!\x00\x00\x00' @ 72057594037927935 : 1 .. '\x00"\x00\x00\x00' @ 0 : 0; will stop at (end)
+2025/05/29-11:01:06.138 5407 Level-0 table #91: started
+2025/05/29-11:01:06.141 5407 Level-0 table #91: 1032 bytes OK
+2025/05/29-11:01:06.143 5407 Delete type=2 #86
+2025/05/29-11:01:06.144 5407 Delete type=0 #87
+2025/05/29-11:01:06.144 5407 Manual compaction at level-0 from '\x00"\x00\x00\x00' @ 72057594037927935 : 1 .. '\x00#\x00\x00\x00' @ 0 : 0; will stop at '\x00"\x00\x00\x05' @ 730 : 1
+2025/05/29-11:01:06.144 5407 Compacting 1@0 + 1@1 files
+2025/05/29-11:01:06.147 5407 Generated table #92@0: 70 keys, 1236 bytes
+2025/05/29-11:01:06.147 5407 Compacted 1@0 + 1@1 files => 1236 bytes
+2025/05/29-11:01:06.150 5407 compacted to: files[ 0 1 1 0 0 0 0 ]
+2025/05/29-11:01:06.150 5407 Delete type=2 #91
+2025/05/29-11:01:06.150 5407 Manual compaction at level-0 from '\x00"\x00\x00\x05' @ 730 : 1 .. '\x00#\x00\x00\x00' @ 0 : 0; will stop at (end)

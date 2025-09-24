@@ -1,0 +1,13 @@
+[Number]
+NumberOfWindows=1
+
+[WindowProperties1]
+1920x1080 screen: Height=523
+1920x1080 screen: Width=1728
+1920x1080 screen: XPosition=96
+1920x1080 screen: YPosition=34
+ClassName=MainWindow
+ObjectName=MainWindow#1
+State=AAAA/wAAAAD9AAAAAAAAAAAAAAAAAAAABAAAAAQAAAAIAAAACPwAAAAA
+ToolBarsMovable=Disabled
+eDP-1=eDP-1

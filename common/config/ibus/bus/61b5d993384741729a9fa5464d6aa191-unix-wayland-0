@@ -1,0 +1,7 @@
+# This file is created by ibus-daemon, please do not modify it.
+# This file allows processes on the machine to find the
+# ibus session bus with the below address.
+# If the IBUS_ADDRESS environment variable is set, it will
+# be used rather than this file.
+IBUS_ADDRESS=unix:path=/home/mike/.cache/ibus/dbus-dMQUHhtS,guid=aadd2cc4ba64927c0b26686e68c74b4d
+IBUS_DAEMON_PID=3235

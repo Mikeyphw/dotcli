@@ -1,0 +1,64 @@
+# settings
+
+(GimpGegl-gegl-color-to-alpha-config "2025-01-03 14:33:03"
+    (time 1735925583)
+    (color
+        (color "HSVA float" 16 "\374v\51\77\0\0\200\77\0\0\200\77\0\0\200\77" 0))
+    (transparency-threshold 0.63)
+    (opacity-threshold 0.624))
+(GimpGegl-gegl-color-to-alpha-config "2025-01-03 11:00:55"
+    (time 1735912855)
+    (color
+        (color "HSVA float" 16 "\374v\51\77\0\0\200\77\0\0\200\77\0\0\200\77" 0))
+    (transparency-threshold 0.53100000000000003)
+    (opacity-threshold 0.624))
+(GimpGegl-gegl-color-to-alpha-config "2025-01-03 10:58:44"
+    (time 1735912724)
+    (color
+        (color "HSVA float" 16 "\374v\51\77\0\0\200\77\0\0\200\77\0\0\200\77" 0))
+    (transparency-threshold 0.58299999999999996)
+    (opacity-threshold 0.624))
+(GimpGegl-gegl-color-to-alpha-config "2024-12-30 11:32:06"
+    (time 1735569126)
+    (color
+        (color "HSVA float" 16 "\374v\51\77\0\0\200\77\0\0\200\77\0\0\200\77" 0))
+    (transparency-threshold 0.58299999999999996)
+    (opacity-threshold 0.64600000000000002))
+(GimpGegl-gegl-color-to-alpha-config "2024-12-25 12:54:17"
+    (time 1735142057)
+    (color
+        (color "R'G'B'A float" 16 "\0\0\0\0\0\0\0\0\0\0\0\0\0\0\200\77" 0))
+    (transparency-threshold 0)
+    (opacity-threshold 1))
+(GimpGegl-gegl-color-to-alpha-config "2024-12-25 12:54:08"
+    (time 1735142048)
+    (color
+        (color "R'G'B'A float" 16 "\0\0\200\77\0\0\200\77\0\0\200\77\0\0\200\77" 0))
+    (transparency-threshold 0)
+    (opacity-threshold 1))
+(GimpGegl-gegl-color-to-alpha-config "2024-12-25 12:52:31"
+    (time 1735141951)
+    (color
+        (color "HSVA float" 16 "\374v\51\77\0\0\200\77\0\0\200\77\0\0\200\77" 0))
+    (transparency-threshold 0.62)
+    (opacity-threshold 1))
+(GimpGegl-gegl-color-to-alpha-config "2024-12-25 12:51:05"
+    (time 1735141865)
+    (color
+        (color "R'G'B'A float" 16 "\0\0\200\77\0\0\200\77\0\0\200\77\0\0\200\77" 0))
+    (transparency-threshold 0)
+    (opacity-threshold 1))
+(GimpGegl-gegl-color-to-alpha-config "2024-12-25 12:50:50"
+    (time 1735141850)
+    (color
+        (color "R'G'B' u8" 3 "\204wk" 0))
+    (transparency-threshold 0)
+    (opacity-threshold 1))
+(GimpGegl-gegl-color-to-alpha-config "2024-12-25 12:45:35"
+    (time 1735141535)
+    (color
+        (color "R'G'B'A float" 16 "\0\0\0\0\0\0\0\0\0\0\0\0\0\0\200\77" 0))
+    (transparency-threshold 0.079000000000000001)
+    (opacity-threshold 0))
+
+# end of settings

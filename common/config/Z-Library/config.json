@@ -1,0 +1,29 @@
+{
+	"remix_userid": "",
+	"remix_userkey": "",
+	"theme": 0,
+	"domains": [
+		"thai-books.sk",
+		"spanish-books.sk",
+		"frenchbooks.sk",
+		"german-books.sk",
+		"italian-books.sk",
+		"portuguese-books.sk",
+		"japanese-books.sk",
+		"z-library.qa",
+		"z-library.gy",
+		"z-library.hn",
+		"z-library.la",
+		"z-library.ec",
+		"z-lib.fo",
+		"articles.sk",
+		"article.sk"
+	],
+	"email": "support@z-lib.fm",
+	"showAgain": true,
+	"webStorage": {},
+	"windowSize": {
+		"width": 1100,
+		"height": 720
+	}
+}

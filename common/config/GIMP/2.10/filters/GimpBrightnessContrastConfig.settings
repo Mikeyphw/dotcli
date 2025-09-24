@@ -1,0 +1,28 @@
+# settings
+
+(GimpBrightnessContrastConfig "2025-03-26 14:46:56"
+    (time 1743011216)
+    (brightness -0.69291338582677164)
+    (contrast 0.031496062992125984))
+(GimpBrightnessContrastConfig "2025-03-15 20:59:08"
+    (time 1742083148)
+    (brightness -0.78740157480314965)
+    (contrast 0.031496062992125984))
+(GimpBrightnessContrastConfig "2025-03-15 11:00:40"
+    (time 1742047240)
+    (brightness -0.73228346456692917)
+    (contrast 0.031496062992125984))
+(GimpBrightnessContrastConfig "2025-03-14 12:14:53"
+    (time 1741965293)
+    (brightness -0.77165354330708658)
+    (contrast 0.03937007874015748))
+(GimpBrightnessContrastConfig "2025-03-14 12:14:29"
+    (time 1741965269)
+    (brightness -0.69291338582677164)
+    (contrast 0.03937007874015748))
+(GimpBrightnessContrastConfig "2025-03-14 12:13:43"
+    (time 1741965223)
+    (brightness -0.55905511811023623)
+    (contrast 0.031496062992125984))
+
+# end of settings

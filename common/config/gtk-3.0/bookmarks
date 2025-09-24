@@ -1,0 +1,9 @@
+file:///home/mike/.local/share local-share
+file:///home/mike/.wine Wine Folder
+file:///home/mike/Documents Documents
+file:///home/mike/Music Music
+file:///home/mike/Pictures Pictures
+file:///home/mike/Videos Videos
+file:///home/mike/Downloads Downloads
+sftp://192.168.15.20:1739/storage/emulated/0 0
+sftp://192.168.15.20:8022/data/data/com.termux/files/home Termux

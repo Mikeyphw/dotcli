@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en-us">
+  <head>
+  <meta charset="utf-8">
+
+  
+
+  <link rel="preconnect" href="https://fonts.gstatic.com">
+  <link rel="preload" href="https://fonts.googleapis.com/css?family=Open+Sans:400,700&amp;display=swap" as="style" type="text/css" crossorigin="">
+  
+
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0099cc">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+
+  
+    <link rel="stylesheet" href="../assets/css/style.css">
+  
+  <link rel="icon" href="../favicon.ico">
+</head>
+
+  
+  <body>
+    <section class="navbar">
+  <div class="navbar-container" role="navigation">
+    <div>
+      <ul><li><a href="../index.html"><img class="navbar-logo" src="../images/logo.svg" alt="">Batcher</a></li>
+        <li><a href="../sections/Installation.html">Installation</a></li>
+        <li><a href="../sections/Usage.html">Usage</a></li>
+        <li><a href="../sections/Customization.html">Customization</a></li>
+        <li><a href="../news/index.html">News</a></li>
+      </ul>
+    </div>
+    <div class="right">
+      <ul class="right">
+        <li>
+          <a href="https://github.com/kamilburda/batcher"><img class="navbar-logo" src="../images/github-mark-white.svg" alt=""></a>
+          <a href="https://github.com/kamilburda/batcher">GitHub</a>
+        </li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+    
+    <main id="content" class="main-content" role="main">
+      <article itemscope="" itemtype="https://schema.org/BlogPosting">
+  <header>
+    <h1 class="post-header p-name" itemprop="name headline">Batcher 1.0-RC1 Released</h1>
+    <p class="post-meta"><time class="dt-published" datetime="2025-01-22T00:00:00+01:00" itemprop="datePublished">
+        Jan 22, 2025
+      </time>• 
+          <span itemprop="author" itemscope="" itemtype="https://schema.org/Person">
+            <span class="p-author h-card" itemprop="name">Kamil Burda</span></span></p>
+
+    
+  </header>
+
+  <div class="post-content e-content" itemprop="articleBody">
+    
+
+<p><strong>New major feature: Batch conversion of files.</strong> You can now batch-process image files and convert them to a different file format, optionally applying procedures (scale, insert background, …) and filtering the list of images to be processed via constraints (filenames having a particular file extension, beginning/ending with a prefix/suffix, …).</p>
+
+<p>Changes to procedures and constraints:</p>
+<ul>
+  <li>Added a new procedure named <code class="language-plaintext highlighter-rouge">Align and offset</code> that allows aligning layer(s) with the image or another layer. You may also apply offsets with pixels or a percentage of image/layer width/height.</li>
+  <li>For the <code class="language-plaintext highlighter-rouge">Scale</code> procedure, you may now choose whether to scale a layer (the default for Export Layers and Edit Layers) or the entire image (a new option, the default for Batch Convert).</li>
+  <li>Renamed <code class="language-plaintext highlighter-rouge">Use layer size</code> to <code class="language-plaintext highlighter-rouge">Resize to layer size</code> and allowed customizing the layer. You may now resize the background layer, foreground layer or all layers (the latter effectively resizing the image to fit all layers).</li>
+  <li>Added <code class="language-plaintext highlighter-rouge">Merge filters</code> as a built-in procedure that merges all visible filters (layer effects) in the specified layer. This is equivalent to adding the <code class="language-plaintext highlighter-rouge">gimp-drawable-merge-filters</code> procedure, only more convenient.</li>
+  <li>Added a new constraint named <code class="language-plaintext highlighter-rouge">Matching text...</code> that allows filtering items that start with, contain or end with the specified text. You may also specify a Python regular expression or perform case-insensitive matching. The name of the constraint automatically changes as you adjust its options.</li>
+  <li>The <code class="language-plaintext highlighter-rouge">Use file extension in layer name</code> option for the <code class="language-plaintext highlighter-rouge">Export</code> procedure now uses the original layer name. This way, you no longer need to specify the <code class="language-plaintext highlighter-rouge">[full layer name]</code> field just to preserve the file extension. This also allows using different name patterns that do not include the layer name (such as <code class="language-plaintext highlighter-rouge">image[001]</code>).</li>
+  <li>Procedures and constraints causing errors are now automatically deactivated. This avoids spamming the user with warning dialogs.</li>
+</ul>
+
+<p>User interface changes:</p>
+<ul>
+  <li>Replaced the placeholder icon in the image preview when there is no selection.</li>
+  <li>Labels describing procedure/constraint parameters are now insensitive (grayed out) if their corresponding GUI elements are insensitive.</li>
+  <li>Export settings are now insensitive while exporting.</li>
+</ul>
+
+<p>Other changes:</p>
+<ul>
+  <li>When running Batcher non-interactively, the <code class="language-plaintext highlighter-rouge">settings-file</code> parameter is now a string rather than a <code class="language-plaintext highlighter-rouge">GFile</code> object for convenience.</li>
+</ul>
+
+<p>Bug fixes:</p>
+<ul>
+  <li>Fixed warnings issued by GIMP when adding or applying layer effects as custom procedures.</li>
+  <li>Fixed the <code class="language-plaintext highlighter-rouge">Rename</code> procedure not working for Edit Layers.</li>
+</ul>
+
+<p><a href="https://github.com/kamilburda/batcher/releases/tag/1.0-RC1">Download at GitHub</a></p>
+
+  </div>
+</article>
+
+    </main>
+  </body>
+</html>

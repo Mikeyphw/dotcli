@@ -1,0 +1,37 @@
+[Print Settings]
+number-up-layout=lrtb
+duplex=simplex
+resolution=96
+use-color=yes
+cups-ColorModel=RGB
+cups-OutputBin=FaceUp
+media-type=Stationery
+cups-MediaType=Stationery
+cups-job-priority=50
+cups-number-up-layout=lrtb
+cups-number-up=2
+xreader-print-setting-page-scale=1
+cover-before=none
+xreader-print-setting-page-size=false
+xreader-print-setting-page-autorotate=true
+print-at-time=
+output-bin=FaceUp
+cover-after=none
+print-at=now
+printer=HP_DeskJet_2700_series_3A3E0A
+cups-cupsPrintQuality=Draft
+cups-job-sheets=none,none
+cups-print-content-optimize=auto
+cups-print-scaling=auto
+cups-cupsRenderingIntent=auto
+
+[Page Setup]
+PPDName=A4
+DisplayName=A4
+Width=210
+Height=297
+MarginTop=6.3499999999999996
+MarginBottom=14.224
+MarginLeft=6.3499999999999996
+MarginRight=6.3499999999999996
+Orientation=portrait

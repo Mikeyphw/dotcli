@@ -1,0 +1,23 @@
+[2025-05-23 09:13:32.844] [debug] [tls] skipping pinning for unknown hostname redirector.gvt1.com
+[2025-05-23 09:13:33.379] [info]  Electron's autoUpdater does not support the 'linux' platform. Ref: https://www.electronjs.org/docs/latest/api/auto-updater#platform-notices
+[2025-05-23 09:13:33.757] [debug] [tls] skipping pinning for unknown hostname r4---sn-b8u-jo4e.gvt1.com
+[2025-05-23 09:13:40.069] [debug] [will-navigate] allow (main frame): https://account.proton.me/authorize?app=proton-pass&state=hP8P2ir5KfKb7QEfW3md6bkVTlRoJFguTxEPB_0I1p0&independent=0&prompt=login&promptBypass=sso&promptType=offline&pt=offline&t=1
+[2025-05-23 09:14:58.821] [debug] [will-navigate] allow (main frame): https://pass.proton.me/login#selector=o6r6k4ghfyf2eksvd4miicwfyzbb3czp&state=hP8P2ir5KfKb7QEfW3md6bkVTlRoJFguTxEPB_0I1p0&sk=hr6Vg0sFOoOxrx_rTD_SkftYG_UoerjxsUFgqRt2mR4&v=1&p=1&tr=1&t=1&pv=1&pt=offline&source=0
+[2025-05-23 09:32:20.440] [debug] [setWindowOpenHandler] opening url externally: https://proton.me/pass/download
+[2025-05-26 18:25:21.498] [info]  Electron's autoUpdater does not support the 'linux' platform. Ref: https://www.electronjs.org/docs/latest/api/auto-updater#platform-notices
+[2025-05-28 13:41:08.948] [info]  Electron's autoUpdater does not support the 'linux' platform. Ref: https://www.electronjs.org/docs/latest/api/auto-updater#platform-notices
+[2025-05-29 10:58:06.118] [info]  Electron's autoUpdater does not support the 'linux' platform. Ref: https://www.electronjs.org/docs/latest/api/auto-updater#platform-notices
+[2025-06-22 13:00:28.861] [info]  Electron's autoUpdater does not support the 'linux' platform. Ref: https://www.electronjs.org/docs/latest/api/auto-updater#platform-notices
+[2025-06-22 13:00:42.922] [debug] [setWindowOpenHandler] opening url externally: https://proton.me/support/set-up-proton-pass-linux
+[2025-06-25 00:37:50.265] [info]  Electron's autoUpdater does not support the 'linux' platform. Ref: https://www.electronjs.org/docs/latest/api/auto-updater#platform-notices
+[2025-06-26 09:11:30.450] [info]  Electron's autoUpdater does not support the 'linux' platform. Ref: https://www.electronjs.org/docs/latest/api/auto-updater#platform-notices
+[2025-06-26 09:27:21.520] [debug] [setWindowOpenHandler] opening url externally: https://proton.me/support/set-up-proton-pass-linux
+[2025-06-26 09:28:57.917] [info]  Electron's autoUpdater does not support the 'linux' platform. Ref: https://www.electronjs.org/docs/latest/api/auto-updater#platform-notices
+[2025-06-27 10:52:32.438] [info]  Electron's autoUpdater does not support the 'linux' platform. Ref: https://www.electronjs.org/docs/latest/api/auto-updater#platform-notices
+[2025-08-02 17:59:26.991] [info]  Electron's autoUpdater does not support the 'linux' platform. Ref: https://www.electronjs.org/docs/latest/api/auto-updater#platform-notices
+[2025-08-03 16:07:57.294] [info]  Electron's autoUpdater does not support the 'linux' platform. Ref: https://www.electronjs.org/docs/latest/api/auto-updater#platform-notices
+[2025-08-10 20:52:13.130] [info]  Electron's autoUpdater does not support the 'linux' platform. Ref: https://www.electronjs.org/docs/latest/api/auto-updater#platform-notices
+[2025-08-20 15:00:27.408] [info]  Electron's autoUpdater does not support the 'linux' platform. Ref: https://www.electronjs.org/docs/latest/api/auto-updater#platform-notices
+[2025-08-29 15:29:24.545] [info]  Electron's autoUpdater does not support the 'linux' platform. Ref: https://www.electronjs.org/docs/latest/api/auto-updater#platform-notices
+[2025-08-31 20:30:04.271] [info]  Electron's autoUpdater does not support the 'linux' platform. Ref: https://www.electronjs.org/docs/latest/api/auto-updater#platform-notices
+[2025-09-18 10:08:01.620] [info]  Electron's autoUpdater does not support the 'linux' platform. Ref: https://www.electronjs.org/docs/latest/api/auto-updater#platform-notices

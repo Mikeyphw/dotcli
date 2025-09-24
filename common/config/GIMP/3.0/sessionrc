@@ -1,0 +1,135 @@
+# GIMP sessionrc
+# 
+# This file takes session-specific info (that is info, you want to keep
+# between two GIMP sessions).  You are not supposed to edit it manually, but
+# of course you can do.  The sessionrc will be entirely rewritten every time
+# you quit GIMP.  If this file isn't found, defaults are used.
+
+(session-info "toplevel"
+    (factory-entry "gimp-empty-image-window")
+    (position 200 100)
+    (size 640 480))
+(session-info "toplevel"
+    (factory-entry "gimp-single-image-window")
+    (position 0 31)
+    (size 1920 1013)
+    (open-on-exit)
+    (aux-info
+        (left-docks-width "176")
+        (right-docks-width "489")
+        (maximized "no"))
+    (gimp-toolbox
+        (side left)
+        (book
+            (current-page 0)
+            (dockable "gimp-tool-options"
+                (tab-style icon)
+                (aux-info
+                    (show-button-bar "true")))
+            (dockable "gimp-device-status"
+                (tab-style icon)
+                (aux-info
+                    (show-button-bar "true")))
+            (dockable "gimp-undo-history"
+                (tab-style icon)
+                (aux-info
+                    (show-button-bar "true")))
+            (dockable "gimp-image-list"
+                (tab-style icon)
+                (aux-info
+                    (show-button-bar "true")))))
+    (gimp-dock
+        (side right)
+        (book
+            (current-page 0)
+            (dockable "gimp-brush-grid"
+                (tab-style icon)
+                (aux-info
+                    (show-button-bar "true")))
+            (dockable "gimp-pattern-grid"
+                (tab-style icon)
+                (aux-info
+                    (show-button-bar "true")))
+            (dockable "gimp-font-list"
+                (tab-style icon)
+                (aux-info
+                    (show-button-bar "true")))
+            (dockable "gimp-document-list"
+                (tab-style icon)
+                (aux-info
+                    (show-button-bar "true")))
+            (dockable "gimp-brush-editor"
+                (tab-style icon)
+                (aux-info
+                    (edit-active "true")
+                    (current-data "roots2")))
+            (dockable "gimp-selection-editor"
+                (tab-style icon)
+                (aux-info
+                    (show-button-bar "true"))))
+        (book
+            (position 521)
+            (current-page 0)
+            (dockable "gimp-layer-list"
+                (tab-style icon)
+                (preview-size 24)
+                (aux-info
+                    (show-button-bar "true")))
+            (dockable "gimp-channel-list"
+                (tab-style icon)
+                (preview-size 32)
+                (aux-info
+                    (show-button-bar "true")))
+            (dockable "gimp-vectors-list"
+                (tab-style icon)
+                (preview-size 32)
+                (aux-info
+                    (show-button-bar "true"))))))
+(session-info "toplevel"
+    (factory-entry "gimp-keyboard-shortcuts-dialog")
+    (position 219 170)
+    (size 709 621))
+(session-info "toplevel"
+    (factory-entry "gimp-file-export-dialog")
+    (position 233 164)
+    (size 1244 865))
+(session-info "toplevel"
+    (factory-entry "gimp-operation-tool-dialog")
+    (position 1107 301))
+(session-info "toplevel"
+    (factory-entry "gimp-file-open-dialog")
+    (position 257 146)
+    (size 1244 865))
+(session-info "toplevel"
+    (factory-entry "gimp-toolbox-color-dialog")
+    (position 676 370))
+(session-info "toplevel"
+    (factory-entry "gimp-file-save-dialog")
+    (position 0 34)
+    (size 1244 865))
+(session-info "toplevel"
+    (factory-entry "gimp-brightness-contrast-tool-dialog")
+    (position 979 408))
+(session-info "toplevel"
+    (factory-entry "gimp-image-new-dialog")
+    (position 475 175))
+(session-info "toplevel"
+    (factory-entry "gimp-preferences-dialog")
+    (position 0 339)
+    (size 871 467))
+(session-info "toplevel"
+    (factory-entry "gimp-action-search-dialog")
+    (position 566 209)
+    (size 168 523))
+(session-info "toplevel"
+    (factory-entry "gimp-file-export-dialog")
+    (position 0 0)
+    (size 1244 865))
+
+(hide-docks no)
+(single-window-mode yes)
+(show-tabs yes)
+(tabs-position 0)
+(last-tip-shown 0)
+
+# end of sessionrc

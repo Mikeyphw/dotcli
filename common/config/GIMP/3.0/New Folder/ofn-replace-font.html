@@ -1,0 +1,135 @@
+<!docttype HTML PUBLIC "-//W3C//DTD HTML 4.01//EN" "http://www.w3.org/TR/html4/strict.dtd">
+<html>
+<head>
+<title>ofn-replace-font</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+</head>
+<style>
+
+div.background {
+    padding: 20px; 
+    width: 800px; 
+    font-size:120%; 
+    color: #000040; 
+    background: #fcfcfc;
+}
+
+h1, h2, h3, h4{
+    color: #2020A0;
+}
+
+h1 {
+    background: #fefefe; 
+    border-style: solid; 
+    border-width: 3px; 
+    border-color: #303080; 
+    border-radius: 8px; 
+    padding-left: 8px;
+}
+
+code { 
+    color: #000000; 
+    background: #fefefe; 
+    border-style: solid; 
+    border-width: 1px; 
+    border-color: #e0e0e0; 
+    border-radius: 2px; 
+    padding-left: 2px;
+    padding-right: 2px;
+    font-family:monospace;
+    font-size:90%;
+}
+
+pre { 
+    color: #000000; 
+    background: #fffff8; 
+    border-style: solid; 
+    border-width: 1px; 
+    border-color: #c0c0c0; 
+    border-radius: 5px; 
+    padding-top: 8px;
+    padding-bottom: 5px;    
+    padding-left: 8px;
+    padding-right: 8px;
+    font-family:monospace;
+    font-size:90%;
+}
+
+pre > code {
+    border-style: none; 
+    background: none;     
+    font-size:none;
+}
+
+li {
+    margin: 5px 0;
+}
+
+img {
+    border-style: solid; 
+    border-width: 1px; 
+    border-color: #e0e0e0; 
+}
+</style>
+<body>
+<div class="background">
+<a name="ofn-2d-replace-2d-font"></a>
+<h1>ofn-replace-font</h1>
+
+<a name="Purpose"></a>
+<h2>Purpose</h2>
+
+<p>This plugin/script allows the global replacement of font specification in the text layers of an image.</p>
+
+<p><strong>Disclaimer</strong>: The script only replaces the &ldquo;default&rdquo; font, which is the one set in the Tool options of the text tool, and will not change the font or size of characters edited with the on-canvas text dialog box. It will also not explicitly adjust layer sizes and positions, etc&hellip;  (but the  text layers with &ldquo;dynamic&rdquo; boxed are resized by Gimp as a side effect.</p>
+
+<a name="Invocation"></a>
+<h2>Invocation</h2>
+
+<p>The script is started from the <code>Image ➤ Replace font in text layers...</code>  submenu in the image window</p>
+
+<a name="Parameters"></a>
+<h2>Parameters</h2>
+
+<p>The parameters come in two groups: what is changed, and to which layers the change is applied:</p>
+
+<a name="What-is-changed:"></a>
+<h3>What is changed:</h3>
+
+<ul>
+<li><strong><code>Replace</code></strong>: what is replaced: the font type, the font size, or both</li>
+<li><strong><code>New font name</code></strong>: the new font name. Since this is a Gimp font dialog, only valid font names can be selected.
+This is of course ignored if the <code>Replace</code> choice doesn&rsquo;t cover the font type.</li>
+<li><strong><code>New font size</code></strong>: the new font size. This is either:
+
+<ul>
+<li>an integer number (only digits allowed) which is interpreted as an absolute size.
+For instance, with a <code>80</code> input all affected layers will have a font size of <code>80</code>, whatever their initial font size.</li>
+<li>a percent value (number with possible decimals, and final <code>%</code>) which is interpreted as a relative scaling factor. For instance <code>200%</code> will double the size of the fonts, so a layer with a <code>40</code> font will be changed to a <code>80</code> one and one with a <code>50</code> font will be changed to a <code>100</code> one.</li>
+</ul>
+
+
+<p>  This is of course ignored if the <code>Replace</code> choice doesn&rsquo;t cover the font size.</p></li>
+</ul>
+
+
+<a name="Which-layers-are-changed:"></a>
+<h3>Which layers are changed:</h3>
+
+<ul>
+<li><strong><code>Selection</code></strong>: the criteria to select layers that will have their font changed:
+
+<ul>
+<li><strong><code>All text layers</code></strong>: all text layers</li>
+<li><strong><code>Linked text layers</code></strong>: the text layers on which the chain link is set, which is a fall-back solution if
+none of the following options is better</li>
+<li><strong><code>Layers with font name</code></strong>: only the layers with the exact font name specified in the next fields. Note that this should be the exact font name (<code>Noto Sans Heavy Condensed</code>, and not just a font family (<code>Noto</code>, or <code>Noto Sans</code>). When using the UI the choice is anyway limited to full font names.</li>
+<li><strong><code>Layers with font size</code></strong>: only the layers with the exact font size specified in the next fields. This number is always an integer (digits only) and is an absolute font size.
+<strong><code>Layers with font name and size</code></strong>: a combination of the above two criteria.</li>
+</ul>
+
+
+<p>  For all criteria, the script will also deal with text layers in layer groups.</p></li>
+</ul>
+
+</div></body></html>

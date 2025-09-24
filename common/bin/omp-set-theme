@@ -5,6 +5,7 @@
 set -euo pipefail
 
 THEMES_DIR="$HOME/.config/oh-my-posh/themes"
+
 mkdir -p "$THEMES_DIR"
 
 DEBUG=false
@@ -23,7 +24,7 @@ fi
 local_count=$(ls "$THEMES_DIR"/*.omp.(json|yaml)(N) | wc -l)
 if [[ "$local_count" -eq 0 ]]; then
     echo "Local themes directory is empty. Downloading all themes..."
-    curl -sL "https://github.com/JanDeDobbeleer/oh-my-posh/releases/latest/download/themes.zip" | gunzip -c | tar -tf - | grep '\.omp\.\$json\|yaml\$$' | while read -r file; do
+    curl -sL "https://github.com/JanDeDobbeleer/oh-my-posh/releases/latest/download/themes.zip" | gunzip -c | tar -tf - | grep '\.omp\.\(json\|yaml\)$' | while read -r file; do
         theme_name="${file:t:r}"
         ext="${file##*.}"
         curl -sL "https://raw.githubusercontent.com/JanDeDobbeleer/oh-my-posh/main/themes/${theme_name}.omp.$ext" -o "$THEMES_DIR/${theme_name}.omp.$ext"
@@ -61,13 +62,13 @@ selected_theme="$(echo "$theme_names" | fzf \
     --border \
     --preview='
         #!/bin/sh
-        # Strip leading/trailing single quotes from fzf'\''s {} output
         raw_theme="{}"
         theme=$(printf "%s" "$raw_theme" | sed "s/^'\''//; s/'\''$//")
         for ext in json yaml; do
             path="$HOME/.config/oh-my-posh/themes/${theme}.omp.$ext"
             if [ -f "$path" ]; then
-                "$PREFIX/bin/oh-my-posh" print primary --config "$path" 2>&1
+                PREFIX="${PREFIX:-/home/mike/.local}"
+                $PREFIX/bin/oh-my-posh print primary --config "$path" 2>&1
                 exit 0
             fi
         done
@@ -83,7 +84,7 @@ if [[ -n "$selected_theme" ]]; then
     if [[ -n "$local_path" ]]; then
         echo ""
         echo "Selected: $selected_theme"
-        echo "Local path: $local_path"
+        echo "Local path: \$HOME${local_path#$HOME}"
         echo ""
 
         if $DEBUG; then
@@ -95,11 +96,19 @@ if [[ -n "$selected_theme" ]]; then
             echo ""
         fi
 
-        # Remove any previous Oh My Posh eval lines
-        sed -i '/smartcache eval oh-my-posh init zsh/d' "$HOME/.zshrc"
+        # Remove any previous Oh My Posh init lines
+        sed -i '/oh-my-posh init zsh/d' "$HOME/.zshrc"
+
+        # Get command name only
+        omp_bin="$(basename "$(command -v oh-my-posh)")"
+
         # Append the new one
-        print -r -- "smartcache eval oh-my-posh init zsh --config \"$local_path\"" >> "$HOME/.zshrc"
-        echo "Updated ~/.zshrc (removed old Oh My Posh lines). Run 'source ~/.zshrc' to apply."
+        print -r -- "smartcache eval $omp_bin init zsh --config \"\$HOME${local_path#$HOME}\"" >> "$HOME/.zshrc"
+        echo "Updated ~/.zshrc (removed old Oh My Posh lines)."
+
+        # Auto-source the updated config
+        echo "Sourcing ~/.zshrc to apply changes..."
+        source "$HOME/.zshrc"
     else
         echo "Failed to prepare $selected_theme."
     fi

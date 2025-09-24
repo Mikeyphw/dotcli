@@ -1,0 +1,189 @@
+<!docttype HTML PUBLIC "-//W3C//DTD HTML 4.01//EN" "http://www.w3.org/TR/html4/strict.dtd">
+<html>
+<head>
+<title>ofn-export-layers</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+</head>
+<style>
+
+div.background {
+    padding: 20px; 
+    width: 800px; 
+    font-size:120%; 
+    color: #000040; 
+    background: #fcfcfc;
+}
+
+h1, h2, h3, h4{
+    color: #2020A0;
+}
+
+h1 {
+    background: #fefefe; 
+    border-style: solid; 
+    border-width: 3px; 
+    border-color: #303080; 
+    border-radius: 8px; 
+    padding-left: 8px;
+}
+
+code { 
+    color: #000000; 
+    background: #fefefe; 
+    border-style: solid; 
+    border-width: 1px; 
+    border-color: #e0e0e0; 
+    border-radius: 2px; 
+    padding-left: 2px;
+    padding-right: 2px;
+    font-family:monospace;
+    font-size:90%;
+}
+
+pre { 
+    color: #000000; 
+    background: #fffff8; 
+    border-style: solid; 
+    border-width: 1px; 
+    border-color: #c0c0c0; 
+    border-radius: 5px; 
+    padding-top: 8px;
+    padding-bottom: 5px;    
+    padding-left: 8px;
+    padding-right: 8px;
+    font-family:monospace;
+    font-size:90%;
+}
+
+pre > code {
+    border-style: none; 
+    background: none;     
+    font-size:none;
+}
+
+li {
+    margin: 5px 0;
+}
+
+img {
+    border-style: solid; 
+    border-width: 1px; 
+    border-color: #e0e0e0; 
+}
+</style>
+<body>
+<div class="background">
+<a name="ofn-2d-export-2d-layers"></a>
+<h1>ofn-export-layers</h1>
+
+<p>This script is used to export all the image layers as seperate files.</p>
+
+<ul>
+<li>The layers are saved at their actual size and are not resized to the canvas size if they are smaller.</li>
+<li>A name pattern is used to create the file names for the layers</li>
+<li>A directory hierarchy can be used to follow the layer group hierarchy</li>
+</ul>
+
+
+<p>This script is called via the menu entry <code>File&gt;Export&gt;Export all layers</code>.</p>
+
+<a name="Parameters"></a>
+<h3>Parameters</h3>
+
+<ul>
+<li><code>Directory</code>: the directory where the tile images will be saved.</li>
+<li><code>Layer name</code>: a pattern that defines the file name of the saved layer. This pattern should include an image format
+extension (png, gif, jpg&hellip;) since it will be used by Gimp to determine how to save the layer.</li>
+<li><code>Hierarchy separator</code>: the characters(s) used when creating the <code>hierarchy</code> string. With one single character, the character is used as an inner separator and is also added at the end. With two characters, the first is used as an inner separator and the second is added at the end.</li>
+<li><code>Groups to directories</code>: export layers in a directory structure that follows the group structure.</li>
+</ul>
+
+
+<p>and the 2nd characters</p>
+
+<a name="File-name-pattern"></a>
+<h3>File name pattern</h3>
+
+<p>The file name pattern specifies how the layer files are named using specific layer data. In the pattern,
+names in braces are replaced by the values of these data for the layer. For instance, a pattern
+of <code>Layer-{numDown1}.png</code> will produce the name <code>Layer-2.png</code> for the <strong>2nd</strong> layer from the top.</p>
+
+<p>The available values are:</p>
+
+<ul>
+<li><code>imageName</code>: the base name of the image (original name, stripped of its directory and extension). If the image
+has not been saved yet the value is <code>Layer</code>.</li>
+<li><code>count</code>,<code>imageCount</code>: the number of layers in the image</li>
+<li><code>groupCount</code>: the number of layers in the same group</li>
+<li><code>name</code>: the name of the layer, with any extension stripped. If the layer has been duplicated and autorenamed by Gimp, the &ldquo;<code>copy</code>&rdquo; or &ldquo;<code>copy #n</code>&rdquo; at the end of the extension is transferred to the name, so for instance for a layer named &ldquo;<code>image22.jpg copy #1</code>&rdquo; the <code>name</code>  will be &ldquo;<code>image22 copy #1</code>&rdquo;.</li>
+<li><code>rawName</code>: the name of the layer, without any changes</li>
+<li><code>width</code>: the width of the saved layer</li>
+<li><code>height</code>: the height of the saved layer</li>
+<li><code>offsetX</code>: the offset of the layer from the left canvas border</li>
+<li><code>offsetY</code>: the offset of the layer from the top canvas border</li>
+<li><code>numUp0</code>, <code>numUp1</code>, <code>numDown0</code>, <code>numDown1</code>, <code>imageNumUp0</code>, <code>imageNumUp1</code>, <code>imageNumDown0</code>, <code>imageNumDown1</code>, <code>groupNumUp0</code>, <code>groupNumUp1</code>, <code>groupNumDown0</code>, <code>groupNumDown1</code>, : the position of the layer in the stack.
+
+<ul>
+<li>The <code>num...</code> and <code>imageNum...</code> values are identical, and are a layer index in the image. No two layers will have this same index so this can be used to differentiate layers when exporting all layers in the same directory.</li>
+<li>The <code>groupNum...</code> values are a layer index in its parent group (or in the base image if not in a group)</li>
+<li>Values ending with <code>0</code> start at 0 (as computers count),  while those ending with <code>1</code> start at <code>1</code> (as humans count).</li>
+<li>The  <code>...Up...</code> values count from the bottom (so number 0 or 1 is the &ldquo;background&rdquo; layer),
+while <code>...Down...</code> values count from the top (so number 0 or 1 is the top layer).</li>
+</ul>
+</li>
+<li><code>parent</code>: the name of the parent group</li>
+<li><code>hierarchy</code>: a string representing the group hierarchy. These are all the parent groups names concatenated with the hierarchy separator, and followed with the hierarchy terminator. The hierarchy string is empty for top-level layers. This value typically used when the image <strong>is not</strong> exported to directories.</li>
+</ul>
+
+
+<a name="Hints:"></a>
+<h3>Hints:</h3>
+
+<p>The name pattern is actually directly used as a Python format specification, so modifiers can be used. The most
+useful modifier for numbers is the ability to define a minimal length with zero-padding. This is done by adding <code>:0Nd</code>
+to the variable name in the braces, for instance <code>{numDown1:03d}</code> will insert the row number on at least three digits, with zeroes added to the left if necessary: <code>001</code>, <code>013</code>, <code>099</code>, <code>100</code>.</p>
+
+<a name="Examples"></a>
+<h3>Examples</h3>
+
+<p>Given an image with this layer structure:</p>
+
+<p><img src="LayersAndGroups.png" alt="Layers and Groups" /></p>
+
+<a name="Flat-export"></a>
+<h4>Flat export</h4>
+
+<p><img src="FlatExport.png" alt="Flat export" /></p>
+
+<p>results in these files:</p>
+
+<pre><code>.
+├── Groups@Group1:Layer2-1.png
+├── Groups@Group1:Layer4-2.png
+├── Groups@Group1-SubGroup:Layer3-1.png
+├── Groups@Group2:Layer5-1.png
+├── Groups@Layer1-1.png
+└── Groups@Layer6-2.png
+</code></pre>
+
+<a name="Hierarchical-export"></a>
+<h4>Hierarchical export</h4>
+
+<p><img src="HierarchicalExport.png" alt="Hierarchical export" /></p>
+
+<p>results in these files:</p>
+
+<pre><code>.
+├── Group1
+│   ├── Layer2-1.png
+│   ├── Layer4-2.png
+│   └── SubGroup
+│       └── Layer3-1.png
+├── Group2
+│   └── Layer5-1.png
+├── Layer1-1.png
+└── Layer6-2.png
+</code></pre>
+
+
+</div></body></html>

@@ -1,0 +1,22 @@
+game:
+  exe: /home/mike/Games/gog/stardew-valley/run_smapi.sh
+game_slug: stardew-valley
+name: Stardew Valley
+script:
+  files:
+  - goginstaller: N/A:Select the installer from GOG
+  game:
+    exe: _xXx_AUTO_ELF_xXx_
+  installer:
+  - extract:
+      dst: $CACHE
+      file: goginstaller
+      format: zip
+  - merge:
+      dst: $GAMEDIR
+      src: $CACHE/data/noarch
+  system: {}
+service: gog
+service_id: '1453375253'
+slug: stardew_valley
+version: GOG (auto-generated)

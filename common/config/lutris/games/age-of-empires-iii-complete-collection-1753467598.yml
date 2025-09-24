@@ -1,0 +1,34 @@
+game:
+  exe: /media/mike/Games/Games/Wars of Liberty/age3y.exe
+  prefix: /home/mike/Games/age-of-empires-iii
+  working_dir: /media/mike/Games/Games/Wars of Liberty
+game_slug: age-of-empires-iii-complete-collection
+name: 'Age of Empires III: Complete Collection'
+script:
+  game:
+    exe: drive_c/Program Files (x86)/Microsoft Games/Age of Empires III/age3y.exe
+    prefix: $GAMEDIR
+  installer:
+  - task:
+      app: winxp
+      arch: win64
+      prefix: /home/mike/Games/age-of-empires-iii
+      wine_path: /home/mike/.local/share/lutris/runners/wine/wine-ge-8-26-x86_64/bin/wine
+  - task:
+      app: corefonts  quartz mfc42 l3codecx msxml4 vcrun6 riched20
+      arch: win64
+      prefix: /home/mike/Games/age-of-empires-iii
+      wine_path: /home/mike/.local/share/lutris/runners/wine/wine-ge-8-26-x86_64/bin/wine
+  - insert-disc:
+      requires: setup.exe
+  - task:
+      arch: win64
+      env: {}
+      executable: /media/mike/aoe3/setup.exe
+      prefix: /home/mike/Games/age-of-empires-iii
+      wine_path: /home/mike/.local/share/lutris/runners/wine/wine-ge-8-26-x86_64/bin/wine
+slug: age-of-empires-iii-complete-c-cd
+version: CD
+wine:
+  version: soda-9.0-1
+year: 2009

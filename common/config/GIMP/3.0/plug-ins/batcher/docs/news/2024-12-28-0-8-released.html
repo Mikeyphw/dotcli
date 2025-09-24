@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en-us">
+  <head>
+  <meta charset="utf-8">
+
+  
+
+  <link rel="preconnect" href="https://fonts.gstatic.com">
+  <link rel="preload" href="https://fonts.googleapis.com/css?family=Open+Sans:400,700&amp;display=swap" as="style" type="text/css" crossorigin="">
+  
+
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0099cc">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+
+  
+    <link rel="stylesheet" href="../assets/css/style.css">
+  
+  <link rel="icon" href="../favicon.ico">
+</head>
+
+  
+  <body>
+    <section class="navbar">
+  <div class="navbar-container" role="navigation">
+    <div>
+      <ul><li><a href="../index.html"><img class="navbar-logo" src="../images/logo.svg" alt="">Batcher</a></li>
+        <li><a href="../sections/Installation.html">Installation</a></li>
+        <li><a href="../sections/Usage.html">Usage</a></li>
+        <li><a href="../sections/Customization.html">Customization</a></li>
+        <li><a href="../news/index.html">News</a></li>
+      </ul>
+    </div>
+    <div class="right">
+      <ul class="right">
+        <li>
+          <a href="https://github.com/kamilburda/batcher"><img class="navbar-logo" src="../images/github-mark-white.svg" alt=""></a>
+          <a href="https://github.com/kamilburda/batcher">GitHub</a>
+        </li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+    
+    <main id="content" class="main-content" role="main">
+      <article itemscope="" itemtype="https://schema.org/BlogPosting">
+  <header>
+    <h1 class="post-header p-name" itemprop="name headline">Batcher 0.8 Released</h1>
+    <p class="post-meta"><time class="dt-published" datetime="2024-12-28T00:00:00+01:00" itemprop="datePublished">
+        Dec 28, 2024
+      </time>• 
+          <span itemprop="author" itemscope="" itemtype="https://schema.org/Person">
+            <span class="p-author h-card" itemprop="name">Kamil Burda</span></span></p>
+
+    
+  </header>
+
+  <div class="post-content e-content" itemprop="articleBody">
+    
+
+<p>General changes:</p>
+<ul>
+  <li>Updated Batcher to work with GIMP 3.0.0-RC2. <strong>Due to backwards-incompatible changes, Batcher now requires GIMP 3.0.0-RC2 or later</strong>. Saved settings from previous versions will still work properly.</li>
+</ul>
+
+<p>New features:</p>
+<ul>
+  <li>Non-destructive layer effects (filters, GEGL operations) can now be added as custom procedures. They can be found under the <code class="language-plaintext highlighter-rouge">Filters, Effects</code> category in the custom procedure browser. Beside parameters specific to each effect, you can adjust their blend mode, opacity, or they can optionally be merged into the layer (i.e. applied destructively).</li>
+  <li>You may now attempt to apply a procedure to multiple layers at once using the new <code class="language-plaintext highlighter-rouge">All Layers</code> option, if available for a particular procedure (usually those having the <code class="language-plaintext highlighter-rouge">The input drawables</code> argument). Note that a procedure may still fail even if this option is available as it may not support working with multiple layers at once.</li>
+  <li>Rename procedure: Added a new field named <code class="language-plaintext highlighter-rouge">[output folder]</code> that allows inserting the output folder selected in the plug-in dialog. You can adjust the path components to be inserted as well as the separator and wrapper around each component (in the same vein as <code class="language-plaintext highlighter-rouge">[layer path]</code>).</li>
+  <li>Rename procedure: Added <code class="language-plaintext highlighter-rouge">%n</code> option to the <code class="language-plaintext highlighter-rouge">[layer name]</code> and <code class="language-plaintext highlighter-rouge">[layer path]</code> fields acting as the inverse of <code class="language-plaintext highlighter-rouge">%i</code>.</li>
+</ul>
+
+<p>Changes to procedures and constraints:</p>
+<ul>
+  <li>Removed the <code class="language-plaintext highlighter-rouge">Selected in preview</code> constraint. For Export Layers and Edit Layers, the <code class="language-plaintext highlighter-rouge">Selected in GIMP</code> and <code class="language-plaintext highlighter-rouge">With color tags</code> constraints already provide a good equivalent.</li>
+  <li>Rename procedure: For the <code class="language-plaintext highlighter-rouge">[attributes]</code> field, changed the layer attributes from <code class="language-plaintext highlighter-rouge">%w</code>, <code class="language-plaintext highlighter-rouge">%h</code>, <code class="language-plaintext highlighter-rouge">%x</code> and <code class="language-plaintext highlighter-rouge">%y</code> to <code class="language-plaintext highlighter-rouge">%lw</code>, <code class="language-plaintext highlighter-rouge">%lh</code>, <code class="language-plaintext highlighter-rouge">%lx</code> and <code class="language-plaintext highlighter-rouge">%ly</code>, respectively.</li>
+</ul>
+
+<p>User interface changes:</p>
+<ul>
+  <li>Increased the width of the procedure browser so that there is more space to display labels for layer effects without the labels spanning too many lines.</li>
+  <li>Added a small delay to the image preview when the selected item changes. This prevents excessive changes when the selection changes rapidly.</li>
+  <li>Optimized the update of input items (when items are added/removed/renamed/updated upon changing procedures or constraints) if many items (hundreds and more) are present.</li>
+  <li>For Export Layers and Edit Layers, moved the “Preview” label directly above the image thumbnail and added a label named “Input Layers” above the list of layers.</li>
+  <li>Simplified how the preview is created internally, removing steps such as downscaling or merging layers.</li>
+</ul>
+
+<p>Bug fixes:</p>
+<ul>
+  <li>Fixed Export/Edit Selected Layers not working for group layers.</li>
+  <li>Fixed export for procedures manipulating image dimensions, selection and other image-wide attributes (such as <code class="language-plaintext highlighter-rouge">script-fu-addborder</code>, <code class="language-plaintext highlighter-rouge">script-fu-circuit</code> or conversion to the indexed type).</li>
+  <li>Fixed occasional artifacts in the preview.</li>
+  <li>Fixed the preview not working correctly for group layers.</li>
+  <li>Fixed constraints incorrectly excluding items in the preview. The bug caused items e.g. matching the <code class="language-plaintext highlighter-rouge">Matching File Extension</code> constraint to be excluded from the preview as its name may have changed during processing.</li>
+  <li>Fixed occasional incorrect names in the preview under the image thumbnail.</li>
+  <li>Fixed the <code class="language-plaintext highlighter-rouge">Rename</code> procedure renaming folders after items if <code class="language-plaintext highlighter-rouge">Rename folders</code> is enabled.</li>
+  <li>Fixed the <code class="language-plaintext highlighter-rouge">Rename</code> procedure assigning incorrect descending numbers if <code class="language-plaintext highlighter-rouge">Rename folders</code> is enabled.</li>
+  <li>Fixed a crash on plug-in startup if a file format is no longer available.</li>
+  <li>Fixed loading settings related to layers (e.g. layers selected in the preview) whose names contain <code class="language-plaintext highlighter-rouge">/</code>.</li>
+</ul>
+
+<p><a href="https://github.com/kamilburda/batcher/releases/tag/0.8">Download at GitHub</a></p>
+
+  </div>
+</article>
+
+    </main>
+  </body>
+</html>

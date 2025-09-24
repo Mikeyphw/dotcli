@@ -1,0 +1,14 @@
+# settings
+
+(GimpGegl-gegl-hue-chroma-config "2025-02-23 20:36:17"
+    (time 1740353777)
+    (hue 0)
+    (chroma 9.9000000000000004)
+    (lightness 2.6800000000000002))
+(GimpGegl-gegl-hue-chroma-config "2024-12-24 18:58:07"
+    (time 1735077487)
+    (hue 0)
+    (chroma 64.189999999999998)
+    (lightness 0))
+
+# end of settings

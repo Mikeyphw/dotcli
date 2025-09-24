@@ -1,0 +1,112 @@
+<!docttype HTML PUBLIC "-//W3C//DTD HTML 4.01//EN" "http://www.w3.org/TR/html4/strict.dtd">
+<html>
+<head>
+<title>ofn-move-copy-layers</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+</head>
+<style>
+
+div.background {
+    padding: 20px; 
+    width: 800px; 
+    font-size:120%; 
+    color: #000040; 
+    background: #fcfcfc;
+}
+
+h1, h2, h3, h4{
+    color: #2020A0;
+}
+
+h1 {
+    background: #fefefe; 
+    border-style: solid; 
+    border-width: 3px; 
+    border-color: #303080; 
+    border-radius: 8px; 
+    padding-left: 8px;
+}
+
+code { 
+    color: #000000; 
+    background: #fefefe; 
+    border-style: solid; 
+    border-width: 1px; 
+    border-color: #e0e0e0; 
+    border-radius: 2px; 
+    padding-left: 2px;
+    padding-right: 2px;
+    font-family:monospace;
+    font-size:90%;
+}
+
+pre { 
+    color: #000000; 
+    background: #fffff8; 
+    border-style: solid; 
+    border-width: 1px; 
+    border-color: #c0c0c0; 
+    border-radius: 5px; 
+    padding-top: 8px;
+    padding-bottom: 5px;    
+    padding-left: 8px;
+    padding-right: 8px;
+    font-family:monospace;
+    font-size:90%;
+}
+
+pre > code {
+    border-style: none; 
+    background: none;     
+    font-size:none;
+}
+
+li {
+    margin: 5px 0;
+}
+
+img {
+    border-style: solid; 
+    border-width: 1px; 
+    border-color: #e0e0e0; 
+}
+</style>
+<body>
+<div class="background">
+<a name="ofn-2d-move-2d-copy-2d-layers"></a>
+<h1>ofn-move-copy-layers</h1>
+
+<p>This script moves or copies layers or groups marked with a chain link</p>
+
+<ul>
+<li>above the target layer or group (<code>... above here</code> functions)</li>
+<li>in the target group (<code>... to here</code> functions)</li>
+</ul>
+
+
+<p>To use the script you:</p>
+
+<ul>
+<li>mark layers or groups with a chain link,</li>
+<li>right-click the target layer or group,</li>
+<li>select one of the entries in the <code>Move of copy linked layers</code> sub-menu</li>
+</ul>
+
+
+<p>Once the script has run, the marked layers are moved or copied above the target or in the target depending on the function.</p>
+
+<p style="text-align:center;"><img src="BeforeAfter.png" alt="BeforeAfter" /></p>
+
+<a name="Remarks:"></a>
+<h3>Remarks:</h3>
+
+<ul>
+<li>Layers and groups are moved in vertical order to the same level as the target (their hierarchy is lost)</li>
+<li>If a group is selected, it is moved or copied as a whole, and the linked status of anything inside is ignored.</li>
+<li>A group cannot be copied/moved to one of its child groups</li>
+<li>If the target layer/group is chain linked, it is ignored</li>
+<li>The target of <code>to here</code> functions must be a group. The copied items are copied to the top of the group
+(these functions are mostly useful to copy to empty groups).</li>
+</ul>
+
+</div></body></html>

@@ -1,0 +1,13 @@
+{
+  "folders": [
+    {
+      "platform": "pc",
+      "watch_dir": "/home/mike/.dotfiles",
+      "remote_dir": "GDBackup:dotfiles",
+      "do_backup": "no",
+      "backup_remote_dir": "GDBackup:dotfiles-backups",
+      "name": "dotfiles",
+      "active": true
+    }
+  ]
+}

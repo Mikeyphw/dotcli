@@ -1,0 +1,44 @@
+# settings
+
+(GimpGegl-gegl-saturation-config "2025-04-02 15:48:41"
+    (time 1743619721)
+    (scale 2.0150000000000001)
+    (colorspace Native))
+(GimpGegl-gegl-saturation-config "2025-03-13 11:21:49"
+    (time 1741875709)
+    (scale 2.1299999999999999)
+    (colorspace Native))
+(GimpGegl-gegl-saturation-config "2025-03-11 20:54:40"
+    (time 1741737280)
+    (scale 1.2010000000000001)
+    (colorspace Native))
+(GimpGegl-gegl-saturation-config "2025-03-11 20:54:36"
+    (time 1741737276)
+    (scale 1.671)
+    (colorspace Native))
+(GimpGegl-gegl-saturation-config "2025-03-11 20:51:01"
+    (time 1741737061)
+    (scale 1.401)
+    (colorspace Native))
+(GimpGegl-gegl-saturation-config "2025-03-11 20:45:43"
+    (time 1741736743)
+    (scale 2.597)
+    (colorspace Native))
+(GimpGegl-gegl-saturation-config "2025-03-06 15:15:07"
+    (time 1741284907)
+    (scale 0.64400000000000002)
+    (colorspace Native))
+(GimpGegl-gegl-saturation-config "2025-02-25 18:34:56"
+    (time 1740519296)
+    (scale 1.5389999999999999)
+    (colorspace Native))
+(GimpGegl-gegl-saturation-config "2025-02-23 20:39:46"
+    (time 1740353986)
+    (scale 3.2280000000000002)
+    (colorspace Native))
+(GimpGegl-gegl-saturation-config "2025-02-14 09:43:37"
+    (time 1739537017)
+    (scale 1.163)
+    (colorspace Native))
+
+# end of settings

@@ -1,0 +1,101 @@
+<!docttype HTML PUBLIC "-//W3C//DTD HTML 4.01//EN" "http://www.w3.org/TR/html4/strict.dtd">
+<html>
+<head>
+<title>ofn-difference-layer</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+</head>
+<style>
+
+div.background {
+    padding: 20px; 
+    width: 800px; 
+    font-size:120%; 
+    color: #000040; 
+    background: #fcfcfc;
+}
+
+h1, h2, h3, h4{
+    color: #2020A0;
+}
+
+h1 {
+    background: #fefefe; 
+    border-style: solid; 
+    border-width: 3px; 
+    border-color: #303080; 
+    border-radius: 8px; 
+    padding-left: 8px;
+}
+
+code { 
+    color: #000000; 
+    background: #fefefe; 
+    border-style: solid; 
+    border-width: 1px; 
+    border-color: #e0e0e0; 
+    border-radius: 2px; 
+    padding-left: 2px;
+    padding-right: 2px;
+    font-family:monospace;
+    font-size:90%;
+}
+
+pre { 
+    color: #000000; 
+    background: #fffff8; 
+    border-style: solid; 
+    border-width: 1px; 
+    border-color: #c0c0c0; 
+    border-radius: 5px; 
+    padding-top: 8px;
+    padding-bottom: 5px;    
+    padding-left: 8px;
+    padding-right: 8px;
+    font-family:monospace;
+    font-size:90%;
+}
+
+pre > code {
+    border-style: none; 
+    background: none;     
+    font-size:none;
+}
+
+li {
+    margin: 5px 0;
+}
+
+img {
+    border-style: solid; 
+    border-width: 1px; 
+    border-color: #e0e0e0; 
+}
+</style>
+<body>
+<div class="background">
+<a name="ofn-2d-difference-2d-layer"></a>
+<h1>ofn-difference-layer</h1>
+
+<p>This script creates a layer that represents the difference between two layers. In other words if you stack the
+result over the bottom layer used in the difference, you get the top layer.</p>
+
+<p>In practice,</p>
+
+<ul>
+<li>The script puts the top layer in &ldquo;Difference&rdquo; mode, so the image is black where both layers are identical</li>
+<li>A selection is created by selecting black</li>
+<li>The top layer is duplicated, and a layer mask is added to the copy using the inverted selection</li>
+</ul>
+
+
+<a name="Usage"></a>
+<h2>Usage</h2>
+
+<p>The script is accessed via <code>Layer ➤ Extract difference layer</code>. It extracts the difference between the active layer and the layer below it (so it cannot be called on the bottom layer).</p>
+
+<p>The <code>Threshold</code> parameter is a threshold setting for the color selection on the black. A value of 0 implies an exact selection so the difference image will contain all non-strictly identical pixels. Increasing the threshold makes more pixels be considered similar and removed from the result layer.</p>
+
+<p>The script also work if the compared items are layer groups, but assumes that the comparison is between two direct children of the image (in other words it will not work between layers that are in groups). If the top item is a group, it is duplicated as a group.</p>
+
+<p>The two compared layers are made invisible.</p>
+</div></body></html>

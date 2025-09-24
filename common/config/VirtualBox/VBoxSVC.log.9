@@ -1,0 +1,50 @@
+00:00:00.001071 main     VirtualBox XPCOM Server 7.1.4 r165100 linux.amd64 (Oct 10 2024 18:25:43) release log
+00:00:00.001076 main     Log opened 2025-09-16T18:54:52.136074000Z
+00:00:00.001076 main     Build Type: release
+00:00:00.001079 main     OS Product: Linux
+00:00:00.001079 main     OS Release: 6.8.0-79-generic
+00:00:00.001080 main     OS Version: #79-Ubuntu SMP PREEMPT_DYNAMIC Tue Aug 12 14:42:46 UTC 2025
+00:00:00.001103 main     DMI Product Name: 550XDA
+00:00:00.001109 main     DMI Product Version: P21CFB
+00:00:00.001115 main     Firmware type: UEFI
+00:00:00.001362 main     Secure Boot: Disabled
+00:00:00.001401 main     Host RAM: 3639MB (3.5GB) total, 1766MB available
+00:00:00.001403 main     Executable: /usr/lib/virtualbox/VBoxSVC
+00:00:00.001404 main     Process ID: 176990
+00:00:00.001404 main     Package type: LINUX_64BITS_UBUNTU_24_04
+00:00:00.004117 main     IPC socket path: /tmp/.vbox-mike-ipc/ipcd
+00:00:00.012311 DCon01   VirtualBox: object creation starts
+00:00:00.012368 DCon01   Home directory: '/home/mike/.config/VirtualBox'
+00:00:00.012471 DCon01   Loading settings file "/home/mike/.config/VirtualBox/VirtualBox.xml" with version "1.12-linux"
+00:00:00.013246 DCon01   USB: Unknown USB device detected (idVendor: 0x8087, idProduct: 0x0aaa)
+00:00:00.013377 DCon01   Successfully initialised host USB using sysfs
+00:00:00.027810 DCon01   NetIfAdpCtlOut: VBoxNetAdpCtl: Error while retrieving link speed for wlo1: VBoxNetAdpCtl: ioctl failed: Operation not supported
+00:00:00.028248 DCon01   HostDnsMonitor: initializing
+00:00:00.028393 DCon01   NAT: resolv.conf: nameserver 127.0.0.53
+00:00:00.028397 DCon01   NAT: resolv.conf: ignoring "options edns0 trust-ad"
+00:00:00.028402 DCon01   HostDnsMonitor: updating information
+00:00:00.028410 DCon01   HostDnsMonitor: old information
+00:00:00.028411 DCon01     no server entries
+00:00:00.028412 DCon01     no domain set
+00:00:00.028413 DCon01     no search string entries
+00:00:00.028414 DCon01   HostDnsMonitor: new information
+00:00:00.028415 DCon01     server 1: 127.0.0.53
+00:00:00.028417 DCon01     domain: .
+00:00:00.028418 DCon01     search string 1: .
+00:00:00.031288 DCon01   VD: VDInit finished with VINF_SUCCESS
+00:00:00.033128 DCon01   Platform architecture set to 'x86'
+00:00:00.039793 DCon01   Loading settings file "/media/mike/Games/VirtualBox VMs/Win10/Win10.vbox" with version "1.19-linux"
+00:00:00.040072 DCon01   Platform architecture set to 'x86'
+00:00:00.041249 DCon01   OCI: Local config file '/home/mike/.config/VirtualBox/oci_config' does not exist
+00:00:00.041268 DCon01   OCI: Original config file '/home/mike/.oci/config' does not exist
+00:00:00.041269 DCon01   OCI: Reading profiles finished with status NS_OK
+00:00:00.041274 DCon01   ExtPack: Created cloud provider 'OCI' (hrc=NS_OK)
+00:00:00.041311 DCon01   VirtualBox: object created
+00:01:02.771105 DCon01   ERROR [COM]: aRC=VBOX_E_FILE_ERROR (0x80bb0004) aIID={7d510820-a678-4730-a862-818dcd3fbed0} aComponent={MediumWrap} aText={Could not find file for the medium '/home/mike/Win10.vdi' (VERR_FILE_NOT_FOUND)}, preserve=false aResultDetail=-102
+00:01:45.614528 createCompact ERROR [COM]: aRC=VBOX_E_FILE_ERROR (0x80bb0004) aIID={7d510820-a678-4730-a862-818dcd3fbed0} aComponent={MediumWrap} aText={Could not compact medium '/media/mike/Games/VirtualBox VMs/Win10/Win10.vdi' (VERR_NET_NOT_CONNECTED)}, preserve=false aResultDetail=-457
+00:01:50.621968 main     VirtualBox: object deletion starts
+00:01:50.622033 main     ERROR [COM]: aRC=VBOX_E_OBJECT_IN_USE (0x80bb000c) aIID={7d510820-a678-4730-a862-818dcd3fbed0} aComponent={MediumWrap} aText={Medium '/media/mike/Games/VirtualBox VMs/Win10/Win10.vdi' cannot be closed because it is still attached to 1 virtual machines}, preserve=false aResultDetail=0
+00:01:50.622905 main     HostDnsMonitor: shutting down ...
+00:01:50.623405 main     HostDnsMonitor: shut down
+00:01:50.636133 Watcher  ERROR [COM]: aRC=E_ACCESSDENIED (0x80070005) aIID={d644ad1e-c501-4fc7-9ab6-aa6d763bc540} aComponent={VirtualBoxWrap} aText={The object is not ready}, preserve=false aResultDetail=0
+00:01:50.636348 main     VirtualBox: object deleted

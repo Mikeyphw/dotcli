@@ -1,0 +1,7 @@
+# settings
+
+(decompose-type "rgba")
+(layers-mode yes)
+(use-registration no)
+
+# end of settings

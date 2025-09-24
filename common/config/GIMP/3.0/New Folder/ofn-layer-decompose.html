@@ -1,0 +1,116 @@
+<!docttype HTML PUBLIC "-//W3C//DTD HTML 4.01//EN" "http://www.w3.org/TR/html4/strict.dtd">
+<html>
+<head>
+<title>ofn-layer-decompose</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+</head>
+<style>
+
+div.background {
+    padding: 20px; 
+    width: 800px; 
+    font-size:120%; 
+    color: #000040; 
+    background: #fcfcfc;
+}
+
+h1, h2, h3, h4{
+    color: #2020A0;
+}
+
+h1 {
+    background: #fefefe; 
+    border-style: solid; 
+    border-width: 3px; 
+    border-color: #303080; 
+    border-radius: 8px; 
+    padding-left: 8px;
+}
+
+code { 
+    color: #000000; 
+    background: #fefefe; 
+    border-style: solid; 
+    border-width: 1px; 
+    border-color: #e0e0e0; 
+    border-radius: 2px; 
+    padding-left: 2px;
+    padding-right: 2px;
+    font-family:monospace;
+    font-size:90%;
+}
+
+pre { 
+    color: #000000; 
+    background: #fffff8; 
+    border-style: solid; 
+    border-width: 1px; 
+    border-color: #c0c0c0; 
+    border-radius: 5px; 
+    padding-top: 8px;
+    padding-bottom: 5px;    
+    padding-left: 8px;
+    padding-right: 8px;
+    font-family:monospace;
+    font-size:90%;
+}
+
+pre > code {
+    border-style: none; 
+    background: none;     
+    font-size:none;
+}
+
+li {
+    margin: 5px 0;
+}
+
+img {
+    border-style: solid; 
+    border-width: 1px; 
+    border-color: #e0e0e0; 
+}
+</style>
+<body>
+<div class="background">
+<a name="ofn-2d-layer-2d-decompose"></a>
+<h1>ofn-layer-decompose</h1>
+
+<p>This script is used to replace a layer by a group of layers (a.k.a &ldquo;surrogate group&rdquo;), where individual
+groups or layers are mapped to color channels of the source layer. This is an alternative to
+<code>Color &gt; Components &gt; Compose/Decompose/Recompose</code> where you can work with a result
+shown in real time.</p>
+
+<p>This script is called via the menu entry <code>Layer &gt; Decompose to color channels</code>.</p>
+
+<p>The parameters are:</p>
+
+<ul>
+<li><code>Composite mode</code>: the composition mode of the groups that represent each channel (or of the layer, if the groups are flattened). If you intend to shift the layers/groups for effects, you probably want the <code>Union</code> mode. Modes other than <code>Auto</code> and <code>Union</code> are provided for completeness.</li>
+<li><code>Flatten groups</code>: if checked the color components are flattened to a single layer. This simplifies the layer stack, but makes it more difficult to edit each channel if needed.</li>
+</ul>
+
+
+<p>For instance, starting with this:</p>
+
+<p><img src="Initial.png" alt="Initial" /></p>
+
+<p>You can use the script to decompose <code>Layer</code> into its three components to obtain this:</p>
+
+<p><img src="Result.png" alt="Result" /></p>
+
+<p>And editing the <code>Layer - Green</code> layer is the same as editing just the green channel:</p>
+
+<p><img src="Editing.png" alt="Editing" /></p>
+
+<a name="Notes"></a>
+<h2>Notes</h2>
+
+<ul>
+<li>The <code>component</code> groups can combine several layers, as long at the top layer remains the <code>mask</code> layer.</li>
+<li>The copies of the original layer can be replaced by other layers, and the script used only to create the
+&ldquo;scaffolding&rdquo; to import layers from other sources.</li>
+<li>The copies of the original layer have their opacity, blend mode and composite mode reset since these are carried by the &ldquo;surrogate group&rdquo;.</li>
+</ul>
+
+</div></body></html>

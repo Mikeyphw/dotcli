@@ -1,0 +1,78 @@
+game:
+  arch: win64
+  exe: drive_c/Program Files (x86)/Electronic Arts/The Sims 3/The Sims 3/Game/Bin/Sims3LauncherW.exe
+  prefix: /home/mike/Games/the-sims-3
+game_slug: the-sims-3
+name: The Sims 3
+requires: null
+script:
+  files:
+  - setup: N/A:Please select the setup file for The Sims 3
+  game:
+    arch: win64
+    exe: drive_c/Program Files (x86)/Electronic Arts/The Sims 3/The Sims 3/Game/Bin/Sims3LauncherW.exe
+    prefix: $GAMEDIR
+  installer:
+  - task:
+      arch: win64
+      prefix: /home/mike/Games/the-sims-3
+      wine_path: /home/mike/.local/share/lutris/runners/wine/wine-ge-8-26-x86_64/bin/wine
+  - write_file:
+      content: dxgi.nvapiHack = False
+      file: $GAMEDIR/dxvk.conf
+  - task:
+      app: dotnet20sp2 mfc42 d3dx9 vcrun2005 vcrun2010
+      arch: win64
+      prefix: /home/mike/Games/the-sims-3
+      silent: 'True'
+      wine_path: /home/mike/.local/share/lutris/runners/wine/wine-ge-8-26-x86_64/bin/wine
+  - task:
+      arch: win64
+      key: Version
+      path: HKEY_CURRENT_USER\Software\Wine\AppDefaults\Sims3LauncherW.exe
+      prefix: /home/mike/Games/the-sims-3
+      value: winxp
+      wine_path: /home/mike/.local/share/lutris/runners/wine/wine-ge-8-26-x86_64/bin/wine
+  - task:
+      arch: win64
+      key: Version
+      path: HKEY_CURRENT_USER\Software\Wine
+      prefix: /home/mike/Games/the-sims-3
+      value: win7
+      wine_path: /home/mike/.local/share/lutris/runners/wine/wine-ge-8-26-x86_64/bin/wine
+  - task:
+      arch: win64
+      env:
+        DXVK_CONFIG_FILE: /home/mike/Games/the-sims-3/dxvk.conf
+        DXVK_STATE_CACHE_PATH: /home/mike/Games/the-sims-3
+        WINE_LARGE_ADDRESS_AWARE: '1'
+        __GL_SHADER_DISK_CACHE: '1'
+        __GL_SHADER_DISK_CACHE_PATH: /home/mike/Games/the-sims-3
+      executable: /home/mike/Downloads/New Folder/Sims3-64.exe
+      prefix: /home/mike/Games/the-sims-3
+      wine_path: /home/mike/.local/share/lutris/runners/wine/wine-ge-8-26-x86_64/bin/wine
+  - task:
+      arch: win64
+      prefix: /home/mike/Games/the-sims-3
+      wine_path: /home/mike/.local/share/lutris/runners/wine/wine-ge-8-26-x86_64/bin/wine
+  system:
+    disable_compositor: true
+    env:
+      DXVK_CONFIG_FILE: $GAMEDIR/dxvk.conf
+      DXVK_STATE_CACHE_PATH: $GAMEDIR
+      WINE_LARGE_ADDRESS_AWARE: 1
+      __GL_SHADER_DISK_CACHE: 1
+      __GL_SHADER_DISK_CACHE_PATH: $GAMEDIR
+slug: the-sims-3-dvd
+system:
+  disable_compositor: true
+  env:
+    DXVK_CONFIG_FILE: /home/mike/Games/the-sims-3/dxvk.conf
+    DXVK_STATE_CACHE_PATH: /home/mike/Games/the-sims-3
+    WINE_LARGE_ADDRESS_AWARE: '1'
+    __GL_SHADER_DISK_CACHE: '1'
+    __GL_SHADER_DISK_CACHE_PATH: /home/mike/Games/the-sims-3
+variables: {}
+version: DVD
+wine: {}
+year: 2009

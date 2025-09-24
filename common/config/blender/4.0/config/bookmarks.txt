@@ -1,0 +1,15 @@
+[Bookmarks]
+/home/mike/Documents/Projects/
+/home/mike/Downloads/Compressed/MTS_whiterider_1115853_Facesandscalps/
+/media/mike/Games/New Folder/
+[Recent]
+/home/mike/.wine/drive_c/users/mike/Favorites/Projects/Judd/
+/home/mike/.wine/drive_c/users/mike/Favorites/Projects/Nerisa/
+/home/mike/.wine/drive_c/users/mike/Favorites/Projects/Faith/
+/home/mike/.wine/drive_c/users/mike/Favorites/Projects/Cole/
+/home/mike/Downloads/Compressed/MTS_whiterider_1115853_Facesandscalps/
+/home/mike/.wine/drive_c/users/mike/Favorites/Projects/Owen/
+/home/mike/.wine/drive_c/users/mike/Favorites/Projects/Trish/
+/home/mike/.wine/drive_c/users/mike/Favorites/Projects/Starfire/
+/home/mike/.wine/drive_c/users/mike/Favorites/Projects/Samuel/V2/
+/home/mike/.wine/drive_c/users/mike/Favorites/Projects/Nicholas/

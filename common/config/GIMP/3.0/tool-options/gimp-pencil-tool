@@ -1,0 +1,15 @@
+# GIMP gimp-pencil-tool options
+
+(brush "roots2")
+(dynamics "Pressure Size")
+(pattern "Pine")
+(gradient "FG to BG (RGB)")
+(palette "Color History")
+(brush-size 116)
+(brush-angle 180)
+(brush-spacing 0.20000000000000001)
+(brush-force 0.40999999999999998)
+(brush-link-angle no)
+(fade-reverse yes)
+
+# end of gimp-pencil-tool options

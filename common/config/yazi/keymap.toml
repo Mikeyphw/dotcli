@@ -1,0 +1,39 @@
+[mgr]
+prepend_keymap = [
+    # 📁 Navigation & File Actions
+    { on = "l", run = "plugin smart-enter", desc = "Enter child directory or open file" },
+    { on = "F", run = "plugin smart-filter", desc = "Apply smart filter to current view" },
+    { on = [ ".", "s" ], run = "plugin what-size", desc = "Calculate size of selection or current directory" },
+
+    # 🔧 File Permissions
+    { on = [ "c", "m" ], run = "plugin chmod", desc = "Change permissions of selected files" },
+
+    # 📦 Compression Variants
+    { on = [ "c", "a", "a" ], run = "plugin compress", desc = "Archive selected files" },
+    { on = [ "c", "a", "p" ], run = "plugin compress -p", desc = "Archive with password protection" },
+    { on = [ "c", "a", "h" ], run = "plugin compress -ph", desc = "Archive with password and header" },
+    { on = [ "c", "a", "l" ], run = "plugin compress -l", desc = "Archive with compression level" },
+    { on = [ "c", "a", "u" ], run = "plugin compress -phl", desc = "Archive with password, header, and level" },
+
+    # 🔁 File Transfer
+    { on = [ "R" ], run = "plugin rsync", desc = "Copy files using rsync" },
+    { on = [ "<C-s>" ], run = "plugin kdeconnect-send", desc = "Send files via KDE Connect" },
+
+    # 🔌 GVFS Device Management
+    { on = [ "M", "m" ], run = "plugin gvfs -- select-then-mount", desc = "Mount selected device" },
+    { on = [ "M", "m" ], run = "plugin gvfs -- select-then-mount --jump", desc = "Mount and jump to device" },
+    { on = [ "M", "R" ], run = "plugin gvfs -- remount-current-cwd-device", desc = "Remount device under current directory" },
+    { on = [ "M", "u" ], run = "plugin gvfs -- select-then-unmount", desc = "Unmount selected device" },
+    { on = [ "M", "u" ], run = "plugin gvfs -- select-then-unmount --eject", desc = "Eject device safely" },
+    { on = [ "M", "U" ], run = "plugin gvfs -- select-then-unmount --eject --force", desc = "Force eject/unmount device" },
+
+    # 🌐 GVFS Mount URI Management
+    { on = [ "M", "a" ], run = "plugin gvfs -- add-mount", desc = "Add GVFS mount URI" },
+    { on = [ "M", "e" ], run = "plugin gvfs -- edit-mount", desc = "Edit GVFS mount URI" },
+    { on = [ "M", "r" ], run = "plugin gvfs -- remove-mount", desc = "Remove GVFS mount URI" },
+
+    # 🚀 GVFS Navigation
+    { on = [ "g", "m" ], run = "plugin gvfs -- jump-to-device", desc = "Jump to mounted device" },
+    { on = [ "g", "m" ], run = "plugin gvfs -- jump-to-device --automount", desc = "Automount and jump to device" },
+    { on = [ "`", "`" ], run = "plugin gvfs -- jump-back-prev-cwd", desc = "Return to previous directory" }
+]

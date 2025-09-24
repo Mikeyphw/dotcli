@@ -1,0 +1,7 @@
+# GIMP gimp-crop-tool options
+
+(foreground
+    (color "CIE LCH(ab) alpha float" 16 "\331\204\232BI\66\302\100\76\242\137C\0\0\200\77" 0))
+(pattern "Pine")
+
+# end of gimp-crop-tool options

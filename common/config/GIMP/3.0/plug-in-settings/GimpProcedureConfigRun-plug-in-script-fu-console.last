@@ -1,0 +1,6 @@
+# settings
+
+(run-mode interactive)
+(history 2 " duplicate = drawable.copy()" " def run(self, procedure, run_mode, image, drawables, config, run_data):\n        for drawable in drawables:\n            # Duplicate the layer\n            duplicate = drawable.copy()\n            image.add_layer(duplicate, 0)\n\n            # Apply Mono Mixer\n            Gimp.pdb.gimp_context_set_foreground((255, 255, 255))  # Set foreground to white\n            Gimp.pdb.gimp_drawable_colorize(duplicate, 0, 0, 0)  # Apply mono mixer\n\n            # Set layer mode to HSL Color\n            duplicate.set_mode(Gimp.LayerMode.HSL_COLOR)\n\n            # Merge down the duplicate with the original\n            Gimp.pdb.gimp_image_merge_down(image, duplicate, Gimp.MergeMode.CLIP_TO_BOTTOM_LAYER)\n\n        return procedure.new_return_values(Gimp.PDBStatusType.SUCCESS, GLib.Error())")
+
+# end of settings

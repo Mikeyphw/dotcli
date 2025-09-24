@@ -1,0 +1,6 @@
+# settings
+
+(load-mipmaps no)
+(flip-image no)
+
+# end of settings

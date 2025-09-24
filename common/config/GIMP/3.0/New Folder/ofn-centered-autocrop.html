@@ -1,0 +1,109 @@
+<!docttype HTML PUBLIC "-//W3C//DTD HTML 4.01//EN" "http://www.w3.org/TR/html4/strict.dtd">
+<html>
+<head>
+<title>ofn-centered-autocrop</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+</head>
+<style>
+
+div.background {
+    padding: 20px; 
+    width: 800px; 
+    font-size:120%; 
+    color: #000040; 
+    background: #fcfcfc;
+}
+
+h1, h2, h3, h4{
+    color: #2020A0;
+}
+
+h1 {
+    background: #fefefe; 
+    border-style: solid; 
+    border-width: 3px; 
+    border-color: #303080; 
+    border-radius: 8px; 
+    padding-left: 8px;
+}
+
+code { 
+    color: #000000; 
+    background: #fefefe; 
+    border-style: solid; 
+    border-width: 1px; 
+    border-color: #e0e0e0; 
+    border-radius: 2px; 
+    padding-left: 2px;
+    padding-right: 2px;
+    font-family:monospace;
+    font-size:90%;
+}
+
+pre { 
+    color: #000000; 
+    background: #fffff8; 
+    border-style: solid; 
+    border-width: 1px; 
+    border-color: #c0c0c0; 
+    border-radius: 5px; 
+    padding-top: 8px;
+    padding-bottom: 5px;    
+    padding-left: 8px;
+    padding-right: 8px;
+    font-family:monospace;
+    font-size:90%;
+}
+
+pre > code {
+    border-style: none; 
+    background: none;     
+    font-size:none;
+}
+
+li {
+    margin: 5px 0;
+}
+
+img {
+    border-style: solid; 
+    border-width: 1px; 
+    border-color: #e0e0e0; 
+}
+</style>
+<body>
+<div class="background">
+<a name="ofn-2d-centered-2d-autocrop"></a>
+<h1>ofn-centered-autocrop</h1>
+
+<a name="Purpose"></a>
+<h2>Purpose</h2>
+
+<p>This plugin is a collection of functions that apply Gimp'ss autocropping but leave the result centered at the same spot.</p>
+
+<p>For instance starting with an image like this, where the big dot marks the center:</p>
+
+<p><img src="Initial.png" alt="Initial" /></p>
+
+<p>Gimp autocrop producces this</p>
+
+<p><img src="AutoCrop-Gimp.png" alt="Gimped" /></p>
+
+<p>While this script produces this (centered to rectangle):</p>
+
+<p><img src="AutoCrop-Rectangle.png" alt="Gimped" /></p>
+
+<p>Or this (centered to square):</p>
+
+<p><img src="AutoCrop-Square.png" alt="Gimped" /></p>
+
+<p>The plugin with crop the image or the active layer, the corresponding menu entries are:</p>
+
+<ul>
+<li><code>Image ➤ Crop to content (centered) ➤ To Rectangle</code></li>
+<li><code>Image ➤ Crop to content (centered) ➤ To Square</code></li>
+<li><code>Layer ➤ Crop to content (centered) ➤ To Rectangle</code></li>
+<li><code>Layer ➤ Crop to content (centered) ➤ To Square</code></li>
+</ul>
+
+</div></body></html>

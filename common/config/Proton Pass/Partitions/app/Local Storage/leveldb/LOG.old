@@ -1,0 +1,80 @@
+2025/08/31-20:30:03.409 42ffc Reusing MANIFEST /home/mike/.config/Proton Pass/Partitions/app/Local Storage/leveldb/MANIFEST-000001
+2025/08/31-20:30:03.423 42ffc Recovering log #123
+2025/08/31-20:30:03.425 42ffc Level-0 table #126: started
+2025/08/31-20:30:03.429 42ffc Level-0 table #126: 19758 bytes OK
+2025/08/31-20:30:03.432 42ffc Delete type=0 #123
+2025/08/31-20:30:03.432 42ffd Compacting 4@0 + 1@1 files
+2025/08/31-20:30:03.439 42ffd Generated table #128@0: 7 keys, 21423 bytes
+2025/08/31-20:30:03.439 42ffd Compacted 4@0 + 1@1 files => 21423 bytes
+2025/08/31-20:30:03.441 42ffd compacted to: files[ 0 1 1 0 0 0 0 ]
+2025/08/31-20:30:03.442 42ffd Delete type=2 #118
+2025/08/31-20:30:03.442 42ffd Delete type=2 #126
+2025/08/31-20:30:03.442 42ffd Delete type=2 #124
+2025/08/31-20:30:03.442 42ffd Delete type=2 #120
+2025/08/31-20:30:03.442 42ffd Delete type=2 #122
+2025/08/31-20:32:04.104 42ffd Level-0 table #130: started
+2025/08/31-20:32:04.133 42ffd Level-0 table #130: 22937 bytes OK
+2025/08/31-20:32:04.136 42ffd Delete type=0 #127
+2025/08/31-20:33:24.715 42ffd Level-0 table #132: started
+2025/08/31-20:33:24.738 42ffd Level-0 table #132: 21418 bytes OK
+2025/08/31-20:33:24.777 42ffd Delete type=0 #129
+2025/08/31-20:34:04.087 42ffd Level-0 table #134: started
+2025/08/31-20:34:04.090 42ffd Level-0 table #134: 20804 bytes OK
+2025/08/31-20:34:04.092 42ffd Delete type=0 #131
+2025/08/31-20:35:23.407 42ffd Level-0 table #136: started
+2025/08/31-20:35:23.424 42ffd Level-0 table #136: 21062 bytes OK
+2025/08/31-20:35:23.427 42ffd Delete type=0 #133
+2025/08/31-20:35:23.428 42ffd Compacting 4@0 + 1@1 files
+2025/08/31-20:35:23.434 42ffd Generated table #137@0: 7 keys, 22834 bytes
+2025/08/31-20:35:23.434 42ffd Compacted 4@0 + 1@1 files => 22834 bytes
+2025/08/31-20:35:23.436 42ffd compacted to: files[ 0 1 1 0 0 0 0 ]
+2025/08/31-20:35:23.436 42ffd Delete type=2 #136
+2025/08/31-20:35:23.436 42ffd Delete type=2 #134
+2025/08/31-20:35:23.436 42ffd Delete type=2 #132
+2025/08/31-20:35:23.437 42ffd Delete type=2 #130
+2025/08/31-20:35:23.437 42ffd Delete type=2 #128
+2025/08/31-20:40:23.406 42ffd Level-0 table #139: started
+2025/08/31-20:40:23.420 42ffd Level-0 table #139: 21045 bytes OK
+2025/08/31-20:40:23.423 42ffd Delete type=0 #135
+2025/08/31-20:45:23.364 42ffd Level-0 table #141: started
+2025/08/31-20:45:23.372 42ffd Level-0 table #141: 21087 bytes OK
+2025/08/31-20:45:23.374 42ffd Delete type=0 #138
+2025/08/31-20:50:23.408 42ffd Level-0 table #143: started
+2025/08/31-20:50:23.420 42ffd Level-0 table #143: 21097 bytes OK
+2025/08/31-20:50:23.423 42ffd Delete type=0 #140
+2025/08/31-20:55:23.421 42ffd Level-0 table #145: started
+2025/08/31-20:55:23.442 42ffd Level-0 table #145: 21190 bytes OK
+2025/08/31-20:55:23.445 42ffd Delete type=0 #142
+2025/08/31-20:55:23.447 42ffd Compacting 4@0 + 1@1 files
+2025/08/31-20:55:23.452 42ffd Generated table #146@0: 7 keys, 22974 bytes
+2025/08/31-20:55:23.452 42ffd Compacted 4@0 + 1@1 files => 22974 bytes
+2025/08/31-20:55:23.454 42ffd compacted to: files[ 0 1 1 0 0 0 0 ]
+2025/08/31-20:55:23.454 42ffd Delete type=2 #141
+2025/08/31-20:55:23.454 42ffd Delete type=2 #137
+2025/08/31-20:55:23.454 42ffd Delete type=2 #143
+2025/08/31-20:55:23.455 42ffd Delete type=2 #139
+2025/08/31-20:55:23.455 42ffd Delete type=2 #145
+2025/08/31-21:00:23.404 42ffd Level-0 table #148: started
+2025/08/31-21:00:23.422 42ffd Level-0 table #148: 21179 bytes OK
+2025/08/31-21:00:23.425 42ffd Delete type=0 #144
+2025/08/31-21:00:33.927 42ffd Level-0 table #150: started
+2025/08/31-21:00:33.930 42ffd Level-0 table #150: 21196 bytes OK
+2025/08/31-21:00:33.933 42ffd Delete type=0 #147
+2025/08/31-21:05:23.426 42ffd Level-0 table #152: started
+2025/08/31-21:05:23.448 42ffd Level-0 table #152: 21318 bytes OK
+2025/08/31-21:05:23.454 42ffd Delete type=0 #149
+2025/08/31-23:11:39.701 4300f Level-0 table #154: started
+2025/08/31-23:11:39.716 4300f Level-0 table #154: 21345 bytes OK
+2025/08/31-23:11:39.720 4300f Delete type=0 #151
+2025/08/31-23:11:39.721 4300f Compacting 4@0 + 1@1 files
+2025/08/31-23:11:39.726 4300f Generated table #155@0: 7 keys, 23084 bytes
+2025/08/31-23:11:39.726 4300f Compacted 4@0 + 1@1 files => 23084 bytes
+2025/08/31-23:11:39.727 4300f compacted to: files[ 0 1 1 0 0 0 0 ]
+2025/08/31-23:11:39.728 4300f Delete type=2 #146
+2025/08/31-23:11:39.728 4300f Delete type=2 #150
+2025/08/31-23:11:39.728 4300f Delete type=2 #148
+2025/08/31-23:11:39.728 4300f Delete type=2 #152
+2025/08/31-23:11:39.728 4300f Delete type=2 #154
+2025/08/31-23:11:59.668 42ffd Level-0 table #157: started
+2025/08/31-23:11:59.671 42ffd Level-0 table #157: 21295 bytes OK
+2025/08/31-23:11:59.672 42ffd Delete type=0 #153

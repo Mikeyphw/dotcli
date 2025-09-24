@@ -1,0 +1,25 @@
+{
+    "schema_version": 2,
+    "timestamp": 1733597295,
+    "workspace": {
+        "0": [
+            [
+                {
+                    "panes": [
+                        {
+                            "type": "term",
+                            "directory": "/home/mike/firefox-sweet-theme",
+                            "custom_colors": {
+                                "fg_color": null,
+                                "bg_color": null,
+                                "palette": null
+                            }
+                        }
+                    ],
+                    "label": "git clone https://github.com/EliverLara/firefox-sweet-theme && cd ; ",
+                    "custom_label_set": false
+                }
+            ]
+        ]
+    }
+}

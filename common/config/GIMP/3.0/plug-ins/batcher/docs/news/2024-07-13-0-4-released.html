@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en-us">
+  <head>
+  <meta charset="utf-8">
+
+  
+
+  <link rel="preconnect" href="https://fonts.gstatic.com">
+  <link rel="preload" href="https://fonts.googleapis.com/css?family=Open+Sans:400,700&amp;display=swap" as="style" type="text/css" crossorigin="">
+  
+
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0099cc">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+
+  
+    <link rel="stylesheet" href="../assets/css/style.css">
+  
+  <link rel="icon" href="../favicon.ico">
+</head>
+
+  
+  <body>
+    <section class="navbar">
+  <div class="navbar-container" role="navigation">
+    <div>
+      <ul><li><a href="../index.html"><img class="navbar-logo" src="../images/logo.svg" alt="">Batcher</a></li>
+        <li><a href="../sections/Installation.html">Installation</a></li>
+        <li><a href="../sections/Usage.html">Usage</a></li>
+        <li><a href="../sections/Customization.html">Customization</a></li>
+        <li><a href="../news/index.html">News</a></li>
+      </ul>
+    </div>
+    <div class="right">
+      <ul class="right">
+        <li>
+          <a href="https://github.com/kamilburda/batcher"><img class="navbar-logo" src="../images/github-mark-white.svg" alt=""></a>
+          <a href="https://github.com/kamilburda/batcher">GitHub</a>
+        </li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+    
+    <main id="content" class="main-content" role="main">
+      <article itemscope="" itemtype="https://schema.org/BlogPosting">
+  <header>
+    <h1 class="post-header p-name" itemprop="name headline">Batcher 0.4 Released</h1>
+    <p class="post-meta"><time class="dt-published" datetime="2024-07-13T00:00:00+02:00" itemprop="datePublished">
+        Jul 13, 2024
+      </time>• 
+          <span itemprop="author" itemscope="" itemtype="https://schema.org/Person">
+            <span class="p-author h-card" itemprop="name">Kamil Burda</span></span></p>
+
+    
+  </header>
+
+  <div class="post-content e-content" itemprop="articleBody">
+    
+
+<p>New features:</p>
+<ul>
+  <li>Created separate dialogs and menu entries for batch-editing layers, named <code class="language-plaintext highlighter-rouge">Edit Layers...</code> and <code class="language-plaintext highlighter-rouge">Edit Layers (Quick)</code>. Separate settings are provided for editing and exporting.</li>
+  <li>Added <code class="language-plaintext highlighter-rouge">Export Selected Layers</code> and <code class="language-plaintext highlighter-rouge">Edit Selected Layers</code> menu entries when right-clicking on selected layers in GIMP. These behave as <code class="language-plaintext highlighter-rouge">Export Layers (Quick)</code> and <code class="language-plaintext highlighter-rouge">Edit Layers (Quick)</code>, respectively, except that only <code class="language-plaintext highlighter-rouge">Layers</code> and <code class="language-plaintext highlighter-rouge">Selected in GIMP</code> constraints apply.</li>
+  <li>Added a new layer name pattern called <code class="language-plaintext highlighter-rouge">Full layer name</code> which preserves the entire layer name, including characters beyond the last ‘.’. This is equivalent to <code class="language-plaintext highlighter-rouge">[layer name, %e]</code>, only more convenient.</li>
+</ul>
+
+<p>Changes to procedures and constraints:</p>
+<ul>
+  <li>Simplified the insertion of background and foreground. The <code class="language-plaintext highlighter-rouge">Merge background</code>/<code class="language-plaintext highlighter-rouge">Merge foreground</code> procedure is added automatically and is no longer available to be added manually. A constraint named <code class="language-plaintext highlighter-rouge">Not background</code>/<code class="language-plaintext highlighter-rouge">Not foreground</code> is also added automatically that ignores the background/foreground during processing. Updating the color tag in the <code class="language-plaintext highlighter-rouge">Insert background</code>/<code class="language-plaintext highlighter-rouge">Insert foreground</code> procedure also updates the color tag in the constraint.</li>
+  <li>Added back the <code class="language-plaintext highlighter-rouge">Visible</code> constraint displayed on the first run/after reset. This was removed in the previous version; this time, however, <code class="language-plaintext highlighter-rouge">Also apply to parent folders</code> is not checked by default.</li>
+</ul>
+
+<p>User interface changes:</p>
+<ul>
+  <li>When <code class="language-plaintext highlighter-rouge">Export Layers (Quick)</code> is run for the first time, a small dialog with only export settings is now displayed. This reduces confusion as to where (output folder) and how (file extension, name pattern) the layers are exported. That dialog can be skipped by simply unchecking <code class="language-plaintext highlighter-rouge">Show this dialog</code>.</li>
+  <li>Dropdown menus are now consistently displayed below a GUI element and are left-aligned (e.g. menus displayed by pressing the <code class="language-plaintext highlighter-rouge">Add Procedure...</code> button or the <code class="language-plaintext highlighter-rouge">Settings</code> button).</li>
+  <li>Renamed <code class="language-plaintext highlighter-rouge">Import Settings...</code> to <code class="language-plaintext highlighter-rouge">Load Settings from File...</code> and <code class="language-plaintext highlighter-rouge">Export Settings...</code> to <code class="language-plaintext highlighter-rouge">Save Settings to File...</code> for clarity, respectively.</li>
+  <li>Moved <code class="language-plaintext highlighter-rouge">Reset Settings</code> menu entry under the <code class="language-plaintext highlighter-rouge">Settings</code> button to the bottom.</li>
+  <li>Closing the main dialog automatically can be turned on/off via the new <code class="language-plaintext highlighter-rouge">Close when Done</code> menu under the <code class="language-plaintext highlighter-rouge">Settings</code> button.</li>
+</ul>
+
+<p>Bug fixes:</p>
+<ul>
+  <li>Fixed the <code class="language-plaintext highlighter-rouge">Rename</code> procedure not renaming layer groups when editing layers.</li>
+  <li>Fixed the <code class="language-plaintext highlighter-rouge">Remove folder structure</code> procedure not working when editing layers. A separate procedure with the same name was added for editing that also allows setting the visibility of child layers based on whether all its parents are visible.</li>
+  <li>Fixed the <code class="language-plaintext highlighter-rouge">Scale</code> procedure throwing errors if the resulting width or height would be 0 pixels. The new width and height will now always be at least 1 pixel.</li>
+  <li>Fixed the <code class="language-plaintext highlighter-rouge">Selected in GIMP</code> constraint applying only on a single layer when editing layers.</li>
+  <li>Fixed incorrect progress bar text if the user chose the new file to be renamed (to avoid overwriting a file with the same name).</li>
+</ul>
+
+<p><a href="https://github.com/kamilburda/batcher/releases/tag/0.4">Download at GitHub</a></p>
+
+  </div>
+</article>
+
+    </main>
+  </body>
+</html>

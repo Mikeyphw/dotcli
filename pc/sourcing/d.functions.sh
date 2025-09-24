@@ -7,7 +7,6 @@ ya() {
   fi
 }
 
-# ~/.local/bin/chroot_manjaro_auto
 
 remove_hiberfile() {
     if [ -z "$1" ]; then

@@ -1,0 +1,28 @@
+00:00:00.192787 VirtualBox GUI VM Selector Window 7.1.4 r165100 linux.amd64 (Oct 10 2024 18:25:43) release log
+00:00:00.192788 Log opened 2025-06-29T23:13:22.050983000Z
+00:00:00.192788 Build Type: release
+00:00:00.192791 OS Product: Linux
+00:00:00.192792 OS Release: 6.8.0-60-generic
+00:00:00.192792 OS Version: #63-Ubuntu SMP PREEMPT_DYNAMIC Tue Apr 15 19:04:15 UTC 2025
+00:00:00.192815 DMI Product Name: 550XDA
+00:00:00.192819 DMI Product Version: P21CFB
+00:00:00.192824 Firmware type: UEFI
+00:00:00.193049 Secure Boot: Disabled
+00:00:00.193096 Host RAM: 3639MB (3.5GB) total, 1654MB available
+00:00:00.193099 Executable: /usr/lib/virtualbox/VirtualBox
+00:00:00.193100 Process ID: 5657
+00:00:00.193100 Package type: LINUX_64BITS_UBUNTU_24_04
+00:00:00.193122 Qt version: 6.4.2
+00:00:00.193508 GUI: UIMediumEnumerator: Initial medium-enumeration finished!
+00:00:00.212130 GUI: UIMediumEnumerator: Medium-enumeration started...
+00:00:00.625258 GUI: UIMediumEnumerator: Medium-enumeration finished!
+00:00:00.650634 GUI: UIDesktopWidgetWatchdog::sltHandleHostScreenAvailableGeometryCalculated: Screen 0 work area is actually resized to: 0x31 x 1920x1049
+00:00:35.629818 ERROR [COM]: aRC=NS_ERROR_UNEXPECTED (0x8000ffff) aIID={c0447716-ff5a-4795-b57a-ecd5fffa18a4} aComponent={SessionWrap} aText={The session is not locked (session state: Unlocked)}, preserve=false aResultDetail=0
+00:01:00.367551 ERROR [COM]: aRC=NS_ERROR_UNEXPECTED (0x8000ffff) aIID={c0447716-ff5a-4795-b57a-ecd5fffa18a4} aComponent={SessionWrap} aText={The session is not locked (session state: Unlocked)}, preserve=false aResultDetail=0
+00:01:34.236764 ERROR [COM]: aRC=NS_ERROR_UNEXPECTED (0x8000ffff) aIID={c0447716-ff5a-4795-b57a-ecd5fffa18a4} aComponent={SessionWrap} aText={The session is not locked (session state: Unlocked)}, preserve=false aResultDetail=0
+00:02:13.043154 GUI: UIMediumEnumerator: Medium-enumeration finished!
+00:02:14.146971 GUI: UIMediumEnumerator: Medium-enumeration finished!
+00:02:29.707714 GUI: UIMediumEnumerator: Medium-enumeration finished!
+00:05:30.993602 GUI: UIMediumEnumerator: Medium-enumeration finished!
+00:06:55.641547 GUI: UIMediumEnumerator: Medium-enumeration finished!
+00:06:56.547075 GUI: UIMediumEnumerator: Medium-enumeration finished!

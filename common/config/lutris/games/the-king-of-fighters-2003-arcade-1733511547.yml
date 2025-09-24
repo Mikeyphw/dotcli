@@ -1,0 +1,19 @@
+game:
+  core: fbneo
+  main_file: /home/mike/Downloads/JDownloader/kof2003t.zip
+game_slug: the-king-of-fighters-2003
+libretro: {}
+name: The King of Fighters 2003
+requires: null
+script:
+  files:
+  - rom: N/A:Select the game's ROM file
+  game:
+    core: mame2003_plus
+    main_file: rom
+  version: arcade
+slug: the-king-of-fighters-2003-arcade
+system: {}
+variables: {}
+version: Arcade
+year: 2003

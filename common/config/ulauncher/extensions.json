@@ -1,0 +1,86 @@
+{
+    "com.github.hillaryychan.ulauncher-fzf": {
+        "id": "com.github.hillaryychan.ulauncher-fzf",
+        "url": "https://github.com/hillaryychan/ulauncher-fzf.git",
+        "updated_at": "2024-12-01T11:51:13.666416",
+        "last_commit": "e8137dae6448041fc53ae418263501b068857073",
+        "last_commit_time": "2023-05-16T12:35:35"
+    },
+    "com.github.frdrk.ulauncher-dead-simple-convert": {
+        "id": "com.github.frdrk.ulauncher-dead-simple-convert",
+        "url": "https://github.com/frdrk/ulauncher-dead-simple-convert",
+        "updated_at": "2024-12-01T18:14:04.111212",
+        "last_commit": "c0821e83b6c1d5a4984ef72c82e54eb21d0149ac",
+        "last_commit_time": "2023-10-03T11:40:03"
+    },
+    "com.github.gnikolaos.ulauncher-window-manager": {
+        "id": "com.github.gnikolaos.ulauncher-window-manager",
+        "url": "https://github.com/gnikolaos/ulauncher-window-manager/",
+        "updated_at": "2024-12-01T18:14:19.803507",
+        "last_commit": "2d4c206ea9d1f374f159798dfdcf2d4fd0920a18",
+        "last_commit_time": "2024-11-18T15:15:05"
+    },
+    "com.github.mepowerleo10.ulauncher-dict-en": {
+        "id": "com.github.mepowerleo10.ulauncher-dict-en",
+        "url": "https://github.com/mepowerleo10/ulauncher-dict-en",
+        "updated_at": "2024-12-01T18:15:10.396543",
+        "last_commit": "78babcd05dff825a580a7192fc14ee73775784f2",
+        "last_commit_time": "2023-04-03T09:26:35"
+    },
+    "com.github.lighttigerxiv.ulauncher-session-manager": {
+        "id": "com.github.lighttigerxiv.ulauncher-session-manager",
+        "url": "https://github.com/lighttigerXIV/ulauncher-session-manager",
+        "updated_at": "2025-06-27T23:11:07.750361",
+        "last_commit": "39218fddb79d86150c4624d96b1a162eba89c993",
+        "last_commit_time": "2023-05-23T08:14:57"
+    },
+    "com.github.devkleber.ulauncher-open-link": {
+        "id": "com.github.devkleber.ulauncher-open-link",
+        "url": "https://github.com/DevKleber/ulauncher-open-link",
+        "updated_at": "2024-12-01T18:15:42.226223",
+        "last_commit": "de9b7e6144d974c06a7f218596a2db80b667fd5b",
+        "last_commit_time": "2023-12-29T17:33:50"
+    },
+    "com.github.ulauncher.ulauncher-kill": {
+        "id": "com.github.ulauncher.ulauncher-kill",
+        "url": "https://github.com/Ulauncher/ulauncher-kill",
+        "updated_at": "2024-12-01T18:15:54.318698",
+        "last_commit": "00ffe8266dbb6c2aea7d86a6363e51cec4b1981f",
+        "last_commit_time": "2022-11-26T16:15:05"
+    },
+    "com.github.eckhoff42.ulauncher-kill-process-on-click": {
+        "id": "com.github.eckhoff42.ulauncher-kill-process-on-click",
+        "url": "https://github.com/Eckhoff42/Ulauncher-Kill-process-on-click",
+        "updated_at": "2024-12-08T14:18:21.466872",
+        "last_commit": "1cc49319d1a8811a2db63b6111effbb5ba087494",
+        "last_commit_time": "2022-05-05T09:03:54"
+    },
+    "com.github.luispabon.ulauncher-virtualbox": {
+        "id": "com.github.luispabon.ulauncher-virtualbox",
+        "url": "https://github.com/luispabon/ulauncher-virtualbox",
+        "updated_at": "2024-12-08T22:41:18.446077",
+        "last_commit": "d8f495df3c7f41ee8493b207d17f06fc0372c84e",
+        "last_commit_time": "2020-09-23T01:29:15"
+    },
+    "com.github.lighttigerxiv.ulauncher-terminal-runner-extension": {
+        "id": "com.github.lighttigerxiv.ulauncher-terminal-runner-extension",
+        "url": "https://github.com/lighttigerXIV/ulauncher-terminal-runner-extension/",
+        "updated_at": "2024-12-09T09:21:13.833557",
+        "last_commit": "d6bc2157e5c0ef2f812e3051ddde334c7b485c2e",
+        "last_commit_time": "2023-05-02T22:50:12"
+    },
+    "com.github.beanmaster0790.flatpakinstaller-ulauncher": {
+        "id": "com.github.beanmaster0790.flatpakinstaller-ulauncher",
+        "url": "https://github.com/BeanMaster0790/FlatpakInstaller-Ulauncher",
+        "updated_at": "2025-06-27T23:10:57.346639",
+        "last_commit": "1e2a19aa0cdcbb10cfe958d36764147a0b1e3e35",
+        "last_commit_time": "2025-05-25T10:41:21"
+    },
+    "com.github.mikebarkmin.ulauncher-obsidian": {
+        "id": "com.github.mikebarkmin.ulauncher-obsidian",
+        "url": "https://github.com/mikebarkmin/ulauncher-obsidian",
+        "updated_at": "2025-07-03T14:08:04.336871",
+        "last_commit": "a419cdc5e73453e4b284bb4905448ca60e4a3864",
+        "last_commit_time": "2023-09-12T10:42:25"
+    }
+}

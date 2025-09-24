@@ -1,0 +1,9 @@
+# settings
+
+(file-extension "png")
+(output-directory "file:///home/mike/Pictures")
+(name-pattern "[layer name]")
+(overwrite-mode "rename_new")
+(settings-file NULL)
+
+# end of settings

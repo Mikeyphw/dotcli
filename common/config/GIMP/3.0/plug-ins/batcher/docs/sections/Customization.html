@@ -1,0 +1,809 @@
+<!DOCTYPE html>
+<html lang="en-us">
+  <head>
+  <meta charset="utf-8">
+
+  
+
+  <link rel="preconnect" href="https://fonts.gstatic.com">
+  <link rel="preload" href="https://fonts.googleapis.com/css?family=Open+Sans:400,700&amp;display=swap" as="style" type="text/css" crossorigin="">
+  
+
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0099cc">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+
+  
+    <link rel="stylesheet" href="../assets/css/style.css">
+  
+  <link rel="icon" href="../favicon.ico">
+</head>
+
+  
+  <body>
+    <section class="navbar">
+  <div class="navbar-container" role="navigation">
+    <div>
+      <ul><li><a href="../index.html"><img class="navbar-logo" src="../images/logo.svg" alt="">Batcher</a></li>
+        <li><a href="../sections/Installation.html">Installation</a></li>
+        <li><a href="../sections/Usage.html">Usage</a></li>
+        <li><a class="active" href="../sections/Customization.html">Customization</a></li>
+        <li><a href="../news/index.html">News</a></li>
+      </ul>
+    </div>
+    <div class="right">
+      <ul class="right">
+        <li>
+          <a href="https://github.com/kamilburda/batcher"><img class="navbar-logo" src="../images/github-mark-white.svg" alt=""></a>
+          <a href="https://github.com/kamilburda/batcher">GitHub</a>
+        </li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+    
+    <main id="content" class="main-content" role="main">
+      <h1>Customization</h1>
+
+
+  <ul><li><a href="#getting-started-with-customization">Getting Started with Customization</a></li><li><a href="#examples">Examples</a></li><li><a href="#export-options">Export Options</a></li><li><a href="#adjusting-filenames">Adjusting Filenames</a></li><li><a href="#procedures">Procedures</a></li><li><a href="#constraints">Constraints</a></li><li><a href="#editing-procedures-and-constraints">Editing Procedures and Constraints</a></li><li><a href="#running-batcher-without-dialog">Running Batcher Without Dialog</a></li></ul>
+
+
+<h2 id="getting-started-with-customization">Getting Started with Customization</h2>
+
+<p>Beyond the basic features, Batcher allows you to:</p>
+<ul>
+  <li>adjust image/layer names,</li>
+  <li>apply custom <em>procedures</em> to each image/layer (scale down, insert background, layer effects, GIMP plug-ins, …),</li>
+  <li>filter image/layers by applying <em>constraints</em> (only filenames matching a suffix, only visible layers, …).</li>
+</ul>
+
+<p>As the amount of customization may be overwhelming at first, you may want to take a look at a few <a href="#examples">examples</a> below.</p>
+
+<h2 id="examples">Examples</h2>
+
+<p><strong>I don’t want to preserve folder hierarchy when exporting.</strong></p>
+
+<p>Add and check the <code class="language-plaintext highlighter-rouge">Remove folder structure</code> procedure if not already (<code class="language-plaintext highlighter-rouge">Add Procedure... → Remove folder structure</code>).</p>
+
+<p><strong>How do I rename the images to form a sequence of numbers, e.g. “image001”, “image002”, …?</strong></p>
+
+<p>Click on the text entry next to <code class="language-plaintext highlighter-rouge">Name</code> and choose <code class="language-plaintext highlighter-rouge">image001</code>, or type <code class="language-plaintext highlighter-rouge">image[001]</code> in the entry.</p>
+
+<p><strong>I want to adjust brightness in the images. Can this be done?</strong></p>
+
+<p>Yes! You may apply any GIMP filter or plug-in:</p>
+<ol>
+  <li>Select <code class="language-plaintext highlighter-rouge">Add Procedure... → Add Custom Procedure...</code></li>
+  <li>Find <code class="language-plaintext highlighter-rouge">gimp-drawable-brightness-contrast</code> in the procedure browser.</li>
+  <li>Adjust the options as desired.</li>
+  <li>Select <code class="language-plaintext highlighter-rouge">Add</code> to add the procedure.</li>
+</ol>
+
+<p><strong>How can I insert watermarks?</strong></p>
+
+<p>You can think of watermarks as foreground, i.e. a layer added on top of your images.</p>
+
+<p>For Batch Convert:</p>
+<ol>
+  <li>Add the <code class="language-plaintext highlighter-rouge">Insert foreground</code> procedure and specify an image file serving as the foreground.</li>
+  <li>(optional) You can adjust how the foreground is merged by setting the merge type in the <code class="language-plaintext highlighter-rouge">Merge foreground</code> procedure that was added automatically.</li>
+</ol>
+
+<p>For Export Layers and Edit Layers:</p>
+<ol>
+  <li>In GIMP, assign a color tag to the layer(s) you want to consider foreground (right-click on a layer → <code class="language-plaintext highlighter-rouge">Color Tags</code> → choose your color).</li>
+  <li>Add the <code class="language-plaintext highlighter-rouge">Insert foreground</code> procedure and adjust the color tag as necessary.</li>
+  <li>(optional) If you want the foreground to be offset to the current layer rather than the image canvas, place this procedure after <code class="language-plaintext highlighter-rouge">Resize to layer size</code> by dragging it onto <code class="language-plaintext highlighter-rouge">Resize to layer size</code>.</li>
+  <li>(optional) You can adjust how the foreground is merged by setting the merge type in the <code class="language-plaintext highlighter-rouge">Merge foreground</code> procedure that was added automatically.</li>
+</ol>
+
+<p><strong>I need every image to have the same background.</strong></p>
+
+<p>You can follow the same steps as in the example above, except that you add the <code class="language-plaintext highlighter-rouge">Insert background</code> procedure (and adjust <code class="language-plaintext highlighter-rouge">Merge background</code> as needed).</p>
+
+<p><strong>I want to create a single multipage PDF file.</strong></p>
+
+<p>While multipage PDF export is already possible in GIMP without any third-party plug-ins, Batcher allows you to apply custom procedures before the export or export each folder/group layer as separate PDFs.</p>
+
+<ol>
+  <li>Select or type <code class="language-plaintext highlighter-rouge">pdf</code> as the file extension.</li>
+  <li>Press the <code class="language-plaintext highlighter-rouge">Options...</code> button and select an option in <code class="language-plaintext highlighter-rouge">Perform export:</code>. To export a single image, select <code class="language-plaintext highlighter-rouge">As a single image</code>.</li>
+  <li>If you selected <code class="language-plaintext highlighter-rouge">As a single image</code>, adjust <code class="language-plaintext highlighter-rouge">Image filename pattern</code> as seen fit.</li>
+  <li>For Export Layers, you may want to uncheck the <code class="language-plaintext highlighter-rouge">Resize to layer size</code> procedure to use the image size (since PDF pages have the same dimensions), otherwise you might obtain unexpected results.</li>
+</ol>
+
+<p><strong>I want to be able to export to multiple file formats at once.</strong></p>
+
+<p>You can achieve this by adding the <code class="language-plaintext highlighter-rouge">Also export as...</code> (or <code class="language-plaintext highlighter-rouge">Export</code>) procedure.</p>
+
+<p>Each time you add this procedure, adjust the file extension, file format options and other settings as needed.</p>
+
+<p><strong>I want to apply procedure(s) on image files (such as scaling), but I also want to export them using their original file format.</strong></p>
+
+<ol>
+  <li>Press the <code class="language-plaintext highlighter-rouge">Options...</code> button and check <code class="language-plaintext highlighter-rouge">Use original file extension</code>.</li>
+  <li>Add and adjust your desired procedures.</li>
+</ol>
+
+<p><strong>I want to export all layers using the image size, not the layer size.</strong></p>
+
+<p>Uncheck or remove the <code class="language-plaintext highlighter-rouge">Resize to layer size</code> procedure.</p>
+
+<p><strong>I want to export only visible layers.</strong></p>
+
+<p>Check the <code class="language-plaintext highlighter-rouge">Visible</code> constraint (or add one if not already via <code class="language-plaintext highlighter-rouge">Add Constraint... → Visible</code>).</p>
+
+<p><strong>I want to export only visible layers. However, I also want to exclude those that have invisible parent group layers.</strong></p>
+
+<ol>
+  <li>Check the <code class="language-plaintext highlighter-rouge">Visible</code> constraint (or add one if not already).</li>
+  <li>Edit the <code class="language-plaintext highlighter-rouge">Visible</code> constraint (press the icon to the right of the constraint name).
+In the dialog, click on <code class="language-plaintext highlighter-rouge">More options</code> and then check <code class="language-plaintext highlighter-rouge">Also apply to parent folders</code>.</li>
+</ol>
+
+<p><strong>My layers contain a ‘.’. All characters after the ‘.’ are replaced with the file extension. How do I prevent this?</strong></p>
+
+<p>In the text entry next to <code class="language-plaintext highlighter-rouge">Name</code>, choose <code class="language-plaintext highlighter-rouge">Full layer name</code> or type <code class="language-plaintext highlighter-rouge">[layer name, %e]</code>.
+This ensures that the resulting image name will be e.g. <code class="language-plaintext highlighter-rouge">some.layer.png</code> instead of <code class="language-plaintext highlighter-rouge">some.png</code> (the default behavior).</p>
+
+<p><strong>How do I export only group layers at the top level?</strong></p>
+
+<ol>
+  <li>Uncheck the <code class="language-plaintext highlighter-rouge">Layers</code> constraint.</li>
+  <li>Add the <code class="language-plaintext highlighter-rouge">Group layers</code> constraint.</li>
+  <li>Add the <code class="language-plaintext highlighter-rouge">Top-level</code> constraint.</li>
+</ol>
+
+<h2 id="export-options">Export Options</h2>
+
+<ul>
+  <li><em>How to adjust file format options</em>: If set to <code class="language-plaintext highlighter-rouge">Interactively</code>, a native file format dialog is displayed for the first image to be exported. If set to <code class="language-plaintext highlighter-rouge">Use options below</code> (the default), you can adjust file format options in place without showing a file format dialog.</li>
+  <li><em>File format options</em>: A list of options specific to the file format typed in the main dialog.</li>
+  <li><em>If a file exists</em>: If set to <code class="language-plaintext highlighter-rouge">Ask</code> (the default), the user is asked to choose how to handle existing files (replace, skip, rename, etc.). Setting this to a different value applies that mode to each file without asking the user (e.g. setting this to <code class="language-plaintext highlighter-rouge">Replace</code> will automatically replace all existing files with the same name).</li>
+  <li><em>Perform export</em>: Whether to export each item separately (“For each image”/”For each layer”), each top-level item or folder separately (“For each top-level image or folder”/”For each top-level layer or group”), or a single image containing all items (“As a single image”).
+The latter two options provide multi-layer export. This allows exporting e.g. multipage PDFs or animated GIFs with additional custom procedures applied before the export.</li>
+  <li><em>Image filename pattern</em>: Filename pattern available when a single image is exported (the “Entire image at once” option is selected).
+The text entry next to <code class="language-plaintext highlighter-rouge">Name</code> still applies to individual layer names (since some multi-layer file formats also store layer names, e.g. TIFF or PSD).</li>
+  <li><em>Use original file extension</em>/<em>Use file extension in layer name</em>: If an image/layer name has a recognized file extension, use that file extension in place of the default file extension. Note that, currently, the only way to adjust file format options for each different file format is to set <em>How to adjust file format options</em> to <code class="language-plaintext highlighter-rouge">Interactively</code>.</li>
+  <li><em>Convert file extension to lowercase</em>: File extensions in layer names are converted to lowercase.</li>
+  <li><em>Use original modification date</em> (Batch Convert only): Preserves the original access and modification dates.</li>
+</ul>
+
+<h2 id="adjusting-filenames">Adjusting Filenames</h2>
+
+<p>There are several built-in <em>fields</em> that you can combine to form a name pattern.
+For example, <code class="language-plaintext highlighter-rouge">image[001]</code> renames the images/layers to <code class="language-plaintext highlighter-rouge">image001</code>, <code class="language-plaintext highlighter-rouge">image002</code> and so on.
+The fields are described below in detail.</p>
+
+<p>Press the Down button or click anywhere on the entry to display the list of available fields.
+The text entry can show you examples of how each field is used if you place the text cursor inside a field (e.g. inside <code class="language-plaintext highlighter-rouge">[001]</code>).</p>
+
+<p>The input list of images/layers automatically updates as you change the name pattern and so can greatly help you figure out how your specified pattern affects the image/layer names.</p>
+
+<p>You can combine multiple fields if needed, for example <code class="language-plaintext highlighter-rouge">[layer name]-[001]</code>.</p>
+
+<p>Fields must be enclosed in square brackets and must have a correct number of options.
+Options must be separated by commas.
+Invalid options result in the field being inserted literally.</p>
+
+<h3 id="available-fields">Available fields</h3>
+
+<p>You can choose the fields from the dropdown list displayed when clicking on the text entry, or you can type the fields manually.</p>
+
+<p><strong>Number</strong></p>
+
+<p>A number incrementing for each image/layer.
+The numbering is separate for each folder/group layer.</p>
+
+<p>Options:</p>
+<ul>
+  <li><code class="language-plaintext highlighter-rouge">%n</code>: Continue numbering across folders/group layers.</li>
+  <li><code class="language-plaintext highlighter-rouge">%d&lt;number&gt;</code>: Use descending numbers, optionally with the specified padding (number of digits).
+If the number is 0, the first number is the number of images/layers to export within a folder/group layer, or, if <code class="language-plaintext highlighter-rouge">%n</code> is also specified, the number of all images/layers to export.</li>
+</ul>
+
+<p>Examples:</p>
+<ul>
+  <li><code class="language-plaintext highlighter-rouge">[1]</code> → <code class="language-plaintext highlighter-rouge">1</code>, <code class="language-plaintext highlighter-rouge">2</code>, …</li>
+  <li><code class="language-plaintext highlighter-rouge">[001]</code> → <code class="language-plaintext highlighter-rouge">001</code>, <code class="language-plaintext highlighter-rouge">002</code>, …, <code class="language-plaintext highlighter-rouge">009</code>, <code class="language-plaintext highlighter-rouge">010</code>, …, <code class="language-plaintext highlighter-rouge">999</code>, <code class="language-plaintext highlighter-rouge">1000</code>, …</li>
+  <li><code class="language-plaintext highlighter-rouge">[005]</code> → <code class="language-plaintext highlighter-rouge">005</code>, <code class="language-plaintext highlighter-rouge">006</code>, …</li>
+  <li><code class="language-plaintext highlighter-rouge">[001, %n]</code> → <code class="language-plaintext highlighter-rouge">001</code>, <code class="language-plaintext highlighter-rouge">002</code>, … (continues numbering across folders/group layers)</li>
+  <li><code class="language-plaintext highlighter-rouge">[000, %d]</code> → <code class="language-plaintext highlighter-rouge">010</code>, <code class="language-plaintext highlighter-rouge">009</code>, … (if the number of layers is 10)</li>
+  <li><code class="language-plaintext highlighter-rouge">[10, %d2]</code> → <code class="language-plaintext highlighter-rouge">10</code>, <code class="language-plaintext highlighter-rouge">09</code>, …</li>
+</ul>
+
+<p><strong>[image name]</strong></p>
+
+<p>The current image name.</p>
+
+<p>Options:</p>
+<ul>
+  <li><em>file extension strip mode</em>:
+    <ul>
+      <li><code class="language-plaintext highlighter-rouge">%e</code>: Never strip the extension.</li>
+      <li><code class="language-plaintext highlighter-rouge">%i</code> (Batch Convert only): Strip the extension only if the image has a file extension that does not match the entered file extension.</li>
+      <li><code class="language-plaintext highlighter-rouge">%n</code> (Batch Convert only): Strip the extension only if the image has a file extension that matches the entered file extension (the inverse of <code class="language-plaintext highlighter-rouge">%i</code>).</li>
+    </ul>
+  </li>
+</ul>
+
+<p>Examples:</p>
+<ul>
+  <li><code class="language-plaintext highlighter-rouge">[image name]</code> for an image named <code class="language-plaintext highlighter-rouge">Frame</code> → <code class="language-plaintext highlighter-rouge">Frame</code></li>
+  <li><code class="language-plaintext highlighter-rouge">[layer name]</code> for an image named <code class="language-plaintext highlighter-rouge">Frame.png</code> → <code class="language-plaintext highlighter-rouge">Frame</code></li>
+  <li><code class="language-plaintext highlighter-rouge">[image name, %e]</code> for an image named <code class="language-plaintext highlighter-rouge">Frame.png</code> if the file extension is <code class="language-plaintext highlighter-rouge">png</code> → <code class="language-plaintext highlighter-rouge">Frame.png</code></li>
+  <li><code class="language-plaintext highlighter-rouge">[image name, %i]</code> for an image named <code class="language-plaintext highlighter-rouge">Frame.png</code> if the file extension is <code class="language-plaintext highlighter-rouge">png</code> → <code class="language-plaintext highlighter-rouge">Frame.png</code></li>
+  <li><code class="language-plaintext highlighter-rouge">[image name, %n]</code> for an image named <code class="language-plaintext highlighter-rouge">Frame.png</code> if the file extension is <code class="language-plaintext highlighter-rouge">png</code> → <code class="language-plaintext highlighter-rouge">Frame</code></li>
+  <li><code class="language-plaintext highlighter-rouge">[image name, %e]</code> for an image named <code class="language-plaintext highlighter-rouge">Frame.png</code> if the file extension is <code class="language-plaintext highlighter-rouge">jpg</code> → <code class="language-plaintext highlighter-rouge">Frame.jpg</code></li>
+  <li><code class="language-plaintext highlighter-rouge">[image name, %i]</code> for an image named <code class="language-plaintext highlighter-rouge">Frame.png</code> if the file extension is <code class="language-plaintext highlighter-rouge">jpg</code> → <code class="language-plaintext highlighter-rouge">Frame</code></li>
+  <li><code class="language-plaintext highlighter-rouge">[image name, %n]</code> for an image named <code class="language-plaintext highlighter-rouge">Frame.png</code> if the file extension is <code class="language-plaintext highlighter-rouge">jpg</code> → <code class="language-plaintext highlighter-rouge">Frame.jpg</code></li>
+</ul>
+
+<p><strong>[image path]</strong> (Batch Convert only)</p>
+
+<p>The “full path” of an image, from its topmost folder added as input to the image itself. This does not include folders above the folder added as input.</p>
+
+<p>For example, if the folder named <code class="language-plaintext highlighter-rouge">Body</code> contains a subfolder named <code class="language-plaintext highlighter-rouge">Hands</code> which contains an image named <code class="language-plaintext highlighter-rouge">Left</code>, the image path will be <code class="language-plaintext highlighter-rouge">Body-Hands-Left</code>.</p>
+
+<p>Options:</p>
+<ul>
+  <li><em>separator</em>: A string separating the path components.
+Defaults to <code class="language-plaintext highlighter-rouge">-</code>.</li>
+  <li><em>wrapper</em>: A string that wraps around each path component.
+The wrapper must contain <code class="language-plaintext highlighter-rouge">%c</code> denoting the path component.
+Defaults to <code class="language-plaintext highlighter-rouge">%c</code>.</li>
+  <li><em>file extension strip mode</em>: See the <code class="language-plaintext highlighter-rouge">\[image name\]</code> field.</li>
+</ul>
+
+<p>Examples:</p>
+<ul>
+  <li><code class="language-plaintext highlighter-rouge">[image path]</code> → <code class="language-plaintext highlighter-rouge">Body-Hands-Left</code></li>
+  <li><code class="language-plaintext highlighter-rouge">[image path, _]</code> → <code class="language-plaintext highlighter-rouge">Body_Hands_Left</code></li>
+  <li><code class="language-plaintext highlighter-rouge">[image path, _, (%c)]</code> → <code class="language-plaintext highlighter-rouge">(Body)_(Hands)_(Left)</code></li>
+  <li><code class="language-plaintext highlighter-rouge">[image path, _, (%c), %e]</code> → <code class="language-plaintext highlighter-rouge">Body-Hands-Left.png</code> (if the image name is <code class="language-plaintext highlighter-rouge">Left.png</code> and the file extension is <code class="language-plaintext highlighter-rouge">png</code>)</li>
+</ul>
+
+<p><strong>[layer name]</strong> (Export Layers and Edit Layers only)</p>
+
+<p>The layer name.</p>
+
+<p>Options:</p>
+<ul>
+  <li><em>file extension strip mode</em>:
+    <ul>
+      <li><code class="language-plaintext highlighter-rouge">%e</code>: Never strip the extension.</li>
+      <li><code class="language-plaintext highlighter-rouge">%i</code> (does not apply to Edit Layers): Strip the extension only if the layer has a file extension that does not match the entered file extension.</li>
+      <li><code class="language-plaintext highlighter-rouge">%n</code> (does not apply to Edit Layers): Strip the extension only if the layer has a file extension that matches the entered file extension (the inverse of <code class="language-plaintext highlighter-rouge">%i</code>).</li>
+    </ul>
+  </li>
+</ul>
+
+<p>Examples:</p>
+<ul>
+  <li><code class="language-plaintext highlighter-rouge">[layer name]</code> for a layer named <code class="language-plaintext highlighter-rouge">Frame</code> → <code class="language-plaintext highlighter-rouge">Frame</code></li>
+  <li><code class="language-plaintext highlighter-rouge">[layer name]</code> for a layer named <code class="language-plaintext highlighter-rouge">Frame.png</code> → <code class="language-plaintext highlighter-rouge">Frame</code></li>
+  <li><code class="language-plaintext highlighter-rouge">[layer name, %e]</code> for a layer named <code class="language-plaintext highlighter-rouge">Frame.png</code> if the file extension is <code class="language-plaintext highlighter-rouge">png</code> → <code class="language-plaintext highlighter-rouge">Frame.png</code></li>
+  <li><code class="language-plaintext highlighter-rouge">[layer name, %i]</code> for a layer named <code class="language-plaintext highlighter-rouge">Frame.png</code> if the file extension is <code class="language-plaintext highlighter-rouge">png</code> → <code class="language-plaintext highlighter-rouge">Frame.png</code></li>
+  <li><code class="language-plaintext highlighter-rouge">[layer name, %n]</code> for a layer named <code class="language-plaintext highlighter-rouge">Frame.png</code> if the file extension is <code class="language-plaintext highlighter-rouge">png</code> → <code class="language-plaintext highlighter-rouge">Frame</code></li>
+  <li><code class="language-plaintext highlighter-rouge">[layer name, %e]</code> for a layer named <code class="language-plaintext highlighter-rouge">Frame.png</code> if the file extension is <code class="language-plaintext highlighter-rouge">jpg</code> → <code class="language-plaintext highlighter-rouge">Frame.jpg</code></li>
+  <li><code class="language-plaintext highlighter-rouge">[layer name, %i]</code> for a layer named <code class="language-plaintext highlighter-rouge">Frame.png</code> if the file extension is <code class="language-plaintext highlighter-rouge">jpg</code> → <code class="language-plaintext highlighter-rouge">Frame</code></li>
+  <li><code class="language-plaintext highlighter-rouge">[layer name, %n]</code> for a layer named <code class="language-plaintext highlighter-rouge">Frame.png</code> if the file extension is <code class="language-plaintext highlighter-rouge">jpg</code> → <code class="language-plaintext highlighter-rouge">Frame.jpg</code></li>
+</ul>
+
+<p><strong>Full layer name</strong> (Export Layers and Edit Layers only)</p>
+
+<p>Equivalent to <code class="language-plaintext highlighter-rouge">[layer name, %e]</code>.</p>
+
+<p><strong>[layer path]</strong></p>
+
+<p>The “full path” of a layer.
+For example, if the image has a group layer named <code class="language-plaintext highlighter-rouge">Body</code> containing a group layer named <code class="language-plaintext highlighter-rouge">Hands</code> containing a layer named <code class="language-plaintext highlighter-rouge">Left</code>, the layer path will be <code class="language-plaintext highlighter-rouge">Body-Hands-Left</code>.</p>
+
+<p>Options:</p>
+<ul>
+  <li><em>separator</em>: A string separating the path components.
+Defaults to <code class="language-plaintext highlighter-rouge">-</code>.</li>
+  <li><em>wrapper</em>: A string that wraps around each path component.
+The wrapper must contain <code class="language-plaintext highlighter-rouge">%c</code> denoting the path component.
+Defaults to <code class="language-plaintext highlighter-rouge">%c</code>.</li>
+  <li><em>file extension strip mode</em>: See the <code class="language-plaintext highlighter-rouge">\[layer name\]</code> field.</li>
+</ul>
+
+<p>Examples:</p>
+<ul>
+  <li><code class="language-plaintext highlighter-rouge">[layer path]</code> → <code class="language-plaintext highlighter-rouge">Body-Hands-Left</code></li>
+  <li><code class="language-plaintext highlighter-rouge">[layer path, _]</code> → <code class="language-plaintext highlighter-rouge">Body_Hands_Left</code></li>
+  <li><code class="language-plaintext highlighter-rouge">[layer path, _, (%c)]</code> → <code class="language-plaintext highlighter-rouge">(Body)_(Hands)_(Left)</code></li>
+  <li><code class="language-plaintext highlighter-rouge">[layer path, _, (%c), %e]</code> → <code class="language-plaintext highlighter-rouge">Body-Hands-Left.png</code> (if the layer name is <code class="language-plaintext highlighter-rouge">Left.png</code> and the file extension is <code class="language-plaintext highlighter-rouge">png</code>)</li>
+</ul>
+
+<p><strong>[output folder]</strong></p>
+
+<p>The output folder selected in the plug-in dialog.</p>
+
+<p>Options:</p>
+<ul>
+  <li><em>path component strip mode</em> (defaults to <code class="language-plaintext highlighter-rouge">%b</code>):
+    <ul>
+      <li><code class="language-plaintext highlighter-rouge">%b&lt;number&gt;</code>: Keep only <code class="language-plaintext highlighter-rouge">&lt;number&gt;</code> path components from the end. <code class="language-plaintext highlighter-rouge">%b</code> is transformed to the last path component, i.e. the folder name.</li>
+      <li><code class="language-plaintext highlighter-rouge">%f&lt;number&gt;</code>: Keep only <code class="language-plaintext highlighter-rouge">&lt;number&gt;</code> path components from the start.</li>
+      <li>any other value, such as <code class="language-plaintext highlighter-rouge">%</code>, will resolve to the full path.</li>
+    </ul>
+  </li>
+  <li><em>separator</em>: A string separating the path components.
+Defaults to <code class="language-plaintext highlighter-rouge">-</code>.</li>
+  <li><em>wrapper</em>: A string that wraps around each path component.
+The wrapper must contain <code class="language-plaintext highlighter-rouge">%c</code> denoting the path component.
+Defaults to <code class="language-plaintext highlighter-rouge">%c</code>.</li>
+</ul>
+
+<p>Examples for a folder with the path <code class="language-plaintext highlighter-rouge">C:\Users\username\Pictures</code>:</p>
+<ul>
+  <li><code class="language-plaintext highlighter-rouge">[output folder]</code> → <code class="language-plaintext highlighter-rouge">Pictures</code></li>
+  <li><code class="language-plaintext highlighter-rouge">[output folder, %]</code> → <code class="language-plaintext highlighter-rouge">C-Users-username-Pictures</code></li>
+  <li><code class="language-plaintext highlighter-rouge">[output folder, %b2]</code> → <code class="language-plaintext highlighter-rouge">username-Pictures</code></li>
+  <li><code class="language-plaintext highlighter-rouge">[output folder, %b2, _]</code> → <code class="language-plaintext highlighter-rouge">username_Pictures</code></li>
+  <li><code class="language-plaintext highlighter-rouge">[output folder, %b2, _, (%c)]</code> → <code class="language-plaintext highlighter-rouge">(username)_(Pictures)</code></li>
+  <li><code class="language-plaintext highlighter-rouge">[output folder, %f2]</code> → <code class="language-plaintext highlighter-rouge">C-Users</code></li>
+</ul>
+
+<p><strong>[replace]</strong></p>
+
+<p>Replaces a part of the specified field with another string.
+This essentially allows to fine-tune any field.
+Regular expressions are supported as well.</p>
+
+<p>Options:</p>
+<ul>
+  <li><em>field name</em>: Any recognized field described in this section, except “Number”.
+The field can be specified with options; if so, enclose the field in square brackets (<code class="language-plaintext highlighter-rouge">[</code> and <code class="language-plaintext highlighter-rouge">]</code>).</li>
+  <li><em>pattern</em>: Part of the field to replace.
+The pattern can also be a regular expression using the same syntax as defined for the <a href="https://docs.python.org/3/library/re.html"><code class="language-plaintext highlighter-rouge">re</code> module for Python</a>.</li>
+  <li><em>replacement</em>: Contents that should replace <em>pattern</em>.
+The replacement can also be a regular expression using the same syntax as defined for the <a href="https://docs.python.org/3/library/re.html"><code class="language-plaintext highlighter-rouge">re</code> module for Python</a>.</li>
+  <li>(optional) <em>count</em>: Number of replacements to perform if the pattern matches multiple parts.
+If 0, perform replacements for all parts.</li>
+  <li>(optional) <em>flags</em>: Flags further adjusting how the replacement should be performed.
+Flags are specified in the <a href="https://docs.python.org/3/library/re.html"><code class="language-plaintext highlighter-rouge">re</code> module for Python</a>.
+Use the name without the <code class="language-plaintext highlighter-rouge">re.</code> prefix.
+For example, to ignore case, type <code class="language-plaintext highlighter-rouge">IGNORECASE</code> or <code class="language-plaintext highlighter-rouge">ignorecase</code>.
+You can specify multiple flags separated by commas.</li>
+</ul>
+
+<p>For the example below, suppose that an image is named <code class="language-plaintext highlighter-rouge">Animal copy #1</code>.
+While the square brackets (<code class="language-plaintext highlighter-rouge">[</code> and <code class="language-plaintext highlighter-rouge">]</code>) enclosing the first three field options are optional, they are necessary in case you need to specify an empty string (<code class="language-plaintext highlighter-rouge">[]</code>), leading spaces or commas.</p>
+
+<p>Examples:</p>
+<ul>
+  <li><code class="language-plaintext highlighter-rouge">[replace, [image name], [a], [b] ]</code> → <code class="language-plaintext highlighter-rouge">Animbl copy #1</code></li>
+  <li><code class="language-plaintext highlighter-rouge">[replace, [image name], [a], [b], 1, ignorecase]</code> → <code class="language-plaintext highlighter-rouge">bnimal copy #1</code></li>
+  <li><code class="language-plaintext highlighter-rouge">[replace, [image name], [ copy(?: #[[0-9]]+)*$], [] ]</code> → <code class="language-plaintext highlighter-rouge">Animal</code></li>
+</ul>
+
+<p><strong>[tags]</strong> (Export Layers and Edit Layers only)</p>
+
+<p><a href="https://docs.gimp.org/en/gimp-layer-new.html">Color tag</a> assigned to a layer.
+For example, suppose that a layer has a green color tag assigned.
+Then (by default) the tag will be formatted as <code class="language-plaintext highlighter-rouge">green</code>.</p>
+
+<p>Options:</p>
+<ul>
+  <li><em>wrapper</em>: A string that wraps around each tag.
+The wrapper must contain <code class="language-plaintext highlighter-rouge">%t</code> denoting the tag.</li>
+  <li><em>color name, custom name, …</em>: Color name in English followed by a custom name for the color. This allows you to map the color name to something else, e.g. <code class="language-plaintext highlighter-rouge">green</code> to <code class="language-plaintext highlighter-rouge">background</code>. You can specify multiple such pairs in case your image contains layers with different color tags.</li>
+</ul>
+
+<p>Examples:</p>
+<ul>
+  <li><code class="language-plaintext highlighter-rouge">[tags]</code> → <code class="language-plaintext highlighter-rouge">green</code></li>
+  <li><code class="language-plaintext highlighter-rouge">[tags, %t, green, background]</code> → <code class="language-plaintext highlighter-rouge">background</code></li>
+  <li><code class="language-plaintext highlighter-rouge">[tags, (%t), green, background]</code> → <code class="language-plaintext highlighter-rouge">(background)</code></li>
+  <li><code class="language-plaintext highlighter-rouge">[tags, %t, blue, foreground]</code> → ``</li>
+  <li><code class="language-plaintext highlighter-rouge">[tags, %t, green, background, blue, foreground]</code> → <code class="language-plaintext highlighter-rouge">background</code></li>
+</ul>
+
+<p><strong>[current date]</strong></p>
+
+<p>The current date.</p>
+
+<p>Options:</p>
+<ul>
+  <li><em>format</em>: Date format as per the <a href="http://strftime.org/index.html">Python <code class="language-plaintext highlighter-rouge">strftime</code> function</a>.
+Defaults to <code class="language-plaintext highlighter-rouge">%Y-%m-%d</code> (year-month-day).</li>
+</ul>
+
+<p>Examples:</p>
+<ul>
+  <li><code class="language-plaintext highlighter-rouge">[current date]</code> → <code class="language-plaintext highlighter-rouge">2019-01-28</code></li>
+  <li><code class="language-plaintext highlighter-rouge">[current date, %m.%d.%Y_%H-%M]</code> → <code class="language-plaintext highlighter-rouge">28.01.2019_19-04</code></li>
+</ul>
+
+<p><strong>[attributes]</strong></p>
+
+<p>Attributes of the current image and the current Layer.</p>
+
+<p>Options:</p>
+<ul>
+  <li><em>pattern</em>: A string formatting the attributes.
+Available attributes:
+    <ul>
+      <li><code class="language-plaintext highlighter-rouge">%iw</code>: The image width.</li>
+      <li><code class="language-plaintext highlighter-rouge">%ih</code>: The image height.</li>
+      <li><code class="language-plaintext highlighter-rouge">%lw</code>: The layer width.</li>
+      <li><code class="language-plaintext highlighter-rouge">%lh</code>: The layer height.</li>
+      <li><code class="language-plaintext highlighter-rouge">%lx</code>: The layer <em>x</em>-offset.</li>
+      <li><code class="language-plaintext highlighter-rouge">%ly</code>: The layer <em>y</em>-offset.</li>
+    </ul>
+  </li>
+  <li><em>measure</em>: The measure in which the attribute values are displayed.
+Applies to <code class="language-plaintext highlighter-rouge">%lw</code>, <code class="language-plaintext highlighter-rouge">%lh</code>, <code class="language-plaintext highlighter-rouge">%lx</code> and <code class="language-plaintext highlighter-rouge">%ly</code> only.
+Available measures:
+    <ul>
+      <li><code class="language-plaintext highlighter-rouge">%px</code> (default): Display absolute values in pixels.</li>
+      <li><code class="language-plaintext highlighter-rouge">%pc</code>: Display percentages relative to the image.
+A number may be included after <code class="language-plaintext highlighter-rouge">%pc</code> to specify the number of digits to round to (2 by default).
+For example, <code class="language-plaintext highlighter-rouge">%pc1</code> displays percentages rounded to a single decimal digit.</li>
+    </ul>
+  </li>
+</ul>
+
+<p>Examples:</p>
+<ul>
+  <li><code class="language-plaintext highlighter-rouge">[attributes, %lw-%lh-%lx-%ly]</code> → <code class="language-plaintext highlighter-rouge">1000-270-0-40</code></li>
+  <li><code class="language-plaintext highlighter-rouge">[attributes, %lw-%lh-%lx-%ly, %pc]</code> → <code class="language-plaintext highlighter-rouge">1.0-0.54-0.0-0.08</code></li>
+  <li><code class="language-plaintext highlighter-rouge">[attributes, %lw-%lh-%lx-%ly, %pc1]</code> → <code class="language-plaintext highlighter-rouge">1.0-0.5-0.0-0.1</code></li>
+  <li><code class="language-plaintext highlighter-rouge">[attributes, %iw-%ih]</code> → <code class="language-plaintext highlighter-rouge">1000-500</code></li>
+</ul>
+
+<h3 id="inserting-reserved-characters-in-options">Inserting reserved characters in options</h3>
+
+<p>To insert a literal space or comma in a field option, enclose the option with square brackets.
+To insert a literal square bracket (<code class="language-plaintext highlighter-rouge">[</code> or <code class="language-plaintext highlighter-rouge">]</code>), double the bracket and enclose the option with square brackets (e.g. <code class="language-plaintext highlighter-rouge">[[[]</code> to insert a literal <code class="language-plaintext highlighter-rouge">[</code>).</p>
+
+<p>If the last option is enclosed in square brackets, leave a single space between the last and the second to last closing square bracket.</p>
+
+<p>Examples:</p>
+<ul>
+  <li><code class="language-plaintext highlighter-rouge">[image path, [ ] ]</code> → <code class="language-plaintext highlighter-rouge">Body Hands Left</code></li>
+  <li><code class="language-plaintext highlighter-rouge">[image path, [,], [[[%c]]] ]</code> → <code class="language-plaintext highlighter-rouge">[Body],[Hands],[Left]</code></li>
+</ul>
+
+<h2 id="procedures">Procedures</h2>
+
+<p>Procedures allow you to apply image filters to each image/layer.
+Press the <code class="language-plaintext highlighter-rouge">Add Procedure...</code> button and select one of the available procedures, or add a <a href="#adding-custom-procedures">custom procedure</a>.</p>
+
+<p>For each procedure, you may:</p>
+<ul>
+  <li>enable/disable the procedure,</li>
+  <li>move the procedure up/down by dragging the procedure with mouse or by pressing Alt + Up/Down on your keyboard,</li>
+  <li><a href="#editing-procedures-and-constraints">edit the procedure</a>,</li>
+  <li>remove the procedure.</li>
+</ul>
+
+<p>You can add the same procedure multiple times.</p>
+
+<h3 id="built-in-procedures">Built-in Procedures</h3>
+
+<p><strong>Align and offset</strong></p>
+
+<p>Aligns layer(s) with the current image or, if specified, another layer within the image.
+You may specify additional offsets after the alignment is applied.</p>
+
+<p>Options:</p>
+<ul>
+  <li><em>Layers to align</em>: Layers to align. This can be a single layer (e.g. the current layer, background, foreground) or all layers inserted in the currently processed image.</li>
+  <li><em>Object to align layers with</em>: Whether to align with the entire image or another layer.</li>
+  <li><em>Another layer to align layers with</em></li>
+  <li><em>Horizontal alignment</em>: Left, center or right alignment, or <em>Keep</em> the horizontal position intact.</li>
+  <li><em>Vertical alignment</em>: Top, center or bottom alignment, or <em>Keep</em> the vertical position intact.</li>
+  <li><em>Additional X-offset</em>: Moves the layers horizontally by the specified amount.</li>
+  <li><em>Unit for the additional X-offset</em>: Can be pixels or percentages of image/another layer width/height.</li>
+  <li><em>Additional Y-offset</em>: Moves the layers vertically by the specified amount.</li>
+  <li><em>Unit for the additional Y-offset</em>: Can be pixels or percentages of image/another layer width/height.</li>
+</ul>
+
+<p><strong>Export</strong>/<strong>Also export as…</strong></p>
+
+<p>Exports an image/layer to the specified file format.</p>
+
+<p>For Batch Convert and Export Layers, this performs export to another file format.</p>
+
+<p>You can add this procedure multiple times to export to multiple file formats at once.</p>
+
+<p>Options:</p>
+<ul>
+  <li><em>Output folder</em>: Folder to export the output image(s) to.</li>
+  <li><em>File extension</em>: File extension of the output image(s).</li>
+  <li>All options specified in <a href="#export-options">Export Options</a>.</li>
+</ul>
+
+<p>The name of the Export procedure is automatically updated as you modify the file extension.</p>
+
+<p>For Batch Convert and Export Layers, when this procedure is added, the values of the options are copied from the default export options.
+For example, the output folder will be identical to the one currently selected in the main dialog.
+This simplifies setting up export to multiple file formats without the hassle of manually adjusting the export options in all added procedures.</p>
+
+<p>When exporting each image separately (the default, which can be changed via the <em>Perform export</em> option), the Export procedure usually makes sense to be applied as the last procedure since procedures after Export would have no effect on the current layer being processed.</p>
+
+<p><strong>Apply opacity from group layers</strong> (Export Layers and Edit Layers only)</p>
+
+<p>Combines opacity from all parent group layers for each layer.
+This corresponds to how the layer is actually displayed in GIMP.</p>
+
+<p>For example, if a layer has 50% opacity and its parent group also has 50% opacity, the resulting opacity of the layer will be 25%.</p>
+
+<p><strong>Insert background</strong></p>
+
+<p>Inserts a new layer behind the current layer.</p>
+
+<p>For Batch Convert, specify an image file to be loaded as background.</p>
+
+<p>For Export Layers and Edit Layers, mark layers in your opened image with a color tag.
+The <em>blue</em> color tag is used for background by default.
+You may set a different color tag by adjusting the <code class="language-plaintext highlighter-rouge">Color tag</code> option.</p>
+
+<p>This procedure is inserted at the first position.
+This prevents potential confusion when <code class="language-plaintext highlighter-rouge">Resize to layer size</code> is not present and the background is offset relative to the layer rather than the image canvas.
+If this is your intention, you can always move this procedure below <code class="language-plaintext highlighter-rouge">Resize to layer size</code>.</p>
+
+<p>The background is merged automatically at the end of processing as the <code class="language-plaintext highlighter-rouge">Merge background</code> procedure is automatically added. See <code class="language-plaintext highlighter-rouge">Merge background</code> below for more information.</p>
+
+<p>For Export Layers and Edit Layers, the background layers are excluded from processing by default as the <code class="language-plaintext highlighter-rouge">Not background</code> constraint is automatically added and enabled.</p>
+
+<p><strong>Insert foreground</strong></p>
+
+<p>Inserts a new layer in front of the current layer.</p>
+
+<p>For Export Layers and Edit Layers, the <em>green</em> color tag is used as foreground by default.</p>
+
+<p>The <code class="language-plaintext highlighter-rouge">Merge foreground</code> procedure is added automatically. For Export Layers and Edit Layers, the <code class="language-plaintext highlighter-rouge">Not foreground</code> constraint is added automatically.</p>
+
+<p>For more information, see <code class="language-plaintext highlighter-rouge">Insert background</code> above.</p>
+
+<p><strong>Merge background</strong> (only available if <code class="language-plaintext highlighter-rouge">Insert background</code> is added)</p>
+
+<p>Merges already inserted background (via <code class="language-plaintext highlighter-rouge">Insert background</code>, see above) into the current layer.</p>
+
+<p>When exporting, the background is merged automatically.
+However, if needed, you can reorder this procedure to perform the merge earlier and then apply procedures on the current layer, now merged with the background.</p>
+
+<p>For <a href="../sections/Usage.html#batch-editing-layers">Edit Layers</a>, this procedure ensures that you have a single merged layer rather than having the background as a separate layer.
+If this is not what you desire, you may uncheck this procedure.</p>
+
+<p>If there is no background layer inserted, this procedure has no effect.</p>
+
+<p>Options:</p>
+<ul>
+  <li><em>Merge type</em>: Indicates how to perform the merge. The available merge types are the same as for <a href="https://docs.gimp.org/2.10/en/gimp-image-merge-layers.html">Merge Visible Layers</a>, under the section <code class="language-plaintext highlighter-rouge">Final, Merged Layer should be:</code>.</li>
+</ul>
+
+<p><strong>Merge foreground</strong> (only available if <code class="language-plaintext highlighter-rouge">Insert foreground</code> is added)</p>
+
+<p>Merges already inserted foreground (via <code class="language-plaintext highlighter-rouge">Insert foreground</code>, see above) with the current layer.</p>
+
+<p>For more information, see <code class="language-plaintext highlighter-rouge">Merge background</code> above.</p>
+
+<p><strong>Merge filters</strong></p>
+
+<p>Merges all visible filters (layer effects) in the specified layer.</p>
+
+<p><strong>Merge visible layers</strong> (Batch Convert only)</p>
+
+<p>Merges all visible layers within the image into a single layer. Invisible layers are removed.</p>
+
+<p>This is useful if the image contains multiple layers and you want to apply filters (layer effects) or other procedures on the entire image.</p>
+
+<p><strong>Remove folder structure</strong></p>
+
+<p>Exports all images to the output folder on the same level, i.e. subfolders are not created.</p>
+
+<p>Options:</p>
+<ul>
+  <li>(Edit Layers only) <em>Consider visibility of parent folders</em>: If checked, a layer will become invisible if any of its parents are not visible (even if the layer itself is visible). Having this checked corresponds to how the layers are displayed in the image canvas.</li>
+</ul>
+
+<p><strong>Rename</strong></p>
+
+<p>Renames images/layers according to the specified pattern.</p>
+
+<p>This procedure uses the same text entry as the one in Batch Convert or Export Layers next to <code class="language-plaintext highlighter-rouge">Name</code>, described in <a href="#adjusting-filenames">Adjusting Layer Names (Filenames)</a>.</p>
+
+<p>For Batch Convert and Export Layers, this procedure performs renaming on top of the entry next to <code class="language-plaintext highlighter-rouge">Name</code>.</p>
+
+<p>Additionally, this procedure allows customizing whether to rename both images/layers and folders (by checking <code class="language-plaintext highlighter-rouge">Rename folders</code>/<code class="language-plaintext highlighter-rouge">Rename group layers</code>) or rename folders only (by checking <code class="language-plaintext highlighter-rouge">Rename folders</code>/<code class="language-plaintext highlighter-rouge">Rename group layers</code> and unchecking <code class="language-plaintext highlighter-rouge">Rename images</code>/<code class="language-plaintext highlighter-rouge">Rename layers</code>).</p>
+
+<p><strong>Scale</strong></p>
+
+<p>Scales the entire image or a layer, using absolute (pixels) or relative (percentages) measures.</p>
+
+<p>Options:</p>
+<ul>
+  <li><em>Image</em>: Image to scale and/or to use for computing the new width or height.</li>
+  <li><em>Layer</em>: Layer to scale and/or to use for computing the new width or height.</li>
+  <li><em>Object to scale</em>: Whether to scale the entire <em>Image</em> or the <em>Layer</em> within the image.</li>
+  <li><em>New width</em>: The new width.</li>
+  <li><em>Unit for width</em>: Unit for the new width - pixels or percentages of image/layer width/height.</li>
+  <li><em>New height</em>: The new height.</li>
+  <li><em>Unit for height</em>: Unit for the new height - pixels or percentages of image/layer width/height.</li>
+  <li><em>Interpolation</em>: Type of interpolation to use.</li>
+  <li><em>Use local origin</em>: If checked and <em>Object to scale</em> is set to <em>Layer</em>, the layer will be scaled around its center. If not checked, the layer will be placed to the upper left corner of the image.</li>
+  <li><em>Scale to fit</em>: If checked, the image/layer will be scaled such that it fits <em>New width</em> or <em>New height</em>, whichever is smaller, while also preserving the aspect ratio. You can imagine a canvas having the dimensions <em>New width</em> and <em>New height</em> to which the image/layer will be fit.</li>
+  <li><em>Keep aspect ratio</em>: If checked, the image/layer is scaled such that the ratio between the width and height is preserved. You can choose the dimension to be fixed via the <em>Dimension to keep</em> option.</li>
+  <li><em>Dimension to keep</em>: The dimension - width or height - to be considered fixed when scaling with the <em>Keep aspect ratio</em> option checked.</li>
+</ul>
+
+<p><strong>Resize to layer size</strong> (Batch Convert and Export Layers only)</p>
+
+<p>If enabled, the image canvas will be resized to fit the layers. For Export Layers, this means that the exported image will have the same dimensions as the layer to export.</p>
+
+<p>This procedure is enabled by default for Export Layers.</p>
+
+<p>To keep the image canvas intact (thus keeping the layer position within the image), uncheck this procedure.
+Note that in that case the layers will be cut off if they are partially outside the image canvas.</p>
+
+<h3 id="adding-custom-procedures">Adding Custom Procedures</h3>
+
+<p>You can add any GIMP plug-in, layer effect (filter, GEGL operation) or GIMP procedure by pressing <code class="language-plaintext highlighter-rouge">Add Procedure...</code> and then selecting <code class="language-plaintext highlighter-rouge">Add Custom Procedure...</code>. Both built-in and any third-party plug-ins and layer effects are supported.</p>
+
+<p><img src="../images/screenshot_procedure_browser_dialog.png" alt="Procedure browser dialog"></p>
+
+<p>You can preview how the selected procedure affects the resulting image (by pressing <code class="language-plaintext highlighter-rouge">Preview</code>) and adjust procedure options.</p>
+
+<p>Once you are settled on the procedure, press <code class="language-plaintext highlighter-rouge">Add</code> to permanently add it to the list of procedures.
+You can <a href="#editing-procedures-and-constraints">edit the procedure</a> anytime after adding it.</p>
+
+<p>All layer effects (procedures under the <code class="language-plaintext highlighter-rouge">Filters, Effects</code> category) have the following common parameters:</p>
+<ul>
+  <li><em>Blend mode</em> - blend mode for the effect (default, dodge, burn, hard light, …).</li>
+  <li><em>Opacity</em> - the opacity of the effect.</li>
+  <li><em>Merge filter</em> - the effect will be applied destructively, i.e. will be merged into the layer.</li>
+  <li><em>Visible</em> (displayed under <code class="language-plaintext highlighter-rouge">More options</code>) - if unchecked, the effect will be added, but will not be applied.</li>
+  <li><em>Filter name</em> (displayed under <code class="language-plaintext highlighter-rouge">More options</code>) - a custom name for the effect. If empty, a default name is assigned by GIMP.</li>
+</ul>
+
+<h2 id="constraints">Constraints</h2>
+
+<p>To exclude certain images/layers from processing and export, press the <code class="language-plaintext highlighter-rouge">Add Constraint...</code> button and select one of the available constraints.
+Just like procedures, you may <a href="#procedures">enable/disable, reorder, edit or remove</a> constraints.</p>
+
+<h3 id="built-in-constraints">Built-in Constraints</h3>
+
+<p><strong>Layers</strong> (Export Layers and Edit Layers only)</p>
+
+<p>Processes only layers (i.e. group layers are not processed).</p>
+
+<p><strong>Group layers</strong> (Export Layers and Edit Layers only)</p>
+
+<p>Processes only group layers.</p>
+
+<p>You need to disable the <code class="language-plaintext highlighter-rouge">Layers</code> constraint since having both enabled will result in no layer being processed.</p>
+
+<p><strong>Not background</strong> (Export Layers and Edit Layers only, and only available if <code class="language-plaintext highlighter-rouge">Insert background</code> is added)</p>
+
+<p>Processes only layers that are not inserted as background via <code class="language-plaintext highlighter-rouge">Insert background</code>.</p>
+
+<p><strong>Not foreground</strong> (Export Layers and Edit Layers only, and only available if <code class="language-plaintext highlighter-rouge">Insert foreground</code> is added)</p>
+
+<p>Processes only layers that are not inserted as foreground via <code class="language-plaintext highlighter-rouge">Insert foreground</code>.</p>
+
+<p><strong>Matching file extension</strong></p>
+
+<p>Processes only images/layers having the file extension typed in the main dialog.</p>
+
+<p><strong>Matching text…</strong></p>
+
+<p>Processes only images/layers matching the specified text.</p>
+
+<p>You can adjust how to perform matching - whether the image/layer name should start with, contain or end with the specified text to match. For example, with the “Ends with text” option, you can match against an arbitrary file extension instead of the one typed in the main dialog (via the <code class="language-plaintext highlighter-rouge">Matching file extension</code> constraint).</p>
+
+<p>Matching can be made case-insensitive by checking the <em>Ignore case sensitivity</em> option.</p>
+
+<p>You can also specify a regular expression pattern as defined in the <a href="https://docs.python.org/3/library/re.html"><code class="language-plaintext highlighter-rouge">re</code> module for Python</a>. Errors in the regular expression pattern will result in no matches.</p>
+
+<p><strong>Recognized file format</strong> (Batch Convert only)</p>
+
+<p>Processes only images whose original file extension is supported by GIMP.</p>
+
+<p>If you use third-party file load plug-ins with their own file extension, uncheck this constraint so they can be processed.</p>
+
+<p><strong>Selected in GIMP</strong> (Export Layers and Edit Layers only)</p>
+
+<p>Processes only layers selected in GIMP.</p>
+
+<p><strong>Top-level</strong></p>
+
+<p>Processes only top-level images/layers (i.e. images/layers inside any folder/group layer are excluded).</p>
+
+<p><strong>Visible</strong> (Export Layers and Edit Layers only)</p>
+
+<p>Processes only visible layers.</p>
+
+<p><strong>With color tags</strong> (Export Layers and Edit Layers only)</p>
+
+<p>Processes only layers having a color tag.</p>
+
+<p>By default, all layers without a color tag are excluded.
+To process only layers with specific color tags, edit this constraint and add the color tags for the <code class="language-plaintext highlighter-rouge">Color tags</code> option.
+For example, by adding a blue tag, only layers containing the blue tag will be processed.
+Other tagged or untagged layers will be excluded.</p>
+
+<p><strong>Without color tags</strong> (Export Layers and Edit Layers only)</p>
+
+<p>Processes only layers without a color tag.</p>
+
+<p>By default, all layers with a color tag are excluded.
+To exclude only specific color tags, edit this constraint and add the color tags for the <code class="language-plaintext highlighter-rouge">Color tags</code> option.
+For example, by adding a blue tag, all layers except the ones containing the blue tag will be processed.</p>
+
+<p>If a group layer has a color tag, it will normally not be excluded.
+To also exclude group layers with color tags, click on <code class="language-plaintext highlighter-rouge">More options</code> and check <code class="language-plaintext highlighter-rouge">Also apply to parent folders</code>.</p>
+
+<h2 id="editing-procedures-and-constraints">Editing Procedures and Constraints</h2>
+
+<p>To edit a procedure or a constraint, press the icon to the right of the procedure/constraint name and adjust the options in the displayed dialog.</p>
+
+<p>The dialog will be automatically displayed for most <a href="#built-in-procedures">built-in procedures</a> when added.</p>
+
+<p>If a procedure contains an image argument, you may select one of the following:</p>
+<ul>
+  <li><code class="language-plaintext highlighter-rouge">Current Image</code> (default): applies the procedure the currently processed image.</li>
+  <li><code class="language-plaintext highlighter-rouge">None</code>: ignores the image. Only available if a procedure allows omitting it (i.e. if the image is optional).</li>
+</ul>
+
+<p>If a procedure contains a layer/drawable/item argument, you may select one of the following:</p>
+<ul>
+  <li><code class="language-plaintext highlighter-rouge">Current Layer</code> (default): applies the procedure to the currently processed layer. For Batch Convert, an input image usually contains a single layer, which will be considered the current layer. In case of multi-layer images, the first layer is considered, or the first selected layer if the stored image file contains information on the selected layers (e.g. XCF or PSD).</li>
+  <li><code class="language-plaintext highlighter-rouge">Background Layer</code>: applies the procedure to the layer representing background, inserted via the <code class="language-plaintext highlighter-rouge">Insert background</code> procedure. If there is no such layer, the procedure will have no effect.</li>
+  <li><code class="language-plaintext highlighter-rouge">Foreground Layer</code>: applies the procedure to the layer representing foreground, inserted via the <code class="language-plaintext highlighter-rouge">Insert foreground</code> procedure. If there is no such layer, the procedure will have no effect.</li>
+  <li><code class="language-plaintext highlighter-rouge">None</code>: ignores the layer. Only available if a procedure allows omitting it (i.e. if the layer is optional).</li>
+  <li><code class="language-plaintext highlighter-rouge">All Layers</code>: applies the procedure to all layers within the currently processed image. This option is available usually only for procedures having the <code class="language-plaintext highlighter-rouge">The input drawables</code> argument. Note that a procedure may not work on multiple layers at once and thus may yield an error if this option is chosen.</li>
+</ul>
+
+<h3 id="more-options">More Options</h3>
+
+<p>Expanding <code class="language-plaintext highlighter-rouge">More options</code> allows you to adjust the options below.</p>
+
+<p><strong>Enable for previews</strong></p>
+
+<p>If checked (the default), the procedure/constraint is applied in the preview.
+Unchecking this can be useful if a procedure takes too long.</p>
+
+<p><strong>Also apply to parent folders</strong> (constraints only)</p>
+
+<p>If checked, an image/layer will satisfy a constraint if all of its parent folders/group layers also satisfy the constraint.
+For example, if this option is checked for the <code class="language-plaintext highlighter-rouge">Visible</code> constraint, a visible layer is excluded if any of its parent group layers are not visible.</p>
+
+<h2 id="running-batcher-without-dialog">Running Batcher Without Dialog</h2>
+
+<p>It is also possible to run Batcher without an interactive dialog, e.g. for automation purposes.</p>
+
+<p>The <code class="language-plaintext highlighter-rouge">plug-in-batch-convert</code> procedure allows running Batch Convert non-interactively, using the supplied UTF-8-encoded file (the <code class="language-plaintext highlighter-rouge">inputs</code> parameter) containing files and folders on each line, plus other export parameters such as the output folder or file extension. If <code class="language-plaintext highlighter-rouge">run-mode</code> is <code class="language-plaintext highlighter-rouge">Gimp.RunMode.WITH_LAST_VALS</code>, all these parameters (including <code class="language-plaintext highlighter-rouge">inputs</code>) will be ignored and instead the settings last used interactively (in the main dialog) will be considered.</p>
+
+<p>The <code class="language-plaintext highlighter-rouge">plug-in-batch-export-layers</code> procedure exports layers with the specified or the last used settings, depending on the value of the <code class="language-plaintext highlighter-rouge">run-mode</code> parameter.
+Likewise, <code class="language-plaintext highlighter-rouge">plug-in-batch-edit-layers</code> runs batch editing layers with the specified/last used settings.</p>
+
+<p>Example using <code class="language-plaintext highlighter-rouge">plug-in-batch-convert</code> in Python (e.g. the Python console in GIMP):</p>
+<div class="language-plaintext highlighter-rouge"><div class="highlight"><pre class="highlight"><code>...
+procedure = Gimp.get_pdb().lookup_procedure('plug-in-batch-convert')
+config = procedure.create_config()
+config.set_property('inputs', Gio.file_new_for_path('/home/username/Pictures/list_of_images.txt'))
+config.set_property('file-extension', 'png')
+config.set_property('output-directory', Gio.file_new_for_path('/home/username/Pictures/Output'))
+
+result = procedure.run(config)
+success = result.index(0)
+...
+</code></pre></div></div>
+
+<p>You can also run <code class="language-plaintext highlighter-rouge">plug-in-batch-convert</code>, <code class="language-plaintext highlighter-rouge">plug-in-batch-export-layers</code> or <code class="language-plaintext highlighter-rouge">plug-in-batch-edit-layers</code> with <a href="../sections/Usage.html#managing-settings">settings imported from a file</a> by specifying the <code class="language-plaintext highlighter-rouge">settings-file</code> parameter. In that case, the <code class="language-plaintext highlighter-rouge">run-mode</code> must be <code class="language-plaintext highlighter-rouge">Gimp.RunMode.NONINTERACTIVE</code> and all other procedure arguments will be ignored (since these arguments will be assigned values from the settings file). The exception is the <code class="language-plaintext highlighter-rouge">inputs</code> parameter for <code class="language-plaintext highlighter-rouge">plug-in-batch-convert</code>, which will always be considered and the saved input images in the settings file will be ignored.</p>
+
+<p>The <code class="language-plaintext highlighter-rouge">plug-in-batch-export-layers-quick</code> and <code class="language-plaintext highlighter-rouge">plug-in-batch-edit-layers-quick</code> procedures perform layer export/editing with always the last used settings.
+The <code class="language-plaintext highlighter-rouge">plug-in-batch-export-selected-layers</code> and <code class="language-plaintext highlighter-rouge">plug-in-batch-edit-selecetged-layers</code> procedures perform export/editing of selected layers with always the last used settings.</p>
+
+
+    </main>
+  </body>
+</html>

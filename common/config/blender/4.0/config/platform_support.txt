@@ -1,0 +1,8 @@
+{Intel/Mesa Intel(R) UHD Graphics (TGL GT2)/4.6 (Core Profile) Mesa 24.3.0 - kisak-mesa PPA}=SUPPORTED
+{Intel/Mesa Intel(R) UHD Graphics (TGL GT2)/4.6 (Core Profile) Mesa 24.3.1 - kisak-mesa PPA}=SUPPORTED
+{Intel/Mesa Intel(R) UHD Graphics (TGL GT2)/4.6 (Core Profile) Mesa 24.3.2 - kisak-mesa PPA}=SUPPORTED
+{Intel/Mesa Intel(R) UHD Graphics (TGL GT2)/4.6 (Core Profile) Mesa 24.3.3 - kisak-mesa PPA}=SUPPORTED
+{Intel/Mesa Intel(R) UHD Graphics (TGL GT2)/4.6 (Core Profile) Mesa 24.3.4 - kisak-mesa PPA}=SUPPORTED
+{Intel/Mesa Intel(R) UHD Graphics (TGL GT2)/4.6 (Core Profile) Mesa 25.1.2-1 - kisak-mesa PPA}=SUPPORTED
+{Intel/Mesa Intel(R) UHD Graphics (TGL GT2)/4.6 (Core Profile) Mesa 25.1.4 - kisak-mesa PPA}=SUPPORTED
+{Mesa/llvmpipe (LLVM 20.1.8, 256 bits)/4.5 (Core Profile) Mesa 25.2.1 - kisak-mesa PPA}=SUPPORTED

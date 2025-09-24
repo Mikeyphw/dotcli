@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en-us">
+  <head>
+  <meta charset="utf-8">
+
+  
+
+  <link rel="preconnect" href="https://fonts.gstatic.com">
+  <link rel="preload" href="https://fonts.googleapis.com/css?family=Open+Sans:400,700&amp;display=swap" as="style" type="text/css" crossorigin="">
+  
+
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0099cc">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+
+  
+    <link rel="stylesheet" href="../assets/css/style.css">
+  
+  <link rel="icon" href="../favicon.ico">
+</head>
+
+  
+  <body>
+    <section class="navbar">
+  <div class="navbar-container" role="navigation">
+    <div>
+      <ul><li><a href="../index.html"><img class="navbar-logo" src="../images/logo.svg" alt="">Batcher</a></li>
+        <li><a href="../sections/Installation.html">Installation</a></li>
+        <li><a class="active" href="../sections/Usage.html">Usage</a></li>
+        <li><a href="../sections/Customization.html">Customization</a></li>
+        <li><a href="../news/index.html">News</a></li>
+      </ul>
+    </div>
+    <div class="right">
+      <ul class="right">
+        <li>
+          <a href="https://github.com/kamilburda/batcher"><img class="navbar-logo" src="../images/github-mark-white.svg" alt=""></a>
+          <a href="https://github.com/kamilburda/batcher">GitHub</a>
+        </li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+    
+    <main id="content" class="main-content" role="main">
+      <h1>Usage</h1>
+
+
+  <ul><li><a href="#batch-image-conversion">Batch Image Conversion</a></li><li><a href="#exporting-layers">Exporting Layers</a></li><li><a href="#quick-export-of-layers">Quick Export of Layers</a></li><li><a href="#quick-export-of-selected-layers">Quick Export of Selected Layers</a></li><li><a href="#batch-editing-layers">Batch Editing Layers</a></li><li><a href="#quick-batch-layer-editing">Quick Batch Layer Editing</a></li><li><a href="#quick-batch-editing-of-selected-layers">Quick Batch Editing of Selected Layers</a></li><li><a href="#adjusting-export-settings">Adjusting Export Settings</a></li><li><a href="#procedures-and-constraints">Procedures and Constraints</a></li><li><a href="#preview">Preview</a></li><li><a href="#managing-settings">Managing Settings</a></li><li><a href="#known-issues">Known Issues</a></li></ul>
+
+
+<h2 id="batch-image-conversion">Batch Image Conversion</h2>
+
+<p>In GIMP, select <code class="language-plaintext highlighter-rouge">File → Batch Convert...</code>.</p>
+
+<p>A dialog appears that allows you to add input files and folders and adjust export settings, such as the output folder, filenames and the file extension.</p>
+
+<p><img src="../images/screenshot_dialog_convert.png" alt="Dialog of Batch Convert"></p>
+
+<p>To start batch conversion, simply press the <code class="language-plaintext highlighter-rouge">Run</code> button.</p>
+
+<p>For information on the export settings, see <a href="#adjusting-export-settings">Adjusting Export Settings</a> below.
+Image names are used as filenames by default.</p>
+
+<p>For information on procedures and constraints, see <a href="#procedures-and-constraints">Procedures and Constraints</a> below.</p>
+
+<p>You can add files and folders in one of the following ways:</p>
+<ul>
+  <li>Drag and drop images and folders from a file explorer application to the area under <code class="language-plaintext highlighter-rouge">Input Images</code>.</li>
+  <li>Copy and paste images and folders from a file explorer application to the area under <code class="language-plaintext highlighter-rouge">Input Images</code>. Note that you must click on the area first.</li>
+  <li>Copy and paste images and folders from a text file, each on a separate line to the area under <code class="language-plaintext highlighter-rouge">Input Images</code>. Note that you must click on the area first. Any files and folders that do not exist are ignored.</li>
+  <li>Press the <code class="language-plaintext highlighter-rouge">Add Files...</code> or <code class="language-plaintext highlighter-rouge">Add Folders...</code> button to select and add files or folders, respectively.</li>
+</ul>
+
+<p>Files with a file extension not recognized by Batcher will be filtered by default. If you use a third-party file load plug-in, uncheck <code class="language-plaintext highlighter-rouge">Recognized file formats</code>.</p>
+
+<p>You will be warned if you add folder(s) containing too many files or e.g. an entire drive. This is a safeguard against accidentally adding an undesired folder.</p>
+
+<p>You can remove input images and folders by selecting them and pressing Delete or the <code class="language-plaintext highlighter-rouge">Remove</code> button. You can clear the entire input list by pressing the <code class="language-plaintext highlighter-rouge">Remove All</code> button or selecting everything with Ctrl + A and then pressing Delete.</p>
+
+<p>By default, the renamed images (as they would be named on export) are displayed. To show their original names, simply check <code class="language-plaintext highlighter-rouge">Show Original Names</code>.</p>
+
+<h2 id="exporting-layers">Exporting Layers</h2>
+
+<p>Open an image in GIMP and select <code class="language-plaintext highlighter-rouge">File → Export Layers...</code>.</p>
+
+<p>A dialog appears that allows you to adjust export settings, such as the output folder, filenames and the file extension.</p>
+
+<p><img src="../images/screenshot_dialog_export_layers.png" alt="Dialog of Export Layers"></p>
+
+<p>To export layers, simply press the <code class="language-plaintext highlighter-rouge">Export</code> button.</p>
+
+<p>For information on the export settings, see <a href="#adjusting-export-settings">Adjusting Export Settings</a>.
+Layer names are used as filenames by default.</p>
+
+<p>For information on procedures and constraints, see <a href="#procedures-and-constraints">Procedures and Constraints</a> below.</p>
+
+<h2 id="quick-export-of-layers">Quick Export of Layers</h2>
+
+<p>If you made changes to your image, and you want to export again with the same settings, or you need a simple export without customization, you can run <code class="language-plaintext highlighter-rouge">File → Export Layers (Quick)</code>.</p>
+
+<p>For the first time, a small dialog with only export settings is displayed, where you can adjust the basic export settings.</p>
+
+<p><img src="../images/screenshot_dialog_export_layers_quick.png" alt="Dialog of Export Layers (Quick)"></p>
+
+<p>This dialog can be skipped by simply unchecking <code class="language-plaintext highlighter-rouge">Show this dialog</code>.</p>
+
+<p>Note that even procedures and constraints set up in the <code class="language-plaintext highlighter-rouge">Export Layers</code> dialog will be applied for <code class="language-plaintext highlighter-rouge">Export Layers (Quick)</code>, even if they are not shown.</p>
+
+<h2 id="quick-export-of-selected-layers">Quick Export of Selected Layers</h2>
+
+<p>When you select multiple layers in GIMP, you can right-click and select <code class="language-plaintext highlighter-rouge">Export Selected Layers</code> to quickly export the selected layers.</p>
+
+<p>In this case, any constraints set in the <a href="#exporting-layers">main dialog</a> will be ignored.</p>
+
+<p><img src="../images/screenshot_menu_export_selected_layers.png" alt="Menu Entry for Export Selected Layers"></p>
+
+<h2 id="batch-editing-layers">Batch Editing Layers</h2>
+
+<p>Open an image in GIMP and select <code class="language-plaintext highlighter-rouge">File → Edit Layers...</code>.</p>
+
+<p><img src="../images/screenshot_dialog_edit_layers.png" alt="Dialog of Edit Layers"></p>
+
+<p>To run batch editing, simply press the <code class="language-plaintext highlighter-rouge">Run</code> button.</p>
+
+<p>This is where you leverage the power of <a href="#procedures-and-constraints">procedures and constraints</a>.
+The procedures will be applied to each layer in the current image satisfying the chosen constraints.
+You can take a look at a few <a href="../sections/Customization.html#examples">examples</a> to get started.</p>
+
+<p>If the <code class="language-plaintext highlighter-rouge">Layers</code> constraint is unchecked, group layers will also be processed. The group layers will be copied and inserted as regular layers to work around the fact that some procedures cannot be applied on group layers.</p>
+
+<h2 id="quick-batch-layer-editing">Quick Batch Layer Editing</h2>
+
+<p>You can run batch editing in a single click by running <code class="language-plaintext highlighter-rouge">File → Edit Layers (Quick)</code>.
+This can be useful if you made changes to your image and you want to run batch editing again with the same settings.</p>
+
+<h2 id="quick-batch-editing-of-selected-layers">Quick Batch Editing of Selected Layers</h2>
+
+<p>When you select multiple layers in GIMP, you can right-click and select <code class="language-plaintext highlighter-rouge">Edit Selected Layers</code> to quickly edit the selected layers.</p>
+
+<p>In this case, any constraints set in the <a href="#batch-editing-layers">main dialog</a> will be ignored.</p>
+
+<p><img src="../images/screenshot_menu_edit_selected_layers.png" alt="Menu Entry for Edit Selected Layers"></p>
+
+<h2 id="adjusting-export-settings">Adjusting Export Settings</h2>
+
+<h3 id="changing-filenames">Changing Filenames</h3>
+
+<p>The text entry next to <code class="language-plaintext highlighter-rouge">Name</code> lets you customize the filenames. A popup offers you several patterns you can combine to create the final filename, such as the image name, a numbered sequence, and more.</p>
+
+<p>For details, see <a href="../sections/Customization.html#adjusting-filenames">Adjusting Filenames</a>.</p>
+
+<h3 id="changing-file-extension">Changing File Extension</h3>
+
+<p>Type or choose your desired file extension next to the filename entry (<code class="language-plaintext highlighter-rouge">png</code> by default).</p>
+
+<p>The dropdown list displays available file formats alongside their associated file extensions.
+If a file format contains multiple file extensions, the first is selected by default, but you may also choose a different extension (by clicking on it or pressing Tab).</p>
+
+<p>For now, the dropdown only contains a fixed list of file formats provided by GIMP.
+However, you can still enter a file extension not in the list in case you use a third-party file export plug-in.</p>
+
+<h3 id="export-options">Export Options</h3>
+
+<p>Pressing the <code class="language-plaintext highlighter-rouge">Options...</code> button reveals additional export options, particularly file format options (compression for PNG, image quality for JPG, etc.).</p>
+
+<p>If you need to adjust options for a file format not recognized by Batcher, set <code class="language-plaintext highlighter-rouge">How to adjust file format options</code> to <code class="language-plaintext highlighter-rouge">Interactively</code>.
+You will be prompted to set the file format options right after you start batch processing.</p>
+
+<p>All options are described in <a href="../sections/Customization.html#export-options">Export Options</a>.</p>
+
+<h2 id="procedures-and-constraints">Procedures and Constraints</h2>
+
+<p>Before the start of batch processing, you can apply a multitude of <em>procedures</em> to each image/layer, such as scaling, background insertion, any layer effect or GIMP plug-in.</p>
+
+<p>You can exclude images/layers from being processed/exported based on one or more <em>constraints</em> (only filenames matching a suffix, only visible layers, …).</p>
+
+<p>Procedures and constraints can be a powerful way to adjust batch processing to your heart’s content.
+You can take a look at a few <a href="../sections/Customization.html#examples">examples</a> to get started.</p>
+
+<p>The names under Input Images/Input Layers and the image preview are automatically updated as you adjust the procedures and constraints.</p>
+
+<p>For details, see <a href="../sections/Customization.html#procedures">Procedures</a> and <a href="../sections/Customization.html#constraints">Constraints</a>.</p>
+
+<h2 id="preview">Preview</h2>
+
+<p>The image preview displays the contents of the selected image/layer.</p>
+
+<p>You can adjust the width of the entire pane containing the input list and the preview by dragging the separator between the preview and the procedures/constraints.
+You can also adjust the height of the previewed image by dragging the separator above the image.</p>
+
+<p>If the previewed image takes too long to render, the preview is no longer updated automatically.
+A refresh button above the image is displayed that allows you to manually update the image.
+To switch between automatic and manual update, press the arrow button and select <code class="language-plaintext highlighter-rouge">Update Automatically</code>.</p>
+
+<p>Note that the preview is only an approximation of what the exported image will look like.
+For example, for the JPEG format, which does not support transparency and may result in visible compression artifacts, the preview will show a transparent image without artifacts.</p>
+
+<h2 id="managing-settings">Managing Settings</h2>
+
+<p>Once batch processing is done successfully, your settings (output folder, file extension, dialog size, procedures, constraints, etc.) are automatically saved.
+You can save settings manually anytime by selecting <code class="language-plaintext highlighter-rouge">Settings → Save Settings</code> or pressing Ctrl + S anywhere in the dialog.
+To reset settings to their default values, select <code class="language-plaintext highlighter-rouge">Settings → Reset Settings</code>.</p>
+
+<p>You may also save settings to a custom file by selecting <code class="language-plaintext highlighter-rouge">Settings → Save Settings to File...</code>.
+This allows swapping between different plug-in configurations or sharing them.
+To load settings from a file, select <code class="language-plaintext highlighter-rouge">Settings → Load Settings from File...</code> and select the file.</p>
+
+<p>You can turn auto-closing the main dialog on/off by checking/unchecking <code class="language-plaintext highlighter-rouge">Settings → Close when Done</code>.</p>
+
+<p>For Batch Convert, you can optionally turn off saving input images by unchecking <code class="language-plaintext highlighter-rouge">Settings → Keep Input Images</code>. When this setting is checked, <code class="language-plaintext highlighter-rouge">Reset Settings</code> will not remove the input images. When loading settings from a file and this setting is checked, the input images will be preserved and any input images stored in the file will be ignored. If you want to load the input images from the file, uncheck this setting.</p>
+
+<h2 id="known-issues">Known Issues</h2>
+
+<p>If the <em>How to adjust file format options</em> export option is set to <code class="language-plaintext highlighter-rouge">Interactively</code>, and you press the Export button, it may seem as though nothing happens.
+In that case, the file format dialog may be displayed behind GIMP.
+If so, simply select the dialog in the taskbar to bring it up.</p>
+
+<p>The following file formats require displaying a file format dialog for each image to be exported:</p>
+<ul>
+  <li>C source,</li>
+  <li>HTML.</li>
+</ul>
+
+<p>On Windows, exporting with the following file formats does not work properly if file paths contain accented (Unicode) characters:</p>
+<ul>
+  <li>X PixMap Image.</li>
+</ul>
+
+
+    </main>
+  </body>
+</html>
