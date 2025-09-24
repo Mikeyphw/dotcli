@@ -97,9 +97,9 @@ export OMPTHEME=sonicboom_dark
 
 [[ -f ~/.fzf.zsh ]] && source ~/.fzf.zsh
 
-theme_path=$(find "$HOME/.config/oh-my-posh/themes" -type f | grep -i "$OMPTHEME" | head -n 1)
-[[ -n "$theme_path" ]] && eval "$(oh-my-posh init zsh --config "$theme_path")"
-
+#theme_path=$(find "$HOME/.config/oh-my-posh/themes" -type f | grep -i "$OMPTHEME" | head -n 1)
+#[[ -n "$theme_path" ]] && eval "$(oh-my-posh init zsh --config "$theme_path")"
+eval $(starship init zsh)
 # ─── Tool Integrations (Turbo Mode) ─────────────────────────────────
 zinit ice wait lucid blockf atload"{ [[ -f /home/mike/.config/broot/launcher/bash/br ]] && source /home/mike/.config/broot/launcher/bash/br }"
 zinit snippet "$HOME/.config/dummy.zsh"
@@ -117,3 +117,7 @@ source "$DOTFILES/termux/sourcing.sh"
 fpath+=("$HOME/.zsh-plugins/safe-rm-zsh")
 autoload -Uz compinit && compinit
 alias rms="$HOME/.zsh-plugins/safe-rm-zsh/safe-rm.zsh"
+#eval "$(starship init zsh)"
+
+smartcache eval /data/data/com.termux/files/usr/bin/oh-my-posh init zsh --config "/data/data/com.termux/files/home/.config/oh-my-posh/themes/agnoster.minimal.omp.json"
+smartcache eval oh-my-posh init zsh --config "/data/data/com.termux/files/home/.config/oh-my-posh/themes/multiverse-neon.omp.json"
