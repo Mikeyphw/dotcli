@@ -1,28 +1,4 @@
 
-git() {
-  if [[ "$1" == "clone" ]]; then
-    url="$2"
-    target_dir="$3"
-
-    # Rewrite GitHub HTTPS to SSH
-    if [[ "$url" =~ ^https://github\.com/(.*)\.git$ ]]; then
-      repo_path="${BASH_REMATCH[1]}"
-      url="git@github.com:${repo_path}.git"
-    fi
-
-    # Default to cloning into ~/Git/<repo-name> if no target directory is given
-    if [[ -z "$target_dir" ]]; then
-      repo_name=$(basename "$url" .git)
-      target_dir="$HOME/Git/$repo_name"
-    fi
-
-    echo "Cloning $url into $target_dir"
-    command git clone "$url" "$target_dir"
-  else
-    command git "$@"
-  fi
-}
-
 # === mycli CLI Functions ===
 
 compress_pdf() {

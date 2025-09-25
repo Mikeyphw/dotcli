@@ -20,7 +20,9 @@
     "common/sourcing/.fzf.zsh": ".common-env/fzf.zsh",
     "common/sourcing/zoxide.zsh": ".common-env/zoxide.zsh",
     "manjaro/sourcing.sh": null,
-    "common/config": "common/config"
+    "common/config": null,
+    "common/.nanorc": ".nanorc",
+    "common/nano-syntax": null
   },
   "hosts": {
     "mike_550XDA": {

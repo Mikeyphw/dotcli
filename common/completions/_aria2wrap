@@ -1,0 +1,149 @@
+#compdef aria2curl aria2wget aria2wrap
+
+# Zsh completion for aria2wrap (handles aria2curl and aria2wget modes)
+# Integrates fzf for fuzzy selection of options, headers, and URLs.
+# Requires fzf installed for fuzzy features; degrades gracefully.
+
+_aria2wrap() {
+    local mode context state state_descr line
+    typeset -A opt_args
+
+    # Detect mode from current command
+    local cmd=${words[1]:t}
+    if [[ $cmd == "aria2curl" || $cmd == "curl" ]]; then
+        mode="curl"
+    elif [[ $cmd == "aria2wget" || $cmd == "wget" ]]; then
+        mode="wget"
+    else
+        mode="curl"  # Default
+    fi
+
+    # Common options for both modes
+    local common_opts=(
+        '(-o --output)-o[Output file]:output file:_files'
+        '(-L --location)-L[Follow redirects]'
+        '(-A --user-agent -U)--user-agent[User  agent]:user agent:'
+        '(--max-time -m)-m[Max time]:timeout:'
+        '(-v --verbose)-v[Verbose mode]'
+        '(-k --insecure)--insecure[Ignore SSL cert]'
+        '--proxy[Proxy URL]:proxy url:'
+        '(-H --header)--header[Custom header]:header:_aria2wrap_headers'
+    )
+
+    # Curl-specific options
+    local curl_opts=(
+        '(-d --data)--data[POST data]:post data:'
+        '--data-raw[Raw POST data]:post data:'
+        '--data-binary[Binary POST data]:post data:'
+    )
+
+    # Wget-specific options
+    local wget_opts=(
+        '(-O --output-document)-O[Output file]:output file:_files'
+        '--max-redirect=0[No redirects]'
+        '--timeout[Timeout]:timeout:'
+        '(-V)--no-check-certificate[Ignore SSL cert]'
+        '--tries[Max tries]:tries:'
+        '(-r --recursive)-r[Recursive (warned)]'
+        '--proxy=[Proxy URL]:proxy url:'
+    )
+
+    # URLs completion with fzf (from history or common list)
+    _aria2wrap_urls() {
+        local -a url_candidates
+        # Extract URLs from shell history (last 100 commands)
+        url_candidates=($(fc -l -100 | grep -E 'https?://|ftp://' | sed 's/.*\$https\?:\/\/[^ ]*\$.*/\1/' | sort -u | tail -n 50))
+        # Add common example URLs if history is empty
+        if [[ ${#url_candidates[@]} -eq 0 ]]; then
+            url_candidates=(
+                'https://example.com'
+                'https://httpbin.org/json'
+                'https://github.com'
+                'https://www.google.com'
+            )
+        fi
+        # Use fzf for fuzzy selection if available
+        if command -v fzf &> /dev/null; then
+            local selected=$(echo "${url_candidates[*]}" | fzf --height=20 --border --prompt="URLs> " --multi --no-sort)
+            compadd "${(f)selected}"
+        else
+            # Fallback: plain completion
+            compadd "${url_candidates[@]}"
+        fi
+    }
+
+    # Headers completion with fzf
+    _aria2wrap_headers() {
+        local -a header_candidates=(
+            'User -Agent: Mozilla/5.0 (compatible; aria2wrap)'
+            'User -Agent: curl/7.68.0'
+            'Accept: */*'
+            'Accept: application/json'
+            'Authorization: Bearer <token>'
+            'Content-Type: application/json'
+            'Content-Type: application/x-www-form-urlencoded'
+            'X-Requested-With: XMLHttpRequest'
+        )
+        if command -v fzf &> /dev/null; then
+            local selected=$(echo "${header_candidates[*]}" | fzf --height=20 --border --prompt="Headers> " --multi)
+            compadd "${(f)selected}"
+        else
+            compadd "${header_candidates[@]}"
+        fi
+    }
+
+    # Options completion with fzf
+    _aria2wrap_options() {
+        local -a all_opts
+        if [[ $mode == "curl" ]]; then
+            all_opts=("${common_opts[@]}" "${curl_opts[@]}")
+        else
+            all_opts=("${common_opts[@]}" "${wget_opts[@]}")
+        fi
+        # Extract short/long options for fzf
+        local opt_list=($(echo "${all_opts[*]}" | sed 's/.*)\$.*\$\$.*: */\1 /g' | tr -d '[]' | sort -u))
+        if command -v fzf &> /dev/null; then
+            local selected=$(echo "${opt_list[*]}" | fzf --height=20 --border --prompt="Options> " --multi)
+            compadd "${(f)selected}"
+        else
+            # Fallback: add all options
+            for opt in "${all_opts[@]}"; do
+                compadd "${opt%%:*}"  # Add short/long flags
+            done
+        fi
+    }
+
+    # Main completion logic
+    _arguments -C \
+        '1: :->cmd' \
+        '*:: :->args' && ret=0
+
+    case $state in
+        cmd)
+            # No completion for command itself
+            ;;
+        args)
+            # Complete options if at start or after option
+            if [[ $words[2] == "" || $words[-1][1] == "-" ]]; then
+                _aria2wrap_options
+            # Complete URLs if after options or at end
+            elif [[ $line == *"-"* || $words[-1] == "" ]]; then
+                _aria2wrap_urls
+            # Specific: after -H or --header
+            elif [[ $words[-2] == *(-H|--header) ]]; then
+                _aria2wrap_headers
+            # After -o or -O (files)
+            elif [[ $words[-2] == *(-o|-O|--output*) ]]; then
+                _files -g "*.{json,txt,zip,gz,tar}"
+            fi
+            ;;
+    esac
+}
+
+# Register the completion function for the commands
+compdef _aria2wrap aria2curl
+compdef _aria2wrap aria2wget
+compdef _aria2wrap aria2wrap  # For direct invoke
+
+# Optional: Enhance with fzf-tab plugin (if installed via git clone https://github.com/Aloxaf/fzf-tab)
+# Uncomment if you have fzf-tab: zstyle ':completion:*' menu select=1

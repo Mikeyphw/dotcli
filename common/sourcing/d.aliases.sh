@@ -1,7 +1,26 @@
+if [[ -n $(command -v aria2wget) ]]; then
+  alias wget='aria2wget' 
+fi
 
+if [[ -n $(command -v aria2curl) ]]; then
+  alias curl='aria2curl'
+fi
 
+alias n='nano'
+alias snano="sudo nano --rcfile=~/.nanorc"
+alias qedit="nano --tempfile --backup"
+alias sqedit="sudo nano --rcfile=~/.nanorc --tempfile --backup"
 # ─── Rust Coreutils Wrapper ────────────────────────────────────────────
-rcu() { "$HOME/.cargo/bin/coreutils" "$@"; }
+rcu() {
+  if [[ -f "$HOME/.cargo/bin/coreutils" ]]; then
+    "$HOME/.cargo/bin/coreutils" "$@"
+  elif command -v coreutils >/dev/null; then
+    coreutils "$@"
+  else
+    echo "coreutils not found" >&2
+    return 1
+  fi
+}
 
 # ─── General Utilities ────────────────────────────────────────────────
 alias empty='rcu rm ./* -rv'
@@ -10,11 +29,6 @@ alias nowdate='rcu date +"%d-%m-%Y"'
 alias nowtime='rcu date +"%T"'
 alias path='echo -e ${PATH//:/\\n}'
 alias fpath='echo -e ${fpath//\s/\\n}'
-alias chex='chmod +x'
-alias nano='nano -mc'
-alias n='nano -mc'
-alias nanol='nano -mcl'
-alias nl='nano -mcl'
 alias py='python3'
 alias tmuxd='tmux new-session -d -s'
 alias refresh="source $HOME/.zshrc"

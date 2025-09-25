@@ -7,6 +7,9 @@ export REPO="git@github.com:Mikeyphw/MyDotFiles.git"
 export DOTSYNC_MIN_LOGIN_INTERVAL_MINUTES=30
 export DOTSYNC_EXIT_GRACE_MINUTES=10
 export DOTSYNC_MAX_RUNS_PER_SESSION=100000
+export GEM_HOME="$HOME/.gem"
+export PATH="$GEM_HOME/bin:$PATH"
+
 ZSH_AUTOSUGGEST_STRATEGY='match_prev_cmd'
 ZSH_AUTOSUGGEST_USE_ASYNC=true
 alias dotsync="$DOTFILES/bin/dotsync"
@@ -88,3 +91,5 @@ neofetch --ascii --source "$HOME/.config/neofetch/alien.sh"
 smartcache eval oh-my-posh init zsh --config "$HOME/.config/oh-my-posh/themes/catppuccin_frappe.omp.json"
 autoload -Uz compinit
 compinit
+export PATH="$HOME/.rbenv/bin:$PATH"
+smartcache eval rbenv init - zsh > /dev/null 2>&1
