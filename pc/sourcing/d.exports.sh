@@ -1,6 +1,16 @@
 # General paths
 export MEDIA="/media/$USER"
 export MOBILE="/run/user/1000/gvfs/sftp:host=192.168.15.20,port=1739/storage/emulated/0"
+export DESKTOP='~/Desktop'
+export DOWNLOADS='~/Downloads'
+export VIDEOS='~/Videos'
+export DOCUMENTS='~/Documents'
+export DWHELPER='~/dwhelper'
+export MUSIC='~/Music'
+export PICTURES='~/Pictures'
+export GIT_FOLDER='~/Git'
+export GAMES='~/Games'
+
 
 # Game-related paths
 export HOMEII="/media/mike/HomeII"

@@ -62,8 +62,10 @@ dtf_debug() {
 
 
 # ─── Local Paths ─────────────────────────────────────────────────
-export LOCAL_BIN="$HOME/.local/bin"
-export LOCAL_SHARE="$HOME/.local/share"
+export CACHE='~/.cache'
+export CONFIG='~/.config'
+export LOCAL_BIN="~/.local/bin"
+export LOCAL_SHARE="~/.local/share"
 export MYSCRIPTS="$LOCAL_BIN/myScripts"
 
 # ─── IP Addresses ────────────────────────────────────────────────
@@ -73,6 +75,3 @@ export IP_TV="192.168.15.9"
 
 # ─── Application Configs ─────────────────────────────────────────
 export RCCONFIG="$HOME/.config/rclone/rclone.conf"
-
-export CMN_BIN="$ZSHENV/common/bin"
-export PATH="$PATH:$CMN_BIN"

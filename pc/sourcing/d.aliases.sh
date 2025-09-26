@@ -6,8 +6,8 @@ alias hi='sudo nala update && sudo nala upgrade -y && flatpak update -y && delCa
 alias fki='flatpak install'
 alias fk='flatpak'
 alias fkr='flatpak run'
-alias encoded="python3 $(command -v encode.py) ~/dwhelper ~/Videos "480p30" d"
-alias encodea="python3 $(command -v encode.py) ~/dwhelper ~/Videos "480p30" a"
+alias encoded="python3 $(command -v encode.py) ~/dwhelper ~/Videos "480p30" d --live-stats"
+alias encodea="python3 $(command -v encode.py) ~/dwhelper ~/Videos "480p30" a --live-stats"
 alias sudo="sudo env "PATH=$PATH""
 
 # ─── Clipboard ────────────────────────────────────────────────────────
