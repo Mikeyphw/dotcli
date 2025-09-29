@@ -21,3 +21,5 @@ alias wineRunnerMan='wineRunnersManager && source $HOME/.zshrc'
 
 
 alias encode="python3 $MYSCRIPTS/encode.py"
+alias win_mount="vdi_mount_tool --vdi /media/mike/HomeII/VirtualBox_VMs/Win10/Win10.vdi --mountpoint /mnt/windows"
+alias win_umount="vdi_mount_tool --umount --vdi /media/mike/HomeII/VirtualBox_VMs/Win10/Win10.vdi --mountpoint /mnt/windows"

@@ -1,15 +1,15 @@
 # General paths
 export MEDIA="/media/$USER"
 export MOBILE="/run/user/1000/gvfs/sftp:host=192.168.15.20,port=1739/storage/emulated/0"
-export DESKTOP='~/Desktop'
-export DOWNLOADS='~/Downloads'
-export VIDEOS='~/Videos'
-export DOCUMENTS='~/Documents'
-export DWHELPER='~/dwhelper'
-export MUSIC='~/Music'
-export PICTURES='~/Pictures'
-export GIT_FOLDER='~/Git'
-export GAMES='~/Games'
+export DESKTOP="$HOME/Desktop"
+export DOWNLOADS="$HOME/Downloads"
+export VIDEOS="$HOME/Videos"
+export DOCUMENTS="$HOME/Documents"
+export DWHELPER="$HOME/dwhelper"
+export MUSIC="$HOME/Music"
+export PICTURES="$HOME/Pictures"
+export GIT_FOLDER="$HOME/Git"
+export GAMES="$HOME/Games"
 
 
 # Game-related paths
@@ -28,6 +28,6 @@ export PATH="$PATH:$HOME/.local/share/flatpak/exports/bin:/var/lib/flatpak/expor
 export PATH="$HOME/.cargo/bin:$PATH"
 
 
-export ANDROID_NDK_ROOT=$HOME/.local/share/android-ndk/android-ndk-r25     
+export ANDROID_NDK_ROOT="$HOME/.local/share/android-ndk/android-ndk-r25"     
 export ANDROID_API=21 
 export TERMUX="/data/data/com.termux/files/home"

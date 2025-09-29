@@ -12,19 +12,16 @@ import subprocess
 import shutil
 
 def get_mode():
-    """Detect mode based on script basename (e.g., 'aria2curl' -> 'curl')."""
     script_name = os.path.basename(sys.argv[0]).lower()
     if 'curl' in script_name:
         return 'curl'
     elif 'wget' in script_name:
         return 'wget'
     else:
-        # Default to curl if ambiguous
         print("Warning: Ambiguous script name; defaulting to curl mode.", file=sys.stderr)
         return 'curl'
 
 def parse_curl_args():
-    """Parse curl-like arguments and return mapped values."""
     output = ''
     user_agent = ''
     follow_redirects = True
@@ -33,64 +30,52 @@ def parse_curl_args():
     insecure = False
     proxy = ''
     post_data = ''
-    headers = []  # List of header strings
-    urls = []  # List of URLs
+    headers = []
+    urls = []
 
     i = 1
     while i < len(sys.argv):
         arg = sys.argv[i]
-        if arg == '--help' or arg == '-h':
-            return None  # Signal to fallback to original help
+        if arg in ['--help', '-h']:
+            return None
         elif arg in ['-o', '--output']:
             i += 1
-            if i < len(sys.argv):
-                output = sys.argv[i]
+            if i < len(sys.argv): output = sys.argv[i]
         elif arg in ['-L', '--location']:
             follow_redirects = True
         elif arg in ['-A', '--user-agent']:
             i += 1
-            if i < len(sys.argv):
-                user_agent = sys.argv[i]
+            if i < len(sys.argv): user_agent = sys.argv[i]
         elif arg in ['--max-time', '-m']:
             i += 1
             if i < len(sys.argv):
-                try:
-                    timeout = int(sys.argv[i])
-                except ValueError:
-                    pass
+                try: timeout = int(sys.argv[i])
+                except ValueError: pass
         elif arg in ['-v', '--verbose']:
             verbose = True
         elif arg in ['-k', '--insecure']:
             insecure = True
         elif arg == '--proxy':
             i += 1
-            if i < len(sys.argv):
-                proxy = sys.argv[i]
+            if i < len(sys.argv): proxy = sys.argv[i]
         elif arg in ['-d', '--data', '--data-raw', '--data-binary']:
             i += 1
-            if i < len(sys.argv):
-                post_data = sys.argv[i]
+            if i < len(sys.argv): post_data = sys.argv[i]
         elif arg in ['-H', '--header']:
             i += 1
             if i < len(sys.argv):
-                header = sys.argv[i]
-                # Strip quotes if present
-                header = header.strip('"\'')
+                header = sys.argv[i].strip('"\'')
                 headers.append(header)
         elif arg.startswith('-'):
-            # Ignore unsupported options with warning
             print(f"Warning: Ignoring unsupported curl option '{arg}'", file=sys.stderr)
         else:
-            # Collect URLs
-            if arg.strip():  # Skip empty
-                urls.append(arg)
+            if arg.strip(): urls.append(arg)
         i += 1
 
     if not urls:
         print("Error: No URL provided.", file=sys.stderr)
         sys.exit(1)
 
-    # If user-agent not set via -A, add from headers if present
     for h in headers:
         if h.lower().startswith('user-agent:'):
             user_agent = h.split(':', 1)[1].strip()
@@ -109,78 +94,65 @@ def parse_curl_args():
     }
 
 def parse_wget_args():
-    """Parse wget-like arguments and return mapped values."""
     output = ''
     user_agent = ''
-    follow_redirects = True  # wget follows by default
+    follow_redirects = True
     timeout = 0
     verbose = False
     insecure = False
     proxy = ''
     recursive = False
-    max_tries = 20  # wget default
-    headers = []  # List of header strings
-    urls = []  # List of URLs
+    max_tries = 20
+    headers = []
+    urls = []
 
     i = 1
     while i < len(sys.argv):
         arg = sys.argv[i]
-        if arg == '--help' or arg == '-h':
-            return None  # Signal to fallback to original help
+        if arg in ['--help', '-h']:
+            return None
         elif arg in ['-O', '--output-document']:
             i += 1
-            if i < len(sys.argv):
-                output = sys.argv[i]
+            if i < len(sys.argv): output = sys.argv[i]
         elif arg in ['--user-agent', '-U']:
             i += 1
-            if i < len(sys.argv):
-                user_agent = sys.argv[i]
+            if i < len(sys.argv): user_agent = sys.argv[i]
         elif arg == '--max-redirect=0':
             follow_redirects = False
         elif arg == '--timeout':
             i += 1
             if i < len(sys.argv):
-                try:
-                    timeout = int(sys.argv[i])
-                except ValueError:
-                    pass
-        elif arg in ['-v', '--verbose', '-V']:  # -V is verbose in wget
+                try: timeout = int(sys.argv[i])
+                except ValueError: pass
+        elif arg in ['-v', '--verbose', '-V']:
             verbose = True
         elif arg == '--no-check-certificate':
             insecure = True
         elif arg.startswith('--proxy='):
             proxy = arg.split('=', 1)[1]
-        elif arg in ['--header', '-H']:  # wget supports --header
+        elif arg in ['--header', '-H']:
             i += 1
             if i < len(sys.argv):
-                header = sys.argv[i]
-                # Strip quotes if present
-                header = header.strip('"\'')
+                header = sys.argv[i].strip('"\'')
                 headers.append(header)
         elif arg == '--tries':
             i += 1
             if i < len(sys.argv):
-                try:
-                    max_tries = int(sys.argv[i])
-                except ValueError:
-                    pass
+                try: max_tries = int(sys.argv[i])
+                except ValueError: pass
         elif arg in ['-r', '--recursive']:
             recursive = True
-            print("Warning: Recursive mode (-r) not fully supported in aria2c; downloading as single file(s). For full recursion, use wget or generate a URL list for aria2c --input-file.", file=sys.stderr)
+            print("Warning: Recursive mode not fully supported in aria2c; downloading as single file(s).", file=sys.stderr)
         elif arg.startswith('-'):
-            # Ignore unsupported options with warning (e.g., --mirror, --no-clobber)
             print(f"Warning: Ignoring unsupported wget option '{arg}'", file=sys.stderr)
         else:
-            # Collect URLs
-            if arg.strip():  # Skip empty
-                urls.append(arg)
+            if arg.strip(): urls.append(arg)
         i += 1
 
     if not urls:
         print("Error: No URL provided.", file=sys.stderr)
         sys.exit(1)
 
-    # If user-agent not set via -U, add from headers if present
     for h in headers:
         if h.lower().startswith('user-agent:'):
             user_agent = h.split(':', 1)[1].strip()
@@ -200,29 +172,25 @@ def parse_wget_args():
     }
 
 def build_aria2c_cmd(parsed_args, mode):
-    """Build aria2c command list from parsed args (mode-specific tweaks)."""
-    # Shared default aria2c options
     aria2_opts = [
         '--max-connection-per-server=16',
         '--split=16',
-        '--auto-save-session=false',
+        '--auto-save-interval=0',  # fixed
         '--summary-interval=0',
-        '--log-level=warn',  # Less noisy default
+        '--log-level=warn',
         '--allow-overwrite=true',
-        '--continue=true',  # Resume partial downloads
+        '--continue=true',
         '--max-tries=5'
     ]
-
     cmd = ['aria2c'] + aria2_opts
 
-    # Shared mappings
     if parsed_args['output']:
         cmd += ['-o', parsed_args['output']]
     if parsed_args['user_agent']:
         cmd += ['--header', f'User-Agent: {parsed_args["user_agent"]}']
     if parsed_args['headers']:
         for h in parsed_args['headers']:
-            if not h.lower().startswith('user-agent:'):  # Avoid duplicate
+            if not h.lower().startswith('user-agent:'):
                 cmd += ['--header', h]
     if not parsed_args['follow_redirects']:
         cmd += ['--max-connection-per-server=1']
@@ -235,45 +203,30 @@ def build_aria2c_cmd(parsed_args, mode):
     if parsed_args['proxy']:
         cmd += ['--all-proxy', parsed_args['proxy']]
 
-    # Mode-specific
     if mode == 'curl' and parsed_args['post_data']:
         cmd += ['--post-data', parsed_args['post_data']]
-        # Auto-add Content-Type if not in headers
-        content_type_in_headers = any('content-type:' in h.lower() for h in parsed_args['headers'])
-        if not content_type_in_headers:
+        if not any('content-type:' in h.lower() for h in parsed_args['headers']):
             cmd += ['--header', 'Content-Type: application/x-www-form-urlencoded']
     elif mode == 'wget':
-        if parsed_args['max_tries'] != 20:  # Only add if changed from default
+        if parsed_args['max_tries'] != 20:
             cmd += ['--max-tries', str(parsed_args['max_tries'])]
         if parsed_args['recursive']:
-            # Basic: Use --dir for organization, but no real recursion
-            cmd += ['--dir=.']  # Download to current dir; extend if needed
+            cmd += ['--dir=.']
 
-    # Add URLs (as separate args for reliability)
     cmd.extend(parsed_args['urls'])
-
     return cmd
 
 def main():
     mode = get_mode()
-    original_cmd = mode  # 'curl' or 'wget' for fallback
-
-    # Check if aria2c is available
+    original_cmd = mode
     if shutil.which('aria2c') is None:
         print(f"aria2c not found; falling back to original {mode}.", file=sys.stderr)
         os.execvp(original_cmd, [original_cmd] + sys.argv[1:])
 
-    # Parse args (mode-specific)
-    if mode == 'curl':
-        parsed = parse_curl_args()
-    else:  # wget
-        parsed = parse_wget_args()
-
-    # Handle help fallback
+    parsed = parse_curl_args() if mode == 'curl' else parse_wget_args()
     if parsed is None:
         os.execvp(original_cmd, [original_cmd, '--help'])
 
-    # Build and execute aria2c command
     cmd = build_aria2c_cmd(parsed, mode)
 
     try:

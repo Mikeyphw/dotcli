@@ -22,7 +22,8 @@
     "manjaro/sourcing.sh": null,
     "common/config": null,
     "common/.nanorc": ".nanorc",
-    "common/nano-syntax": null
+    "common/nano-syntax": null,
+    "common/.ripgreprc": ".ripgreprc"
   },
   "hosts": {
     "mike_550XDA": {

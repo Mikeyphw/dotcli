@@ -62,10 +62,10 @@ dtf_debug() {
 
 
 # ─── Local Paths ─────────────────────────────────────────────────
-export CACHE='~/.cache'
-export CONFIG='~/.config'
-export LOCAL_BIN="~/.local/bin"
-export LOCAL_SHARE="~/.local/share"
+export CACHE="$HOME/.cache"
+export CONFIG="$HOME/.config"
+export LOCAL_BIN="$HOME/.local/bin"
+export LOCAL_SHARE="$HOME/.local/share"
 export MYSCRIPTS="$LOCAL_BIN/myScripts"
 
 # ─── IP Addresses ────────────────────────────────────────────────

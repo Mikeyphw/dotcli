@@ -222,7 +222,6 @@ is_termux_related_host() {
   local host="$1"
   is_termux_host "$host" || is_chroot_host "$host"
 }
-
 run_remote_action() {
     local host="$1"
     local action="$2"
@@ -233,78 +232,123 @@ run_remote_action() {
     local remote_home=$("$PYHELPER" get_host_field "$host" home "$HOSTS_JSON")
     remote_home=${remote_home:-/home/mike}
 
-    local local_bin="$HOME/.dotfiles/bin"
-    local remote_tmp="$TMPDIR/dtf"
-
     local termux_host=false
     local chroot_host=false
     if is_termux_host "$host"; then
         termux_host=true
-        remote_tmp=/data/data/com.termux/files/usr/tmp
     fi
-    if is_chroot_host "$host" || $host == "manjaro"; then
+    if is_chroot_host "$host" || [[ "$host" == "manjaro" ]]; then
         chroot_host=true
     fi
 
-    echo -e "${CYAN}Syncing dotsync script to $host ($conn:$port)...${NC}"
+    echo -e "${CYAN}🔄 Rsyncing repo with $host...${NC}"
+    rsync -azc -e "ssh -p $port" "$HOME/$DOTFILES_DIR/" "$conn:$remote_home/$DOTFILES_DIR/"
 
-    if $chroot_host; then
-        # For chroot hosts: copy to chroot tmp folder using sudo inside Termux
-        local chroot_path=$("$PYHELPER" get_host_field "$host" chroot_path "$HOSTS_JSON")
-        chroot_path=${chroot_path:-/data/local/tmp/chrootubuntu/home/mike}
-        local remote_chroot_tmp="$chroot_path/tmp/dtf"
-        ssh -p "$port" $SSHOPT "$conn" "mkdir -p $TMPDIR/dtf"
-        rsync -azc -e "ssh -p $port" "$local_bin/" "$conn:$TMPDIR/dtf/"
-        ssh -p "$port" $SSHOPT "$conn" "sudo mkdir -p $remote_chroot_tmp && sudo cp -r $TMPDIR/dtf/* $remote_chroot_tmp/"
-    else
-        # Normal copy to remote tmp folder
-        ssh -p "$port" $SSHOPT "$conn" "mkdir -p $remote_tmp"
-        rsync -azc -e "ssh -p $port" "$local_bin/" "$conn:$remote_tmp/"
-    fi
+    echo -e "${CYAN}⚙️ Running dotsync -L --update on $host...${NC}"
+    local run_cmd="cd $remote_home/$DOTFILES_DIR && dotsync -L --update $DOTSYNCOPT"
 
-    # Map action to option
-    local opt=""
-    if [[ "$action" == "pull" ]]; then
-        opt="-u"
-    elif [[ "$action" == "push" ]]; then
-        opt="-p"
-    else
-        opt="-${action:0:1}"
-    fi
-
-    echo -e "${CYAN}Running dotsync $action on $host ($addr)...${NC}"
-
-    local run_cmd=""
     if $chroot_host; then
         local chroot_path=$("$PYHELPER" get_host_field "$host" chroot_path "$HOSTS_JSON")
         chroot_path=${chroot_path:-/data/local/tmp/chrootubuntu/home/mike}
-        run_cmd="su -c /data/local/tmp/start.sh -c '$chroot_path/tmp/dtf/dotsync $opt $DOTSYNCOPT'"
-    else
-        run_cmd="bash -c '$remote_tmp/dotsync $opt $DOTSYNCOPT'"
+        run_cmd="su -c /data/local/tmp/start.sh -c 'cd $chroot_path/$DOTFILES_DIR && dotsync -L --update $DOTSYNCOPT'"
     fi
 
     if ! ssh -p "$port" $SSHOPT "$conn" "$run_cmd"; then
         if is_termux_related_host "$host"; then
             echo -e "${YELLOW}Host $host appears down, attempting Termux trigger...${NC}"
             if termux_trigger "$host"; then
-                echo -e "${GREEN}Termux host $host woke up, retrying remote action...${NC}"
+                echo -e "${GREEN}Host $host woke up, retrying...${NC}"
                 ssh -p "$port" $SSHOPT "$conn" "$run_cmd"
             else
-                echo -e "${RED}Failed to wake Termux host $host, skipping.${NC}"
+                echo -e "${RED}Failed to wake Termux host $host${NC}"
             fi
         else
             echo -e "${YELLOW}Host $host unreachable, skipping.${NC}"
         fi
     fi
-
-    # Cleanup temp folder on remote
-    if $chroot_host; then
-        ssh -p "$port" $SSHOPT "$conn" "sudo rm -rf $chroot_path/tmp/dtf"
-        ssh -p "$port" $SSHOPT "$conn" "rm -rf $TMPDIR/dtf"
-    else
-        ssh -p "$port" $SSHOPT "$conn" "rm -rf $remote_tmp"
-    fi
 }
+
+#run_remote_action() {
+#    local host="$1"
+#    local action="$2"
+#
+#    local conn=$(gethostconn "$host")
+#    local port=$(gethostport "$host")
+#    local addr=$(gethostip "$host")
+#    local remote_home=$("$PYHELPER" get_host_field "$host" home "$HOSTS_JSON")
+#    remote_home=${remote_home:-/home/mike}
+#
+#    local local_bin="$HOME/.dotfiles/bin"
+#    local remote_tmp="$TMPDIR/dtf"
+#
+#    local termux_host=false
+#    local chroot_host=false
+#        termux_host=true
+#        remote_tmp=/data/data/com.termux/files/usr/tmp
+#    fi
+#    if is_chroot_host "$host" || $host == "manjaro"; then
+#        chroot_host=true
+#    fi
+#
+#    echo -e "${CYAN}Syncing dotsync script to $host ($conn:$port)...${NC}"
+#
+#    if $chroot_host; then
+#        # For chroot hosts: copy to chroot tmp folder using sudo inside Termux
+#        local chroot_path=$("$PYHELPER" get_host_field "$host" chroot_path "$HOSTS_JSON")
+#        chroot_path=${chroot_path:-/data/local/tmp/chrootubuntu/home/mike}
+#        local remote_chroot_tmp="$chroot_path/tmp/dtf"
+#        ssh -p "$port" $SSHOPT "$conn" "mkdir -p $TMPDIR/dtf"
+#        rsync -azc -e "ssh -p $port" "$local_bin/" "$conn:$TMPDIR/dtf/"
+#        ssh -p "$port" $SSHOPT "$conn" "sudo mkdir -p $remote_chroot_tmp && sudo cp -r $TMPDIR/dtf/* $remote_chroot_tmp/"
+#    else
+#        # Normal copy to remote tmp folder
+#        ssh -p "$port" $SSHOPT "$conn" "mkdir -p $remote_tmp"
+#        rsync -azc -e "ssh -p $port" "$local_bin/" "$conn:$remote_tmp/"
+#    fi
+#
+#    # Map action to option
+#    local opt=""
+#    if [[ "$action" == "pull" ]]; then
+#        opt="-u"
+#    elif [[ "$action" == "push" ]]; then
+#        opt="-p"
+#    else
+#        opt="-${action:0:1}"
+#    fi
+#
+#    echo -e "${CYAN}Running dotsync $action on $host ($addr)...${NC}"
+#
+#    local run_cmd=""
+#    if $chroot_host; then
+#        local chroot_path=$("$PYHELPER" get_host_field "$host" chroot_path "$HOSTS_JSON")
+#        chroot_path=${chroot_path:-/data/local/tmp/chrootubuntu/home/mike}
+#        run_cmd="su -c /data/local/tmp/start.sh -c '$chroot_path/tmp/dtf/dotsync $opt $DOTSYNCOPT'"
+#    else
+#        run_cmd="bash -c '$remote_tmp/dotsync $opt $DOTSYNCOPT'"
+#    fi
+#
+#    if ! ssh -p "$port" $SSHOPT "$conn" "$run_cmd"; then
+#        if is_termux_related_host "$host"; then
+#            echo -e "${YELLOW}Host $host appears down, attempting Termux trigger...${NC}"
+#            if termux_trigger "$host"; then
+#                echo -e "${GREEN}Termux host $host woke up, retrying remote action...${NC}"
+#                ssh -p "$port" $SSHOPT "$conn" "$run_cmd"
+#            else
+#                echo -e "${RED}Failed to wake Termux host $host, skipping.${NC}"
+#            fi
+#        else
+#            echo -e "${YELLOW}Host $host unreachable, skipping.${NC}"
+#        fi
+#    fi
+#
+#    # Cleanup temp folder on remote
+#    if $chroot_host; then
+#        ssh -p "$port" $SSHOPT "$conn" "sudo rm -rf $chroot_path/tmp/dtf"
+#        ssh -p "$port" $SSHOPT "$conn" "rm -rf $TMPDIR/dtf"
+#    else
+#        ssh -p "$port" $SSHOPT "$conn" "rm -rf $remote_tmp"
+#    fi
+#}
 
 shellremote() {
     local list
