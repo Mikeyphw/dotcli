@@ -2,6 +2,9 @@
 # ─── TERMUX ALIASES ───────────────────────────────────────────────────
 # ──────────────────────────────────────────────────────────────────────
 
+alias pjct_send="rsync -avz -e 'ssh' /sdcard/Inventory mike@$IP_PC:Documents/Projects"
+
+
 # ─── General Aliases ───────────────────────────────────────────────────
 alias sudo="sudo -T --shell=zsh --export-paths=\"$PATH\""
 alias td="tudo-wrapper"

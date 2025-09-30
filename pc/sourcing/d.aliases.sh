@@ -20,6 +20,7 @@ alias w32='WINEPREFIX=$HOME/.wine32'
 alias wineRunnerMan='wineRunnersManager && source $HOME/.zshrc'
 
 
-alias encode="python3 $MYSCRIPTS/encode.py"
+alias pjct_send="rsync -avz --delete -e 'ssh -p 8022' ~/Documents/Projects/Inventory $IP_MOBILE:/sdcard"
+alias dot_send="rsync -avz --delete -e 'ssh -p 8022' ~/.dotfiles $IP_MOBILE:"
 alias win_mount="vdi_mount_tool --vdi /media/mike/HomeII/VirtualBox_VMs/Win10/Win10.vdi --mountpoint /mnt/windows"
 alias win_umount="vdi_mount_tool --umount --vdi /media/mike/HomeII/VirtualBox_VMs/Win10/Win10.vdi --mountpoint /mnt/windows"
