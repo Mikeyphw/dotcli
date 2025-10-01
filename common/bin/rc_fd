@@ -34,18 +34,19 @@ REMOTE_ICONS = {
 
 # Args
 parser = argparse.ArgumentParser(description="Search and optionally delete files from rclone remotes or local.")
-parser.add_argument("patterns", nargs="+", help="One or more regex patterns to search for")
+parser.add_argument("patterns", nargs="*", help="Regex patterns to search for (ignored in fuzzy mode)")
 parser.add_argument("--delete", action="store_true", help="Prompt to delete matched files")
 parser.add_argument("--flush-cache", action="store_true", help="Clear and regenerate the file cache")
 parser.add_argument("--rg-flags", nargs=argparse.REMAINDER, help="Additional flags to pass to ripgrep")
 parser.add_argument("--fuzzy", type=int, help="Fuzzy match threshold (0-100)")
+parser.add_argument("--ignore", nargs="*", help="Words to ignore in fuzzy comparison")
 args = parser.parse_args()
 
-pattern = "|".join(args.patterns)
 delete_flag = args.delete
 flush_cache = args.flush_cache
 rg_flags = args.rg_flags or []
 fuzzy_threshold = args.fuzzy
+ignore_words = args.ignore or []
 
 def format_size(bytes):
     for unit in ['B','KB','MB','GB','TB']:
@@ -94,16 +95,56 @@ def fetch_local_json(base, label):
             })
     return files
 
+def dedupe_files(files):
+    """Avoid duplicates: skip Terabox if it's already inside All"""
+    deduped = []
+    for f in files:
+        if f["remote"].startswith("Terabox:") and any(ff for ff in files if ff["remote"].startswith("All:") and ff["path"] == f["path"]):
+            continue
+        deduped.append(f)
+    return deduped
+
 def fetch_and_cache():
     all_files = fetch_rclone_json("All:") + fetch_rclone_json("Terabox:")
     if socket.gethostname() == "mike-550XDA":
         all_files += fetch_local_json(str(Path.home() / "Videos"), "LocalVideos:")
         all_files += fetch_local_json(str(Path.home() / "dwhelper"), "LocalDwhelper:")
+    all_files = dedupe_files(all_files)
     with open(CACHE_PATH, "w") as f:
         json.dump(all_files, f)
     return all_files
 
-def search_files(pattern):
+def normalize_name(path):
+    base = os.path.splitext(os.path.basename(path))[0].lower()
+    for w in ignore_words:
+        base = base.replace(w.lower(), "")
+    return base.strip()
+
+def group_similar_files(all_files, threshold):
+    groups, visited = [], set()
+
+    for i, f1 in enumerate(all_files):
+        if i in visited: continue
+        name1 = normalize_name(f1["path"])
+
+        group = [f1]
+        visited.add(i)
+
+        for j, f2 in enumerate(all_files[i+1:], start=i+1):
+            if j in visited: continue
+            name2 = normalize_name(f2["path"])
+            score = difflib.SequenceMatcher(None, name1, name2).ratio() * 100
+            if score >= threshold:
+                f2["score"] = round(score, 1)
+                group.append(f2)
+                visited.add(j)
+
+        if len(group) > 1:
+            groups.append(group)
+
+    return groups
+
+def search_files(patterns):
     if flush_cache:
         if CACHE_PATH.exists(): CACHE_PATH.unlink()
         console.print("[yellow]Regenerating cache...[/yellow]")
@@ -122,15 +163,10 @@ def search_files(pattern):
         all_files = fetch_and_cache()
 
     if fuzzy_threshold:
-        matches = []
-        for f in all_files:
-            score = difflib.SequenceMatcher(None, f["path"].lower(), pattern.lower()).ratio() * 100
-            if score >= fuzzy_threshold:
-                f["score"] = round(score, 1)
-                matches.append(f)
-        matches.sort(key=lambda x: -x["score"])
-        return matches
+        console.print(f"[cyan]Running fuzzy grouping with threshold {fuzzy_threshold}%...[/cyan]")
+        return group_similar_files(all_files, fuzzy_threshold)
     else:
+        pattern = "|".join(patterns)
         with tempfile.NamedTemporaryFile(mode="w+", delete=False) as temp:
             for f in all_files:
                 temp.write(f"{f['remote']}|{f['path']}\n")
@@ -146,14 +182,32 @@ def display_matches(matches):
     table.add_column("Remote", style="cyan", no_wrap=True)
     table.add_column("Path", style="green")
     table.add_column("Size", style="magenta", justify="right")
-    if fuzzy_threshold: table.add_column("Score", style="red", justify="right")
     for idx, f in enumerate(matches):
         icon = get_icon(f["path"], f["is_dir"], f["is_symlink"])
         remote_icon = REMOTE_ICONS.get(f["remote"], "📁")
-        row = [str(idx), f"{remote_icon} {f['remote']}", f"{icon} {f['path']}", format_size(f["size"])]
-        if fuzzy_threshold: row.append(str(f["score"]))
-        table.add_row(*row)
+        table.add_row(str(idx), f"{remote_icon} {f['remote']}", f"{icon} {f['path']}", format_size(f["size"]))
     console.print(table)
+
+def display_groups(groups):
+    for gi, group in enumerate(groups, start=1):
+        table = Table(title=f"Group {gi}", show_lines=True)
+        table.add_column("#", style="bold yellow")
+        table.add_column("Remote", style="cyan", no_wrap=True)
+        table.add_column("Path", style="green")
+        table.add_column("Size", style="magenta", justify="right")
+        table.add_column("Score", style="red", justify="right")
+
+        for idx, f in enumerate(group):
+            icon = get_icon(f["path"], f["is_dir"], f["is_symlink"])
+            remote_icon = REMOTE_ICONS.get(f["remote"], "📁")
+            table.add_row(
+                f"{gi}.{idx}",
+                f"{remote_icon} {f['remote']}",
+                f"{icon} {f['path']}",
+                format_size(f["size"]),
+                str(f.get("score", "100"))
+            )
+        console.print(table)
 
 def delete_file(f):
     remote, path = f["remote"], f["path"]
@@ -167,42 +221,19 @@ def delete_file(f):
         subprocess.run(["rclone", "delete", f"{remote}{path}"])
         if remote == "Terabox:": time.sleep(1)
 
-matches = search_files(pattern)
-if not matches:
-    console.print(f"[yellow]No matches found for:[/yellow] [bold]{pattern}[/bold]")
-    sys.exit(0)
-
-display_matches(matches)
-
-deleted, total_deleted_size = [], 0
-if delete_flag:
-    idx_input = Prompt.ask("Enter numbers to delete (comma-separated or 'all')", default="n")
-    if idx_input.lower() == "all":
-        to_delete = range(len(matches))
-    else:
-        try:
-            to_delete = [int(x.strip()) for x in idx_input.split(",")]
-        except ValueError:
-            console.print("[red]Invalid input[/red]")
-            sys.exit(1)
-
-    for i in to_delete:
-        if 0 <= i < len(matches):
-            f = matches[i]
-            console.print(f"[red]Deleting[/red] {f['remote']}:{f['path']} ({format_size(f['size'])})")
-            delete_file(f)
-            deleted.append(f)
-            total_deleted_size += f["size"]
-
-if deleted:
-    console.rule("[bold green]Deletion Summary")
-    summary_table = Table(show_header=True, header_style="bold blue")
-    summary_table.add_column("Remote", style="cyan")
-    summary_table.add_column("Path", style="green")
-    summary_table.add_column("Size", style="magenta", justify="right")
-    for f in deleted:
-        icon = get_icon(f["path"], f["is_dir"], f["is_symlink"])
-        remote_icon = REMOTE_ICONS.get(f["remote"], "📁")
-        summary_table.add_row(f"{remote_icon} {f['remote']}", f"{icon} {f['path']}", format_size(f["size"]))
-    console.print(summary_table)
-    console.print(f"[bold red]Total Deleted Size:[/bold red] {format_size(total_deleted_size)}")
+### Main logic
+if fuzzy_threshold:
+    groups = search_files(None)
+    if not groups:
+        console.print("[yellow]No similar groups found[/yellow]")
+        sys.exit(0)
+    display_groups(groups)
+else:
+    if not args.patterns:
+        console.print("[red]Error: you must provide search patterns (unless using --fuzzy)[/red]")
+        sys.exit(1)
+    matches = search_files(args.patterns)
+    if not matches:
+        console.print(f"[yellow]No matches found for:[/yellow] [bold]{'|'.join(args.patterns)}[/bold]")
+        sys.exit(0)
+    display_matches(matches)

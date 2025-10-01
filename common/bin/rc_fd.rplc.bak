@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-
-import json, subprocess, time, os, sys, tempfile
+import json, subprocess, time, os, sys, tempfile, socket, difflib
 from pathlib import Path
 from rich.console import Console
 from rich.table import Table
@@ -28,25 +27,25 @@ EXT_ICONS = {
 
 REMOTE_ICONS = {
     "All:": "🗂️",
-    "Terabox:": "🗄️"
+    "Terabox:": "🗄️",
+    "LocalVideos:": "💻",
+    "LocalDwhelper:": "💻"
 }
 
-# Argument parsing
-parser = argparse.ArgumentParser(description="Search and optionally delete files from rclone remotes.")
+# Args
+parser = argparse.ArgumentParser(description="Search and optionally delete files from rclone remotes or local.")
 parser.add_argument("patterns", nargs="+", help="One or more regex patterns to search for")
 parser.add_argument("--delete", action="store_true", help="Prompt to delete matched files")
 parser.add_argument("--flush-cache", action="store_true", help="Clear and regenerate the file cache")
 parser.add_argument("--rg-flags", nargs=argparse.REMAINDER, help="Additional flags to pass to ripgrep")
+parser.add_argument("--fuzzy", type=int, help="Fuzzy match threshold (0-100)")
 args = parser.parse_args()
-
-if not args.patterns:
-    parser.print_help()
-    sys.exit(0)
 
 pattern = "|".join(args.patterns)
 delete_flag = args.delete
 flush_cache = args.flush_cache
 rg_flags = args.rg_flags or []
+fuzzy_threshold = args.fuzzy
 
 def format_size(bytes):
     for unit in ['B','KB','MB','GB','TB']:
@@ -77,17 +76,36 @@ def fetch_rclone_json(remote):
         console.print(f"[red]Error fetching from {remote}: {e}[/red]")
         return []
 
+def fetch_local_json(base, label):
+    files = []
+    for root, dirs, filenames in os.walk(base):
+        for name in filenames:
+            fpath = os.path.join(root, name)
+            try:
+                size = os.path.getsize(fpath)
+            except OSError:
+                size = 0
+            files.append({
+                "remote": label,
+                "path": os.path.relpath(fpath, base),
+                "size": size,
+                "is_dir": False,
+                "is_symlink": os.path.islink(fpath)
+            })
+    return files
+
 def fetch_and_cache():
     all_files = fetch_rclone_json("All:") + fetch_rclone_json("Terabox:")
+    if socket.gethostname() == "mike-550XDA":
+        all_files += fetch_local_json(str(Path.home() / "Videos"), "LocalVideos:")
+        all_files += fetch_local_json(str(Path.home() / "dwhelper"), "LocalDwhelper:")
     with open(CACHE_PATH, "w") as f:
         json.dump(all_files, f)
     return all_files
 
 def search_files(pattern):
     if flush_cache:
-        if CACHE_PATH.exists():
-            CACHE_PATH.unlink()
-            console.print("[green]Cache flushed[/green]")
+        if CACHE_PATH.exists(): CACHE_PATH.unlink()
         console.print("[yellow]Regenerating cache...[/yellow]")
         all_files = fetch_and_cache()
     elif CACHE_PATH.exists():
@@ -103,63 +121,76 @@ def search_files(pattern):
         console.print("[yellow]No cache found, generating...[/yellow]")
         all_files = fetch_and_cache()
 
-    with tempfile.NamedTemporaryFile(mode="w+", delete=False) as temp:
+    if fuzzy_threshold:
+        matches = []
         for f in all_files:
-            temp.write(f"{f['remote']}|{f['path']}\n")
-        temp.flush()
-        rg_result = subprocess.run(["rg", *rg_flags, pattern, temp.name], capture_output=True, text=True)
-        matched_lines = rg_result.stdout.strip().split("\n")
-
-    matched_set = set(matched_lines)
-    matches = [f for f in all_files if f"{f['remote']}|{f['path']}" in matched_set]
-    return matches
+            score = difflib.SequenceMatcher(None, f["path"].lower(), pattern.lower()).ratio() * 100
+            if score >= fuzzy_threshold:
+                f["score"] = round(score, 1)
+                matches.append(f)
+        matches.sort(key=lambda x: -x["score"])
+        return matches
+    else:
+        with tempfile.NamedTemporaryFile(mode="w+", delete=False) as temp:
+            for f in all_files:
+                temp.write(f"{f['remote']}|{f['path']}\n")
+            temp.flush()
+            rg_result = subprocess.run(["rg", *rg_flags, pattern, temp.name], capture_output=True, text=True)
+            matched_lines = rg_result.stdout.strip().split("\n") if rg_result.stdout.strip() else []
+        matched_set = set(matched_lines)
+        return [f for f in all_files if f"{f['remote']}|{f['path']}" in matched_set]
 
 def display_matches(matches):
-    table = Table(title="Matched Files")
+    table = Table(title="Matched Files", show_lines=True)
+    table.add_column("#", style="bold yellow")
     table.add_column("Remote", style="cyan", no_wrap=True)
     table.add_column("Path", style="green")
     table.add_column("Size", style="magenta", justify="right")
-    for f in matches:
+    if fuzzy_threshold: table.add_column("Score", style="red", justify="right")
+    for idx, f in enumerate(matches):
         icon = get_icon(f["path"], f["is_dir"], f["is_symlink"])
         remote_icon = REMOTE_ICONS.get(f["remote"], "📁")
-        table.add_row(f"{remote_icon} {f['remote']}", f"{icon} {f['path']}", format_size(f["size"]))
+        row = [str(idx), f"{remote_icon} {f['remote']}", f"{icon} {f['path']}", format_size(f["size"])]
+        if fuzzy_threshold: row.append(str(f["score"]))
+        table.add_row(*row)
     console.print(table)
 
-def confirm_global_deletion():
-    choice = Prompt.ask("\nDelete matched files? [Y]es / [A]ll / [N]o", choices=["Y", "A", "N"], default="N")
-    return choice.lower()
-
-def confirm_individual_deletion(remote, path, size):
-    size_str = format_size(size)
-    choice = Prompt.ask(f"Delete {remote}:{path} ({size_str})? [Y/N]", choices=["Y", "N"], default="N")
-    return choice.lower() == "y"
-
-def delete_file(remote, path):
-    subprocess.run(["rclone", "delete", f"{remote}:{path}"])
-    if remote == "Terabox:":
-        time.sleep(1)
+def delete_file(f):
+    remote, path = f["remote"], f["path"]
+    if remote.startswith("Local"):
+        full_path = Path.home() / ("Videos" if remote=="LocalVideos:" else "dwhelper") / path
+        try:
+            os.remove(full_path)
+        except Exception as e:
+            console.print(f"[red]Failed to delete local file {full_path}: {e}[/red]")
+    else:
+        subprocess.run(["rclone", "delete", f"{remote}{path}"])
+        if remote == "Terabox:": time.sleep(1)
 
 matches = search_files(pattern)
-
 if not matches:
-    console.print(f"[yellow]No matches found for pattern:[/yellow] [bold]{pattern}[/bold]")
+    console.print(f"[yellow]No matches found for:[/yellow] [bold]{pattern}[/bold]")
     sys.exit(0)
 
 display_matches(matches)
 
-deleted = []
-total_deleted_size = 0
-
+deleted, total_deleted_size = [], 0
 if delete_flag:
-    global_choice = confirm_global_deletion()
-    if global_choice == "n":
-        sys.exit(0)
-    yes_to_all = global_choice == "a"
+    idx_input = Prompt.ask("Enter numbers to delete (comma-separated or 'all')", default="n")
+    if idx_input.lower() == "all":
+        to_delete = range(len(matches))
+    else:
+        try:
+            to_delete = [int(x.strip()) for x in idx_input.split(",")]
+        except ValueError:
+            console.print("[red]Invalid input[/red]")
+            sys.exit(1)
 
-    for f in matches:
-        if yes_to_all or confirm_individual_deletion(f["remote"], f["path"], f["size"]):
+    for i in to_delete:
+        if 0 <= i < len(matches):
+            f = matches[i]
             console.print(f"[red]Deleting[/red] {f['remote']}:{f['path']} ({format_size(f['size'])})")
-            delete_file(f["remote"], f["path"])
+            delete_file(f)
             deleted.append(f)
             total_deleted_size += f["size"]
 
@@ -174,6 +205,4 @@ if deleted:
         remote_icon = REMOTE_ICONS.get(f["remote"], "📁")
         summary_table.add_row(f"{remote_icon} {f['remote']}", f"{icon} {f['path']}", format_size(f["size"]))
     console.print(summary_table)
-    console.print(f"\n[bold red]Total Deleted Size:[/bold red] {format_size(total_deleted_size)}")
-    console.print(summary_table)
-    console.print(f"\n[bold red]Total Deleted Size:[/bold red] {format_size(total_deleted_size)}")
+    console.print(f"[bold red]Total Deleted Size:[/bold red] {format_size(total_deleted_size)}")
