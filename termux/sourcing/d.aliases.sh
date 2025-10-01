@@ -2,8 +2,9 @@
 # ─── TERMUX ALIASES ───────────────────────────────────────────────────
 # ──────────────────────────────────────────────────────────────────────
 
-alias pjct_send="rsync -avz -e 'ssh' /sdcard/Inventory mike@$IP_PC:Documents/Projects"
-
+alias pjct_send="rsync -avz --delete -e 'ssh' /sdcard/Inventory mike@$IP_PC:Documents/Projects"
+alias send_dtf="rsync -avz --delete -e 'ssh' $TERMUX__HOME/.dotfiles mike@$IP_PC:"
+alias get_dtf="rsync -avz --delete -e 'ssh' mike@$IP_PC:.dotfiles $TERMUX__HOME"
 
 # ─── General Aliases ───────────────────────────────────────────────────
 alias sudo="sudo -T --shell=zsh --export-paths=\"$PATH\""

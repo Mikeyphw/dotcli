@@ -29,6 +29,8 @@ path_add "$HOME/.local/bin/common"
 path_add "$HOME/.local/bin/specific"
 path_add "/home/linuxbrew/.linuxbrew/bin"
 export PATH="$PATH:$HOME/.rvm/bin"  # RVM should be last
+fpath=(~/.completions/common $fpath)
+fpath=(~/.completions/specific $fpath)
 
 ( exec nohup zsh -c '
   "$DOTFILES/common/bin/dtf_check_and_run.zsh" >/dev/null 2>&1
