@@ -1,0 +1,190 @@
+from pathlib import Path
+import json
+from typing import Optional
+from typing import Dict
+from typing import Callable
+from typing import List
+import re
+import os
+
+INVENTORIES_PATH = os.path.expanduser("~/.config/inventories")
+# "/home/mike/Documents/Inventories"
+
+
+class InventoryManager:
+    ACTION_MODIFY = "modify"
+    ACTION_REMOVE = "remove"
+    ACTION_CLEAR = "clear"
+    ACTION_ADD = "add"
+
+    def __init__(self, parsed_json: Dict[str, int], file_path: Path):
+        self.inventory_file_path = file_path
+        self.name = self.inventory_file_path.stem
+
+        self.item_actions = [
+            (InventoryManager.ACTION_MODIFY, "Modify item quantity"),
+            (InventoryManager.ACTION_REMOVE, "Remove item from inventory"),
+            (InventoryManager.ACTION_CLEAR, "Clear item quantity"),
+        ]
+        self.inventory: Dict[str, int] = parsed_json
+
+    def save_inventory(self):
+        self.inventory_file_path.write_text(
+            json.dumps(self.inventory, indent=4))
+
+    def add_item(self, item: str, quantity: int):
+        if item in self.inventory:
+            print("Item already exists in inventory.")
+        else:
+            self.inventory[item] = quantity
+
+    def remove_item(self, item: str):
+        delete = InventoryManager.input_confirmation(f"Delete {item}?")
+        if delete:
+            del self.inventory[item]
+        else:
+            print("Deletion aborted.")
+
+    def change_item_quantity(self, item: str):
+        print(f"{item} - current quantity: {self.inventory[item]} unit(s)\n")
+        new_quantity = InventoryManager.input_string(
+            "Enter the new quantity: ", True)
+        self.inventory[item] = int(new_quantity)
+
+    def clear_item(self, item: str):
+        clear = InventoryManager.input_confirmation(f"Clear {item} quantity?")
+        if clear:
+            self.inventory[item] = 0
+        else:
+            print("Quantity not cleared.")
+
+    def do_item_action(self, action_id: str, item: str, quantity: int = None):
+        match (action_id):
+            case InventoryManager.ACTION_MODIFY:
+                self.change_item_quantity(item)
+            case InventoryManager.ACTION_CLEAR:
+                self.clear_item(item)
+            case InventoryManager.ACTION_REMOVE:
+                self.remove_item(item)
+            case InventoryManager.ACTION_ADD:
+                self.add_item(item, quantity)
+            case (_):
+                print("Error: Unknown action.")
+                return False
+
+        self.save_inventory()
+        return True
+
+    def do_add_item_action(self, item: str, quantity: int):
+        return self.do_item_action(InventoryManager.ACTION_ADD, item, quantity)
+
+    def choose_item_action(self, item: str):
+        while (True):
+            print()
+            print(
+                f"################### Chosen Item: {item}: {self.inventory[item]} units(s) ###################")
+            print("Actions: ")
+            options: List[str] = []
+            for i, (_, action_description) in enumerate(self.item_actions):
+                options.append(f"[{i}] - {action_description}")
+            action_id = InventoryManager.choose_list_entry(
+                options, "Choose an action")
+            if action_id is None:
+                return
+            else:
+                action = self.item_actions[action_id]
+                self.do_item_action(action[0], item)
+                if (action[0] == InventoryManager.ACTION_REMOVE):
+                    return
+
+    @staticmethod
+    def choose_list_entry(
+        options: List[str],
+        input_phrase: str,
+        addition_option: bool = False,
+        removal_option: bool = False,
+        prompt_func: Callable[[str], str] = lambda phrase: phrase
+    ) -> Optional[int]:
+        for option in options:
+            print(option)
+        if addition_option:
+            print("[a] - Add a new entry")
+        if removal_option:
+            print("[r] - Remove a entry")
+        while True:
+            print()
+            prompt = f"{prompt_func(input_phrase)}. Or 'q' to go back: "
+            index = input(prompt)
+            index = index.lower()
+            if addition_option and index == 'q':
+                return None
+            if addition_option and index == 'a':
+                return -1
+            if removal_option and index == 'r':
+                return -2
+            try:
+                index = int(index)
+                if 0 <= index < len(options):
+                    return index
+                else:
+                    print("Index should be a valid option!")
+            except ValueError:
+                print("Please enter a valid number or 'q'.")
+
+    @staticmethod
+    def is_valid_filename(name: str):
+        # Check for empty string or too long
+        if not name or len(name) > 255:
+            return False
+
+        # Illegal characters (Windows): <>:"/\|?* and control chars
+        if re.search(r'[<>:"/\\|?*\x00-\x1F]', name):
+            return False
+
+        # Illegal characters (Linux): / and null byte
+        if '/' in name or '\x00' in name:
+            return False
+
+        # Reserved Windows names (case-insensitive)
+        reserved = {
+            "CON", "PRN", "AUX", "NUL",
+            "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+            "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"
+        }
+        if name.upper() in reserved:
+            return False
+
+        return True
+
+    @staticmethod
+    def input_string(input_phrase: str, is_number: bool = False) -> Optional[str]:
+        while True:
+            print()
+            prompt = f"{input_phrase}. Or enter 'q' to cancel: "
+            user_input = input(prompt)
+            if user_input.lower() == 'q':
+                return None
+            if is_number:
+                try:
+                    if int(user_input) >= 0:
+                        return user_input
+                    else:
+                        print("Please enter a non-negative number or 'q'.")
+                except ValueError:
+                    print("Please enter a valid number or 'q'.")
+            else:
+                if InventoryManager.is_valid_filename(user_input):
+                    return user_input
+                print("Please enter a valid name or 'q'.")
+
+    @staticmethod
+    def input_confirmation(input_phrase: str) -> bool:
+        while True:
+            print()
+            user_input = input(f"{input_phrase} [y/n]: ")
+            if user_input.lower() == 'y' or user_input == "":
+                return True
+            elif user_input.lower() == 'n':
+                return False
+            else:
+                print("Choose either 'y' or 'n'.")
