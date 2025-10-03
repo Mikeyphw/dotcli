@@ -1,0 +1,76 @@
+#compdef rsync
+
+# Rsync completion with fzf + lsd integration
+# Local and remote (SSH) paths with support for custom ssh (-e/--rsh)
+
+_rsync() {
+  local curcontext="$curcontext" state line
+  typeset -A opt_args
+
+  # Common rsync options
+  _arguments -C \
+    '(-h --help)'{-h,--help}'[show help]' \
+    '(-v --verbose)'{-v,--verbose}'[increase verbosity]' \
+    '(-q --quiet)'{-q,--quiet}'[suppress non-error messages]' \
+    '(-c --checksum)'{-c,--checksum}'[skip based on checksum]' \
+    '(-a --archive)'{-a,--archive}'[archive mode]' \
+    '(-r --recursive)'{-r,--recursive}'[recurse into directories]' \
+    '(-R --relative)'{-R,--relative}'[use relative paths]' \
+    '(-u --update)'{-u,--update}'[skip files newer on receiver]' \
+    '(-d --dirs)'{-d,--dirs}'[transfer directories without recursing]' \
+    '(-l --links)'{-l,--links}'[copy symlinks as symlinks]' \
+    '(-L --copy-links)'{-L,--copy-links}'[transform symlink into referent]' \
+    '(-H --hard-links)'{-H,--hard-links}'[preserve hard links]' \
+    '(-p --perms)'{-p,--perms}'[preserve permissions]' \
+    '(-o --owner)'{-o,--owner}'[preserve owner]' \
+    '(-g --group)'{-g,--group}'[preserve group]' \
+    '(-t --times)'{-t,--times}'[preserve modification times]' \
+    '(-O --omit-dir-times)'{-O,--omit-dir-times}'[omit directory times]' \
+    '(-z --compress)'{-z,--compress}'[compress file data]' \
+    '(-P --progress)'{-P,--progress}'[show progress]' \
+    '(-n --dry-run)'{-n,--dry-run}'[show what would be done]' \
+    '(-e --rsh)'{-e+,--rsh=}'[specify remote shell]:ssh command:_command_names -e' \
+    '1: :->src' \
+    '2: :->dst' \
+    '*:: :->rest' && return 0
+
+  case $state in
+    src|dst)
+      local cur="$words[CURRENT]" host path choices
+      local -a selected
+
+      # Detect ssh command (default "ssh")
+      local ssh_cmd="ssh"
+      for ((i=1; i<=$#words; i++)); do
+        if [[ "${words[i]}" == "-e" ]]; then
+          ssh_cmd="${words[i+1]}"
+        elif [[ "${words[i]}" == --rsh=* ]]; then
+          ssh_cmd="${words[i]#--rsh=}"
+        fi
+      done
+
+      if [[ "$cur" == *:* ]]; then
+        # Remote completion
+        host="${cur%%:*}"
+        path="${cur#*:}"
+
+        if command -v fzf >/dev/null && $ssh_cmd "$host" "command -v lsd" >/dev/null 2>&1; then
+          selected=(${(f)"$($ssh_cmd $host "lsd -1 --group-dirs first '$path'" | fzf --multi --prompt='remote> ')"})
+          [[ -n $selected ]] && compadd -Q -- ${(j: :)${^selected/#/$host:$path/}}
+        else
+          _remote_files
+        fi
+      else
+        # Local completion
+        if command -v fzf >/dev/null && command -v lsd >/dev/null; then
+          selected=(${(f)"$(lsd -1 --group-dirs first "$cur" 2>/dev/null | fzf --multi --prompt='local> ')"})
+          [[ -n $selected ]] && compadd -Q -- ${(j: :)${^selected/#/$cur/}}
+        else
+          _files
+        fi
+      fi
+    ;;
+  esac
+}
+
+compdef _rsync rsync
