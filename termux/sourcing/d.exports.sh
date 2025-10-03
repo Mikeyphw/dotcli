@@ -2,7 +2,7 @@
 export PATH="/data/data/com.termux/files/home/.local/bin:$PATH"
 export PATH="$PATH:/system/bin:/data/data/com.termux/files/home/bin"
 export PATH="$PATH:/data/adb/ksu/bin:/data/local/tmp:/data/data/com.termux/files/home/.cargo/bin"
-export SD_INTERNAL='/storage/emulated/0'
+export SD="$TERMUX__HOME/storage/shared"
 export SD_EXT='/storage/placeholder'
 export MODULES='/data/adb/modules'
 export APPSDATA='/data/data'

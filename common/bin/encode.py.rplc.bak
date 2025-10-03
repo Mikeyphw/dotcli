@@ -18,7 +18,6 @@ def command_exists(cmd):
     return shutil.which(cmd) is not None
 
 def find_handbrake_cmd():
-    # prefer system binary names, then flatpak fallback
     for name in ("HandBrakeCLI", "handbrake-cli"):
         if command_exists(name):
             return [name]
@@ -28,19 +27,56 @@ def find_handbrake_cmd():
         return ["HandBrakeCLI"]
     return None
 
+def get_video_resolution(file_path):
+    """Return WxH string using ffprobe, or None."""
+    try:
+        result = subprocess.run(
+            ["ffprobe", file_path],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True
+        )
+        for line in result.stderr.splitlines():
+            if "Video:" in line:
+                for part in line.split(","):
+                    part = part.strip()
+                    if "x" in part:
+                        clean = part.split(" ")[0]
+                        if len(clean.split("x")) == 2:
+                            try:
+                                w, h = map(int, clean.split("x"))
+                                return clean
+                            except ValueError:
+                                continue
+        return None
+    except Exception:
+        return None
+
+def resolve_preset(preset, source_path, console):
+    """Auto-resolve certain shorthand presets into real HandBrake presets."""
+    if preset in ["480", "480p", "480p30"]:
+        resolution = get_video_resolution(source_path)
+        if resolution:
+            try:
+                _, h_str = resolution.split("x")
+                h = int(h_str)
+                chosen = "Fast 480p30" if h <= 480 else "Very Fast 480p30"
+                console.log(f"[blue]Preset auto-chosen: {chosen}[/blue]")
+                return chosen
+            except Exception:
+                pass
+    return preset
+
 def run_handbrake_cli(source_path, output_file, preset, console: Console,
                       progress, task_id, overall_task, all_tasks, shared_stats,
-                      live_stats=False, watchdog=False):
-    """Run HandBrakeCLI; return (returncode, output_tail_lines)."""
+                      live_stats=False, verbose=False):
     base_cmd = find_handbrake_cmd()
     if base_cmd is None:
-        msg = "HandBrakeCLI not found (tried HandBrakeCLI, handbrake-cli, flatpak). Install it or run via flatpak."
+        msg = "HandBrakeCLI not found. Install HandBrakeCLI or run via flatpak."
         console.print(f"[red]{msg}[/red]")
-        return 127, [msg]
+        return 127
 
     hb_cmd = base_cmd + ["-i", source_path, "-o", output_file, "--preset", preset]
-
-    # start process
     try:
         process = subprocess.Popen(
             hb_cmd,
@@ -49,157 +85,103 @@ def run_handbrake_cli(source_path, output_file, preset, console: Console,
             universal_newlines=True,
             bufsize=1,
         )
-    except FileNotFoundError as e:
-        console.print(f"[red]Failed to start HandBrake command: {e}[/red]")
-        return 127, [str(e)]
     except Exception as e:
         console.print(f"[red]Error launching HandBrakeCLI: {e}[/red]")
-        return 1, [str(e)]
+        return 1
 
-    output_lines = []
-    try:
-        for raw_line in process.stdout:
-            line = raw_line.rstrip("\n")
-            output_lines.append(line)
-            # keep tail small
-            if len(output_lines) > 500:
-                output_lines.pop(0)
+    for raw_line in process.stdout:
+        line = raw_line.rstrip("\n")
+        if verbose:
+            console.log(f"[dim]{line}[/dim]")
 
-            # parse progress lines like "Encoding: ...  12.34%"
-            if "Encoding:" in line and "%" in line:
+        if "Encoding:" in line and "%" in line:
+            try:
+                percent_str = line.split("%")[0].split()[-1]
+                percent = float(percent_str)
+            except Exception:
+                percent = None
+
+            fps_val, eta_val = "0.0", "--:--:--"
+            if "fps" in line:
                 try:
-                    percent_str = line.split("%")[0].split()[-1]
-                    percent = float(percent_str)
+                    fps_val = line.split("fps")[0].split()[-1]
                 except Exception:
-                    percent = None
+                    pass
+            if "ETA" in line:
+                try:
+                    eta_val = line.split("ETA")[-1].strip()
+                except Exception:
+                    pass
 
-                fps_val = "0.0"
-                if "fps" in line:
-                    try:
-                        fps_val = line.split("fps")[0].split()[-1]
-                    except Exception:
-                        pass
+            if percent is not None:
+                progress.update(task_id, completed=percent, fps=fps_val, eta=eta_val)
+                all_tasks[task_id]["progress"] = percent
+                all_tasks[task_id]["fps"] = float(fps_val) if fps_val.replace(".", "", 1).isdigit() else 0.0
+                all_tasks[task_id]["eta"] = eta_val
 
-                eta_val = "--:--:--"
-                if "ETA" in line:
-                    try:
-                        eta_val = line.split("ETA")[-1].strip()
-                    except Exception:
-                        pass
+                total_size = sum(info["size"] for info in all_tasks.values()) or 1
+                weighted_progress = sum(info["size"] * info["progress"] for info in all_tasks.values()) / total_size
+                fps_sum = sum(info["fps"] for info in all_tasks.values())
 
-                if percent is not None:
-                    progress.update(task_id, completed=percent, fps=fps_val, eta=eta_val)
-                    all_tasks[task_id]["progress"] = percent
-                    all_tasks[task_id]["fps"] = float(fps_val) if fps_val.replace(".", "", 1).isdigit() else 0.0
-                    all_tasks[task_id]["eta"] = eta_val
+                saved_str = ""
+                if live_stats:
+                    saved_mb = shared_stats["saved_mb"]
+                    saved_str = f"• Saved {saved_mb:.1f} MB"
 
-                    total_size = sum(info["size"] for info in all_tasks.values()) or 1
-                    weighted_progress = sum(info["size"] * info["progress"] for info in all_tasks.values()) / total_size
-
-                    # build ETA weights
-                    etas = []
-                    for info in all_tasks.values():
-                        if info["eta"] not in ("--:--:--", "done"):
-                            try:
-                                h, m, s = map(int, info["eta"].split(":"))
-                                secs = h * 3600 + m * 60 + s
-                                weight = info["size"] * (100 - info["progress"])
-                                etas.append((secs, weight))
-                            except Exception:
-                                pass
-
-                    global_eta = "--:--:--"
-                    if etas:
-                        total_weight = sum(w for _, w in etas) or 1
-                        avg_secs = sum(secs * w for secs, w in etas) / total_weight
-                        h, rem = divmod(int(avg_secs), 3600)
-                        m, s = divmod(rem, 60)
-                        global_eta = f"{h:02}:{m:02}:{s:02}"
-
-                    fps_sum = sum(info["fps"] for info in all_tasks.values())
-
-                    saved_str = ""
-                    if live_stats:
-                        saved_mb = shared_stats["saved_mb"]
-                        saved_str = f"• Saved {saved_mb:.1f} MB"
-
-                    progress.update(overall_task, completed=weighted_progress, fps=f"{fps_sum:.1f}", eta=global_eta, saved=saved_str)
-
-            # optionally, in watchdog mode print each line for diagnostics
-            if watchdog:
-                console.log(f"[dim]{line}[/dim]")
-    except Exception as e:
-        # reading loop error; collect what we have
-        output_lines.append(f"[read-loop-exception] {e}")
-
+                progress.update(overall_task, completed=weighted_progress,
+                                fps=f"{fps_sum:.1f}", eta=eta_val, saved=saved_str)
     process.wait()
-    rc = process.returncode
-    all_tasks[task_id]["eta"] = "done"
-    # on success, make sure per-file progress reaches 100
-    if rc == 0:
+    if process.returncode == 0:
         try:
             progress.update(task_id, completed=100, fps="0.0", eta="00:00:00")
         except Exception:
             pass
-    return rc, output_lines
+    return process.returncode
 
 def format_size_mb(size_bytes):
     return size_bytes / (1024 * 1024)
 
 def handle_output_file(source_path, output_file, input_size, shared_stats, live_stats):
-    try:
-        if os.path.isfile(output_file):
-            output_size = os.path.getsize(output_file)
-            in_mb = format_size_mb(input_size)
-            out_mb = format_size_mb(output_size)
-            change = (1 - output_size / input_size) * 100 if output_size < input_size else -((output_size - input_size) / input_size * 100)
-            # remove only when success
-            os.remove(source_path)
-            if live_stats:
-                shared_stats["saved_mb"] += max(0, in_mb - out_mb)
-            return True, in_mb, out_mb, change
-        return False, 0, 0, 0
-    except Exception as e:
-        return False, 0, 0, 0
+    if os.path.isfile(output_file):
+        output_size = os.path.getsize(output_file)
+        in_mb, out_mb = format_size_mb(input_size), format_size_mb(output_size)
+        change = (1 - output_size / input_size) * 100 if output_size < input_size else -((output_size - input_size) / input_size * 100)
+        os.remove(source_path)
+        if live_stats:
+            shared_stats["saved_mb"] += max(0, in_mb - out_mb)
+        return True, in_mb, out_mb, change
+    return False, 0, 0, 0
 
 def encode_file(source_file, input_dir, target_dir, preset, console,
                 progress, overall_task, all_tasks, shared_stats,
-                live_stats=False, watchdog=False, task_id=None):
+                live_stats=False, verbose=False, task_id=None):
     source_path = os.path.join(input_dir, source_file)
     output_file = os.path.join(target_dir, f"{os.path.splitext(source_file)[0]}.mp4")
-    try:
-        input_size = os.path.getsize(source_path)
-    except Exception as e:
-        return False, 0, 0, 0, source_file, 1, [f"stat-error: {e}"]
+    input_size = os.path.getsize(source_path)
 
-    # run handbrake
-    rc, output_lines = run_handbrake_cli(source_path, output_file, preset, console,
-                                         progress, task_id, overall_task, all_tasks, shared_stats,
-                                         live_stats=live_stats, watchdog=watchdog)
+    # resolve preset dynamically
+    preset_resolved = resolve_preset(preset, source_path, console)
+
+    rc = run_handbrake_cli(source_path, output_file, preset_resolved, console,
+                           progress, task_id, overall_task, all_tasks, shared_stats,
+                           live_stats=live_stats, verbose=verbose)
 
     if rc == 0 and os.path.isfile(output_file):
-        ok, in_mb, out_mb, change = handle_output_file(source_path, output_file, input_size, shared_stats, live_stats)
-        return ok, in_mb, out_mb, change, source_file, rc, output_lines
-    # failure — return diagnostic lines
-    return False, 0, 0, 0, source_file, rc, output_lines
+        return handle_output_file(source_path, output_file, input_size, shared_stats, live_stats) + (source_file,)
+    return False, 0, 0, 0, source_file
 
-def main(input_dir, target_dir, preset, sort_order, max_workers=2, live_stats=False, watchdog=False):
-    console = Console(force_terminal=True)
+def process_directory(input_dir, target_dir, preset, sort_order,
+                      max_workers, live_stats, verbose, console):
     os.makedirs(target_dir, exist_ok=True)
-
     video_exts = ('.mp4', '.mkv', '.avi', '.mov', '.flv', '.wmv', '.webm', '.m4v', '.ts')
     video_files = [
         f for f in os.listdir(input_dir)
         if f.lower().endswith(video_exts) and os.path.isfile(os.path.join(input_dir, f))
     ]
-
     reverse = sort_order.lower() == "d"
     video_files.sort(key=lambda f: os.path.getsize(os.path.join(input_dir, f)), reverse=reverse)
 
     completed = []
-
-    console.print(f"[green]Found {len(video_files)} video(s) in {input_dir}[/green]")
-
     with Progress(
         SpinnerColumn(),
         TextColumn("[bold blue]{task.description}"),
@@ -212,73 +194,54 @@ def main(input_dir, target_dir, preset, sort_order, max_workers=2, live_stats=Fa
         console=console,
     ) as progress:
         overall_task = progress.add_task("Overall", total=100, fps="0.0", eta="--:--:--", saved="")
-        all_tasks = {}
-        shared_stats = {"saved_mb": 0.0}
-
-        # create per-file tasks on main thread (prevents race conditions)
+        all_tasks, shared_stats = {}, {"saved_mb": 0.0}
         file_task_ids = {}
         for f in video_files:
-            source_path = os.path.join(input_dir, f)
-            size = os.path.getsize(source_path)
+            size = os.path.getsize(os.path.join(input_dir, f))
             tid = progress.add_task(f"{f}", total=100, fps="0.0", eta="--:--:--", saved="")
             all_tasks[tid] = {"size": size, "progress": 0.0, "fps": 0.0, "eta": "--:--:--", "name": f}
             file_task_ids[f] = tid
-
-        hb_cmd_ok = find_handbrake_cmd() is not None
-        if not hb_cmd_ok:
-            console.print("[red]ERROR: HandBrakeCLI not found. Install it or use flatpak. Exiting.[/red]")
-            return 2
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
             futures = [
                 executor.submit(
                     encode_file, f, input_dir, target_dir, preset, console,
                     progress, overall_task, all_tasks, shared_stats,
-                    live_stats, watchdog, file_task_ids[f]
+                    live_stats, verbose, file_task_ids[f]
                 )
                 for f in video_files
             ]
             for future in concurrent.futures.as_completed(futures):
-                success, in_mb, out_mb, change, src, rc, out_lines = future.result()
+                success, in_mb, out_mb, change, src = future.result()
                 if success:
-                    completed.append((in_mb, out_mb, change))
+                    completed.append((src, in_mb, out_mb, change))
                     console.print(f"[green]Done:[/green] {src} ({in_mb:.1f}MB -> {out_mb:.1f}MB)")
                 else:
-                    console.print(f"[red]Failed:[/red] {src} (rc={rc})")
-                    # show last lines when watchdog enabled, else show compact hint
-                    if watchdog and out_lines:
-                        console.print("[yellow]Last output lines from HandBrake:[/yellow]")
-                        tail = out_lines[-40:]
-                        for ln in tail:
-                            console.print(ln)
-                    else:
-                        # show short hint if no watchdog
-                        if out_lines:
-                            console.print(f"[dim]{out_lines[-1][:300]}[/dim]")
-                        else:
-                            console.print("[dim]No output captured.[/dim]")
+                    console.print(f"[red]Failed:[/red] {src}")
 
+    return completed
+
+def show_summary(completed, console, title="Encoding Summary"):
     if completed:
-        table = Table(title="Encoding Summary")
+        table = Table(title=title)
+        table.add_column("File")
         table.add_column("Original (MB)", justify="right")
         table.add_column("Output (MB)", justify="right")
         table.add_column("Change", justify="right")
         total_in, total_out = 0, 0
-        for orig, new, change in completed:
+        for file, orig, new, change in completed:
             total_in += orig
             total_out += new
             if change >= 0:
-                table.add_row(f"{orig:.2f}", f"{new:.2f}", f"{change:.2f}% smaller")
+                table.add_row(file, f"{orig:.2f}", f"{new:.2f}", f"{change:.2f}% smaller")
             else:
-                table.add_row(f"{orig:.2f}", f"{new:.2f}", f"{abs(change):.2f}% larger")
+                table.add_row(file, f"{orig:.2f}", f"{new:.2f}", f"{abs(change):.2f}% larger")
         total_change = ((total_in - total_out) / total_in * 100) if total_in else 0
         table.add_row("TOTAL", f"{total_in:.2f}", f"{total_out:.2f}",
                       f"{total_change:.2f}% smaller" if total_change >= 0 else f"{abs(total_change):.2f}% larger")
         console.print(table)
-    else:
-        console.print("[yellow]No successful encodes to summarize.[/yellow]")
 
-if __name__ == "__main__":
+def main():
     parser = argparse.ArgumentParser(description="Batch encode videos with HandBrakeCLI")
     parser.add_argument("input_dir", help="Input directory")
     parser.add_argument("target_dir", help="Output directory")
@@ -286,8 +249,30 @@ if __name__ == "__main__":
     parser.add_argument("sort_order", choices=["a", "d"], help="Sort order: a=asc, d=desc")
     parser.add_argument("--workers", type=int, default=2, help="Max worker threads")
     parser.add_argument("--live-stats", action="store_true", help="Show live saved MB stats")
-    parser.add_argument("--watchdog", action="store_true", help="Show diagnostic HandBrake output on failure")
+    parser.add_argument("--watchdog", action="store_true", help="Keep scanning for new files (watch mode)")
+    parser.add_argument("--verbose", action="store_true", help="Stream HandBrake output lines")
     args = parser.parse_args()
 
-    main(args.input_dir, args.target_dir, args.preset, args.sort_order,
-         max_workers=args.workers, live_stats=args.live_stats, watchdog=args.watchdog)
+    console = Console(force_terminal=True)
+
+    try:
+        completed_all = []
+        while True:
+            completed = process_directory(args.input_dir, args.target_dir, args.preset,
+                                          args.sort_order, args.workers,
+                                          args.live_stats, args.verbose, console)
+            completed_all.extend(completed)
+            if not args.watchdog:
+                break
+            if not completed:
+                console.log("[yellow]No files found, watching...[/yellow]")
+                time.sleep(10)
+
+        show_summary(completed_all, console)
+    except KeyboardInterrupt:
+        console.log("[yellow]Interrupted. Exiting.[/yellow]")
+        show_summary(completed_all, console, title="Encoding Summary (Partial)")
+        sys.exit(0)
+
+if __name__ == "__main__":
+    main()

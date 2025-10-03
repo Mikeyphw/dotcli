@@ -67,6 +67,11 @@ def resolve_preset(preset, source_path, console):
                 pass
     return preset
 
+def truncate_filename(name, max_len=20):
+    if len(name) > max_len:
+        return name[:max_len-3] + "..."
+    return name
+
 def run_handbrake_cli(source_path, output_file, preset, console: Console,
                       progress, task_id, overall_task, all_tasks, shared_stats,
                       live_stats=False, verbose=False):
@@ -170,6 +175,27 @@ def encode_file(source_file, input_dir, target_dir, preset, console,
         return handle_output_file(source_path, output_file, input_size, shared_stats, live_stats) + (source_file,)
     return False, 0, 0, 0, source_file
 
+def get_progress_columns(is_mobile=False):
+    if is_mobile:
+        return [
+            SpinnerColumn(),
+            TextColumn("[bold blue]{task.description}"),
+            BarColumn(),
+            "[progress.percentage]{task.percentage:>3.1f}%",
+            TimeRemainingColumn(),
+        ]
+    else:
+        return [
+            SpinnerColumn(),
+            TextColumn("[bold blue]{task.description}"),
+            BarColumn(),
+            "[progress.percentage]{task.percentage:>3.1f}%",
+            TextColumn("• {task.fields[fps]} FPS"),
+            TextColumn("• ETA {task.fields[eta]}"),
+            TextColumn("{task.fields[saved]}"),
+            TimeRemainingColumn(),
+        ]
+
 def process_directory(input_dir, target_dir, preset, sort_order,
                       max_workers, live_stats, verbose, console):
     os.makedirs(target_dir, exist_ok=True)
@@ -182,23 +208,21 @@ def process_directory(input_dir, target_dir, preset, sort_order,
     video_files.sort(key=lambda f: os.path.getsize(os.path.join(input_dir, f)), reverse=reverse)
 
     completed = []
+
+    is_mobile = is_termux()
+    # max_width = min(console.size.width, 80)  # You can keep this for truncation logic if needed
+
     with Progress(
-        SpinnerColumn(),
-        TextColumn("[bold blue]{task.description}"),
-        BarColumn(),
-        "[progress.percentage]{task.percentage:>3.1f}%",
-        TextColumn("• {task.fields[fps]} FPS"),
-        TextColumn("• ETA {task.fields[eta]}"),
-        TextColumn("{task.fields[saved]}"),
-        TimeRemainingColumn(),
+        *get_progress_columns(is_mobile),
         console=console,
+        # width=max_width,  <-- REMOVE THIS line
     ) as progress:
         overall_task = progress.add_task("Overall", total=100, fps="0.0", eta="--:--:--", saved="")
         all_tasks, shared_stats = {}, {"saved_mb": 0.0}
         file_task_ids = {}
         for f in video_files:
             size = os.path.getsize(os.path.join(input_dir, f))
-            tid = progress.add_task(f"{f}", total=100, fps="0.0", eta="--:--:--", saved="")
+            tid = progress.add_task(truncate_filename(f), total=100, fps="0.0", eta="--:--:--", saved="")
             all_tasks[tid] = {"size": size, "progress": 0.0, "fps": 0.0, "eta": "--:--:--", "name": f}
             file_task_ids[f] = tid
 
@@ -221,6 +245,7 @@ def process_directory(input_dir, target_dir, preset, sort_order,
 
     return completed
 
+
 def show_summary(completed, console, title="Encoding Summary"):
     if completed:
         table = Table(title=title)
@@ -232,10 +257,11 @@ def show_summary(completed, console, title="Encoding Summary"):
         for file, orig, new, change in completed:
             total_in += orig
             total_out += new
+            display_name = truncate_filename(file)
             if change >= 0:
-                table.add_row(file, f"{orig:.2f}", f"{new:.2f}", f"{change:.2f}% smaller")
+                table.add_row(display_name, f"{orig:.2f}", f"{new:.2f}", f"{change:.2f}% smaller")
             else:
-                table.add_row(file, f"{orig:.2f}", f"{new:.2f}", f"{abs(change):.2f}% larger")
+                table.add_row(display_name, f"{orig:.2f}", f"{new:.2f}", f"{abs(change):.2f}% larger")
         total_change = ((total_in - total_out) / total_in * 100) if total_in else 0
         table.add_row("TOTAL", f"{total_in:.2f}", f"{total_out:.2f}",
                       f"{total_change:.2f}% smaller" if total_change >= 0 else f"{abs(total_change):.2f}% larger")
@@ -253,7 +279,16 @@ def main():
     parser.add_argument("--verbose", action="store_true", help="Stream HandBrake output lines")
     args = parser.parse_args()
 
-    console = Console(force_terminal=True)
+    # Limit console width to terminal width or max 80
+    max_width = 80
+    try:
+        import shutil
+        term_width = shutil.get_terminal_size().columns
+        max_width = min(term_width, 80)
+    except Exception:
+        pass
+
+    console = Console(force_terminal=True, width=max_width)
 
     try:
         completed_all = []
