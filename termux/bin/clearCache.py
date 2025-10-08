@@ -16,6 +16,7 @@ ADDITIONAL_ANDROID_PATHS = [
     "/data/user/0/com.spotify.music/files/spotifycache/Storage"
 ]
 
+subprocess.run(['touch', '/data/local/tmp/last_cache_cleaning'])
 # Parse flags
 args = sys.argv[1:]
 flags = set()

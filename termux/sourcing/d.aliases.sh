@@ -106,3 +106,4 @@ alias phpmyadminconf="nano $PREFIX/etc/phpmyadmin/config.inc.php"
 #alias lx='eza -lbhHigUmuSa@'
 #alias lt='eza --tree $eza_params'
 #alias tree='eza --tree $eza_params'
+alias rclone='$HOME/.local/bin/common/rcw'

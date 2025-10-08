@@ -12,3 +12,7 @@ export LOCAL_TMP='/data/local/tmp'
 export LOGS='/sdcard/.logs'
 export TASKER="$TERMUX__HOME/.termux/tasker"
 export BOOT="$TERMUX__HOME/.termux/boot"
+export DOCUMENTS="$SD/Documents"
+export DOWNLOAD="$SD/Download"
+export PICTURES="$SD/Pictures"
+export VIDEOS="$SD/Movies"
