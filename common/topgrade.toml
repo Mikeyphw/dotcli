@@ -79,6 +79,8 @@ set_title = true
 # These are prepended to the `--log-filter` argument
 # See: https://docs.rs/tracing-subscriber/latest/tracing_subscriber/filter/struct.EnvFilter.html#directives
 # log_filters = ["topgrade::command=debug", "warn"]
+[cargo]
+skip = ["bat", "bottom", "cargo-cache", "du-dust", "erdtree", "fd-find", "lsd", "procs", "ripgrep", "topgrade", "viu", "zoxide", "yazi-cli", "yazi-fm"]
 
 
 # Commands to run before anything
