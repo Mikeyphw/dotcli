@@ -44,6 +44,7 @@ parser.add_argument("--fuzzy", type=int, help="Fuzzy match threshold (0-100)")
 parser.add_argument("--ignore", nargs="*", help="Regex patterns to ignore (applied to fuzzy + normal modes)")
 parser.add_argument("--folders", nargs="*", help="Folders (local or rclone remotes) to include in fuzzy mode")
 parser.add_argument("--ext", nargs="*", help="File extensions to include (e.g. .mp4 .pdf)")
+parser.add_argument("--ignore-folders", nargs="*", help="Folders (local or remote) to exclude from search (e.g. Terabox:/Aaron /tmp)")
 args = parser.parse_args()
 
 delete_flag = args.delete
@@ -53,7 +54,22 @@ fuzzy_threshold = args.fuzzy
 ignore_patterns = args.ignore or []
 folders = args.folders or []
 extensions = [e.lower() for e in (args.ext or [])]
+ignore_folders = [f.rstrip("/") for f in (args.ignore_folders or [])]
 ignore_regexes = [re.compile(p, re.IGNORECASE) for p in ignore_patterns]
+
+
+def should_ignore_folder(path, remote):
+    for ig in ignore_folders:
+        if ":" in ig:
+            if path.startswith(ig):
+                return True
+        else:
+            try:
+                if Path(path).resolve().as_posix().startswith(Path(ig).resolve().as_posix()):
+                    return True
+            except Exception:
+                continue
+    return False
 
 
 def cache_path_for(source: str) -> Path:
@@ -107,17 +123,16 @@ def fetch_rclone_json(remote):
             if not path_component:
                 continue
 
-            # Normalize remote base name
             base_remote = remote if remote.endswith(":") else remote + ":"
-
-            # Avoid duplicates like "Terabox:Terabox:/..."
             if path_component.startswith(base_remote):
                 rclone_path = path_component
             else:
                 rclone_path = base_remote + path_component
 
-            # Skip invalid or empty results
             if not rclone_path or rclone_path.endswith(":"):
+                continue
+
+            if should_ignore_folder(rclone_path, remote):
                 continue
 
             valid_files.append({
@@ -143,10 +158,12 @@ def fetch_local_json(base, label):
         console.print(f"[red]Local base path not found: {base}[/red]")
         return []
     for root, _, filenames in os.walk(base_path):
+        if should_ignore_folder(root, label):
+            continue
         for name in filenames:
             fpath = Path(root) / name
             rel = os.path.relpath(str(fpath), str(base_path)).strip()
-            if not rel or rel == ".":  # Skip empty or root-only relatives
+            if not rel or rel == ".":
                 continue
             try:
                 size = fpath.stat().st_size
@@ -159,10 +176,12 @@ def fetch_local_json(base, label):
                 "is_dir": False,
                 "is_symlink": os.path.islink(str(fpath)),
                 "full_path": str(fpath),
-                "rclone_path": None  # Local doesn't need this, but set for consistency
+                "rclone_path": None
             })
     console.print(f"[blue]Fetched {len(files)} valid local items from {base}[/blue]")
     return files
+
+# ... (rest of the script remains same: fetch_with_cache, search_files, display_matches, perform_deletions, etc.)
 
 
 def fetch_with_cache(source):
