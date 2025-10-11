@@ -1,0 +1,446 @@
+#!/usr/bin/env python3
+# file: async_comic_cbz_downloader_playwright.py
+"""Async downloader for readcomicsonline.ru
+- Input: main comic URL (e.g. https://readcomicsonline.ru/comic/absolute-batman-2024/)
+- Finds chapter links from the `.chapters` list on that page.
+- For each chapter page (the chapter URL), extracts images from `#all` using `data-src` (fallback to `src`).
+- Downloads images concurrently (configurable), packages into CBZ named `Issue_{number}.cbz` and (by default) removes raw image files.
+- Supports start/end chapter filtering (numeric), concurrency across chapters, per-image concurrency, retries, and progress reporting.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import logging
+import os
+import re
+import shutil
+import zipfile
+from typing import List, Dict, Tuple
+from urllib.parse import urljoin, urlparse
+
+import aiofiles
+import aiohttp
+from bs4 import BeautifulSoup
+from playwright.async_api import async_playwright, TimeoutError as PlaywrightTimeout
+from rich.console import Console
+from rich.progress import (
+    Progress,
+    SpinnerColumn,
+    BarColumn,
+    TextColumn,
+    TimeElapsedColumn,
+)
+
+# --- Configuration / Logging ---
+logging.basicConfig(filename="errors.log", level=logging.ERROR, format="%(asctime)s - %(message)s")
+console = Console()
+
+# --- Utilities ---
+
+def sanitize_filename(name: str) -> str:
+    return re.sub(r'[<>:"/\|?*]', '_', name).strip()
+
+
+def parse_title_from_html(html: str) -> Tuple[str, str, str]:
+    soup = BeautifulSoup(html, "html.parser")
+    title_tag = soup.select_one("head > title:nth-child(3)") or soup.title
+    if not title_tag or not title_tag.text:
+        raise ValueError("No <title> found in chapter HTML")
+    title_text = " ".join(title_tag.text.split())
+    # Expect: "Absolute Batman (2024-) Chapter 13 - Page 1"
+    m = re.search(r"^(.*?)\s+Chapter\s+(\d+(?:\.\d+)?)", title_text, re.IGNORECASE)
+    if not m:
+        raise ValueError(f"Could not parse comic name/chapter from title: {title_text}")
+    comic_name = sanitize_filename(m.group(1).strip())
+    issue_raw = m.group(2).strip()
+    issue_safe = issue_raw.replace(".", "_")
+    return comic_name, issue_raw, issue_safe
+
+
+async def fetch_page_content(browser, url: str, wait_selector: str | None = None, timeout: int = 30000) -> str:
+    page = await browser.new_page()
+    try:
+        await page.goto(url, timeout=timeout)
+        if wait_selector:
+            try:
+                # wait for element to be attached to DOM (no visibility requirement)
+                await page.wait_for_selector(wait_selector, state="attached", timeout=min(15000, timeout))
+            except PlaywrightTimeout:
+                # continue anyway; we'll parse whatever HTML was produced
+                console.log(f"[yellow]Timeout waiting for selector '{wait_selector}' on {url}; proceeding.[/yellow]")
+        html = await page.content()
+        return html
+    finally:
+        await page.close()
+
+
+# --- Scraping helpers ---
+async def get_chapter_links(browser, main_url: str) -> List[str]:
+    html = await fetch_page_content(browser, main_url, wait_selector=".chapters")
+    soup = BeautifulSoup(html, "html.parser")
+    anchors = soup.select(".chapters a[href]")
+    links = []
+    for a in anchors:
+        href = a.get("href")
+        if not href:
+            continue
+        full = urljoin(main_url, href.strip())
+        parsed = urlparse(full)
+        if parsed.netloc.endswith("readcomicsonline.ru"):
+            links.append(full)
+    # deduplicate while preserving order
+    seen = set()
+    uniq = []
+    for l in links:
+        if l not in seen:
+            seen.add(l)
+            uniq.append(l)
+    return uniq
+
+
+async def fetch_chapter_metadata(browser, chapter_url: str, base_url: str) -> Dict:
+    html = await fetch_page_content(browser, chapter_url, wait_selector="#all")
+    soup = BeautifulSoup(html, "html.parser")
+
+    # Title parsing
+    try:
+        comic_name, issue_raw, issue_safe = parse_title_from_html(html)
+    except Exception as e:
+        # if title parsing fails, try to derive comic_name from base page URL
+        console.log(f"[red]Warning parsing title for {chapter_url}: {e}[/red]")
+        # fallback: use last part of base_url
+        comic_name = sanitize_filename(urlparse(base_url).path.strip("/")) or "Comic"
+        # try extracting numeric suffix from url
+        m = re.search(r"/(\d+(?:\.\d+)?)$", chapter_url)
+        issue_raw = m.group(1) if m else "0"
+        issue_safe = issue_raw.replace(".", "_")
+
+    # Images: prefer data-src, fallback to src if not blank
+    container = soup.select_one("#all")
+    imgs: List[str] = []
+    if container:
+        for img in container.find_all("img"):
+            ds = img.get("data-src") or img.get("data-original") or img.get("src")
+            if not ds:
+                continue
+            ds = ds.strip()
+            # ignore tiny blank gifs
+            if ds.endswith("blank.gif") or ds == "":
+                continue
+            full = urljoin(chapter_url, ds)
+            imgs.append(full)
+    else:
+        # fallback: search for any img with data-src on page
+        for img in soup.find_all("img"):
+            ds = img.get("data-src") or img.get("src")
+            if not ds:
+                continue
+            ds = ds.strip()
+            if ds.endswith("blank.gif") or ds == "":
+                continue
+            full = urljoin(chapter_url, ds)
+            imgs.append(full)
+
+    return {
+        "url": chapter_url,
+        "comic_name": comic_name,
+        "issue_raw": issue_raw,
+        "issue_safe": issue_safe,
+        "images": imgs,
+        "html": html,
+    }
+
+
+# --- Download / CBZ ---
+async def download_image(session: aiohttp.ClientSession, img_url: str, save_path: str, retries: int = 3, timeout: int = 60) -> bool:
+    for attempt in range(1, retries + 1):
+        try:
+            async with session.get(img_url, timeout=timeout) as resp:
+                resp.raise_for_status()
+                # ensure directory exists
+                os.makedirs(os.path.dirname(save_path), exist_ok=True)
+                f = await aiofiles.open(save_path, "wb")
+                async for chunk in resp.content.iter_chunked(8192):
+                    await f.write(chunk)
+                await f.close()
+                return True
+        except Exception as e:
+            logging.error(f"{img_url} -> {e}")
+            if attempt < retries:
+                await asyncio.sleep(2 ** attempt)
+                continue
+            return False
+
+
+def make_cbz(issue_dir: str, cbz_path: str):
+    files = sorted(f for f in os.listdir(issue_dir) if f.lower().endswith((".jpg", ".jpeg", ".png", ".webp")))
+    if not files:
+        logging.warning(f"No image files found in {issue_dir} to create CBZ")
+        return  # Don't create empty CBZ
+    created_files = 0
+    with zipfile.ZipFile(cbz_path, "w", zipfile.ZIP_DEFLATED) as zf:
+        for f in files:
+            full_path = os.path.join(issue_dir, f)
+            if not os.path.exists(full_path):
+                logging.warning(f"File missing during CBZ creation: {full_path}")
+                continue
+            zf.write(full_path, arcname=f)
+            created_files += 1
+    if created_files > 0:
+        logging.info(f"Created CBZ: {cbz_path} with {created_files} files")
+    else:
+        if os.path.exists(cbz_path):
+            os.remove(cbz_path)
+        logging.warning(f"No files added to CBZ: {cbz_path}")
+
+
+# --- Chapter processing ---
+async def process_chapter(
+    browser,
+    session: aiohttp.ClientSession,
+    info: Dict,
+    comics_root: str,
+    progress: Progress,
+    global_task_id: int,
+    img_sem: asyncio.Semaphore,
+    keep_images: bool,
+    retries_chapter: int = 2,
+):
+    url = info["url"]
+    comic_name = info["comic_name"]
+    issue_raw = info["issue_raw"]
+    issue_safe = info["issue_safe"]
+    images = info["images"]
+
+    comic_dir = os.path.join(comics_root, comic_name)
+    os.makedirs(comic_dir, exist_ok=True)
+
+    images_dir = os.path.join(comic_dir, f"Issue_{issue_safe}_pages")
+    os.makedirs(images_dir, exist_ok=True)
+
+    cbz_name = f"Issue_{issue_safe}.cbz"
+    cbz_path = os.path.join(comic_dir, cbz_name)
+
+    # per-chapter task for progress
+    chapter_task = progress.add_task(f"[cyan]{comic_name}[/cyan] [magenta]{issue_raw}[/magenta]", total=len(images))
+
+    async def _run_once():
+        # download images with limited concurrency
+        async def worker(idx: int, img_url: str):
+            ext = os.path.splitext(urlparse(img_url).path)[1] or ".jpg"
+            filename = f"page_{idx:03d}{ext}"
+            save_path = os.path.join(images_dir, filename)
+            async with img_sem:
+                ok = await download_image(session, img_url, save_path)
+            if ok:
+                progress.advance(global_task_id)
+                progress.advance(chapter_task)
+            return ok
+
+        tasks = [worker(i + 1, u) for i, u in enumerate(images)]
+        results = await asyncio.gather(*tasks, return_exceptions=True)
+        success = sum(1 for r in results if r is True)
+
+        # create CBZ if any success
+        cbz_created = False
+        if success > 0:
+            try:
+                await asyncio.to_thread(make_cbz, images_dir, cbz_path)
+                if os.path.exists(cbz_path):
+                    cbz_created = True
+                else:
+                    console.log(f"[red]CBZ file not created for {cbz_path}[/red]")
+            except Exception as e:
+                console.log(f"[red]Failed to create CBZ for {issue_raw}: {e}[/red]")
+
+        # cleanup images only if CBZ was created and not keeping
+        if cbz_created and not keep_images:
+            try:
+                shutil.rmtree(images_dir)
+            except Exception as e:
+                logging.error(f"Failed to remove {images_dir}: {e}")
+
+        progress.remove_task(chapter_task)
+        if cbz_created:
+            console.print(f"✅ [green]{comic_name}[/green] [yellow]{issue_raw}[/yellow] → [bold]{cbz_name}[/bold] ({success}/{len(images)} pages)")
+        else:
+            console.print(f"❌ [red]{comic_name}[/red] [yellow]{issue_raw}[/yellow] failed to create CBZ ({success}/{len(images)} pages downloaded)")
+
+    # retries for entire chapter (in case of transient errors)
+    for attempt in range(1, retries_chapter + 1):
+        try:
+            await _run_once()
+            return
+        except Exception as e:
+            console.log(f"[red]Error processing {url} (attempt {attempt}): {e}[/red]")
+            if attempt < retries_chapter:
+                await asyncio.sleep(2 ** attempt)
+                # try to refetch metadata (images might not be present initially)
+                try:
+                    new_info = await fetch_chapter_metadata(browser, url, url)
+                    images[:] = new_info.get("images", images)  # Update in place
+                except Exception:
+                    pass
+            else:
+                console.log(f"[red]Failed chapter {url} after {retries_chapter} attempts.[/red]")
+                progress.remove_task(chapter_task)
+
+
+# --- Orchestration ---
+async def main_async(
+    main_url: str,
+    selector: str = "#all",
+    start: float | None = None,
+    end: float | None = None,
+    concurrency: int = 2,
+    img_concurrency: int = 5,
+    keep_images: bool = False,
+):
+    # validate host
+    parsed_main = urlparse(main_url)
+    if not parsed_main.netloc.endswith("readcomicsonline.ru"):
+        console.print("[red]Error:[/red] Only URLs from readcomicsonline.ru are allowed.")
+        return
+
+    comics_root = os.path.abspath("Comics")
+    os.makedirs(comics_root, exist_ok=True)
+
+    async with async_playwright() as p:
+        browser = await p.chromium.launch(headless=True)
+
+        # 1) get chapter links
+        chapter_urls = await get_chapter_links(browser, main_url)
+        if not chapter_urls:
+            console.print("[red]No chapters found on the main page.[/red]")
+            await browser.close()
+            return
+
+        # 2) filter by numeric suffix (from URL) using last path segment
+        def url_to_num(u: str):
+            m = re.search(r"/(\d+(?:\.\d+)?)$", u)
+            return float(m.group(1)) if m else None
+
+        filtered = []
+        for u in chapter_urls:
+            num = url_to_num(u)
+            if num is None:
+                continue
+            if (start is None or num >= start) and (end is None or num <= end):
+                filtered.append((u, num))
+
+        if not filtered:
+            console.print("[red]No chapters match the specified start/end range.[/red]")
+            await browser.close()
+            return
+
+        # sort ascending by number
+        filtered.sort(key=lambda x: x[1])
+        chapter_urls_sorted = [u for u, _ in filtered]
+
+        # 3) fetch per-chapter metadata (images + title) concurrently (limited)
+        sem_meta = asyncio.Semaphore(6)
+
+        async def _fetch_meta(u):
+            async with sem_meta:
+                try:
+                    return await fetch_chapter_metadata(browser, u, main_url)
+                except Exception as e:
+                    console.log(f"[red]Failed to fetch metadata for {u}: {e}[/red]")
+                    return None
+
+        metas = await asyncio.gather(*[_fetch_meta(u) for u in chapter_urls_sorted])
+        metas = [m for m in metas if m and m.get("images")]
+        if not metas:
+            console.print("[red]No chapter metadata with images found.[/red]")
+            await browser.close()
+            return
+
+        total_images = sum(len(m["images"]) for m in metas)
+
+        # 4) Start downloads with progress
+        img_sem = asyncio.Semaphore(img_concurrency)
+        chapter_sem = asyncio.Semaphore(concurrency)
+
+        async with aiohttp.ClientSession() as session:
+            with Progress(
+                SpinnerColumn(),
+                BarColumn(),
+                TextColumn("[progress.percentage]{task.percentage:>3.0f}%"),
+                TimeElapsedColumn(),
+                TextColumn("{task.description}"),
+                console=console,
+            ) as progress:
+                global_task = progress.add_task("[bold green]Total[/bold green]", total=total_images)
+
+                async def _process_with_sem(info):
+                    async with chapter_sem:
+                        await process_chapter(
+                            browser=browser,
+                            session=session,
+                            info=info,
+                            comics_root=comics_root,
+                            progress=progress,
+                            global_task_id=global_task,
+                            img_sem=img_sem,
+                            keep_images=keep_images,
+                        )
+
+                # run all chapters concurrently (limited)
+                await asyncio.gather(*[_process_with_sem(m) for m in metas])
+
+        await browser.close()
+
+        # Final summary
+        console.print(f"[bold green]Download complete! Check the '{comics_root}' folder for CBZ files.[/bold green]")
+
+
+# --- CLI ---
+def parse_args():
+    p = argparse.ArgumentParser(
+        description="""ReadComicsonline CBZ downloader
+
+This script downloads comic chapters from readcomicsonline.ru, extracts images, and packages them into CBZ files.
+
+Examples:
+  python script.py https://readcomicsonline.ru/comic/absolute-batman-2024/
+  python script.py <url> --start 1 --end 5 --concurrency 3 --keep""",
+        epilog="""Notes:
+  - Outputs to ./Comics/<comic_name>/Issue_<number>.cbz
+  - If --keep is used, page images are retained in ./Comics/<comic_name>/Issue_<number>_pages/
+  - Requires: aiohttp, aiofiles, beautifulsoup4, rich, playwright (run 'playwright install')
+  - Legal: For personal use only. Respect site terms and rate limits.
+  - Troubleshooting: Check errors.log for issues. Use --keep to debug image downloads.
+  - Built-in help: Use -h or --help for this message."""
+    )
+    p.add_argument("url", help="Comic main URL (must be from readcomicsonline.ru)")
+    p.add_argument("--selector", default="#all", help="Image container selector on chapter pages (default: #all)")
+    p.add_argument("--start", type=float, help="Start chapter number (inclusive)")
+    p.add_argument("--end", type=float, help="End chapter number (inclusive)")
+    p.add_argument("--concurrency", type=int, default=2, help="How many chapters to download concurrently (default: 2)")
+    p.add_argument("--img-concurrency", type=int, default=5, help="How many images to download in parallel per chapter (default: 5)")
+    p.add_argument("--keep", action="store_true", help="Keep downloaded images after creating CBZ (in per-issue folders)")
+    return p.parse_args()
+
+
+def main():
+    args = parse_args()
+    try:
+        asyncio.run(
+            main_async(
+                args.url,
+                selector=args.selector,
+                start=args.start,
+                end=args.end,
+                concurrency=args.concurrency,
+                img_concurrency=args.img_concurrency,
+                keep_images=args.keep,
+            )
+        )
+    except KeyboardInterrupt:
+        console.print("[red]Aborted by user[/red]")
+
+
+if __name__ == "__main__":
+    main()
