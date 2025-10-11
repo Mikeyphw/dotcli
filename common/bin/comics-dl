@@ -4,8 +4,8 @@
 - Input: main comic URL (e.g. https://readcomicsonline.ru/comic/absolute-batman-2024/)
 - Finds chapter links from the `.chapters` list on that page.
 - For each chapter page (the chapter URL), extracts images from `#all` using `data-src` (fallback to `src`).
-- Downloads images concurrently (configurable), packages into CBZ named `Issue_{number}.cbz` and (by default) removes raw image files.
-- Supports start/end chapter filtering (numeric), concurrency across chapters, per-image concurrency, retries, and progress reporting.
+- Downloads images concurrently (configurable), optimizes them for size reduction, packages into CBZ named `Issue_{number}.cbz` and (by default) removes raw image files.
+- Supports start/end chapter filtering (numeric), concurrency across chapters, per-image concurrency, retries, progress reporting, and image quality for compression.
 """
 
 from __future__ import annotations
@@ -23,6 +23,7 @@ from urllib.parse import urljoin, urlparse
 import aiofiles
 import aiohttp
 from bs4 import BeautifulSoup
+from PIL import Image  # Added for image optimization
 from playwright.async_api import async_playwright, TimeoutError as PlaywrightTimeout
 from rich.console import Console
 from rich.progress import (
@@ -57,6 +58,41 @@ def parse_title_from_html(html: str) -> Tuple[str, str, str]:
     issue_raw = m.group(2).strip()
     issue_safe = issue_raw.replace(".", "_")
     return comic_name, issue_raw, issue_safe
+
+
+def optimize_images(dir_path: str, quality: int = 90):
+    """Optimize images in the directory to reduce file size.
+    - JPEG: Convert to RGB, save with specified quality and optimize flag.
+    - PNG: Optimize with Pillow (lossless compression).
+    Overwrites original files.
+    """
+    files = [f for f in os.listdir(dir_path) if f.lower().endswith((".jpg", ".jpeg", ".png"))]
+    optimized_count = 0
+    for f in files:
+        full_path = os.path.join(dir_path, f)
+        try:
+            with Image.open(full_path) as img:
+                if f.lower().endswith((".jpg", ".jpeg")):
+                    # Convert to RGB for JPEG (strips alpha if present)
+                    if img.mode in ("RGBA", "LA"):
+                        background = Image.new("RGB", img.size, (255, 255, 255))
+                        if img.mode == "RGBA":
+                            background.paste(img, mask=img.split()[-1])
+                        else:
+                            background.paste(img, mask=img.split()[-1])
+                        img = background
+                    else:
+                        img = img.convert("RGB")
+                    img.save(full_path, "JPEG", quality=quality, optimize=True)
+                elif f.lower().endswith(".png"):
+                    # PNG optimization (lossless)
+                    img.save(full_path, "PNG", optimize=True)
+                optimized_count += 1
+                logging.info(f"Optimized {f} in {dir_path}")
+        except Exception as e:
+            logging.error(f"Failed to optimize {full_path}: {e}")
+    if optimized_count > 0:
+        console.log(f"[green]Optimized {optimized_count} images in {dir_path} (quality={quality})[/green]")
 
 
 async def fetch_page_content(browser, url: str, wait_selector: str | None = None, timeout: int = 30000) -> str:
@@ -180,7 +216,7 @@ def make_cbz(issue_dir: str, cbz_path: str):
         logging.warning(f"No image files found in {issue_dir} to create CBZ")
         return  # Don't create empty CBZ
     created_files = 0
-    with zipfile.ZipFile(cbz_path, "w", zipfile.ZIP_DEFLATED) as zf:
+    with zipfile.ZipFile(cbz_path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as zf:  # Increased compression level
         for f in files:
             full_path = os.path.join(issue_dir, f)
             if not os.path.exists(full_path):
@@ -206,6 +242,7 @@ async def process_chapter(
     global_task_id: int,
     img_sem: asyncio.Semaphore,
     keep_images: bool,
+    quality: int,
     retries_chapter: int = 2,
 ):
     url = info["url"]
@@ -242,6 +279,10 @@ async def process_chapter(
         tasks = [worker(i + 1, u) for i, u in enumerate(images)]
         results = await asyncio.gather(*tasks, return_exceptions=True)
         success = sum(1 for r in results if r is True)
+
+        # Optimize images before CBZ creation (if any downloaded)
+        if success > 0:
+            await asyncio.to_thread(optimize_images, images_dir, quality=quality)
 
         # create CBZ if any success
         cbz_created = False
@@ -297,6 +338,7 @@ async def main_async(
     concurrency: int = 2,
     img_concurrency: int = 5,
     keep_images: bool = False,
+    quality: int = 90,
 ):
     # validate host
     parsed_main = urlparse(main_url)
@@ -385,6 +427,7 @@ async def main_async(
                             global_task_id=global_task,
                             img_sem=img_sem,
                             keep_images=keep_images,
+                            quality=quality,
                         )
 
                 # run all chapters concurrently (limited)
@@ -401,15 +444,15 @@ def parse_args():
     p = argparse.ArgumentParser(
         description="""ReadComicsonline CBZ downloader
 
-This script downloads comic chapters from readcomicsonline.ru, extracts images, and packages them into CBZ files.
+This script downloads comic chapters from readcomicsonline.ru, extracts images, optimizes them for reduced size, and packages them into CBZ files.
 
 Examples:
   python script.py https://readcomicsonline.ru/comic/absolute-batman-2024/
-  python script.py <url> --start 1 --end 5 --concurrency 3 --keep""",
+  python script.py <url> --start 1 --end 5 --concurrency 3 --keep --quality 85""",
         epilog="""Notes:
   - Outputs to ./Comics/<comic_name>/Issue_<number>.cbz
   - If --keep is used, page images are retained in ./Comics/<comic_name>/Issue_<number>_pages/
-  - Requires: aiohttp, aiofiles, beautifulsoup4, rich, playwright (run 'playwright install')
+  - Image optimization: JPEGs are compressed (quality=90 default, lower for smaller files but more quality loss); PNGs are losslessly optimized.
   - Legal: For personal use only. Respect site terms and rate limits.
   - Troubleshooting: Check errors.log for issues. Use --keep to debug image downloads.
   - Built-in help: Use -h or --help for this message."""
@@ -421,6 +464,7 @@ Examples:
     p.add_argument("--concurrency", type=int, default=2, help="How many chapters to download concurrently (default: 2)")
     p.add_argument("--img-concurrency", type=int, default=5, help="How many images to download in parallel per chapter (default: 5)")
     p.add_argument("--keep", action="store_true", help="Keep downloaded images after creating CBZ (in per-issue folders)")
+    p.add_argument("--quality", type=int, default=90, help="JPEG/WebP quality for optimization (1-100, default: 90; lower = smaller files but more quality loss)")
     return p.parse_args()
 
 
@@ -436,6 +480,7 @@ def main():
                 concurrency=args.concurrency,
                 img_concurrency=args.img_concurrency,
                 keep_images=args.keep,
+                quality=args.quality,
             )
         )
     except KeyboardInterrupt:
