@@ -15,7 +15,7 @@
 # sudo_command = "sudo"
 
 # Disable specific steps - same options as the command line flag
- disable = ["zim"]
+# disable = ["zim"]
 
 # Ignore failures for these steps
 # ignore_failures = ["powershell"]
@@ -79,8 +79,8 @@ set_title = true
 # These are prepended to the `--log-filter` argument
 # See: https://docs.rs/tracing-subscriber/latest/tracing_subscriber/filter/struct.EnvFilter.html#directives
 # log_filters = ["topgrade::command=debug", "warn"]
-[cargo]
-skip = ["bat", "bottom", "cargo-cache", "du-dust", "erdtree", "fd-find", "lsd", "procs", "ripgrep", "topgrade", "viu", "zoxide", "yazi-cli", "yazi-fm"]
+#[#cargo]
+#skip = ["bat", "bottom", "cargo-cache", "du-dust", "erdtree", "fd-find", "lsd", "procs", "ripgrep", "topgrade", "viu", "zoxide", "yazi-cli", "yazi-fm"]
 
 
 # Commands to run before anything
@@ -90,6 +90,7 @@ skip = ["bat", "bottom", "cargo-cache", "du-dust", "erdtree", "fd-find", "lsd", 
 
 # Commands to run after anything
 [post_commands]
+"BleachBit Cleaning"= "/home/mike/.local/bin/specific/bbit"
 # "Emacs Snapshot" = "rm -rf ~/.emacs.d/elpa.bak && cp -rl ~/.emacs.d/elpa ~/.emacs.d/elpa.bak"
 
 
@@ -102,7 +103,7 @@ skip = ["bat", "bottom", "cargo-cache", "du-dust", "erdtree", "fd-find", "lsd", 
 [python]
 # enable_pip_review = true                         ###disabled by default
 # enable_pip_review_local = true                   ###disabled by default
-# enable_pipupgrade = true                         ###disabled by default
+ enable_pipupgrade = true                         ###disabled by default
 # pipupgrade_arguments = "-y -u --pip-path pip"    ###disabled by default
 
 # For the poetry step, by default, Topgrade skips its update if poetry is not
@@ -121,7 +122,7 @@ skip = ["bat", "bottom", "cargo-cache", "du-dust", "erdtree", "fd-find", "lsd", 
 # For the BrewCask step
 # If `Repo Cask Upgrade` exists, then use the `-a` option.
 # Otherwise, use the `--greedy` option.
-# greedy_cask = true
+ greedy_cask = true
 
 # For the BrewCask step
 # If `Repo Cask Upgrade` does not exist, then use the `--greedy_latest` option.
@@ -253,7 +254,7 @@ skip = ["bat", "bottom", "cargo-cache", "du-dust", "erdtree", "fd-find", "lsd", 
 
 [firmware]
 # Offer to update firmware; if false just check for and display available updates
-# upgrade = true
+upgrade = true
 
 
 [vagrant]
@@ -269,7 +270,7 @@ skip = ["bat", "bottom", "cargo-cache", "du-dust", "erdtree", "fd-find", "lsd", 
 
 [flatpak]
 # Use sudo for updating the system-wide installation
-# use_sudo = true
+use_sudo = true
 
 
 [distrobox]
