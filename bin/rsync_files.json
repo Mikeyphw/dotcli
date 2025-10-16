@@ -3,11 +3,11 @@
   },
   "hosts": {
     "mike_550XDA": {
-      "pc/zshrc.sh": ".zshrc"
+      #"pc/zshrc.sh": ".zshrc"
     },
     "termux": {
-      "termux/zshrc.sh": ".zshrc",
-      "termux/tasker": ".termux/tasker"
+      #"termux/zshrc.sh": ".zshrc",
+      #"termux/tasker": ".termux/tasker"
     },
     "chroot_env": {
       "chroot/zshrc.sh": ".zshrc"
