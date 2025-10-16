@@ -23,7 +23,8 @@
     "common/config": null,
     "common/.nanorc": ".nanorc",
     "common/nano-syntax": null,
-    "common/.ripgreprc": ".ripgreprc"
+    "common/.ripgreprc": ".ripgreprc",
+    "common/ssh_config": ".ssh/config"
   },
   "hosts": {
     "mike_550XDA": {

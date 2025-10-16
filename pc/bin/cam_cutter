@@ -1,0 +1,193 @@
+#!/usr/bin/env python3
+import argparse
+import os
+import shutil
+import subprocess
+from datetime import datetime
+from pathlib import Path
+from moviepy.editor import VideoFileClip, concatenate_videoclips
+from rich.console import Console
+from rich.table import Table
+from rich.progress import track
+
+console = Console()
+
+def time_to_seconds(t):
+    try:
+        m, s = map(int, t.strip().split(':'))
+        return m * 60 + s
+    except:
+        return None
+
+def parse_intervals(interval_str, video_duration):
+    intervals = []
+    for raw in interval_str.split(';'):
+        raw = raw.strip()
+        if not raw:
+            continue
+        start_end = raw.split('-')
+        start = start_end[0].strip() if start_end[0].strip() else '00:00'
+        end = start_end[1].strip() if len(start_end) > 1 and start_end[1].strip() else None
+        start_sec = time_to_seconds(start)
+        end_sec = time_to_seconds(end) if end else video_duration
+        if start_sec is None or end_sec is None or start_sec >= end_sec:
+            intervals.append(None)
+        else:
+            intervals.append((start_sec, end_sec))
+    return intervals
+
+def validate_input(file_map, input_folder):
+    valid = {}
+    invalid = {}
+    for file, raw_intervals in file_map.items():
+        video_path = input_folder / f"{file}.mp4"
+        if not video_path.exists():
+            invalid[file] = "Missing video file"
+            continue
+        try:
+            video = VideoFileClip(str(video_path))
+            intervals = parse_intervals(raw_intervals, video.duration)
+            video.close()
+            if None in intervals or not intervals:
+                invalid[file] = "Invalid interval format"
+            else:
+                valid[file] = intervals
+        except Exception as e:
+            invalid[file] = f"Error reading video: {e}"
+    return valid, invalid
+
+def cut_video(input_path, output_dir, filename, intervals):
+    clips = []
+    video = VideoFileClip(str(input_path))
+    for i, (start, end) in enumerate(intervals):
+        subclip = video.subclip(start, end)
+        out_path = output_dir / f"{filename}_{i}.mp4"
+        subclip.write_videofile(str(out_path), codec="libx264", audio_codec="aac", verbose=False, logger=None)
+        clips.append(out_path)
+    video.close()
+    return clips
+
+def read_input_file(file_path):
+    with open(file_path, 'r') as f:
+        lines = f.readlines()
+    file_map = {}
+    for line in lines:
+        parts = line.strip().split(';')
+        if len(parts) < 2:
+            continue
+        file = parts[0].strip()
+        intervals = ';'.join(parts[1:])
+        file_map[file] = intervals
+    return file_map
+
+def run_encoder(input_folder, output_folder):
+    cmd = [
+        os.path.expanduser("~/.local/bin/common/encode.py"),
+        str(input_folder),
+        str(output_folder),
+        "480p30",
+        "d"
+    ]
+    subprocess.run(["python3"] + cmd)
+
+def concatenate_videos(output_folder, final_name):
+    clips = []
+    for file in sorted(output_folder.glob("*.mp4")):
+        clips.append(VideoFileClip(str(file)))
+    final_clip = concatenate_videoclips(clips)
+    final_clip.write_videofile(str(output_folder / final_name), codec="libx264", audio_codec="aac")
+    for clip in clips:
+        clip.close()
+
+def show_summary(valid, invalid, args, date_fmt):
+    table = Table(title="Valid Files and Intervals")
+    table.add_column("Filename", style="cyan")
+    table.add_column("Intervals", style="magenta")
+    for file, intervals in valid.items():
+        interval_str = "; ".join([f"{int(s//60):02}:{int(s%60):02}-{int(e//60):02}:{int(e%60):02}" for s, e in intervals])
+        table.add_row(file, interval_str)
+    console.print(table)
+
+    if invalid:
+        err_table = Table(title="Invalid Entries", style="red")
+        err_table.add_column("Filename")
+        err_table.add_column("Issue")
+        for file, issue in invalid.items():
+            err_table.add_row(file, issue)
+        console.print(err_table)
+
+    console.print("\n[bold green]Script Options:[/bold green]")
+    console.print(f"[yellow]Input Folder:[/yellow] {args.input_folder}")
+    console.print(f"[yellow]Input File:[/yellow] {args.file}")
+    console.print(f"[yellow]Output Folder:[/yellow] {args.output_folder}")
+    console.print(f"[yellow]Final Name:[/yellow] {args.name or '(default)'}-{date_fmt}.mp4")
+    console.print(f"[yellow]Delete Ignored:[/yellow] {args.delete_ignored}")
+    console.print(f"[yellow]Delete Source:[/yellow] {args.delete_source}")
+    console.print(f"[yellow]Dry Run:[/yellow] {args.dry_run}")
+    console.print()
+
+    confirm = console.input("[bold]Proceed with processing?[/bold] ([green]Y[/green]/[red]N[/red], Enter = Yes): ").strip().lower()
+    return confirm in ("", "y", "yes")
+
+def main():
+    parser = argparse.ArgumentParser(description="Process and encode video intervals", formatter_class=argparse.ArgumentDefaultsHelpFormatter)
+    parser.add_argument("-i", "--input-folder", type=Path, default=Path.cwd(), help="Input folder containing videos")
+    parser.add_argument("-f", "--file", type=Path, required=True, help="Text file with video intervals")
+    parser.add_argument("-o", "--output-folder", type=Path, default=Path.cwd(), help="Folder for final output")
+    parser.add_argument("-n", "--name", type=str, help="Final concatenated file name (without date suffix)")
+    parser.add_argument("-d", "--delete-ignored", action="store_true", help="Delete files not listed in input file")
+    parser.add_argument("-s", "--delete-source", action="store_true", help="Delete source files after processing")
+    parser.add_argument("-q", "--quiet", action="store_true", help="Suppress summary output")
+    parser.add_argument("-r", "--dry-run", action="store_true", help="Simulate actions without modifying files")
+    args = parser.parse_args()
+
+    date_str = args.input_folder.name
+    try:
+        date_fmt = datetime.strptime(date_str, "%Y%m%d").strftime("%Y-%m-%d")
+    except ValueError:
+        console.print(f"[red]Invalid folder name format. Expected YYYYMMDD, got {date_str}[/red]")
+        return
+
+    tmp_dir = args.input_folder / "tmp"
+    tmp_dir.mkdir(exist_ok=True)
+
+    file_map = read_input_file(args.file)
+    valid, invalid = validate_input(file_map, args.input_folder)
+
+    if not args.quiet:
+        if not show_summary(valid, invalid, args, date_fmt):
+            console.print("[red]Aborted by user.[/red]")
+            return
+
+    if args.dry_run:
+        console.print("[bold yellow]Dry run complete. No files were modified.[/bold yellow]")
+        return
+
+    processed_files = []
+    for file in track(valid, description="Cutting videos..."):
+        video_path = args.input_folder / f"{file}.mp4"
+        clips = cut_video(video_path, tmp_dir, file, valid[file])
+        processed_files.append(video_path)
+
+    run_encoder(tmp_dir, args.output_folder)
+
+    final_name = f"{args.name + '-' if args.name else ''}{date_fmt}.mp4"
+    concatenate_videos(args.output_folder, final_name)
+
+    shutil.rmtree(tmp_dir)
+
+    if args.delete_ignored:
+        for file in args.input_folder.glob("*.mp4"):
+            if file.stem not in file_map:
+                file.unlink()
+                console.print(f"[green]Deleted ignored file:[/green] {file.name}")
+
+    if args.delete_source:
+        for file in processed_files:
+            file.unlink()
+            console.print(f"[green]Deleted source file:[/green] {file.name}")
+
+    console.print(f"[bold green]Done! Final video saved as:[/bold green] {final_name}")
+
+if __name__ == "__main__":
+    main()

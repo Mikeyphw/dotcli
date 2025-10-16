@@ -10,11 +10,15 @@ export DOTSYNC_MAX_RUNS_PER_SESSION=100000
 export GEM_HOME="$HOME/.gem"
 export PATH="$GEM_HOME/bin:$PATH"
 export RIPGREP_CONFIG_PATH="$HOME/.ripgreprc"
+export PYTHONPATH=$HOME/.local/lib/python3.14/site-packages:$PYTHONPATH
 
 ZSH_AUTOSUGGEST_STRATEGY='match_prev_cmd'
 ZSH_AUTOSUGGEST_USE_ASYNC=true
 alias dotsync="$DOTFILES/bin/dotsync"
-
+#alias python3=/home/linuxbrew/.linuxbrew/bin/python3
+#alias python=python3
+#alias pip3=/home/linuxbrew/.linuxbrew/bin/pip3
+#alias pip=pip3
 # ───  Dotfiles Initialization ─────────────────────────────────────
 if [[ ! -d "$DOTFILES" ]]; then
   git clone "$REPO" "$DOTFILES" >/dev/null 2>&1 && source "$HOME/.zshrc" || exit 1
@@ -41,11 +45,6 @@ fpath=(~/.completions/specific $fpath)
     source "$HOME/.zshrc"
   fi
 ' >/dev/null 2>&1 & )
-
-# ───  Homebrew Environment ────────────────────────────────────────
-if command -v brew >/dev/null; then
-  smartcache eval "$(brew --prefix)/bin/brew shellenv" > /dev/null 2>&1
-fi
 
 # ───  Zinit Setup & Plugins ───────────────────────────────────────
 ZINIT_HOME="$HOME/.local/share/zinit/zinit.git"
@@ -84,6 +83,24 @@ zinit snippet "$HOME/.config/dummy.zsh"
 
 [[ -f "$HOME/.zsh_plugins" ]] && source "$HOME/.zsh_plugins"
 
+# ───  Homebrew Environment ────────────────────────────────────────
+if command -v brew >/dev/null; then
+  smartcache eval "$(brew --prefix)/bin/brew shellenv" > /dev/null 2>&1
+fi
+
+# ───  PyEnv Environment ────────────────────────────────────────
+export PYENV_ROOT="$HOME/.pyenv"
+export PATH="$HOME/.pyenv/bin:$PATH"
+
+# Initialize pyenv for Zsh
+eval "$(pyenv init -)"
+
+# Initialize pyenv-virtualenv for Zsh (if you have the virtualenv plugin)
+eval "$(pyenv virtualenv-init -)"
+
+#pyenv activate zsh_env > /dev/null 2>&1
+pyenv global 3.14.0
+
 # ─── Sourcing Custom Configs ────────────────────────────────────────
 source "$DOTFILES/$HOSTFOLDER/sourcing.sh"
 
@@ -96,3 +113,4 @@ autoload -Uz compinit
 compinit
 export PATH="$HOME/.rbenv/bin:$PATH"
 smartcache eval rbenv init - zsh > /dev/null 2>&1
+

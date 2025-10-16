@@ -1,0 +1,53 @@
+#compdef cam_cutter
+
+# Completion for process_videos.py
+
+local context state line
+typeset -A opt_args
+
+# Check for tools
+has_fzf=$(command -v fzf)
+has_bat=$(command -v bat)
+has_lsd=$(command -v lsd)
+
+# Helper: list folders
+_list_dirs() {
+  if [[ -n $has_lsd ]]; then
+    lsd --group-dirs=only --depth=1 | awk '{print $NF}'
+  else
+    ls -d */ 2>/dev/null | sed 's:/$::'
+  fi
+}
+
+# Helper: list mp4 files
+_list_mp4() {
+  if [[ -n $has_lsd ]]; then
+    lsd --depth=1 | grep '\.mp4$'
+  else
+    ls *.mp4 2>/dev/null
+  fi
+}
+
+# Helper: input file selection with fzf + bat preview
+_select_file() {
+  if [[ -n $has_fzf ]]; then
+    local file
+    file=$(find . -type f -name '*.txt' | fzf --preview 'bat --style=plain --color=always {}' --preview-window=right:60%)
+    [[ -n $file ]] && compadd -- "$file"
+  else
+    compadd -- $(ls *.txt 2>/dev/null)
+  fi
+}
+
+_arguments -s \
+  '-i[Input folder]:folder:_list_dirs' \
+  '-f[Input file with intervals]:file:_select_file' \
+  '-o[Output folder]:folder:_list_dirs' \
+  '-n[Final output name (no date suffix)]' \
+  '-d[Delete ignored files]' \
+  '-s[Delete source files]' \
+  '-q[Quiet mode (no summary)]' \
+  '-r[Dry run (simulate only)]' \
+  '*::args:->args'
+
+return 0
