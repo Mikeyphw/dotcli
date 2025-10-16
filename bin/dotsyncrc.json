@@ -24,7 +24,8 @@
     "common/.nanorc": ".nanorc",
     "common/nano-syntax": null,
     "common/.ripgreprc": ".ripgreprc",
-    "common/ssh_config": ".ssh/config"
+    "common/ssh_config": ".ssh/config",
+    "common/hosty": ".hosty"
   },
   "hosts": {
     "mike_550XDA": {
