@@ -90,5 +90,7 @@ fpath+=("$HOME/.zsh-plugins/safe-rm-zsh")
 autoload -Uz compinit && compinit
 alias rms="$HOME/.zsh-plugins/safe-rm-zsh/safe-rm.zsh"
 
+source "$HOME/.asdf/asdf.sh"
+
 autoload -Uz compinit
 compinit
