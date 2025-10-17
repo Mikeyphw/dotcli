@@ -57,6 +57,7 @@
         "termux/sourcing/d.autostart.sh": ".autostart",
         "termux/sourcing/d.exports.sh": ".exports",
         "termux/sourcing.sh": null,
+        "termux/zshrc.sh": null,
         "termux/tasker": null,
         "termux/sc.zsh": null
       },
