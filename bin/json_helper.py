@@ -162,7 +162,12 @@ def get_host_field(host, field, config_file=None):
 
 def load_mapping(mapping_path):
     with open(mapping_path) as f:
-        data = json.load(f)
+        try:
+            data = json.load(f)
+        except json.JSONDecodeError as e:
+            print(f"JSON error: {e}")
+            print(f"File content around error: {f.read()[e.pos-10:e.pos+10]}")  # Show context
+            raise
     files_common = data.get("files", {})
     hosts = data.get("hosts", {})
     return files_common, hosts
@@ -267,7 +272,12 @@ def copy_repo_to_local(mapping_path, host_key, repo_dir, home_dir, verbose=False
 
 def extract_mapping(mapping_path, host_key):
     with open(mapping_path, 'r') as f:
-        data = json.load(f)
+        try:
+            data = json.load(f)
+        except json.JSONDecodeError as e:
+            print(f"JSON error: {e}")
+            print(f"File content around error: {f.read()[e.pos-10:e.pos+10]}")  # Show context
+            raise
 
     files_common = data.get("common", {})
     hosts = data.get("hosts", {})
