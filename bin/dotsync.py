@@ -28,7 +28,7 @@ DOTSYNC_VERSION = "2.1.1"
 
 HOME = Path.home()
 DOTFILES_DIR = os.environ.get("DOTFILES_DIR", ".dotfiles")
-CONFIG = os.environ.get("CONFIG", str(HOME / ".dotfiles/bin/dotsyncrc.json"))
+DTF_CONFIG = os.environ.get("DTF_CONFIG", str(HOME / ".dotfiles/bin/dotsyncrc.json"))
 BACKUPDIR = os.path.expanduser(os.path.join("~", ".backup", DOTFILES_DIR.lstrip('.')))
 GITOPT = "-q"
 GITSUBOPT = "--quiet"
@@ -85,12 +85,12 @@ def run_helper(*args: str, capture_output: bool = True) -> subprocess.CompletedP
 
 
 def jsonq(path: str) -> str:
-    out = run_helper("get_value", path, CONFIG)
+    out = run_helper("get_value", path, DTF_CONFIG)
     return out.stdout.strip()
 
 
 def jsonjson(path: str) -> str:
-    out = run_helper("get_json", path, CONFIG)
+    out = run_helper("get_json", path, DTF_CONFIG)
     return out.stdout
 
 
@@ -165,8 +165,8 @@ def copy_repo_to_local(host_key: Optional[str] = None) -> None:
 
 def getconfig() -> None:
     global DOTFILES_DIR, DOTFILES, BACKUPDIR, REMOTEDSPATH, REMOTEBACKUPDIR
-    if not Path(CONFIG).exists() or Path(CONFIG).stat().st_size == 0:
-        print(f"{RED}Error:{NC} {CONFIG} doesn't exist")
+    if not Path(DTF_CONFIG).exists() or Path(DTF_CONFIG).stat().st_size == 0:
+        print(f"{RED}Error:{NC} {DTF_CONFIG} doesn't exist")
         sys.exit(1)
     dirv = jsonq("dotfiles_dir")
     if dirv:
@@ -244,7 +244,7 @@ def symlink() -> None:
                     pass
     # Create new symlinks via helper
     hostname = DSHOST or HOSTNAME
-    subprocess_args = [sys.executable, PYHELPER, "symlink_dotfiles", CONFIG, hostname, str(HOME / DOTFILES_DIR), BACKUPDIR, SYMLINK_RECORD]
+    subprocess_args = [sys.executable, PYHELPER, "symlink_dotfiles", DTF_CONFIG, hostname, str(HOME / DOTFILES_DIR), BACKUPDIR, SYMLINK_RECORD]
     if VERBOSE:
         subprocess_args.append("--verbose")
     subprocess.run(subprocess_args)
@@ -667,7 +667,7 @@ def push_action() -> None:
 # CLI options parsing and mapping
 
 def parse_options(argv: List[str]) -> None:
-    global VERBOSE, SERVER, SSHOPT, ACTION, DOTFILES_DIR, CONFIG, BUILD_FLAGS, UPDATEOPT, REMOTE_COMMAND
+    global VERBOSE, SERVER, SSHOPT, ACTION, DOTFILES_DIR, DTF_CONFIG, BUILD_FLAGS, UPDATEOPT, REMOTE_COMMAND
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument("-h", action="store_true")
     parser.add_argument("-H", dest="server")
@@ -729,7 +729,7 @@ def parse_options(argv: List[str]) -> None:
     if args.d:
         DOTFILES_DIR = args.d
     if args.f:
-        CONFIG = args.f
+        DTF_CONFIG = args.f
     if args.X:
         ACTION = "checkupdate"
     if args.c:

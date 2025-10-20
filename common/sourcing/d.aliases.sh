@@ -1,12 +1,5 @@
-if [[ -n $(command -v aria2wget) ]]; then
-  alias wget='aria2wget' 
-fi
-
-if [[ -n $(command -v aria2curl) ]]; then
-  alias curl='aria2curl'
-fi
-
 alias n='nano'
+alias m='micro'
 alias snano="sudo nano --rcfile=~/.nanorc"
 alias qedit="nano --tempfile --backup"
 alias sqedit="sudo nano --rcfile=~/.nanorc --tempfile --backup"
@@ -98,39 +91,135 @@ alias xt="exit"
 alias by="exit"
 
 # ─── Configs ───────────────────────────────────────────────────────────
-# ─── Nano Edit Aliases for CURRENT ─────────────────────────────
-alias edit_autostart_current='nano -m -l -Y bash "$DTF_AUTOSTART_CURRENT"'
-alias edit_aliases_current='nano -m -l -Y bash "$DTF_ALIASES_CURRENT"'
-alias edit_exports_current='nano -m -l -Y bash "$DTF_EXPORTS_CURRENT"'
-alias edit_functions_current='nano -m -l -Y bash "$DTF_FUNCTIONS_CURRENT"'
-alias edit_zshconfig_current='nano -m -l -Y bash "$DTF_ZSHCONFIG_CURRENT"'
+# ─── Edit Functions for CURRENT ─────────────────────────────
+edit_autostart_current() {
+  local editor="nano"
+  command -v micro >/dev/null && editor="micro"
+  $editor -m -l -Y bash "$DTF_AUTOSTART_CURRENT"
+}
+edit_aliases_current() {
+  local editor="nano"
+  command -v micro >/dev/null && editor="micro"
+  $editor -m -l -Y bash "$DTF_ALIASES_CURRENT"
+}
+edit_exports_current() {
+  local editor="nano"
+  command -v micro >/dev/null && editor="micro"
+  $editor -m -l -Y bash "$DTF_EXPORTS_CURRENT"
+}
+edit_functions_current() {
+  local editor="nano"
+  command -v micro >/dev/null && editor="micro"
+  $editor -m -l -Y bash "$DTF_FUNCTIONS_CURRENT"
+}
+edit_zshconfig_current() {
+  local editor="nano"
+  command -v micro >/dev/null && editor="micro"
+  $editor -m -l -Y bash "$DTF_ZSHCONFIG_CURRENT"
+}
 
-# ─── Nano Edit Aliases for COMMON ─────────────────────────────
-alias edit_autostart_common='nano -m -l -Y bash "$DTF_AUTOSTART_COMMON"'
-alias edit_aliases_common='nano -m -l -Y bash "$DTF_ALIASES_COMMON"'
-alias edit_exports_common='nano -m -l -Y bash "$DTF_EXPORTS_COMMON"'
-alias edit_functions_common='nano -m -l -Y bash "$DTF_FUNCTIONS_COMMON"'
+# ─── Edit Functions for COMMON ─────────────────────────────
+edit_autostart_common() {
+  local editor="nano"
+  command -v micro >/dev/null && editor="micro"
+  $editor -m -l -Y bash "$DTF_AUTOSTART_COMMON"
+}
+edit_aliases_common() {
+  local editor="nano"
+  command -v micro >/dev/null && editor="micro"
+  $editor -m -l -Y bash "$DTF_ALIASES_COMMON"
+}
+edit_exports_common() {
+  local editor="nano"
+  command -v micro >/dev/null && editor="micro"
+  $editor -m -l -Y bash "$DTF_EXPORTS_COMMON"
+}
+edit_functions_common() {
+  local editor="nano"
+  command -v micro >/dev/null && editor="micro"
+  $editor -m -l -Y bash "$DTF_FUNCTIONS_COMMON"
+}
 
-# ─── Nano Edit Aliases for PC ─────────────────────────────────
-alias edit_autostart_pc='nano -m -l -Y bash "$DTF_AUTOSTART_PC"'
-alias edit_aliases_pc='nano -m -l -Y bash "$DTF_ALIASES_PC"'
-alias edit_exports_pc='nano -m -l -Y bash "$DTF_EXPORTS_PC"'
-alias edit_functions_pc='nano -m -l -Y bash "$DTF_FUNCTIONS_PC"'
-alias edit_zshconfig_pc='nano -m -l -Y bash "$DTF_ZSHCONFIG_PC"'
+# ─── Edit Functions for PC ─────────────────────────────────
+edit_autostart_pc() {
+  local editor="nano"
+  command -v micro >/dev/null && editor="micro"
+  $editor -m -l -Y bash "$DTF_AUTOSTART_PC"
+}
+edit_aliases_pc() {
+  local editor="nano"
+  command -v micro >/dev/null && editor="micro"
+  $editor -m -l -Y bash "$DTF_ALIASES_PC"
+}
+edit_exports_pc() {
+  local editor="nano"
+  command -v micro >/dev/null && editor="micro"
+  $editor -m -l -Y bash "$DTF_EXPORTS_PC"
+}
+edit_functions_pc() {
+  local editor="nano"
+  command -v micro >/dev/null && editor="micro"
+  $editor -m -l -Y bash "$DTF_FUNCTIONS_PC"
+}
+edit_zshconfig_pc() {
+  local editor="nano"
+  command -v micro >/dev/null && editor="micro"
+  $editor -m -l -Y bash "$DTF_ZSHCONFIG_PC"
+}
 
-# ─── Nano Edit Aliases for TERMUX ─────────────────────────────
-alias edit_autostart_termux='nano -m -l -Y bash "$DTF_AUTOSTART_TERMUX"'
-alias edit_aliases_termux='nano -m -l -Y bash "$DTF_ALIASES_TERMUX"'
-alias edit_exports_termux='nano -m -l -Y bash "$DTF_EXPORTS_TERMUX"'
-alias edit_functions_termux='nano -m -l -Y bash "$DTF_FUNCTIONS_TERMUX"'
-alias edit_zshconfig_termux='nano -m -l -Y bash "$DTF_ZSHCONFIG_TERMUX"'
+# ─── Edit Functions for TERMUX ─────────────────────────────
+edit_autostart_termux() {
+  local editor="nano"
+  command -v micro >/dev/null && editor="micro"
+  $editor -m -l -Y bash "$DTF_AUTOSTART_TERMUX"
+}
+edit_aliases_termux() {
+  local editor="nano"
+  command -v micro >/dev/null && editor="micro"
+  $editor -m -l -Y bash "$DTF_ALIASES_TERMUX"
+}
+edit_exports_termux() {
+  local editor="nano"
+  command -v micro >/dev/null && editor="micro"
+  $editor -m -l -Y bash "$DTF_EXPORTS_TERMUX"
+}
+edit_functions_termux() {
+  local editor="nano"
+  command -v micro >/dev/null && editor="micro"
+  $editor -m -l -Y bash "$DTF_FUNCTIONS_TERMUX"
+}
+edit_zshconfig_termux() {
+  local editor="nano"
+  command -v micro >/dev/null && editor="micro"
+  $editor -m -l -Y bash "$DTF_ZSHCONFIG_TERMUX"
+}
 
-# ─── Nano Edit Aliases for CHROOT ─────────────────────────────
-alias edit_autostart_chroot='nano -m -l -Y bash "$DTF_AUTOSTART_CHROOT"'
-alias edit_aliases_chroot='nano -m -l -Y bash "$DTF_ALIASES_CHROOT"'
-alias edit_exports_chroot='nano -m -l -Y bash "$DTF_EXPORTS_CHROOT"'
-alias edit_functions_chroot='nano -m -l -Y bash "$DTF_FUNCTIONS_CHROOT"'
-alias edit_zshconfig_chroot='nano -m -l -Y bash "$DTF_ZSHCONFIG_CHROOT"'
+# ─── Edit Functions for CHROOT ─────────────────────────────
+edit_autostart_chroot() {
+  local editor="nano"
+  command -v micro >/dev/null && editor="micro"
+  $editor -m -l -Y bash "$DTF_AUTOSTART_CHROOT"
+}
+edit_aliases_chroot() {
+  local editor="nano"
+  command -v micro >/dev/null && editor="micro"
+  $editor -m -l -Y bash "$DTF_ALIASES_CHROOT"
+}
+edit_exports_chroot() {
+  local editor="nano"
+  command -v micro >/dev/null && editor="micro"
+  $editor -m -l -Y bash "$DTF_EXPORTS_CHROOT"
+}
+edit_functions_chroot() {
+  local editor="nano"
+  command -v micro >/dev/null && editor="micro"
+  $editor -m -l -Y bash "$DTF_FUNCTIONS_CHROOT"
+}
+edit_zshconfig_chroot() {
+  local editor="nano"
+  command -v micro >/dev/null && editor="micro"
+  $editor -m -l -Y bash "$DTF_ZSHCONFIG_CHROOT"
+}
 
 
 # ─── Search & Output ──────────────────────────────────────────────────

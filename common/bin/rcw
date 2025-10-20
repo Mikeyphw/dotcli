@@ -120,7 +120,7 @@ if [ "$NO_DEFAULT_FLAGS" = false ]; then
         elif [[ "$IS_DOWNLOAD" = true && "$IS_TERABOX" = true ]]; then
             CMD_ARRAY+=("--multi-thread-streams" "1")
         else
-            CMD_ARRAY+=("--transfers" "6")
+            CMD_ARRAY+=("--transfers" "2")
         fi
     fi
 fi

@@ -1,4 +1,3 @@
-
 # === mycli CLI Functions ===
 
 compress_pdf() {
@@ -70,8 +69,9 @@ mkbk() {
 
 nanox() {
   [[ "$1" == "--help" ]] && {
-    echo "Usage: nanox [file1 file2 ...]"
+    echo "Usage: nanox [options] [file1 file2 ...]"
     echo "       nanox --undo [file]"
+    echo "Options: -n, --no-backup  Skip creating backup"
     return 0
   }
 
@@ -83,20 +83,35 @@ nanox() {
     return 0
   fi
 
+  local no_backup=false
+  if [[ "$1" == "--no-backup" ]] || [[ "$1" == "-n" ]]; then
+    no_backup=true
+    shift
+  fi
+
   local files=("${@}")
   (( $# == 0 )) && files=("${(@f)$(fzf --multi --prompt="Select files to edit: ")}")
+  local editor="nano"
+  command -v micro >/dev/null && editor="micro"
   for file in "${files[@]}"; do
-    [[ -e "$file" ]] && cp "$file" "${file}.nanox.bak"
+    if ! $no_backup && [[ -e "$file" ]]; then
+      cp "$file" "${file}.nanox.bak"
+    fi
     touch "$file"
-    nano -mlc "$file"
+    if [[ "$editor" == "micro" ]]; then
+      micro "$file"
+    else
+      nano -mlc "$file"
+    fi
     [[ -s "$file" ]] && chmod +x "$file" && echo "✅ Made executable: $file" || echo "⚠️ File is empty or unchanged: $file"
   done
 }
 
 rplc() {
   [[ "$1" == "--help" ]] && {
-    echo "Usage: rplc [file]"
+    echo "Usage: rplc [options] [file]"
     echo "       rplc --undo [file]"
+    echo "Options: -n, --no-backup  Skip creating backup"
     return 0
   }
 
@@ -108,9 +123,18 @@ rplc() {
     return 0
   fi
 
+  local no_backup=false
+  if [[ "$1" == "--no-backup" ]] || [[ "$1" == "-n" ]]; then
+    no_backup=true
+    shift
+  fi
+
   local file="${1:-$(fzf --prompt="Select file to replace: ")}"
   [[ -z "$file" ]] && echo "❌ No file selected." && return 1
-  [[ -e "$file" ]] && cp "$file" "${file}.rplc.bak" && rm -f "$file" && echo "🗑️ Deleted: $file"
+  if ! $no_backup && [[ -e "$file" ]]; then
+    cp "$file" "${file}.rplc.bak"
+  fi
+  [[ -e "$file" ]] && rm -f "$file" && echo "🗑️ Deleted: $file"
   nanox "$file"
 }
 
