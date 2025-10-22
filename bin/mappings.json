@@ -24,7 +24,8 @@
     "common/nano-syntax": null,
     "common/.ripgreprc": ".ripgreprc",
     "common/ssh_config": ".ssh/config",
-    "common/hosty": ".hosty"
+    "common/hosty": ".hosty",
+    "common/nvim": ".config/nvim"
   },
   "hosts": {
     "mike_550XDA": {
