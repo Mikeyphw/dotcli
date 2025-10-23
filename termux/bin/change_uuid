@@ -1,0 +1,23 @@
+#!/bin/bash
+# Change UID of user 'mike' to a specified new UID
+
+# Usage: ./change_uid.sh <new_uid>
+# Example: ./change_uid.sh 1500
+
+set -euo pipefail
+
+USER="mike"
+NEW_UID="$1"
+
+# Get current UID
+CURRENT_UID=$(id -u "$USER")
+
+echo "Changing UID of user '$USER' from $CURRENT_UID to $NEW_UID..."
+
+# Update /etc/passwd
+sed -i "s/^$USER:x:$CURRENT_UID:/$USER:x:$NEW_UID:/" /etc/passwd
+
+# Update ownership of files
+find / -user "$CURRENT_UID" -exec chown -h "$NEW_UID" {} \;
+
+echo "✅ UID changed successfully."

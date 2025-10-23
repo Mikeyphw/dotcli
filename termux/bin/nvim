@@ -1,0 +1,43 @@
+#!/data/data/com.termux/files/usr/bin/python
+
+import os
+import subprocess
+import sys
+
+CHROOT_PATH = "/data/local/tmp/chrootubuntu"
+CHROOT_USER = "mike"
+TERMUX_HOME = os.environ.get("HOME", "/data/data/com.termux/files/home")
+CHROOT_HOME = "/home/termux"
+
+
+def translate_path(path):
+    abs_path = os.path.abspath(path)
+    if abs_path.startswith(TERMUX_HOME):
+        return abs_path.replace(TERMUX_HOME, CHROOT_HOME, 1)
+    return abs_path
+
+
+def main():
+    if len(sys.argv) < 2:
+        print("Usage: nvim_wrapper.py <file1> [file2 ...]")
+        sys.exit(1)
+
+    translated_args = [translate_path(arg) for arg in sys.argv[1:]]
+    cmd = ["nvim"] + translated_args
+    full_cmd = [
+        "sudo",
+        "chroot",
+        CHROOT_PATH,
+        "/bin/su",
+        "-",
+        CHROOT_USER,
+        "-c",
+        " ".join(cmd),
+    ]
+
+    print("Running:", " ".join(full_cmd))
+    subprocess.run(full_cmd)
+
+
+if __name__ == "__main__":
+    main()
