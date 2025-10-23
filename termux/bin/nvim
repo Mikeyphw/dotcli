@@ -3,6 +3,8 @@
 import os
 import subprocess
 import sys
+import tempfile
+import shlex
 
 CHROOT_PATH = "/data/local/tmp/chrootubuntu"
 CHROOT_USER = "mike"
@@ -10,7 +12,7 @@ TERMUX_HOME = os.environ.get("HOME", "/data/data/com.termux/files/home")
 CHROOT_HOME = "/home/termux"
 
 
-def translate_path(path):
+def translate_path(path: str) -> str:
     abs_path = os.path.abspath(path)
     if abs_path.startswith(TERMUX_HOME):
         return abs_path.replace(TERMUX_HOME, CHROOT_HOME, 1)
@@ -24,6 +26,20 @@ def main():
 
     translated_args = [translate_path(arg) for arg in sys.argv[1:]]
     cmd = ["nvim"] + translated_args
+
+    # Create a temp script with the command inside
+    script_content = "#!/bin/bash\nset -e\n" + " ".join(map(shlex.quote, cmd)) + "\n"
+
+    with tempfile.NamedTemporaryFile("w", delete=False, suffix=".sh") as tmp:
+        tmp.write(script_content)
+        tmp_path = tmp.name
+
+    # Copy script into chroot tmp
+    chroot_script_path = "/tmp/nvim_temp.sh"
+    subprocess.run(["sudo", "cp", tmp_path, os.path.join(CHROOT_PATH, chroot_script_path)], check=True)
+    subprocess.run(["sudo", "chmod", "+x", os.path.join(CHROOT_PATH, chroot_script_path)], check=True)
+
+    # Run inside chroot
     full_cmd = [
         "sudo",
         "chroot",
@@ -32,11 +48,14 @@ def main():
         "-",
         CHROOT_USER,
         "-c",
-        " ".join(cmd),
+        chroot_script_path,
     ]
 
     print("Running:", " ".join(full_cmd))
     subprocess.run(full_cmd)
+
+    # Cleanup temp files
+    os.remove(tmp_path)
 
 
 if __name__ == "__main__":
