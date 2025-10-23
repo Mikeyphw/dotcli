@@ -74,7 +74,8 @@
         "chroot/sourcing/d.autostart.sh": ".autostart",
         "chroot/sourcing/d.exports.sh": ".exports",
         "chroot/sourcing.sh": null,
-        "chroot/zshrc.sh": null
+        "chroot/zshrc.sh": null,
+        "chroot/sourcing/path.exports": "path.exports"
       },
       "user": "mike",
       "ip": "192.168.15.20",
