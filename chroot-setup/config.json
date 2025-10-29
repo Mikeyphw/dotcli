@@ -1,0 +1,9 @@
+{
+    "chroot_dir": "/data/local/tmp/chrootubuntu",
+    "rootfs_url": "https://cdimage.ubuntu.com/ubuntu-base/releases/22.04/release/ubuntu-base-22.04-base-arm64.tar.gz",
+    "username": "droidmaster",
+    "password": "1234",
+    "packages": "nano vim net-tools sudo git locales tzdata",
+    "timezone": "America/Sao_Paulo",
+    "desktop": "ask"
+}

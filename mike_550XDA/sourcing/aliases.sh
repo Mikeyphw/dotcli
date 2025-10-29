@@ -8,7 +8,7 @@ alias fk='flatpak'
 alias fkr='flatpak run'
 alias encoded="python3 ~/.local/bin/common/encode.py ~/dwhelper ~/Videos "480p30" d --live-stats"
 alias encodea="python3 ~/.local/bin/common/encode.py ~/dwhelper ~/Videos "480p30" a --live-stats"
-alias sudo="sudo env "PATH=$PATH""
+#alias sudo="sudo env "PATH=$PATH""
 
 # ─── Clipboard ────────────────────────────────────────────────────────
 alias cb="flatpak run app.getclipboard.Clipboard"

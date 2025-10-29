@@ -25,20 +25,21 @@
     "common/.ripgreprc": ".ripgreprc",
     "common/ssh_config": ".ssh/config",
     "common/hosty": ".hosty",
-    "common/nvim": ".config/nvim"
+    "common/nvim": ".config/nvim",
+    "mike_550XDA/sourcing.sh": null
   },
   "hosts": {
     "mike_550XDA": {
-      "pc/bin": ".local/bin/specific",
-      "pc/completions": ".completions/specific",
-      "pc/sourcing/d.aliases.sh": ".aliases",
-      "pc/sourcing/d.autostart.sh": ".autostart",
-      "pc/sourcing/d.exports.sh": ".exports",
-      "pc/sourcing/d.functions.sh": ".functions",
-      "pc/sourcing.sh": null,
-      "pc/zshrc.sh": null,
-      "pc/yazi": null,
-      "pc/alien.sh": null
+      "mike_550XDA/sourcing.sh": null,
+      "mike_550XDA/alien.sh": "mike_550XDA/alien.sh",
+      "mike_550XDA/bin": ".local/bin/specific",
+      "mike_550XDA/completions": ".completions/specific",
+      "mike_550XDA/sourcing/d.aliases.sh": "d.aliases.sh",
+      "mike_550XDA/sourcing/d.autostart.sh": "d.autostart.sh",
+      "mike_550XDA/sourcing/d.exports.sh": "d.exports.sh",
+      "mike_550XDA/sourcing/d.functions.sh": "d.functions.sh",
+      "mike_550XDA/yazi": "mike_550XDA/yazi",
+      "mike_550XDA/zshrc.sh": "mike_550XDA/zshrc.sh"
     },
     "termux": {
       "termux/_rclone": null,
@@ -53,19 +54,10 @@
       "termux/sc.zsh": null
     },
     "chroot_env": {
-      "chroot/sourcing/d.aliases.sh": ".aliases",
-      "chroot/sourcing/d.autostart.sh": ".autostart",
-      "chroot/sourcing/d.exports.sh": ".exports",
-      "chroot/sourcing.sh": null,
-      "chroot/zshrc.sh": null,
-      "chroot/sourcing/path.exports": "path.exports"
+      "chroot_env/sourcing.sh": null
     },
     "manjaro_chroot": {
-      "manjaro/sourcing/d.aliases.sh": ".aliases",
-      "manjaro/sourcing/d.exports.sh": ".exports",
-      "manjaro/sourcing/d.functions.sh": ".functions",
-      "manjaro/zshrc.sh": null,
-      "manjaro/sourcing.sh": null
+      "manjaro_chroot/sourcing.sh": null
     }
   }
 }

@@ -16,20 +16,13 @@ CONFIGFILE = DOTSYNCDIR / "dotsyncrc.json"
 STATEFILE = DOTSYNCDIR / "dotsync.state"
 BACKUPDIR = DOTSYNCDIR / "backups"
 
-HOSTS = {
-    "mike_550XDA": "pc",
-    "termux": "termux",
-    "chroot-env": "chroot",
-    "manjaro_chroot": "manjaro",
-}
-
 VERBOSE = False
 DRY_RUN = False
 FORCE = False
 UPDATE = False
 
 HELPER_SCRIPT = Path(__file__).parent / "json_helper.py"
-HOSTS_JSON = Path(__file__).parent / "hosts.json"   # external hosts config
+HOSTS_JSON = Path(__file__).parent / "hosts.json"
 
 # --- Logging ---
 def log(msg):
@@ -63,6 +56,7 @@ def writejsonvia_helper(data, path):
         print(json_str)
     runhelpercommand(["write_json", str(path)], input_str=json_str)
 
+# --- Host utils ---
 def normalize_host(hostname: str) -> str:
     return hostname.replace(".", "_").replace("-", "_")
 
@@ -72,6 +66,16 @@ def get_hostfolder() -> str:
         return env
     import socket
     return normalize_host(socket.gethostname())
+
+def load_hosts_json() -> dict:
+    if not HOSTS_JSON.exists():
+        warn(f"Missing hosts.json: {HOSTS_JSON}")
+        sys.exit(1)
+    try:
+        return json.loads(HOSTS_JSON.read_text())
+    except json.JSONDecodeError as e:
+        warn(f"Invalid JSON in {HOSTS_JSON}: {e}")
+        sys.exit(1)
 
 # --- Argument parsing ---
 def parse_args():
@@ -90,23 +94,23 @@ def parse_args():
 # --- Host detection ---
 def detect_host():
     hostname = os.environ.get("HOSTNAME") or os.uname().nodename.split(".")[0]
-    host_folder = HOSTS.get(hostname)
-    if not host_folder:
+    norm = normalize_host(hostname)
+    hosts_data = load_hosts_json()
+    if norm not in hosts_data:
         warn(f"Unrecognized hostname: {hostname}")
         sys.exit(1)
-    hostkey = hostname.replace("-", "_")
+    host_folder = norm
     zshrc_file = DOTFILES_DIR / host_folder / "zshrc.sh"
     log(f"Detected host: {hostname} → folder: {host_folder}")
-    return hostname, host_folder, hostkey, zshrc_file
+    return hostname, host_folder, norm, zshrc_file
 
-# --- State generation ---
+# --- State ---
 def get_statefile():
     return Path(HOME) / ".dotsync_state.json"
 
 def generate_state(hostfolder=None):
     if hostfolder is None:
         hostfolder = get_hostfolder()
-
     state = {}
     for folder in ["common", hostfolder]:
         base = DOTFILES_DIR / folder
@@ -165,7 +169,7 @@ def checkshouldrun(hostfolder=None):
         return True
     return False
 
-# --- Backup ---
+# --- Backup and target dirs ---
 def backup_files():
     if not BACKUPDIR.exists() and not DRY_RUN:
         BACKUPDIR.mkdir(parents=True, exist_ok=True)
@@ -174,7 +178,6 @@ def backup_files():
         if file.exists() and not DRY_RUN:
             shutil.move(file, BACKUPDIR / f"{file.name}.bak.{timestamp}")
 
-# --- Target directories ---
 def ensuretargetdirs():
     paths = [
         Path.home() / ".local/bin",
@@ -214,6 +217,7 @@ def handlespecialmapping(entry, hostfolder=None, dry_run=True):
 # --- Build mapping ---
 def buildmappingfile():
     ensuretargetdirs()
+    hosts_data = load_hosts_json()
     if MAPPINGFILE.exists():
         existing_mapping = loadjsonvia_helper(MAPPINGFILE)
     else:
@@ -242,16 +246,15 @@ def buildmappingfile():
                 if entry.is_dir():
                     mapped_parents.add(rel_key)
 
-    for host, folder in HOSTS.items():
-        hostkey = host.replace("-", "_")
-        host_dir = DOTFILES_DIR / folder
+    for hostkey in hosts_data.keys():
+        host_dir = DOTFILES_DIR / hostkey
         if not host_dir.exists():
             continue
         new_hosts.setdefault(hostkey, {})
         for entry in sorted(host_dir.rglob("*")):
             if not entry.exists() or not should_include(entry):
                 continue
-            target = handlespecialmapping(entry, hostfolder=folder)
+            target = handlespecialmapping(entry, hostfolder=hostkey)
             if target:
                 rel_key = entry.relative_to(DOTFILES_DIR).as_posix()
                 new_hosts[hostkey][rel_key] = target
@@ -271,8 +274,8 @@ def buildmappingfile():
                 merged_hosts[hostkey][k] = v
 
     mapping = {"files": merged_files, "hosts": merged_hosts}
-    for hostkey, folder in ((host.replace("-", "_"), folder) for host, folder in HOSTS.items()):
-        sourcing_path = (DOTFILES_DIR / folder / "sourcing.sh").relative_to(DOTFILES_DIR).as_posix()
+    for hostkey in hosts_data.keys():
+        sourcing_path = (DOTFILES_DIR / hostkey / "sourcing.sh").relative_to(DOTFILES_DIR).as_posix()
         if hostkey in mapping["hosts"]:
             if sourcing_path not in mapping["hosts"][hostkey]:
                 mapping["hosts"][hostkey][sourcing_path] = None
@@ -291,23 +294,17 @@ def buildconfigfile():
     config = {"dotfiles_dir": ".dotfiles", "files": {}, "hosts": {}}
     for key, val in mapping.get("files", {}).items():
         config["files"][key] = val
-    try:
-        host_info = json.loads(HOSTS_JSON.read_text())
-    except Exception as e:
-        warn(f"Could not read {HOSTS_JSON}: {e}")
-        host_info = {}
+    hosts_info = load_hosts_json()
     for hostkey_inner, hostdata in mapping.get("hosts", {}).items():
-        config["hosts"][hostkey_inner] = {}
-        config["hosts"][hostkey_inner]["git"] = "ANY"
-        config["hosts"][hostkey_inner]["files"] = hostdata
-        if hostkey_inner in host_info:
-            config["hosts"][hostkey_inner].update(host_info[hostkey_inner])
+        config["hosts"][hostkey_inner] = {"git": "ANY", "files": hostdata}
+        if hostkey_inner in hosts_info:
+            config["hosts"][hostkey_inner].update(hosts_info[hostkey_inner])
     if DRY_RUN:
         print(json.dumps(config, indent=2))
     else:
         writejsonvia_helper(config, CONFIGFILE)
 
-# --- Update sourcing lines ---
+# --- Update sourcing ---
 def write_sourcing_file_and_update_mapping(mapping, hostkey, hostfolder):
     sourcing_file = DOTFILES_DIR / hostfolder / "sourcing.sh"
     entries = {}

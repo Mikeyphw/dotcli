@@ -10,7 +10,7 @@ export MUSIC="$HOME/Music"
 export PICTURES="$HOME/Pictures"
 export GIT_FOLDER="$HOME/Git"
 export GAMES="$HOME/Games"
-
+export WAYDROID="$HOME/.local/share/waydroid/data/media/0/"
 
 # Game-related paths
 export HOMEII="/media/mike/HomeII"

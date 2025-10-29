@@ -1,18 +1,30 @@
 #!/usr/bin/env python
 # path: rc_search.py
-import json, subprocess, time, os, sys, tempfile, socket, difflib, re, hashlib
+import json, subprocess, time, os, sys, tempfile, re, hashlib
 from pathlib import Path
 from rich.console import Console
 from rich.table import Table
 from rich.prompt import Prompt
 import argparse
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 console = Console()
 
-# Config
+# ---------- CONFIG ----------
 CACHE_DIR = Path.home() / ".rc_search_cache"
 CACHE_DIR.mkdir(exist_ok=True)
 CACHE_TTL = 60000  # seconds
+
+# Configurable lists
+RCLONE_REMOTES = ["All:", "Terabox:"]
+LOCAL_SEARCH_FOLDERS = [
+    str(Path.home() / "Videos"),
+    str(Path.home() / "dwhelper"),
+    "/media/mike/HomeII/Videos",
+]
+
+# Delay before starting Terabox fetch (seconds)
+TERABOX_DELAY_SEC = 5
 
 EXT_ICONS = {
     ".txt": "📄", ".md": "📝", ".pdf": "📕", ".doc": "📃", ".docx": "📃",
@@ -27,51 +39,22 @@ EXT_ICONS = {
     ".db": "🗃️", ".log": "📓", ".torrent": "🌊", ".iso": "📀", ".dmg": "💿"
 }
 
-REMOTE_ICONS = {
-    "All:": "🗂️",
-    "Terabox:": "🗄️",
-    "LocalVideos:": "💻",
-    "LocalDwhelper:": "💻"
-}
+REMOTE_ICONS = {"All:": "🗂️", "Terabox:": "🗄️"}
 
-# Args
+# ---------- ARGS ----------
 parser = argparse.ArgumentParser(description="Search and optionally delete files from rclone remotes or local.")
 parser.add_argument("patterns", nargs="*", help="Regex patterns to search for (ignored in fuzzy mode)")
 parser.add_argument("--delete", action="store_true", help="Prompt to delete matched files")
 parser.add_argument("--flush-cache", action="store_true", help="Clear and regenerate the file cache")
 parser.add_argument("--rg-flags", nargs=argparse.REMAINDER, help="Additional flags to pass to ripgrep")
-parser.add_argument("--fuzzy", type=int, help="Fuzzy match threshold (0-100)")
-parser.add_argument("--ignore", nargs="*", help="Regex patterns to ignore (applied to fuzzy + normal modes)")
-parser.add_argument("--folders", nargs="*", help="Folders (local or rclone remotes) to include in fuzzy mode")
-parser.add_argument("--ext", nargs="*", help="File extensions to include (e.g. .mp4 .pdf)")
-parser.add_argument("--ignore-folders", nargs="*", help="Folders (local or remote) to exclude from search (e.g. Terabox:/Aaron /tmp)")
 args = parser.parse_args()
 
 delete_flag = args.delete
 flush_cache = args.flush_cache
 rg_flags = args.rg_flags or []
-fuzzy_threshold = args.fuzzy
-ignore_patterns = args.ignore or []
-folders = args.folders or []
-extensions = [e.lower() for e in (args.ext or [])]
-ignore_folders = [f.rstrip("/") for f in (args.ignore_folders or [])]
-ignore_regexes = [re.compile(p, re.IGNORECASE) for p in ignore_patterns]
 
 
-def should_ignore_folder(path, remote):
-    for ig in ignore_folders:
-        if ":" in ig:
-            if path.startswith(ig):
-                return True
-        else:
-            try:
-                if Path(path).resolve().as_posix().startswith(Path(ig).resolve().as_posix()):
-                    return True
-            except Exception:
-                continue
-    return False
-
-
+# ---------- CORE UTILS ----------
 def cache_path_for(source: str) -> Path:
     h = hashlib.sha256(source.encode()).hexdigest()[:16]
     return CACHE_DIR / f"{h}.json"
@@ -111,31 +94,25 @@ def get_icon(path, is_dir=False, is_symlink=False):
     return EXT_ICONS.get(ext, "📄")
 
 
+# ---------- FETCH ----------
 def fetch_rclone_json(remote):
+    # Add optional delay for Terabox
+    if "Terabox" in remote:
+        console.print(f"[cyan]Waiting {TERABOX_DELAY_SEC}s before fetching {remote}...[/cyan]")
+        time.sleep(TERABOX_DELAY_SEC)
     try:
-        result = subprocess.run(["rclone", "lsjson", "--recursive", remote], capture_output=True, text=True)
+        result = subprocess.run(["rclone", "lsjson", "--recursive", remote],
+                                capture_output=True, text=True)
         result.check_returncode()
         files = json.loads(result.stdout)
-
-        valid_files = []
+        valid = []
         for f in files:
-            path_component = f.get("Path", f.get("Name", "")).strip()
+            path_component = f.get("Path", "").strip()
             if not path_component:
                 continue
-
             base_remote = remote if remote.endswith(":") else remote + ":"
-            if path_component.startswith(base_remote):
-                rclone_path = path_component
-            else:
-                rclone_path = base_remote + path_component
-
-            if not rclone_path or rclone_path.endswith(":"):
-                continue
-
-            if should_ignore_folder(rclone_path, remote):
-                continue
-
-            valid_files.append({
+            rclone_path = base_remote + path_component
+            valid.append({
                 "remote": remote,
                 "path": path_component,
                 "size": f.get("Size", 0),
@@ -143,11 +120,10 @@ def fetch_rclone_json(remote):
                 "is_symlink": f.get("MimeType", "") == "inode/symlink",
                 "rclone_path": rclone_path
             })
-
-        console.print(f"[blue]Fetched {len(valid_files)} valid items from {remote} (skipped {len(files) - len(valid_files)} invalid/empty paths)[/blue]")
-        return valid_files
+        console.print(f"[blue]{remote}: fetched {len(valid)} items[/blue]")
+        return valid
     except Exception as e:
-        console.print(f"[red]Error fetching from {remote}: {e}[/red]")
+        console.print(f"[red]Error fetching {remote}: {e}[/red]")
         return []
 
 
@@ -155,15 +131,13 @@ def fetch_local_json(base, label):
     files = []
     base_path = Path(base).expanduser().resolve()
     if not base_path.exists():
-        console.print(f"[red]Local base path not found: {base}[/red]")
+        console.print(f"[red]Local path not found: {base}[/red]")
         return []
     for root, _, filenames in os.walk(base_path):
-        if should_ignore_folder(root, label):
-            continue
         for name in filenames:
             fpath = Path(root) / name
             rel = os.path.relpath(str(fpath), str(base_path)).strip()
-            if not rel or rel == ".":
+            if not rel:
                 continue
             try:
                 size = fpath.stat().st_size
@@ -174,59 +148,12 @@ def fetch_local_json(base, label):
                 "path": rel,
                 "size": size,
                 "is_dir": False,
-                "is_symlink": os.path.islink(str(fpath)),
+                "is_symlink": os.path.islink(fpath),
                 "full_path": str(fpath),
                 "rclone_path": None
             })
-    console.print(f"[blue]Fetched {len(files)} valid local items from {base}[/blue]")
+    console.print(f"[blue]{label}: fetched {len(files)} items[/blue]")
     return files
-
-# ... (rest of the script remains same: fetch_with_cache, search_files, display_matches, perform_deletions, etc.)
-
-
-def fetch_with_cache(source):
-    if flush_cache:
-        return None
-    cached = load_from_cache(source)
-    # Validate cached data integrity
-    if cached:
-        bad = [f for f in cached if not f.get("rclone_path")]
-        if bad:
-            console.print(f"[yellow]Invalid cached entries detected for {source} ({len(bad)} bad). Rebuilding cache...[/yellow]")
-            cached = None  # Force refetch
-        else:
-            console.print(f"[blue]Using cached data for {source}[/blue]")
-            return cached
-    # Determine fetch type (remote vs local)
-    if ":" in source and not os.path.exists(source.split(":")[0]):
-        data = fetch_rclone_json(source)
-    else:
-        path = Path(source).expanduser().resolve()
-        if not path.exists():
-            console.print(f"[red]Folder not found: {source}[/red]")
-            return []
-        data = fetch_local_json(str(path), str(path))
-    save_to_cache(source, data)
-    return data
-
-def fetch_selected_sources():
-    all_files = []
-    if not folders:
-        console.print("[yellow]No folders specified; using default cache sources.[/yellow]")
-        return fetch_and_cache()
-    for f in folders:
-        console.print(f"[cyan]Fetching:[/cyan] {f}")
-        data = fetch_with_cache(f)
-        if data:
-            all_files.extend(data)
-    return all_files
-
-
-def normalize_name(path):
-    base = os.path.splitext(os.path.basename(path))[0].lower()
-    for regex in ignore_regexes:
-        base = regex.sub("", base)
-    return base.strip()
 
 
 def dedupe_files(files):
@@ -239,78 +166,57 @@ def dedupe_files(files):
     return result
 
 
+# ---------- PARALLEL FETCH ----------
 def fetch_and_cache():
-    all_files = fetch_rclone_json("All:") + fetch_rclone_json("Terabox:")
-    if socket.gethostname() == "mike-550XDA":
-        all_files += fetch_local_json(str(Path.home() / "Videos"), "LocalVideos:")
-        all_files += fetch_local_json(str(Path.home() / "dwhelper"), "LocalDwhelper:")
+    sources = [("remote", r) for r in RCLONE_REMOTES]
+    for local_folder in LOCAL_SEARCH_FOLDERS:
+        path = Path(local_folder).expanduser().resolve()
+        if path.exists():
+            label = f"Local:{path.name}"
+            sources.append(("local", (str(path), label)))
+        else:
+            console.print(f"[yellow]Skipped missing local folder: {local_folder}[/yellow]")
+
+    all_files = []
+    with ThreadPoolExecutor(max_workers=min(6, len(sources))) as ex:
+        futures = []
+        for stype, data in sources:
+            if stype == "remote":
+                futures.append(ex.submit(fetch_rclone_json, data))
+            else:
+                base, label = data
+                futures.append(ex.submit(fetch_local_json, base, label))
+        for f in as_completed(futures):
+            all_files.extend(f.result())
+
     all_files = dedupe_files(all_files)
     save_to_cache("default", all_files)
+    console.print(f"[green]Cache built with {len(all_files)} total items.[/green]")
     return all_files
 
 
-def group_similar_files(all_files, threshold):
-    groups, visited = [], set()
-    for i, f1 in enumerate(all_files):
-        if i in visited:
-            continue
-        name1 = normalize_name(f1["path"])
-        group = [f1]
-        visited.add(i)
-        for j, f2 in enumerate(all_files[i + 1:], start=i + 1):
-            if j in visited:
-                continue
-            name2 = normalize_name(f2["path"])
-            score = difflib.SequenceMatcher(None, name1, name2).ratio() * 100
-            if score >= threshold:
-                f2["score"] = round(score, 1)
-                group.append(f2)
-                visited.add(j)
-        if len(group) > 1:
-            groups.append(group)
-    return groups
-
-
-def apply_ignore_to_patterns(patterns):
-    new_patterns = []
-    for p in patterns:
-        for regex in ignore_regexes:
-            p = regex.sub("", p)
-        new_patterns.append(p)
-    return new_patterns
-
-
+# ---------- SEARCH ----------
 def search_files(patterns):
-    if fuzzy_threshold:
-        # In search_files, under if fuzzy_threshold:
-        all_files = fetch_selected_sources()
-        if extensions:
-            all_files = [f for f in all_files if os.path.splitext(f["path"])[1].lower() in extensions]
-            # NEW: Filter out any remaining empty paths (safety net)
-        all_files = [f for f in all_files if f.get("path", "").strip()]
-        console.print(f"[cyan]Running fuzzy grouping with threshold {fuzzy_threshold}% on {len(all_files)} items...[/cyan]")
-        return group_similar_files(all_files, fuzzy_threshold)
-
-    patterns = apply_ignore_to_patterns(patterns)
-    pattern = "|".join(patterns)
+    pattern = "|".join(patterns or [])
     if flush_cache:
         for f in CACHE_DIR.glob("*.json"):
             f.unlink()
         console.print("[yellow]Cache cleared.[/yellow]")
-        all_files = fetch_and_cache()
-    else:
-        all_files = load_from_cache("default") or fetch_and_cache()
+    all_files = load_from_cache("default") or fetch_and_cache()
+
     with tempfile.NamedTemporaryFile(mode="w+", delete=False) as temp:
         for f in all_files:
             temp.write(f"{f['remote']}|{f['path']}\n")
         temp.flush()
-        rg_result = subprocess.run(["rg", *rg_flags, pattern, temp.name], capture_output=True, text=True)
+        rg_result = subprocess.run(["rg", *rg_flags, pattern, temp.name],
+                                   capture_output=True, text=True)
         matched_lines = rg_result.stdout.strip().split("\n") if rg_result.stdout.strip() else []
     matched_set = set(matched_lines)
     matches = [f for f in all_files if f"{f['remote']}|{f['path']}" in matched_set]
     return matches
 
 
+# ---------- DISPLAY ----------
 def display_matches(matches):
     table = Table(title="Matched Files", show_lines=True)
     table.add_column("#", style="bold yellow")
@@ -318,220 +224,71 @@ def display_matches(matches):
     table.add_column("Path", style="green")
     table.add_column("Size", style="magenta", justify="right")
     for idx, f in enumerate(matches):
-        icon = get_icon(f["path"], f.get("is_dir", False), f.get("is_symlink", False))
+        icon = get_icon(f["path"])
         remote_icon = REMOTE_ICONS.get(f["remote"], "📁")
-        table.add_row(str(idx), f"{remote_icon} {f['remote']}", f"{icon} {f['path']}", format_size(f.get("size", 0)))
+        table.add_row(str(idx), f"{remote_icon} {f['remote']}",
+                      f"{icon} {f['path']}", format_size(f.get("size", 0)))
     console.print(table)
 
 
-def display_groups(groups):
-    for gi, group in enumerate(groups, start=1):
-        table = Table(title=f"Group {gi}", show_lines=True)
-        table.add_column("#", style="bold yellow")
-        table.add_column("Remote", style="cyan", no_wrap=True)
-        table.add_column("Path", style="green")
-        table.add_column("Size", style="magenta", justify="right")
-        table.add_column("Score", style="red", justify="right")
-        for idx, f in enumerate(group):
-            icon = get_icon(f["path"], f.get("is_dir", False), f.get("is_symlink", False))
-            remote_icon = REMOTE_ICONS.get(f["remote"], "📁")
-            table.add_row(f"{gi}.{idx}", f"{remote_icon} {f['remote']}", f"{icon} {f['path']}",
-                          format_size(f.get("size", 0)), str(f.get("score", "100")))
-        console.print(table)
-
-
-def parse_selection_input(selection, max_index=None, groups_mode=False, groups=None):
-    selection = selection.strip()
-    if not selection:
-        return []
-    if selection.lower() == "all":
-        if groups_mode:
-            out = []
-            for gi, group in enumerate(groups, start=1):
-                for ii in range(len(group)):
-                    out.append(("group", (gi, ii)))
-            return out
-        else:
-            return [("match", i) for i in range(0, max_index + 1)]
-    parts = re.split(r"[,\s]+", selection)
-    out = []
-    for p in parts:
-        if groups_mode and re.match(r"^\d+\.\d+(-\d+\.\d+)?$", p):
-            if "-" in p:
-                start, end = p.split("-")
-                gs, is_ = start.split(".")
-                ge, ie = end.split(".")
-                gs_i = int(gs); is_i = int(is_)
-                ge_i = int(ge); ie_i = int(ie)
-                if gs_i != ge_i:
-                    continue
-                for k in range(is_i, ie_i + 1):
-                    out.append(("group", (gs_i, k)))
-            else:
-                g, i = p.split(".")
-                out.append(("group", (int(g), int(i))))
-        elif groups_mode and re.match(r"^\d+\.\d+$", p):
-            g, i = p.split(".")
-            out.append(("group", (int(g), int(i))))
-        elif re.match(r"^\d+(-\d+)?$", p):
-            if "-" in p:
-                s, e = p.split("-")
-                for k in range(int(s), int(e) + 1):
-                    out.append(("match", k))
-            else:
-                out.append(("match", int(p)))
-        else:
-            continue
-    return out
-
-
-def confirm(prompt_text):
-    ans = Prompt.ask(prompt_text + " (y/N)", default="N")
-    return ans.lower() in ("y", "yes")
-
-
-# ---------- UPDATED perform_deletions ----------
+# ---------- DELETION ----------
 def perform_deletions(selected_items):
     results = []
-    terabox_items = []
-    other_items = []
-
     for item in selected_items:
-        remote = item.get("remote", "")
-        if remote.startswith("Terabox:"):
-            terabox_items.append(item)
-        else:
-            other_items.append(item)
-
-    if terabox_items:
-        console.print(f"[cyan]Deleting {len(terabox_items)} Terabox files (2.5s delay each)...[/cyan]")
-        for idx, item in enumerate(terabox_items, start=1):
-            rclone_path = item.get("rclone_path", "").strip()
-            is_dir = item.get("is_dir", False)
-
-            # Skip invalid/empty paths
-            if not rclone_path or rclone_path.endswith(":"):  # e.g., "Terabox:" (root) or ""
-                results.append((item, False, f"Skipped invalid/empty path: {rclone_path or '<empty>'}"))
-                continue
-
-            # Improved mangling: Only apply if extra ":" exists, and ensure result isn't empty
-            if rclone_path.count(":") > 1:
-                parts = rclone_path.split(":", 2)  # Split into at most 3 parts to handle extra :
-                if len(parts) >= 3:
-                    first = parts[0]
-                    rest = ":".join(parts[1:])  # Rejoin the rest
-                    rclone_path = first + ":" + rest.replace(":", "/", 1)  # Replace only the first extra :
-                # Re-strip after mangling
-                rclone_path = rclone_path.strip()
-                if not rclone_path or rclone_path.endswith(":"):
-                    results.append((item, False, f"Skipped after path mangling (invalid): {rclone_path or '<empty>'}"))
-                    continue
-
-            # Double-check before command
-            if not rclone_path:
-                results.append((item, False, "Skipped: Path resolved to empty after validation"))
-                continue
-
-            try:
-                cmd = ["rclone", "purge" if is_dir else "delete", rclone_path]
-                # Optional: Uncomment for debug logging of the exact command
-                # console.print(f"[dim]Running: {' '.join(cmd)}[/dim]")
-                p = subprocess.run(cmd, capture_output=True, text=True)
-                if p.returncode == 0:
-                    results.append((item, True, f"Deleted Terabox: {rclone_path}"))
-                else:
-                    err = p.stderr.strip() or p.stdout.strip()
-                    results.append((item, False, f"rclone failed ({p.returncode}): {err}"))
-            except Exception as e:
-                results.append((item, False, f"Exception: {e}"))
-            time.sleep(2.5)
-
-    # For other_items, add similar validation for rclone_path (if used)
-    for item in other_items:
-        remote = item.get("remote", "")
-        path = item.get("path", "")
-        is_dir = item.get("is_dir", False)
         full_path = item.get("full_path")
-        rclone_path = item.get("rclone_path", "").strip()
-
-        try:
-            if full_path:
-                if not os.path.exists(full_path):
-                    results.append((item, False, f"Local path not found: {full_path}"))
-                    continue
+        if full_path and os.path.exists(full_path):
+            try:
                 os.remove(full_path)
                 results.append((item, True, f"Deleted local: {full_path}"))
-            elif rclone_path and not (rclone_path.endswith(":") or rclone_path == ""):  # Validate non-empty, non-root
-                cmd = ["rclone", "purge" if is_dir else "delete", rclone_path]
-                # Optional: Uncomment for debug logging of the exact command
-                # console.print(f"[dim]Running: {' '.join(cmd)}[/dim]")
+            except Exception as e:
+                results.append((item, False, f"Failed to delete: {e}"))
+        else:
+            rclone_path = item.get("rclone_path")
+            if rclone_path:
+                cmd = ["rclone", "purge" if item.get("is_dir") else "delete", rclone_path]
                 p = subprocess.run(cmd, capture_output=True, text=True)
                 if p.returncode == 0:
                     results.append((item, True, f"Deleted remote: {rclone_path}"))
                 else:
-                    results.append((item, False, f"rclone failed ({p.returncode}): {p.stderr.strip() or p.stdout.strip()}"))
+                    results.append((item, False, f"rclone error: {p.stderr.strip()}"))
             else:
-                results.append((item, False, f"Skipped invalid remote path: {rclone_path or '<empty>'} (no full_path)"))
-        except Exception as e:
-            results.append((item, False, f"Exception: {e}"))
+                results.append((item, False, f"Skipped invalid path: {full_path or '<none>'}"))
 
+    if any(ok for _, ok, _ in results):
+        console.print("[yellow]At least one file deleted. Rebuilding cache in parallel...[/yellow]")
+        for c in CACHE_DIR.glob("*.json"):
+            try:
+                c.unlink()
+            except Exception as e:
+                console.print(f"[red]Failed to remove cache {c.name}: {e}[/red]")
+        fetch_and_cache()
     return results
 
-def update_default_cache_after_deletes(deleted_items):
-    cache = load_from_cache("default")
-    if not cache:
-        return
-    keys_to_remove = set((d.get("remote"), d.get("path")) for d in deleted_items)
-    new_cache = [f for f in cache if (f.get("remote"), f.get("path")) not in keys_to_remove]
-    save_to_cache("default", new_cache)
 
-
-# ---------- Main ----------
-if fuzzy_threshold:
-    groups = search_files(None)
-    if not groups:
-        console.print("[yellow]No similar groups found[/yellow]")
-        sys.exit(0)
-    display_groups(groups)
-    if delete_flag:
-        selection = Prompt.ask("Select items to delete (examples: '1.0,2.1-2.3' or 'all')", default="")
-        parsed = parse_selection_input(selection, groups_mode=True, groups=groups)
-        if not parsed:
-            console.print("[yellow]No selection made. Aborting.[/yellow]")
-            sys.exit(0)
-        selected = []
-        for mode, value in parsed:
-            if mode == "group":
-                g, i = value
-                g_idx, i_idx = g - 1, i
-                if 0 <= g_idx < len(groups) and 0 <= i_idx < len(groups[g_idx]):
-                    selected.append(groups[g_idx][i_idx])
-        if not selected:
-            console.print("[yellow]No valid items selected.[/yellow]")
-            sys.exit(0)
-        if confirm(f"Delete {len(selected)} selected items?"):
-            results = perform_deletions(selected)
-            for item, ok, msg in results:
-                console.print(f"[green]✓[/green] {msg}" if ok else f"[red]✗[/red] {msg}")
-            update_default_cache_after_deletes([r[0] for r in results if r[1]])
-else:
+# ---------- MAIN ----------
+if __name__ == "__main__":
     matches = search_files(args.patterns)
     if not matches:
         console.print("[yellow]No matches found[/yellow]")
         sys.exit(0)
     display_matches(matches)
     if delete_flag:
-        selection = Prompt.ask("Select items to delete (examples: '0,2-5' or 'all')", default="")
-        parsed = parse_selection_input(selection, max_index=len(matches) - 1)
-        if not parsed:
-            console.print("[yellow]No selection made. Aborting.[/yellow]")
-            sys.exit(0)
-        selected = [matches[i] for mode, i in parsed if mode == "match" and 0 <= i < len(matches)]
+        selection = Prompt.ask("Select items to delete (e.g. '0,2-5' or 'all')", default="")
+        if selection.strip().lower() == "all":
+            selected = matches
+        else:
+            indices = []
+            for p in re.split(r"[,\s]+", selection):
+                if "-" in p:
+                    s, e = p.split("-")
+                    indices.extend(range(int(s), int(e) + 1))
+                elif p.isdigit():
+                    indices.append(int(p))
+            selected = [matches[i] for i in indices if 0 <= i < len(matches)]
         if not selected:
             console.print("[yellow]No valid items selected.[/yellow]")
             sys.exit(0)
-        if confirm(f"Delete {len(selected)} selected items?"):
+        if Prompt.ask(f"Delete {len(selected)} selected items? (y/N)", default="N").lower() == "y":
             results = perform_deletions(selected)
             for item, ok, msg in results:
                 console.print(f"[green]✓[/green] {msg}" if ok else f"[red]✗[/red] {msg}")
-            update_default_cache_after_deletes([r[0] for r in results if r[1]])
