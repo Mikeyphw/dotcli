@@ -216,12 +216,20 @@ def handlespecialmapping(entry, hostfolder=None, dry_run=True):
 
 # --- Build mapping ---
 def buildmappingfile():
+    """Build or merge the mappings.json file without overwriting existing keys."""
     ensuretargetdirs()
     hosts_data = load_hosts_json()
+
+    # Load existing mapping if exists
     if MAPPINGFILE.exists():
-        existing_mapping = loadjsonvia_helper(MAPPINGFILE)
+        try:
+            existing_mapping = loadjsonvia_helper(MAPPINGFILE)
+        except Exception:
+            warn(f"Invalid JSON in {MAPPINGFILE}, starting fresh.")
+            existing_mapping = {"files": {}, "hosts": {}}
     else:
         existing_mapping = {"files": {}, "hosts": {}}
+
     new_files = {}
     new_hosts = {}
     mapped_parents = set()
@@ -234,6 +242,7 @@ def buildmappingfile():
                 return False
         return True
 
+    # Common files
     common_dir = DOTFILES_DIR / "common"
     if common_dir.exists():
         for entry in sorted(common_dir.rglob("*")):
@@ -246,6 +255,7 @@ def buildmappingfile():
                 if entry.is_dir():
                     mapped_parents.add(rel_key)
 
+    # Host-specific files
     for hostkey in hosts_data.keys():
         host_dir = DOTFILES_DIR / hostkey
         if not host_dir.exists():
@@ -261,31 +271,34 @@ def buildmappingfile():
                 if entry.is_dir():
                     mapped_parents.add(rel_key)
 
-    merged_files = dict(existing_mapping.get("files", {}))
-    for k, v in new_files.items():
-        if k not in merged_files:
-            merged_files[k] = v
-    merged_hosts = {}
-    existing_hosts = existing_mapping.get("hosts", {})
-    for hostkey, new_host_files in new_hosts.items():
-        merged_hosts[hostkey] = dict(existing_hosts.get(hostkey, {}))
-        for k, v in new_host_files.items():
-            if k not in merged_hosts[hostkey]:
-                merged_hosts[hostkey][k] = v
+    # Merge logic: only add new keys
+    def deep_merge(target, source):
+        for k, v in source.items():
+            if isinstance(v, dict) and isinstance(target.get(k), dict):
+                deep_merge(target[k], v)
+            elif k not in target:
+                target[k] = v
 
-    mapping = {"files": merged_files, "hosts": merged_hosts}
+    merged_mapping = {
+        "files": dict(existing_mapping.get("files", {})),
+        "hosts": dict(existing_mapping.get("hosts", {})),
+    }
+    deep_merge(merged_mapping["files"], new_files)
+    deep_merge(merged_mapping["hosts"], new_hosts)
+
+    # Ensure sourcing.sh is listed for every host
     for hostkey in hosts_data.keys():
         sourcing_path = (DOTFILES_DIR / hostkey / "sourcing.sh").relative_to(DOTFILES_DIR).as_posix()
-        if hostkey in mapping["hosts"]:
-            if sourcing_path not in mapping["hosts"][hostkey]:
-                mapping["hosts"][hostkey][sourcing_path] = None
-        else:
-            mapping["hosts"][hostkey] = {sourcing_path: None}
+        if hostkey not in merged_mapping["hosts"]:
+            merged_mapping["hosts"][hostkey] = {}
+        if sourcing_path not in merged_mapping["hosts"][hostkey]:
+            merged_mapping["hosts"][hostkey][sourcing_path] = None
 
+    # Output
     if DRY_RUN:
-        print(json.dumps(mapping, indent=2))
+        print(json.dumps(merged_mapping, indent=2))
     else:
-        writejsonvia_helper(mapping, MAPPINGFILE)
+        writejsonvia_helper(merged_mapping, MAPPINGFILE)
 
 # --- Build config ---
 def buildconfigfile():

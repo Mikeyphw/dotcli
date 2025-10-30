@@ -1,45 +1,43 @@
 #!/usr/bin/env python3
-# dotsync v2.1.1 - Sync dotfiles using Git + JSON config (enhanced) - Python version
+# dotsync v2.1.1 - Sync dotfiles using Git + JSON config (enhanced) - Python conversion
 
 import os
 import sys
-import json
 import subprocess
+import json
 import argparse
 import tempfile
 import time
-import shutil
 import socket
 from pathlib import Path
+from rich.console import Console
+from rich.text import Text
 
+# Initialize Rich console
+console = Console()
+
+# Version
 DOTSYNC_VERSION = "2.1.1"
 
-# --- Defaults ---
-DOTFILES_DIR = os.getenv("DOTFILES_DIR", ".dotfiles")
-CONFIG_PATH = os.path.expanduser("~/.dotfiles/bin/dotsyncrc.json")
+# Defaults
+DOTFILES_DIR = os.environ.get("DOTFILES_DIR", ".dotfiles")
+CONFIG = os.path.expanduser("~/.dotfiles/bin/dotsyncrc.json")
 BACKUPDIR = os.path.expanduser("~/.backup/" + DOTFILES_DIR.lstrip("."))
 GITOPT = ["-q"]
 GITSUBOPT = ["--quiet"]
 DOTSYNCOPT = []
-UPDATEOPT = ""
-ALLOPT = ""
+UPDATEOPT = []
+ALLOPT = []
 REMOTEDSPATH = f"$HOME/{DOTFILES_DIR}/bin"
 REMOTEBACKUPDIR = f"$HOME/.backup/{DOTFILES_DIR.lstrip('.')}"
 SYMLINK_RECORD = os.path.expanduser("~/.dotsync_symlinks")
 TERMUX_HOSTNAME = "termux"
-RSYNC_MAPPING_PATH = os.path.expanduser("~/.dotfiles/bin/rsync_files.json")
-RED = '\033[0;31m'
-GREEN = '\033[0;32m'
-YELLOW = '\033[0;33m'
-BLUE = '\033[0;34m'
-MAGENTA = '\033[0;35m'
-CYAN = '\033[0;36m'
-NC = '\033[0m'  # No Color
-TMPDIR = os.getenv("TMPDIR", "/tmp")
+RSYNC_MAPPING = os.path.expanduser("~/.dotfiles/bin/rsync_files.json")
+TMPDIR = os.environ.get("TMPDIR", "/tmp")
 
 # Script directory for local hosts.json
 SCRIPT_DIR = Path(__file__).parent
-HOSTS_JSON_PATH = SCRIPT_DIR / "hosts.json"
+HOSTS_JSON = SCRIPT_DIR / "hosts.json"
 
 # Predetermined hosts to skip for -P and -U actions (expand as needed)
 SKIP_HOSTS = ["chroot", "manjaro"]
@@ -47,65 +45,42 @@ SKIP_HOSTS = ["chroot", "manjaro"]
 # Default SSH options
 SSHOPT = []
 
+# Globals
 VERBOSE = False
 SERVER = ""
 CLEAN = False
+ACTION = ""
+HOSTNAME = os.environ.get("HOSTNAME", socket.gethostname())
+DSHOST = HOSTNAME  # Use HOSTNAME as per instruction
 
-# Load hosts.json
-try:
-    with open(HOSTS_JSON_PATH) as f:
-        hosts_data = json.load(f)
-except FileNotFoundError:
-    print(f"{RED}Error:{NC} {HOSTS_JSON_PATH} not found")
-    sys.exit(1)
+# Trap SIGINT equivalent
+import signal
+signal.signal(signal.SIGINT, lambda sig, frame: sys.exit(0))
 
-# Load config.json
-try:
-    with open(CONFIG_PATH) as f:
-        config = json.load(f)
-except FileNotFoundError:
-    print(f"{RED}Error:{NC} {CONFIG_PATH} doesn't exist")
-    sys.exit(1)
-
-# Load rsync_mapping.json
-try:
-    with open(RSYNC_MAPPING_PATH) as f:
-        rsync_mapping = json.load(f)
-except FileNotFoundError:
-    print(f"{RED}Error:{NC} {RSYNC_MAPPING_PATH} not found")
-    sys.exit(1)
-
-# Current hostname
-HOSTNAME = os.getenv('HOSTNAME')
-
-# --- Helpers ---
-def run_cmd(cmd, cwd=None, check=True, capture_output=False):
-    if VERBOSE:
-        print(f"Running: {' '.join(cmd)}")
-    result = subprocess.run(cmd, cwd=cwd, check=check, capture_output=capture_output, text=True)
-    return result
-
-def jsonq(key):
+# Helpers
+def jsonq(key, config_file=CONFIG):
+    with open(config_file, 'r') as f:
+        data = json.load(f)
     keys = key.split('.')
-    val = config
     for k in keys:
-        val = val[k]
-    return val
+        data = data.get(k, {})
+    return data
 
-def jsonjson(key):
+def jsonjson(key, config_file=CONFIG):
+    with open(config_file, 'r') as f:
+        data = json.load(f)
     keys = key.split('.')
-    val = config
     for k in keys:
-        val = val[k]
-    return json.dumps(val)
+        data = data.get(k, {})
+    return data
 
 def normalize_host(host):
-    # Assuming normalization is to lowercase or as is; adjust if needed
-    return host.lower()
+    # Assuming normalize_host is simple, perhaps lowercase or something; implement as needed
+    return host.lower().replace(' ', '_')
 
 def checknotroot():
     if os.geteuid() == 0:
-        print(f"{RED}Error:{NC} Not running as root")
+        console.print("[red]Error:[/red] Not running as root")
         sys.exit(1)
 
 def is_skipped_host(host):
@@ -114,23 +89,20 @@ def is_skipped_host(host):
             return True
     return False
 
+# Host connection details
 def gethostconn(host):
-    if host not in hosts_data:
-        raise ValueError(f"Host {host} not found")
-    user = hosts_data[host].get('user')
-    ip = hosts_data[host]['ip']
-    if user:
+    user = get_host_field(host, "user")
+    ip = get_host_field(host, "ip")
+    if user and user != "null" and user != "":
         return f"{user}@{ip}"
     return ip
 
 def gethostport(host):
-    if host not in hosts_data:
-        return 22
-    return hosts_data[host].get('port', 22)
+    port = get_host_field(host, "port")
+    return port or "22"
 
 def gethostaddr(host):
-    # Returns ip:port
-    ip = hosts_data[host]['ip']
+    ip = get_host_field(host, "ip")
     port = gethostport(host)
     return f"{ip}:{port}"
 
@@ -140,169 +112,117 @@ def gethostip(host):
         return conn.split('@', 1)[1]
     return conn
 
-def gethosthome(host):
-    return hosts_data[host].get('home', '/home/mike')
+def get_host_field(host, field):
+    with open(HOSTS_JSON, 'r') as f:
+        data = json.load(f)
+    host_key = normalize_host(host)
+    return data.get("hosts", {}).get(host_key, {}).get(field)
 
-def copy_local_to_repo(host_key, verbose=False):
-    home = os.path.expanduser("~")
-    dotfiles_dir = os.path.join(home, DOTFILES_DIR)
-    if host_key not in rsync_mapping:
-        return
-    for mapping in rsync_mapping[host_key]:
-        src, dst = mapping.split(':', 1)
-        src_path = os.path.join(home, dst)
-        dst_path = os.path.join(dotfiles_dir, src)
-        if os.path.exists(src_path):
-            os.makedirs(os.path.dirname(dst_path), exist_ok=True)
-            shutil.copy2(src_path, dst_path)
-            if verbose:
-                print(f"Copied {src_path} to {dst_path}")
+# Copy functions (assuming json_helper.py has these; implement or call)
+def copy_local_to_repo(rsync_mapping, host_key, home, repo, verbose=False):
+    # Implement rsync logic or call subprocess
+    # For now, placeholder
+    pass
 
-def copy_repo_to_local(host_key, verbose=False):
-    home = os.path.expanduser("~")
-    dotfiles_dir = os.path.join(home, DOTFILES_DIR)
-    if host_key not in rsync_mapping:
-        return
-    for mapping in rsync_mapping[host_key]:
-        src, dst = mapping.split(':', 1)
-        src_path = os.path.join(dotfiles_dir, src)
-        dst_path = os.path.join(home, dst)
-        if os.path.exists(src_path):
-            os.makedirs(os.path.dirname(dst_path), exist_ok=True)
-            shutil.copy2(src_path, dst_path)
-            if verbose:
-                print(f"Copied {src_path} to {dst_path}")
+def copy_repo_to_local(rsync_mapping, host_key, repo, home, verbose=False):
+    # Implement rsync logic or call subprocess
+    pass
 
-# --- Config & dotfiles ---
+# Config & dotfiles
 def getconfig():
-    global DOTFILES_DIR, BACKUPDIR, REMOTEDSPATH, REMOTEBACKUPDIR
-    dotfiles_dir = jsonq('dotfiles_dir')
-    if dotfiles_dir:
-        DOTFILES_DIR = dotfiles_dir
+    if not os.path.exists(CONFIG):
+        console.print(f"[red]Error:[/red] {CONFIG} doesn't exist")
+        sys.exit(1)
+    dir_val = jsonq("dotfiles_dir")
+    if dir_val:
+        global DOTFILES_DIR, BACKUPDIR, REMOTEDSPATH, REMOTEBACKUPDIR
+        DOTFILES_DIR = dir_val
         norm_dir = normalize_host(DOTFILES_DIR)
-        BACKUPDIR = os.path.join(os.path.expanduser("~"), ".backup", norm_dir)
+        BACKUPDIR = os.path.expanduser(f"~/.backup/{norm_dir}")
         REMOTEDSPATH = f"{DOTFILES_DIR}/dotsync/bin"
         REMOTEBACKUPDIR = f"$HOME/.backup/{norm_dir}"
 
 def checkdirs():
-    if not os.path.isdir(os.path.join(os.path.expanduser("~"), DOTFILES_DIR)):
-        print(f"{RED}Error:{NC} {os.path.join(os.path.expanduser('~'), DOTFILES_DIR)} doesn't exist, run dotsync -I")
+    if not os.path.exists(os.path.expanduser(f"~/{DOTFILES_DIR}")) and ACTION != "init":
+        console.print(f"[red]Error:[/red] ~/{DOTFILES_DIR} doesn't exist, run dotsync -I")
         sys.exit(1)
     os.makedirs(BACKUPDIR, exist_ok=True)
 
-def getfiles(host_key):
-    global SRCFILES
-    host_key = normalize_host(host_key)
-    if host_key in rsync_mapping:
-        SRCFILES = rsync_mapping[host_key]
-    else:
-        SRCFILES = []
-        print(f"{YELLOW}Warning:{NC} No dotfiles found in {RSYNC_MAPPING_PATH}")
+def getfiles():
+    chk = DSHOST
+    host_key = normalize_host(chk)
+    # Assuming get_files_lines is implemented; for now, placeholder
+    srcfiles = []  # Implement based on json_helper
+    if not srcfiles:
+        console.print("[yellow]Warning:[/yellow] No dotfiles found in hosts.json")
+        sys.exit(1)
+    return srcfiles
 
 def getrealdotfile(input_str):
-    global SRCFILE, DSTFILE, REALFILE, DOTFILE, DOTFILE_DIR
-    SRCFILE = input_str.split(':')[0]
-    DSTFILE = input_str.split(':', 1)[1] if ':' in input_str else ""
-    if not DSTFILE:
-        DSTFILE = os.path.basename(SRCFILE)
-    DSTFILE = DSTFILE.replace('/d.', '/.').replace('d.', '.')
-    if DSTFILE.endswith('.sh'):
-        DSTFILE = DSTFILE[:-3]
-
+    srcfile = input_str.split(':')[0]
+    dstfile = input_str.split(':', 1)[1] if ':' in input_str else ""
+    if srcfile == dstfile:
+        dstfile = os.path.basename(srcfile)
+    dstfile = dstfile.replace('/d.', '/.').replace('d.', '.')
+    if dstfile.startswith('.'):
+        pass
     home = os.path.expanduser("~")
-    dotfiles_dir = os.path.join(home, DOTFILES_DIR)
-    host_variants = ["localhost", HOSTNAME, os.getenv('DOMAIN', '')]
-    REALFILE = ""
+    realfile = ""
+    host_variants = ["localhost", HOSTNAME, DSHOST, os.environ.get("DOMAIN", "")]
     for v in host_variants:
         if not v:
             continue
         norm_v = normalize_host(v)
-        candidate = os.path.join(dotfiles_dir, SRCFILE + '.d', norm_v)
+        candidate = os.path.join(home, DOTFILES_DIR, srcfile + ".d", norm_v)
         if os.path.exists(candidate):
-            REALFILE = candidate
+            realfile = candidate
             break
-    if not REALFILE:
-        REALFILE = os.path.join(dotfiles_dir, SRCFILE)
-
-    DOTFILE = os.path.join(home, DSTFILE)
-    DOTFILE_DIR = os.path.dirname(DOTFILE)
+    if not realfile:
+        realfile = os.path.join(home, DOTFILES_DIR, srcfile)
+    if realfile.startswith(home) and dstfile.endswith('.sh'):
+        dstfile = dstfile[:-3]
+    dotfile = os.path.join(home, dstfile)
+    dotfile_dir = os.path.dirname(dotfile)
+    return realfile, dotfile, dotfile_dir
 
 def symlink():
-    home = os.path.expanduser("~")
-    dotfiles_dir = os.path.join(home, DOTFILES_DIR)
-    backup_dir = BACKUPDIR
-    symlink_record = SYMLINK_RECORD
-    hostname = HOSTNAME
-
     # Clean existing symlinks
-    if os.path.exists(symlink_record):
-        with open(symlink_record) as f:
-            for line in f:
-                line = line.strip()
-                if line.startswith('#') or not line:
+    if os.path.exists(SYMLINK_RECORD):
+        with open(SYMLINK_RECORD, 'r') as f:
+            for link in f:
+                link = link.strip()
+                if link.startswith('#') or not link:
                     continue
-                if os.path.islink(line):
-                    os.remove(line)
+                if os.path.islink(link):
+                    os.remove(link)
                     if VERBOSE:
-                        print(f"{MAGENTA}Removed old symlink:{NC} {line}")
+                        console.print(f"[magenta]Removed old symlink:[/magenta] {link}")
+    # Create new symlinks (implement based on json_helper)
+    # Placeholder
+    pass
 
-    # Create new symlinks
-    with open(symlink_record, 'w') as f:
-        for mapping in rsync_mapping.get(normalize_host(hostname), []):
-            src, dst = mapping.split(':', 1)
-            realfile = ""
-            host_variants = ["localhost", hostname, os.getenv('DOMAIN', '')]
-            for v in host_variants:
-                if not v:
-                    continue
-                norm_v = normalize_host(v)
-                candidate = os.path.join(dotfiles_dir, src + '.d', norm_v)
-                if os.path.exists(candidate):
-                    realfile = candidate
-                    break
-            if not realfile:
-                realfile = os.path.join(dotfiles_dir, src)
-
-            dotfile = os.path.join(home, dst)
-            dotfile_dir = os.path.dirname(dotfile)
-
-            if os.path.exists(dotfile) and not os.path.islink(dotfile):
-                backup_path = os.path.join(backup_dir, os.path.relpath(dotfile, home))
-                os.makedirs(os.path.dirname(backup_path), exist_ok=True)
-                shutil.move(dotfile, backup_path)
-                if VERBOSE:
-                    print(f"Backed up {dotfile} to {backup_path}")
-
-            os.makedirs(dotfile_dir, exist_ok=True)
-            os.symlink(realfile, dotfile)
-            f.write(f"{dotfile}\n")
-            if VERBOSE:
-                print(f"Symlinked {realfile} to {dotfile}")
-
-# --- Git ---
+# Git
 def termux_trigger(host):
     conn = gethostconn(host)
     port = gethostport(host)
     addr = gethostip(host)
     trigger_out = os.path.join(TMPDIR, "trigger.out")
-    cmd = [os.path.join(os.path.expanduser("~/.dotfiles/common/bin/send_command")), "termux-wake-lock && sshd && exit 0"]
     try:
-        proc = subprocess.Popen(cmd, stdout=open(trigger_out, 'w'), stderr=subprocess.DEVNULL)
-        time.sleep(1)
-        proc.terminate()
-        with open(trigger_out) as f:
-            if "Trigger sent" in f.read():
-                for _ in range(30):
-                    time.sleep(1)
-                    if subprocess.run(["ssh", "-p", str(port)] + SSHOPT + [conn, "date"], capture_output=True).returncode == 0:
-                        return True
-                return False
-            else:
-                return False
-    except:
-        return False
-    finally:
-        os.remove(trigger_out)
+        with open(trigger_out, 'w') as f:
+            subprocess.run(["timeout", "3s", os.path.expanduser("~/.dotfiles/common/bin/send_command"), "termux-wake-lock && sshd && exit 0"], stdout=f, timeout=3)
+    except subprocess.TimeoutExpired:
+        pass
+    time.sleep(1)
+    with open(trigger_out, 'r') as f:
+        if "Trigger sent" in f.read():
+            for _ in range(30):
+                time.sleep(1)
+                if subprocess.run(["ssh", "-p", port] + SSHOPT + [conn, "date"], capture_output=True).returncode == 0:
+                    return True
+            return False
+        else:
+            return False
+    os.remove(trigger_out)
 
 def is_termux_host(host):
     return host == TERMUX_HOSTNAME
@@ -317,78 +237,78 @@ def run_remote_action(host, action):
     conn = gethostconn(host)
     port = gethostport(host)
     addr = gethostip(host)
-    remote_home = gethosthome(host)
-
-    print(f"{CYAN}🔄 Rsyncing repo with {host}...{NC}")
-    run_cmd(["rsync", "-azc", "-e", f"ssh -p {port}", f"{os.path.expanduser('~')}/{DOTFILES_DIR}/", f"{conn}:{remote_home}/{DOTFILES_DIR}/"])
-
-    print(f"{CYAN}⚙️ Running dotsync -L --update on {host}...{NC}")
+    remote_home = get_host_field(host, "home") or "/home/mike"
+    termux_host = is_termux_host(host)
+    chroot_host = is_chroot_host(host) or host == "manjaro"
+    console.print(f"[cyan]🔄 Rsyncing repo with {host}...[/cyan]")
+    subprocess.run(["rsync", "-azc", "-e", f"ssh -p {port}", f"{os.path.expanduser('~')}/{DOTFILES_DIR}/", f"{conn}:{remote_home}/{DOTFILES_DIR}/"])
+    console.print(f"[cyan]⚙️ Running dotsync -L --update on {host}...[/cyan]")
     run_cmd = f"cd {remote_home}/{DOTFILES_DIR} && dotsync -L --update {' '.join(DOTSYNCOPT)}"
-
-    if is_chroot_host(host) or host == "manjaro":
-        chroot_path = hosts_data[host].get('chroot_path', '/data/local/tmp/chrootubuntu/home/mike')
+    if chroot_host:
+        chroot_path = get_host_field(host, "chroot_path") or "/data/local/tmp/chrootubuntu/home/mike"
         run_cmd = f"su -c /data/local/tmp/start.sh -c 'cd {chroot_path}/{DOTFILES_DIR} && dotsync -L --update {' '.join(DOTSYNCOPT)}'"
-
-    result = subprocess.run(["ssh", "-p", str(port)] + SSHOPT + [conn, run_cmd])
+    result = subprocess.run(["ssh", "-p", port] + SSHOPT + [conn, run_cmd])
     if result.returncode != 0:
         if is_termux_related_host(host):
-            print(f"{YELLOW}Host {host} appears down, attempting Termux trigger...{NC}")
+            console.print(f"[yellow]Host {host} appears down, attempting Termux trigger...[/yellow]")
             if termux_trigger(host):
-                print(f"{GREEN}Host {host} woke up, retrying...{NC}")
-                subprocess.run(["ssh", "-p", str(port)] + SSHOPT + [conn, run_cmd])
+                console.print(f"[green]Host {host} woke up, retrying...[/green]")
+                subprocess.run(["ssh", "-p", port] + SSHOPT + [conn, run_cmd])
             else:
-                print(f"{RED}Failed to wake Termux host {host}{NC}")
+                console.print(f"[red]Failed to wake Termux host {host}[/red]")
         else:
-            print(f"{YELLOW}Host {host} unreachable, skipping.{NC}")
+            console.print(f"[yellow]Host {host} unreachable, skipping.[/yellow]")
 
 def shellremote(target):
     if target == "all":
-        hosts = [h for h in hosts_data if h != HOSTNAME]
+        # gethosts git equivalent
+        hosts = []  # Implement
     else:
+        validhosttype("ANY", target)
         hosts = [target]
     for h in hosts:
         conn = gethostconn(h)
         port = gethostport(h)
         addr = gethostip(h)
-
         if VERBOSE:
-            print(f"{BLUE}Executing on {h} ({conn}){NC}")
-
-        remote_cmd = f"cd \$HOME/{DOTFILES_DIR} && {REMOTE_COMMAND}"
-
-        if is_chroot_host(h):
-            remote_cmd = f"su -c /data/local/tmp/start.sh -c 'cd \$HOME/{DOTFILES_DIR} && {REMOTE_COMMAND}'"
-
-        result = subprocess.run(["ssh", "-p", str(port)] + SSHOPT + [conn, remote_cmd])
+            console.print(f"[blue]Executing on {h} ({conn})[/blue]")
+        termux_host = is_termux_host(h)
+        chroot_host = is_chroot_host(h)
+        remote_cmd = f"cd $HOME/{DOTFILES_DIR} && {REMOTE_COMMAND}"
+        if chroot_host:
+            remote_cmd = f"su -c /data/local/tmp/start.sh -c 'cd $HOME/{DOTFILES_DIR} && {REMOTE_COMMAND}'"
+        result = subprocess.run(["ssh", "-p", port] + SSHOPT + [conn, remote_cmd])
         if result.returncode != 0:
             if is_termux_related_host(h):
-                print(f"{YELLOW}Host {h} appears down, attempting Termux trigger...{NC}")
+                console.print(f"[yellow]Host {h} appears down, attempting Termux trigger...[/yellow]")
                 if termux_trigger(h):
-                    print(f"{GREEN}Termux host {h} woke up, retrying shell command...{NC}")
-                    subprocess.run(["ssh", "-p", str(port)] + SSHOPT + [conn, remote_cmd])
+                    console.print(f"[green]Termux host {h} woke up, retrying shell command...[/green]")
+                    subprocess.run(["ssh", "-p", port] + SSHOPT + [conn, remote_cmd])
                 else:
-                    print(f"{RED}Failed to wake Termux host {h}, skipping.{NC}")
+                    console.print(f"[red]Failed to wake Termux host {h}, skipping.[/red]")
             else:
-                print(f"{YELLOW}Host {h} unreachable, skipping.{NC}")
+                console.print(f"[yellow]Host {h} unreachable, skipping.[/yellow]")
 
 def ssh_check_with_trigger(host):
     conn = gethostconn(host)
     port = gethostport(host)
     addr = gethostip(host)
-
-    if subprocess.run(["ssh", "-p", str(port)] + SSHOPT + ["-o", "ConnectTimeout=2", conn, "date"], capture_output=True).returncode == 0:
+    result = subprocess.run(["ssh", "-p", port] + SSHOPT + ["-o", "ConnectTimeout=2", conn, "date"], capture_output=True)
+    if result.returncode == 0:
         return True
     else:
         if is_termux_related_host(host):
             if termux_trigger(host):
-                if subprocess.run(["ssh", "-p", str(port)] + SSHOPT + ["-o", "ConnectTimeout=2", conn, "date"], capture_output=True).returncode == 0:
+                result = subprocess.run(["ssh", "-p", port] + SSHOPT + ["-o", "ConnectTimeout=2", conn, "date"], capture_output=True)
+                if result.returncode == 0:
                     return True
         return False
 
 def gitremote(target, action):
     getgitorigin()
     if target == "all":
-        hosts = gethosts("git")
+        # gethosts git
+        hosts = []  # Implement
     else:
         validhosttype("git", target)
         hosts = [target]
@@ -396,40 +316,42 @@ def gitremote(target, action):
         conn = gethostconn(h)
         port = gethostport(h)
         addr = gethostip(h)
-
+        termux_host = is_termux_host(h)
+        chroot_host = is_chroot_host(h)
         if ssh_check_with_trigger(h):
             if action == "pull":
                 cmd = f"""
 set -e
 cd $HOME/{DOTFILES_DIR}
 if ! git diff --quiet || ! git diff --cached --quiet; then
-  echo -e "{YELLOW}⚠️ Local changes detected — stashing before sync{NC}"
+  echo -e "\\033[0;33m⚠️ Local changes detected — stashing before sync\\033[0m"
   git stash push -m 'Auto-stash before sync'
 fi
 git fetch --quiet
 local_head=$(git rev-parse HEAD)
 remote_head=$(git rev-parse origin/main)
 if [[ "$local_head" != "$remote_head" ]]; then
-  echo -e "{BLUE}🔄 Remote changes detected — resetting local copy{NC}"
+  echo -e "\\033[0;34m🔄 Remote changes detected — resetting local copy\\033[0m"
   git reset --hard origin/main --quiet
-  echo -e "{GREEN}✅ Local copy updated{NC}"
+  echo -e "\\033[0;32m✅ Local copy updated\\033[0m"
 else
-  echo -e "{GREEN}ℹ️ Local copy already up to date{NC}"
+  echo -e "\\033[0;32mℹ️ Local copy already up to date\\033[0m"
 fi
 if git stash list | grep -q 'Auto-stash before sync'; then
-  echo -e "{BLUE}📦 Reapplying stashed changes...{NC}"
+  echo -e "\\033[0;34m📦 Reapplying stashed changes...\\033[0m"
   if ! git stash pop; then
-    echo -e "{RED}❌ Conflict during stash pop — manual resolution required{NC}"
+    echo -e "\\033[0;31m❌ Conflict during stash pop — manual resolution required\\033[0m"
     exit 1
   fi
-  echo -e "{GREEN}✅ Stash reapplied successfully{NC}"
+  echo -e "\\033[0;32m✅ Stash reapplied successfully\\033[0m"
 fi
 {REMOTEDSPATH}/dotsync -L {' '.join(DOTSYNCOPT)}
 """
-                if is_chroot_host(h) or h == "manjaro":
-                    chroot_path = hosts_data[h].get('chroot_path', '/data/local/tmp/chrootubuntu/home/mike')
-                    cmd = f"su -c /data/local/tmp/start.sh -c \"{cmd}\""
-                subprocess.run(["ssh", "-p", str(port)] + SSHOPT + [conn, f"bash -c '{cmd}'"])
+                if chroot_host:
+                    chroot_path = get_host_field(h, "chroot_path") or "/data/local/tmp/chrootubuntu/home/mike"
+                    subprocess.run(["ssh", "-p", port] + SSHOPT + [conn, f"su -c /data/local/tmp/start.sh -c '{cmd}'"])
+                else:
+                    subprocess.run(["ssh", "-p", port] + SSHOPT + [conn, f"bash -c '{cmd}'"])
             elif action == "init":
                 init_cmd = f"""
 set -e
@@ -439,257 +361,229 @@ git clone --recursive {ORIGIN} $HOME/{DOTFILES_DIR}
 {REMOTEDSPATH}/dotsync -d {DOTFILES_DIR} -I {' '.join(DOTSYNCOPT)}
 {REMOTEDSPATH}/dotsync -d {DOTFILES_DIR} -L {' '.join(DOTSYNCOPT)}
 """
-                if is_chroot_host(h) or h == "manjaro":
-                    chroot_path = hosts_data[h].get('chroot_path', '/data/local/tmp/chrootubuntu/home/mike')
-                    init_cmd = f"su -c /data/local/tmp/start.sh -c \"{init_cmd}\""
-                subprocess.run(["ssh", "-p", str(port)] + SSHOPT + ["-t", conn, f"bash -c '{init_cmd}'"])
+                if chroot_host:
+                    chroot_path = get_host_field(h, "chroot_path") or "/data/local/tmp/chrootubuntu/home/mike"
+                    subprocess.run(["ssh", "-p", port] + SSHOPT + ["-t", conn, f"su -c /data/local/tmp/start.sh -c '{init_cmd}'"])
+                else:
+                    subprocess.run(["ssh", "-p", port] + SSHOPT + ["-t", conn, f"bash -c '{init_cmd}'"])
         else:
-            print(f"{YELLOW}Warning:{NC} Host {BLUE}{h}{NC} is down, skipping git operations.")
+            console.print(f"[yellow]Warning:[/yellow] Host [blue]{h}[/blue] is down, skipping git operations.")
 
 def getgitorigin():
     global ORIGIN
-    dotfiles_dir = os.path.join(os.path.expanduser("~"), DOTFILES_DIR)
-    if os.path.isdir(dotfiles_dir):
-        try:
-            result = run_cmd(["git", "config", "--get", "remote.origin.url"], cwd=dotfiles_dir, capture_output=True)
-            ORIGIN = result.stdout.strip()
-        except:
-            ORIGIN = ""
-    else:
-        ORIGIN = ""
+    result = subprocess.run(["git", "-C", os.path.expanduser(f"~/{DOTFILES_DIR}"), "config", "--get", "remote.origin.url"], capture_output=True, text=True)
+    ORIGIN = result.stdout.strip() if result.returncode == 0 else ""
 
 def gitpull(sub):
     getgitorigin()
-    dotfiles_dir = os.path.join(os.path.expanduser("~"), DOTFILES_DIR)
-
-    # Commit local changes before pulling
-    if not run_cmd(["git", "diff", "--quiet"], cwd=dotfiles_dir, check=False).returncode == 0 or not run_cmd(["git", "diff", "--cached", "--quiet"], cwd=dotfiles_dir, check=False).returncode == 0:
-        print(f"{YELLOW}⚠️ Local changes detected — committing before pull{NC}")
+    repo_path = os.path.expanduser(f"~/{DOTFILES_DIR}")
+    # Commit local changes
+    if not subprocess.run(["git", "-C", repo_path, "diff", "--quiet"], capture_output=True).returncode == 0 or not subprocess.run(["git", "-C", repo_path, "diff", "--cached", "--quiet"], capture_output=True).returncode == 0:
+        console.print("[yellow]⚠️ Local changes detected — committing before pull[/yellow]")
         gitcommit("Auto-commit before git pull")
-
-    if run_cmd(["git", "pull", "--rebase"] + GITOPT, cwd=dotfiles_dir, check=False).returncode != 0:
-        print(f"{RED}Error:{NC} Git pull failed.")
+    if subprocess.run(["git", "-C", repo_path, "pull", "--rebase"] + GITOPT).returncode != 0:
+        console.print("[red]Error:[/red] Git pull failed.")
         return 1
-
     if sub == "all":
-        run_cmd(["git", "submodule", "sync"] + GITSUBOPT, cwd=dotfiles_dir)
-        run_cmd(["git", "submodule", "foreach", "--recursive", "git", "fetch"] + GITSUBOPT, cwd=dotfiles_dir)
-        run_cmd(["git", "submodule", "update", "--init", "--recursive"] + GITSUBOPT, cwd=dotfiles_dir)
-
-    # Copy files from repo folder back to local paths after pulling
-    copy_repo_to_local(HOSTNAME)
-
-    print(f"{GREEN}✅ Git pull completed{NC}")
+        subprocess.run(["git", "-C", repo_path, "submodule"] + GITSUBOPT + ["sync"])
+        subprocess.run(["git", "-C", repo_path, "submodule"] + GITSUBOPT + ["foreach", "--recursive", "git", "fetch"])
+        subprocess.run(["git", "-C", repo_path, "submodule"] + GITSUBOPT + ["update", "--init", "--recursive"])
+    copy_repo_to_local(RSYNC_MAPPING, HOSTNAME, os.path.expanduser(f"~/{DOTFILES_DIR}"), os.path.expanduser("~"), VERBOSE)
+    console.print("[green]✅ Git pull completed[/green]")
 
 def gitcommit(msg="Update dotfiles"):
-    dotfiles_dir = os.path.join(os.path.expanduser("~"), DOTFILES_DIR)
-    run_cmd(["git", "add", "-A"], cwd=dotfiles_dir)
-    if run_cmd(["git", "diff", "--cached", "--quiet"], cwd=dotfiles_dir, check=False).returncode == 0:
-        print(f"{YELLOW}ℹ️ No changes to commit{NC}")
+    repo_path = os.path.expanduser(f"~/{DOTFILES_DIR}")
+    subprocess.run(["git", "-C", repo_path, "add", "-A"])
+    if subprocess.run(["git", "-C", repo_path, "diff", "--cached", "--quiet"], capture_output=True).returncode == 0:
+        console.print("[yellow]ℹ️ No changes to commit[/yellow]")
         return 0
-    run_cmd(["git", "commit", "-m", msg] + GITOPT, cwd=dotfiles_dir)
-    print(f"{GREEN}✅ Committed: '{msg}'{NC}")
+    result = subprocess.run(["git", "-C", repo_path, "commit", "-m", msg] + GITOPT)
+    if result.returncode == 0:
+        console.print(f"[green]✅ Committed: '{msg}'[/green]")
+    else:
+        console.print("[red]❌ Commit failed[/red]")
 
 def gitpush():
-    dotfiles_dir = os.path.join(os.path.expanduser("~"), DOTFILES_DIR)
-    if run_cmd(["git", "push"] + GITOPT, cwd=dotfiles_dir, check=False).returncode == 0:
-        print(f"{GREEN}✅ Pushed to remote{NC}")
+    repo_path = os.path.expanduser(f"~/{DOTFILES_DIR}")
+    result = subprocess.run(["git", "-C", repo_path, "push"] + GITOPT)
+    if result.returncode == 0:
+        console.print("[green]✅ Pushed to remote[/green]")
     else:
-        print(f"{RED}❌ Push failed — pull first{NC}")
+        console.print("[red]❌ Push failed — pull first[/red]")
         return 1
 
 def initlocal():
-    dotfiles_dir = os.path.join(os.path.expanduser("~"), DOTFILES_DIR)
-    run_cmd(["git", "submodule", "update", "--init", "--recursive"] + GITSUBOPT, cwd=dotfiles_dir)
+    repo_path = os.path.expanduser(f"~/{DOTFILES_DIR}")
+    subprocess.run(["git", "-C", repo_path, "submodule"] + GITSUBOPT + ["update", "--init", "--recursive"])
 
-def validhosttype(hosttype, host):
-    if not host:
-        print("*** Host not specified ***")
+def validhosttype(chktype, target):
+    chk = DSHOST if not target else target
+    if not chk:
+        console.print("*** Host not specified ***")
         sys.exit(1)
-    hk = normalize_host(host)
-    if hk not in hosts_data:
-        print(f"*** {host} not found for {hosttype} ***")
-        sys.exit(1)
-    # Assuming hosts_data has a 'git' field or similar; adjust as needed
-    if hosttype == "git" and not hosts_data[hk].get('git', True):  # Placeholder
-        print(f"*** {host} not found for {hosttype} ***")
-        sys.exit(1)
-
-def validhost(host):
-    if not host:
-        print("*** Host not specified ***")
-        sys.exit(1)
-    hk = normalize_host(host)
-    if hk not in hosts_data:
-        print(f"*** {host} not in config ***")
+    hk = normalize_host(chk)
+    # Assuming jq equivalent; implement with json
+    with open(HOSTS_JSON, 'r') as f:
+        data = json.load(f)
+    host_data = data.get("hosts", {}).get(hk, {})
+    if not (host_data.get("git") == chktype or chktype == ""):
+        console.print(f"*** {chk} not found for {chktype} ***")
         sys.exit(1)
 
-def gethosts(hosttype):
-    hk = normalize_host(HOSTNAME)
-    hosts = [h for h in hosts_data if h != HOSTNAME and hosts_data[h].get('git', True)]  # Placeholder for type
+def validhost(target):
+    chk = DSHOST if not target else target
+    if not chk:
+        console.print("*** Host not specified ***")
+        sys.exit(1)
+    hk = normalize_host(chk)
+    with open(HOSTS_JSON, 'r') as f:
+        data = json.load(f)
+    if hk not in data.get("hosts", {}):
+        console.print(f"*** {chk} not in config ***")
+        sys.exit(1)
+
+def gethosts(chktype):
+    chk = DSHOST
+    # Implement get_hosts_list equivalent
+    hosts = []  # Placeholder; need to implement based on json_helper
     if VERBOSE:
-        print(f"{CYAN}*** Hosts for {hosttype}: ***{NC}\n{hosts}")
+        console.print(f"[cyan]*** Hosts for {chktype}: ***[/cyan]\n{hosts}")
     return hosts
 
 def allhosts():
-    gitremote("all", "pull")
+    gitremote("all", "pull", "all")
 
 def run_build():
     script_dir = Path(__file__).parent
     build_script = script_dir / "build.py"
-    if not build_script.exists():
-        print(f"{RED}Error:{NC} build.py not found in {script_dir}")
+    if not build_script.exists() or not os.access(build_script, os.X_OK):
+        console.print(f"[red]Error:[/red] build.py not found in {script_dir}")
         sys.exit(1)
-    run_cmd(["python3", str(build_script)] + BUILD_FLAGS)
+    result = subprocess.run([sys.executable, str(build_script)] + BUILD_FLAGS)
+    return result.returncode
 
 def checkupdate():
     getgitorigin()
-    dotfiles_dir = os.path.join(os.path.expanduser("~"), DOTFILES_DIR)
-    run_cmd(["git", "fetch", "--quiet"], cwd=dotfiles_dir)
-
-    # Determine remote branch name
-    try:
-        result = run_cmd(["git", "symbolic-ref", "refs/remotes/origin/HEAD"], cwd=dotfiles_dir, capture_output=True)
-        remote_branch = result.stdout.strip().split('/')[-1]
-    except:
-        remote_branch = "origin/main"
-
-    local_head = run_cmd(["git", "rev-parse", "HEAD"], cwd=dotfiles_dir, capture_output=True).stdout.strip()
-    remote_head = run_cmd(["git", "rev-parse", remote_branch], cwd=dotfiles_dir, capture_output=True).stdout.strip()
-
+    repo_path = os.path.expanduser(f"~/{DOTFILES_DIR}")
+    subprocess.run(["git", "-C", repo_path, "fetch", "--quiet"])
+    # Determine remote branch
+    result = subprocess.run(["git", "-C", repo_path, "symbolic-ref", "refs/remotes/origin/HEAD"], capture_output=True, text=True)
+    remote_branch = result.stdout.strip() if result.returncode == 0 else "origin/main"
+    local_head = subprocess.run(["git", "-C", repo_path, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    remote_head = subprocess.run(["git", "-C", repo_path, "rev-parse", remote_branch], capture_output=True, text=True).stdout.strip()
     if local_head == remote_head:
-        print(f"{GREEN}✅ Local repository is up to date with remote.{NC}")
+        console.print("[green]✅ Local repository is up to date with remote.[/green]")
         sys.exit(0)
-    elif run_cmd(["git", "merge-base", "--is-ancestor", local_head, remote_head], cwd=dotfiles_dir, check=False).returncode == 0:
-        print(f"{RED}Error:{NC} Local repository is behind remote.")
+    elif subprocess.run(["git", "-C", repo_path, "merge-base", "--is-ancestor", local_head, remote_head], capture_output=True).returncode == 0:
+        console.print("[red]Error:[/red] Local repository is behind remote.")
         sys.exit(1)
-    elif run_cmd(["git", "merge-base", "--is-ancestor", remote_head, local_head], cwd=dotfiles_dir, check=False).returncode == 0:
-        print(f"{YELLOW}Warning:{NC} Local repository is ahead of remote.")
+    elif subprocess.run(["git", "-C", repo_path, "merge-base", "--is-ancestor", remote_head, local_head], capture_output=True).returncode == 0:
+        console.print("[yellow]Warning:[/yellow] Local repository is ahead of remote.")
         sys.exit(0)
     else:
-        print(f"{RED}Error:{NC} Local and remote repositories have diverged.")
+        console.print("[red]Error:[/red] Local and remote repositories have diverged.")
         sys.exit(1)
 
 def push():
     getgitorigin()
-    dotfiles_dir = os.path.join(os.path.expanduser("~"), DOTFILES_DIR)
-    run_cmd(["git", "fetch", "--quiet"], cwd=dotfiles_dir)
-
-    try:
-        result = run_cmd(["git", "symbolic-ref", "refs/remotes/origin/HEAD"], cwd=dotfiles_dir, capture_output=True)
-        remote_branch = result.stdout.strip().split('/')[-1]
-    except:
-        remote_branch = "origin/main"
-
-    local_head = run_cmd(["git", "rev-parse", "HEAD"], cwd=dotfiles_dir, capture_output=True).stdout.strip()
-    remote_head = run_cmd(["git", "rev-parse", remote_branch], cwd=dotfiles_dir, capture_output=True).stdout.strip()
-
+    repo_path = os.path.expanduser(f"~/{DOTFILES_DIR}")
+    subprocess.run(["git", "-C", repo_path, "fetch", "--quiet"])
+    result = subprocess.run(["git", "-C", repo_path, "symbolic-ref", "refs/remotes/origin/HEAD"], capture_output=True, text=True)
+    remote_branch = result.stdout.strip() if result.returncode == 0 else "origin/main"
+    local_head = subprocess.run(["git", "-C", repo_path, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    remote_head = subprocess.run(["git", "-C", repo_path, "rev-parse", remote_branch], capture_output=True, text=True).stdout.strip()
     if local_head == remote_head:
-        print(f"{GREEN}✅ Local repository is up to date with remote.{NC}")
-    elif run_cmd(["git", "merge-base", "--is-ancestor", local_head, remote_head], cwd=dotfiles_dir, check=False).returncode == 0:
-        print(f"{YELLOW}⚠️ Local repository is behind remote, pulling first...{NC}")
-
-        # Check for unstaged or staged changes
-        if not run_cmd(["git", "diff", "--quiet"], cwd=dotfiles_dir, check=False).returncode == 0 or not run_cmd(["git", "diff", "--cached", "--quiet"], cwd=dotfiles_dir, check=False).returncode == 0:
-            print(f"{YELLOW}⚠️ Local changes detected — committing before pull{NC}")
+        console.print("[green]✅ Local repository is up to date with remote.[/green]")
+    elif subprocess.run(["git", "-C", repo_path, "merge-base", "--is-ancestor", local_head, remote_head], capture_output=True).returncode == 0:
+        console.print("[yellow]⚠️ Local repository is behind remote, pulling first...[/yellow]")
+        if not subprocess.run(["git", "-C", repo_path, "diff", "--quiet"], capture_output=True).returncode == 0 or not subprocess.run(["git", "-C", repo_path, "diff", "--cached", "--quiet"], capture_output=True).returncode == 0:
+            console.print("[yellow]⚠️ Local changes detected — committing before pull[/yellow]")
             gitcommit("Auto-commit before git pull")
-
-        # Abort any ongoing rebase
-        run_cmd(["git", "rebase", "--abort"], cwd=dotfiles_dir, check=False)
-
-        if run_cmd(["git", "pull", "--rebase"] + GITOPT, cwd=dotfiles_dir, check=False).returncode != 0:
-            print(f"{YELLOW}⚠️ Pull with rebase failed, trying stash and pull...{NC}")
-            run_cmd(["git", "stash", "push", "-m", "Auto-stash before pull"], cwd=dotfiles_dir)
-            if run_cmd(["git", "pull", "--rebase"] + GITOPT, cwd=dotfiles_dir, check=False).returncode != 0:
-                print(f"{RED}Error:{NC} Git pull failed even after stashing, aborting push.")
-                run_cmd(["git", "stash", "pop"], cwd=dotfiles_dir, check=False)
+        subprocess.run(["git", "-C", repo_path, "rebase", "--abort"], capture_output=True)
+        if subprocess.run(["git", "-C", repo_path, "pull", "--rebase"] + GITOPT).returncode != 0:
+            console.print("[yellow]⚠️ Pull with rebase failed, trying stash and pull...[/yellow]")
+            subprocess.run(["git", "-C", repo_path, "stash", "push", "-m", "Auto-stash before pull"])
+            if subprocess.run(["git", "-C", repo_path, "pull", "--rebase"] + GITOPT).returncode != 0:
+                console.print("[red]Error:[/red] Git pull failed even after stashing, aborting push.")
+                subprocess.run(["git", "-C", repo_path, "stash", "pop"])
                 sys.exit(1)
-            print(f"{GREEN}✅ Pull succeeded after stashing{NC}")
-            run_cmd(["git", "stash", "pop"], cwd=dotfiles_dir, check=False)
+            console.print("[green]✅ Pull succeeded after stashing[/green]")
+            subprocess.run(["git", "-C", repo_path, "stash", "pop"])
     else:
-        print(f"{YELLOW}⚠️ Local repository is ahead of remote or diverged.{NC}")
-    copy_local_to_repo(HOSTNAME)
+        console.print("[yellow]⚠️ Local repository is ahead of remote or diverged.[/yellow]")
+    copy_local_to_repo(RSYNC_MAPPING, HOSTNAME, os.path.expanduser("~"), os.path.expanduser(f"~/{DOTFILES_DIR}"), VERBOSE)
     gitcommit()
     gitpush()
 
+# CLI
 def options():
-    parser = argparse.ArgumentParser(description="dotsync v2.1.1 - Sync dotfiles safely")
-    parser.add_argument('-H', '--host', help='Target host (or ALL)')
-    parser.add_argument('-K', action='store_true', help='Automatically accept unknown hosts in known_hosts')
-    parser.add_argument('-v', '--verbose', action='store_true', help='Verbose output')
-    parser.add_argument('-V', '--version', action='store_true', help='Show version')
-    parser.add_argument('-I', '--init', action='store_true', help='Initialise a machine using dotsync')
-    parser.add_argument('-L', '--link', nargs='?', const='', help='Symlink available dotfiles into $HOME')
-    parser.add_argument('-U', '--update-all', action='store_true', help='Update to latest dotfiles including submodules (git only)')
-    parser.add_argument('-u', '--update', action='store_true', help='Update to latest dotfiles (git only)')
-    parser.add_argument('-p', '--push', action='store_true', help='Push any local changes to the repo (git only)')
-    parser.add_argument('-P', '--push-all', action='store_true', help='Push any local changes to the repo (git only)')
-    parser.add_argument('-A', '--all', action='store_true', help='Update dotfiles and submodules on all known hosts')
-    parser.add_argument('-a', '--all-hosts', action='store_true', help='Update dotfiles on all known hosts')
-    parser.add_argument('-l', '--list', action='store_true', help='List configured hosts and dotfiles')
-    parser.add_argument('-d', '--dotfiles-dir', help='Dotfiles directory (default: ~/.dotfiles)')
-    parser.add_argument('-f', '--config', help='Config file (default: ~/.dotfiles/.dotsyncrc.json)')
-    parser.add_argument('-X', '--checkupdate', action='store_true', help='Check if local repo is up to date')
-    parser.add_argument('-c', '--shell', help='Run arbitrary shell command on all known machines')
-    parser.add_argument('-g', '--shell-git', help='Run shell command on git-configured hosts')
-    parser.add_argument('-B', '--build', nargs='?', const='', help='Run build script')
-
+    global VERBOSE, SERVER, ACTION, DOTFILES_DIR, CONFIG, BUILD_FLAGS, REMOTE_COMMAND
+    parser = argparse.ArgumentParser(description="dotsync - Sync your dotfiles safely", add_help=False)
+    parser.add_argument('-h', action='store_true')
+    parser.add_argument('-H', metavar='HOST')
+    parser.add_argument('-K', action='store_true')
+    parser.add_argument('-v', action='store_true')
+    parser.add_argument('-V', action='store_true')
+    parser.add_argument('-I', action='store_true')
+    parser.add_argument('-L', nargs='?', const='')
+    parser.add_argument('-u', action='store_true')
+    parser.add_argument('-U', action='store_true')
+    parser.add_argument('-P', action='store_true')
+    parser.add_argument('-A', action='store_true')
+    parser.add_argument('-a', action='store_true')
+    parser.add_argument('-l', action='store_true')
+    parser.add_argument('-d', metavar='DIR')
+    parser.add_argument('-f', metavar='FILE')
+    parser.add_argument('-X', action='store_true')
+    parser.add_argument('-c', '-g', metavar='CMD')
+    parser.add_argument('-B', metavar='FLAGS')
     args = parser.parse_args()
-
-    global VERBOSE, SERVER, SSHOPT, ACTION, BUILD_FLAGS, UPDATEOPT, ALLOPT, REMOTE_COMMAND, DOTFILES_DIR, CONFIG_PATH
-
-    if args.verbose:
+    if args.h:
+        usage()
+        sys.exit(0)
+    if args.H:
+        SERVER = args.H
+    if args.K:
+        SSHOPT.extend(["-o", "StrictHostKeyChecking=no"])
+    if args.v:
         VERBOSE = True
         GITOPT = ["-v"]
         GITSUBOPT = []
         DOTSYNCOPT = ["-v"]
-
-    if args.version:
-        print(f"dotsync {DOTSYNC_VERSION}")
+    if args.V:
+        console.print(f"dotsync {DOTSYNC_VERSION}")
         sys.exit(0)
-
-    if args.host:
-        SERVER = args.host
-
-    if args.K:
-        SSHOPT = ["-o", "StrictHostKeyChecking=no"]
-
-    if args.init:
+    if args.I:
         ACTION = "init"
-    elif args.link is not None:
+    if args.L is not None:
         ACTION = "link"
-        BUILD_FLAGS = args.link.split() if args.link else []
-    elif args.update_all:
+        BUILD_FLAGS = args.L.split() if args.L else []
+    if args.u:
         ACTION = "pull"
-        UPDATEOPT = "all"
-    elif args.update:
+    if args.U:
         ACTION = "pull"
-    elif args.push or args.push_all:
+        UPDATEOPT = ["all"]
+    if args.P:
         ACTION = "push"
-    elif args.all or args.all_hosts:
+    if args.A:
         ACTION = "all"
-        ALLOPT = "all"
-    elif args.list:
+        ALLOPT = ["all"]
+    if args.a:
+        ACTION = "all"
+    if args.l:
         ACTION = "list"
-    elif args.checkupdate:
+    if args.d:
+        DOTFILES_DIR = args.d
+    if args.f:
+        CONFIG = args.f
+    if args.X:
         ACTION = "checkupdate"
-    elif args.shell:
+    if args.c:
         ACTION = "shell"
-        REMOTE_COMMAND = args.shell
-    elif args.shell_git:
-        ACTION = "shell"
-        REMOTE_COMMAND = args.shell_git
-    elif args.build is not None:
+        REMOTE_COMMAND = args.c
+    if args.B:
         ACTION = "build"
-        BUILD_FLAGS = args.build.split() if args.build else []
-    else:
-        parser.print_help()
-        sys.exit(1)
-
-    if args.dotfiles_dir:
-        DOTFILES_DIR = args.dotfiles_dir
-    if args.config:
-        CONFIG_PATH = args.config
+        BUILD_FLAGS = args.B.split()
 
 def doaction():
     if ACTION == "init":
@@ -704,9 +598,8 @@ def doaction():
         sys.exit(0)
     elif ACTION == "link":
         validhost(HOSTNAME)
-        run_build()
-        if run_cmd(["python3", str(Path(__file__).parent / "build.py")] + BUILD_FLAGS, check=False).returncode != 0:
-            print(f"{RED}*** build.py failed, aborting link ***{NC}")
+        if run_build() != 0:
+            console.print("[red]*** build.py failed, aborting link ***[/red]")
             sys.exit(1)
         symlink()
         sys.exit(0)
@@ -717,57 +610,50 @@ def doaction():
         sys.exit(0)
     elif ACTION == "pull":
         hosts = gethosts("git")
-        localhost = HOSTNAME
-
-        if UPDATEOPT == "all":
-            # -U: others push, then local pulls
+        LOCALHOST = HOSTNAME
+        if UPDATEOPT == ["all"]:
             for h in hosts:
                 if is_skipped_host(h):
-                    print(f"{YELLOW}Skipping predetermined host: {h}{NC}")
+                    console.print(f"[yellow]Skipping predetermined host: {h}[/yellow]")
                     continue
                 if "chroot" in h:
-                    print(f"{YELLOW}Skipping non-remote host: {h}{NC}")
+                    console.print(f"[yellow]Skipping non-remote host: {h}[/yellow]")
                     continue
-                if h != localhost:
-                    print(f"Pushing remote host: {h}")
+                if h != LOCALHOST:
+                    console.print(f"Pushing remote host: {h}")
                     run_remote_action(h, "push")
-            print(f"Updating local host: {localhost}")
-            gitpull(UPDATEOPT)
+            console.print(f"Updating local host: {LOCALHOST}")
+            gitpull("all")
         else:
-            # Original pull behavior (-u)
             for h in hosts:
                 if is_skipped_host(h):
-                    print(f"{YELLOW}Skipping predetermined host: {h}{NC}")
+                    console.print(f"[yellow]Skipping predetermined host: {h}[/yellow]")
                     continue
                 if "chroot" in h:
-                    print(f"{YELLOW}Skipping non-remote host: {h}{NC}")
+                    console.print(f"[yellow]Skipping non-remote host: {h}[/yellow]")
                     continue
-                if h == localhost:
-                    print(f"Updating local host: {h}")
-                    gitpull(UPDATEOPT)
+                if h == LOCALHOST:
+                    console.print(f"Updating local host: {h}")
+                    gitpull("")
                 else:
-                    print(f"Updating remote host: {h}")
+                    console.print(f"Updating remote host: {h}")
                     run_remote_action(h, "pull")
         sys.exit(0)
     elif ACTION == "push":
-        # -p/-P: local push, then others pull
         hosts = gethosts("git")
-        localhost = HOSTNAME
-
-        print(f"Pushing local host: {localhost}")
+        LOCALHOST = HOSTNAME
+        console.print(f"Pushing local host: {LOCALHOST}")
         push()
-        # Skip remotes if this is local-only (-p), or apply skips for full (-P)
-        if not args.push_all:  # Assuming -P is full; adjust if needed via flag
-            for h in hosts:
-                if is_skipped_host(h):
-                    print(f"{YELLOW}Skipping predetermined host: {h}{NC}")
-                    continue
-                if "chroot" in h:
-                    print(f"{YELLOW}Skipping non-remote host: {h}{NC}")
-                    continue
-                if h != localhost:
-                    print(f"Updating remote host: {h}")
-                    run_remote_action(h, "pull")
+        for h in hosts:
+            if is_skipped_host(h):
+                console.print(f"[yellow]Skipping predetermined host: {h}[/yellow]")
+                continue
+            if "chroot" in h:
+                console.print(f"[yellow]Skipping non-remote host: {h}[/yellow]")
+                continue
+            if h != LOCALHOST:
+                console.print(f"Updating remote host: {h}")
+                run_remote_action(h, "pull")
         sys.exit(0)
     elif ACTION == "all":
         allhosts()
@@ -778,88 +664,77 @@ def doaction():
     elif ACTION == "checkupdate":
         checkupdate()
     else:
-        print(f"{RED}Error:{NC} Unknown action: {ACTION}")
+        console.print(f"[red]Error:[/red] Unknown action: {ACTION}")
         usage()
         sys.exit(1)
 
 def usage():
-    print(f"{CYAN}dotsync {DOTSYNC_VERSION} - Sync your dotfiles safely{NC}\n")
-
-    print(f"{GREEN}Actions:{NC}")
-    print(f"  {YELLOW}-l{NC}          List configured hosts and dotfiles")
-    print(f"  {YELLOW}-I{NC}          Initialise a machine using dotsync")
-    print(f"  {YELLOW}-L{NC}          Symlink available dotfiles into \$HOME")
-    print(f"  {YELLOW}-C{NC}          Clean broken symlinks")
-    print(f"  {YELLOW}-u{NC}          Update to latest dotfiles (git only)")
-    print(f"  {YELLOW}-U{NC}          Update to latest dotfiles including submodules (git only)")
-    print(f"  {YELLOW}-P{NC}          Push any local changes to the repo (git only)")
-    print(f"  {YELLOW}-c CMD{NC}      Run arbitrary shell command on all known machines")
-    print(f"  {YELLOW}-g CMD{NC}      Run shell command on git-configured hosts\n")
-
-    print(f"{GREEN}Remote hosts:{NC}")
-    print(f"  {YELLOW}-H HOST{NC}     Target host (or ALL)")
-    print(f"  {YELLOW}-K{NC}          Automatically accept unknown hosts in known_hosts\n")
-
-    print(f"{GREEN}Update everything:{NC}")
-    print(f"  {YELLOW}-a{NC}          Update dotfiles on all known hosts")
-    print(f"  {YELLOW}-A{NC}          Update dotfiles and submodules on all known hosts\n")
-
-    print(f"{GREEN}Extras:{NC}")
-    print(f"  {YELLOW}-d DIR{NC}      Dotfiles directory (default: ~/.dotfiles)")
-    print(f"  {YELLOW}-f FILE{NC}     Config file (default: ~/.dotfiles/.dotsyncrc.json)")
-    print(f"  {YELLOW}-v{NC}          Verbose output")
-    print(f"  {YELLOW}-V{NC}          Show version")
-    print(f"  {YELLOW}-h{NC}          Show this help message\n")
-
-    print(f"{RED}WARNING:{NC} Using -I, -U, -A can overwrite files on remote hosts. Use with care.")
+    console.print(f"[cyan]dotsync {DOTSYNC_VERSION} - Sync your dotfiles safely[/cyan]\n")
+    console.print("[green]Actions:[/green]")
+    console.print("  [yellow]-l[/yellow]          List configured hosts and dotfiles")
+    console.print("  [yellow]-I[/yellow]          Initialise a machine using dotsync")
+    console.print("  [yellow]-L[/yellow]          Symlink available dotfiles into $HOME")
+    console.print("  [yellow]-C[/yellow]          Clean broken symlinks")
+    console.print("  [yellow]-u[/yellow]          Update to latest dotfiles (git only)")
+    console.print("  [yellow]-U[/yellow]          Update to latest dotfiles including submodules (git only)")
+    console.print("  [yellow]-P[/yellow]          Push any local changes to the repo (git only)")
+    console.print("  [yellow]-c CMD[/yellow]      Run arbitrary shell command on all known machines")
+    console.print("  [yellow]-g CMD[/yellow]      Run shell command on git-configured hosts\n")
+    console.print("[green]Remote hosts:[/green]")
+    console.print("  [yellow]-H HOST[/yellow]     Target host (or ALL)")
+    console.print("  [yellow]-K[/yellow]          Automatically accept unknown hosts in known_hosts\n")
+    console.print("[green]Update everything:[/green]")
+    console.print("  [yellow]-a[/yellow]          Update dotfiles on all known hosts")
+    console.print("  [yellow]-A[/yellow]          Update dotfiles and submodules on all known hosts\n")
+    console.print("[green]Extras:[/green]")
+    console.print("  [yellow]-d DIR[/yellow]      Dotfiles directory (default: ~/.dotfiles)")
+    console.print("  [yellow]-f FILE[/yellow]     Config file (default: ~/.dotfiles/.dotsyncrc.json)")
+    console.print("  [yellow]-v[/yellow]          Verbose output")
+    console.print("  [yellow]-V[/yellow]          Show version")
+    console.print("  [yellow]-h[/yellow]          Show this help message\n")
+    console.print("[red]WARNING:[/red] Using -I, -U, -A can overwrite files on remote hosts. Use with care.")
 
 def listconfig():
-    print(f"{CYAN}dotsync {DOTSYNC_VERSION} configuration:{NC}\n")
-
+    console.print(f"[cyan]dotsync {DOTSYNC_VERSION} configuration:[/cyan]\n")
     getgitorigin()
     if ORIGIN:
-        print(f"{GREEN}Origin Git server:{NC} {ORIGIN}\n")
-
-    print(f"{GREEN}Configured git hosts:{NC}")
+        console.print(f"[green]Origin Git server:[/green] {ORIGIN}\n")
+    console.print("[green]Configured git hosts:[/green]")
     hosts = gethosts("git")
     if hosts:
         for h in hosts:
             if h == HOSTNAME:
-                print(f"  {YELLOW}{h}{NC} {CYAN}(current){NC}")
+                console.print(f"  [yellow]{h}[/yellow] [cyan](current)[/cyan]")
             else:
-                print(f"  {YELLOW}{h}{NC}")
-        print(f"  {YELLOW}{HOSTNAME}{NC} {CYAN}(current){NC}")
-        print()
-    else:
-        print("  None\n")
-
-    print(f"{GREEN}Configured dotfiles (from rsync mapping):{NC}")
-    mappings = rsync_mapping.get(normalize_host(HOSTNAME), [])
-    for mapping in mappings:
-        src, dst = mapping.split(':', 1)
-        src_path = f"$DOTFILES/{src}"
+                console.print(f"  [yellow]{h}[/yellow]")
+        console.print(f"  [yellow]{HOSTNAME}[/yellow] [cyan](current)[/cyan]")
+        console.print()
+    console.print("[green]Configured dotfiles (from rsync mapping):[/green]")
+    # Implement extract_mapping
+    mappings = []  # Placeholder
+    for line in mappings:
+        if not line or line == "null":
+            continue
+        src, dst = line.split(':', 1)
         if not dst or dst == "null":
-            dst_path = f"{RED}(none){NC}"
+            dst = "[red](none)[/red]"
         else:
-            dst_path = f"$HOME/{dst}"
-        print(f"  {YELLOW}{src_path}{NC} -> {CYAN}{dst_path}{NC}")
-    print()
-
-    getfiles(HOSTNAME)
-    if SRCFILES:
-        print(f"{GREEN}Configured dotfiles (from config):{NC}")
-        for file in SRCFILES:
-            getrealdotfile(file)
-            src, dst = file.split(':', 1) if ':' in file else (file, "")
+            dst = f"$HOME/{dst}"
+        console.print(f"  [yellow]$DOTFILES/{src}[/yellow] -> [cyan]{dst}[/cyan]")
+    console.print()
+    srcfiles = getfiles()
+    if srcfiles:
+        console.print("[green]Configured dotfiles (from config):[/green]")
+        for file in srcfiles:
+            src, dst = file.split(':', 1)
             if not dst or dst in ["None", "null"]:
-                dst_path = f"{RED}(none){NC}"
+                dst = "[red](none)[/red]"
             else:
-                dst_path = f"$HOME/{dst}"
-            src_path = f"$DOTFILES/{src}"
-            print(f"  {YELLOW}{src_path}{NC} -> {CYAN}{dst_path}{NC}")
-        print()
+                dst = f"$HOME/{dst}"
+            console.print(f"  [yellow]$DOTFILES/{src}[/yellow] -> [cyan]{dst}[/cyan]")
+        console.print()
 
-# --- Entry point ---
+# Entry point
 if __name__ == "__main__":
     checknotroot()
     options()

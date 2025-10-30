@@ -1,0 +1,56 @@
+{
+  "files": {
+    "common/.nanorc": ".nanorc",
+    "common/.ripgreprc": ".ripgreprc",
+    "common/atuin.toml": null,
+    "common/bin": ".local/bin/specific",
+    "common/completions": ".completions/specific",
+    "common/config": null,
+    "common/generate_function_completions.zsh": null,
+    "common/hosty": ".hosty",
+    "common/mycli": null,
+    "common/nano-syntax": null,
+    "common/nvim": ".config/nvim",
+    "common/sourcing/.fzf.zsh": ".common-env/.fzf.zsh",
+    "common/sourcing/aliases.sh": ".common-env/aliases.sh",
+    "common/sourcing/config.sh": ".common-env/config.sh",
+    "common/sourcing/exports.sh": ".common-env/exports.sh",
+    "common/sourcing/functions.sh": ".common-env/functions.sh",
+    "common/sourcing/zoxide.zsh": ".common-env/zoxide.zsh",
+    "common/ssh_config": ".ssh/ssh_config",
+    "common/tmux.conf": ".tmux.conf",
+    "common/topgrade.toml": null,
+    "common/zsh_plugins.sh": ".zsh_plugins",
+    "mike_550XDA/sourcing.sh": null
+  },
+  "hosts": {
+    "mike_550XDA": {
+      "mike_550XDA/alien.sh": null,
+      "mike_550XDA/bin": ".local/bin/specific",
+      "mike_550XDA/completions": ".completions/specific",
+      "mike_550XDA/sourcing/aliases.sh": ".aliases",
+      "mike_550XDA/sourcing/autostart.sh": ".autostart",
+      "mike_550XDA/sourcing/exports.sh": ".exports",
+      "mike_550XDA/sourcing/functions.sh": ".functions",
+      "mike_550XDA/sourcing.sh": null,
+      "mike_550XDA/yazi": null,
+      "mike_550XDA/zshrc.sh": null
+    },
+    "termux": {
+      "termux/bin": ".local/bin/specific",
+      "termux/completions": ".completions/specific",
+      "termux/sourcing/aliases.sh": ".aliases",
+      "termux/sourcing/autostart.sh": ".autostart",
+      "termux/sourcing/exports.sh": ".exports",
+      "termux/sourcing.sh": null,
+      "termux/tasker": ".termux/tasker",
+      "termux/zshrc.sh": null
+    },
+    "chroot_env": {
+      "chroot_env/sourcing.sh": null
+    },
+    "manjaro_chroot": {
+      "manjaro_chroot/sourcing.sh": null
+    }
+  }
+}
