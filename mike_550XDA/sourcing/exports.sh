@@ -10,8 +10,10 @@ export MUSIC="$HOME/Music"
 export PICTURES="$HOME/Pictures"
 export GIT_FOLDER="$HOME/Git"
 export GAMES="$HOME/Games"
-export WAYDROID="$HOME/.local/share/waydroid/data/media/0/"
-
+export WAYDROID_ROOT="$HOME/.local/share/waydroid/data"
+export WAYDROID_SD="$WAYDROID_ROOT/media/0"
+export WAYDROID_APP_DATA="$WAYDROID_ROOT/data"
+export CHROOT="$WAYDROID_ROOT/local/tmp/chrootubuntu"
 # Game-related paths
 export HOMEII="/media/mike/HomeII"
 export AOMX="$HOME/Games/age-of-mythology-extended-edition/drive_c/Program Files/Age.of.Mythology.Extended.Edition.v2.8"

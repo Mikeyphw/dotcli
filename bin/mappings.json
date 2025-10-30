@@ -3,7 +3,7 @@
     "common/.nanorc": ".nanorc",
     "common/.ripgreprc": ".ripgreprc",
     "common/atuin.toml": null,
-    "common/bin": ".local/bin/specific",
+    "common/bin": ".local/bin/common",
     "common/completions": ".completions/specific",
     "common/config": null,
     "common/generate_function_completions.zsh": null,

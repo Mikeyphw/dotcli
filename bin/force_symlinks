@@ -1,0 +1,48 @@
+#!/usr/bin/env python3
+import os
+import json
+import sys
+
+def create_symlink(source, target, dotfiles_dir, home_dir):
+    if target in [None, "null"]:
+        return
+
+    full_source = os.path.join(dotfiles_dir, source)
+    full_target = os.path.join(home_dir, target)
+
+    os.makedirs(os.path.dirname(full_target), exist_ok=True)
+
+    try:
+        if os.path.islink(full_target) or os.path.exists(full_target):
+            os.remove(full_target)
+        os.symlink(full_source, full_target)
+        print(f"Linked {full_source} → {full_target}")
+    except Exception as e:
+        print(f"Failed to link {full_source} → {full_target}: {e}")
+
+def main():
+    if len(sys.argv) != 2:
+        print("Usage: python link_dotfiles.py <host_key>")
+        sys.exit(1)
+
+    host_key = sys.argv[1]
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+    config_path = os.path.join(script_dir, "dotsyncrc.json")
+
+    with open(config_path, "r") as f:
+        config = json.load(f)
+
+    home_dir = os.path.expanduser("~")
+    dotfiles_dir = os.path.join(home_dir, config.get("dotfiles_dir", ".dotfiles"))
+
+    # Link common files
+    for source, target in config.get("files", {}).items():
+        create_symlink(source, target, dotfiles_dir, home_dir)
+
+    # Link host-specific files
+    host_files = config.get("hosts", {}).get(host_key, {}).get("files", {})
+    for source, target in host_files.items():
+        create_symlink(source, target, dotfiles_dir, home_dir)
+
+if __name__ == "__main__":
+    main()
