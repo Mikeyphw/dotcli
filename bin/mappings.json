@@ -4,7 +4,7 @@
     "common/.ripgreprc": ".ripgreprc",
     "common/atuin.toml": null,
     "common/bin": ".local/bin/common",
-    "common/completions": ".completions/specific",
+    "common/completions": ".completions/common",
     "common/config": null,
     "common/generate_function_completions.zsh": null,
     "common/hosty": ".hosty",

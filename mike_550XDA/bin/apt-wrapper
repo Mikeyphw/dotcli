@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# /usr/local/bin/apt-wrapper
+# apt & apt-get wrapper: prefer app (if available), then nala, fallback to apt.real
+
+set -euo pipefail
+
+CMD_NAME="$(basename "$0")"
+APP_BIN="$(command -v app || true)"
+NALA_BIN="$(command -v nala || true)"
+
+# Determine backup original binaries
+if [[ "$CMD_NAME" == "apt-get" ]]; then
+    ORIG_BIN="/usr/bin/apt-get.real"
+else
+    ORIG_BIN="/usr/bin/apt.real"
+fi
+
+map_cmd() {
+    case "$1" in
+        install|update|upgrade|full-upgrade|remove|purge|autoremove|clean|list|search|show|history|fetch)
+            echo "$1"
+            ;;
+        dist-upgrade)
+            echo "full-upgrade"
+            ;;
+        autoclean)
+            echo "clean"
+            ;;
+        autopurge)
+            echo "autoremove"
+            ;;
+        *)
+            echo ""
+            ;;
+    esac
+}
+
+is_install_related() {
+    case "$1" in
+        install|remove|purge|autoremove|autopurge)
+            return 0
+            ;;
+        *)
+            return 1
+            ;;
+    esac
+}
+
+main() {
+    local subcmd="${1:-}"
+    local mapped_cmd=""
+    local force_original=false
+    local args=()
+
+    # Handle --force-original flag
+    for arg in "$@"; do
+        if [[ "$arg" == "--force-original" ]]; then
+            force_original=true
+        else
+            args+=("$arg")
+        fi
+    done
+
+    # Force fallback if requested
+    if [[ "$force_original" == true ]]; then
+        exec "$ORIG_BIN" "${args[@]}"
+    fi
+
+    # Map subcommand if nala is available
+    if [[ -n "$NALA_BIN" && -n "$subcmd" ]]; then
+        mapped_cmd=$(map_cmd "$subcmd")
+    fi
+
+    # Priority: app > nala > apt.real
+    if is_install_related "$subcmd" && [[ -n "$APP_BIN" ]]; then
+        exec sudo "$APP_BIN" "$subcmd" "${args[@]:1}"
+    elif [[ -n "$NALA_BIN" && -n "$mapped_cmd" ]]; then
+        exec sudo "$NALA_BIN" "$mapped_cmd" "${args[@]:1}"
+    else
+        exec "$ORIG_BIN" "${args[@]}"
+    fi
+}
+
+main "$@"

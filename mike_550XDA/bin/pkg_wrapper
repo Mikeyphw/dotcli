@@ -1,0 +1,128 @@
+#!/bin/bash
+set -euo pipefail
+
+# ==========================================================
+# Detect which package manager we're wrapping
+# ==========================================================
+case "$(basename "$0")" in
+    brew)
+        manager="brew"
+        real_cmd="/home/linuxbrew/.linuxbrew/bin/brew"
+        ;;
+    nala|apt-get|apt)
+        manager="apt"
+        real_cmd="/usr/bin/nala"
+        ;;
+    flatpak)
+        manager="flatpak"
+        real_cmd="/usr/bin/flatpak"
+        ;;
+    snap)
+        manager="snap"
+        real_cmd="/usr/bin/snap"
+        ;;
+    *)
+        echo "Error: Unknown command. This wrapper supports brew, nala, apt, flatpak, and snap."
+        exit 1
+        ;;
+esac
+
+APP_JSON="$HOME/.config/app/packages/${manager}.json"
+
+# ==========================================================
+# Prevent recursion (app internally calls flatpak/apt/etc.)
+# ==========================================================
+if [ "${APP_WRAPPER_ACTIVE-}" = "1" ]; then
+    exec "$real_cmd" "$@"
+fi
+
+# ==========================================================
+# Helper functions
+# ==========================================================
+ensure_json() {
+    mkdir -p "$(dirname "$APP_JSON")"
+    if [ ! -f "$APP_JSON" ]; then
+        echo '{"packages": ""}' > "$APP_JSON"
+    fi
+}
+
+is_in_json() {
+    grep -qE "(^| )$1( |$)" <(jq -r '.packages' "$APP_JSON")
+}
+
+add_to_json() {
+    local pkg="$1"
+    local current
+    current=$(jq -r '.packages' "$APP_JSON")
+    jq --arg packages "$current $pkg" '.packages = $packages' "$APP_JSON" > "${APP_JSON}.tmp"
+    mv "${APP_JSON}.tmp" "$APP_JSON"
+}
+
+is_installed_in_manager() {
+    local pkg="$1"
+    case "$manager" in
+        brew)
+            "$real_cmd" list --formula | grep -qx "$pkg"
+            ;;
+        apt)
+            "$real_cmd" list --installed 2>/dev/null | grep -q "^$pkg/"
+            ;;
+        flatpak)
+            "$real_cmd" list --columns=application | grep -iq "$pkg"
+            ;;
+        snap)
+            "$real_cmd" list | awk 'NR>1 {print $1}' | grep -qx "$pkg"
+            ;;
+        *)
+            return 1
+            ;;
+    esac
+}
+
+# ==========================================================
+# Main logic
+# ==========================================================
+if [ $# -lt 1 ]; then
+    echo "Usage: $0 <install|remove|uninstall|...> <package(s)>"
+    exit 1
+fi
+
+action="$1"
+shift || true
+
+ensure_json
+
+case "$action" in
+    install)
+        for package in "$@"; do
+            if is_installed_in_manager "$package"; then
+                echo "✅ $package is already installed — skipping."
+                continue
+            fi
+            echo "⬇️  Installing $package..."
+            APP_WRAPPER_ACTIVE=1 app -m "$manager" install "$package" || {
+                echo "⚠️  Failed to install $package — skipping."
+                continue
+            }
+        done
+        ;;
+    remove|uninstall)
+        for package in "$@"; do
+            # If not tracked, but actually installed, add it to JSON
+            if ! is_in_json "$package"; then
+                if is_installed_in_manager "$package"; then
+                    echo "⚙️  $package installed via $manager but not tracked by app, adding..."
+                    add_to_json "$package"
+                fi
+            fi
+            echo "🗑️  Removing $package..."
+            APP_WRAPPER_ACTIVE=1 app -m "$manager" remove "$package" || {
+                echo "⚠️  Failed to remove $package — skipping."
+                continue
+            }
+        done
+        ;;
+    *)
+        exec "$real_cmd" "$action" "$@"
+        ;;
+esac
