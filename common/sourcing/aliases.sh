@@ -50,7 +50,7 @@ alias .5='z ../../../../..'
 
 # ─── Rust-Based Replacements ──────────────────────────────────────────
 alias cat='bat --paging=never'
-alias du='dust -r'
+#alias du='dust -r'
 alias ps='procs'
 alias top='btm'         # bottom: terminal monitor
 #alias tree='erdtree'    # or tokei for code stats

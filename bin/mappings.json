@@ -17,7 +17,7 @@
     "common/sourcing/exports.sh": ".common-env/exports.sh",
     "common/sourcing/functions.sh": ".common-env/functions.sh",
     "common/sourcing/zoxide.zsh": ".common-env/zoxide.zsh",
-    "common/ssh_config": ".ssh/ssh_config",
+    "common/ssh_config": ".ssh/config",
     "common/tmux.conf": ".tmux.conf",
     "common/topgrade.toml": null,
     "common/zsh_plugins.sh": ".zsh_plugins",

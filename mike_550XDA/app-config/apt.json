@@ -1,3 +1,3 @@
 {
-	"packages": " nala gnome-software-plugin-flatpak"
+	"packages": "nala gnome-software-plugin-flatpak rustup sxhkd weston"
 }
