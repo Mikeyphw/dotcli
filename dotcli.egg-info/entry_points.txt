@@ -1,0 +1,2 @@
+[console_scripts]
+dotcli = dotcli.__main__:main

@@ -1,0 +1,17 @@
+LICENSE
+MANIFEST.in
+README.md
+pyproject.toml
+setup.py
+dotcli/__init__.py
+dotcli/__main__.py
+dotcli/builder.py
+dotcli/paths.py
+dotcli/symlinks.py
+dotcli.egg-info/PKG-INFO
+dotcli.egg-info/SOURCES.txt
+dotcli.egg-info/dependency_links.txt
+dotcli.egg-info/entry_points.txt
+dotcli.egg-info/not-zip-safe
+dotcli.egg-info/requires.txt
+dotcli.egg-info/top_level.txt

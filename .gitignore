@@ -1,0 +1,9 @@
+# Ignore Python cache directories
+__pycache__/
+tmp/
+no_manifest/
+to_install/
+# Ignore backup files
+#*.bak
+*cache.json
+registry*.json
