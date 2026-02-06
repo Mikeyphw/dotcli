@@ -63,6 +63,7 @@ console = Console(highlight=False) if Console else None
 ValidateStep = Literal["pytest", "pyright", "ruff", "tcss"]
 
 
+tmpdir = os.environ.get("TMPDIR", "/tmp")
 @dataclass(frozen=True)
 class Spec:
     files_to_write: dict[str, str]
@@ -627,11 +628,11 @@ def _verify_selected(
 
     suppress_output = not verbose
 
-    pyright_out = Path("/tmp/pyright.out")
-    ruff_out = Path("/tmp/ruff.out")
-    ruff_format_out = Path("/tmp/ruff_format.out")
-    ruff_fix_out = Path("/tmp/ruff_fix.out")
-    pytest_out = Path("/tmp/pytest.out")
+    pyright_out = Path(f"{tmpdir}/pyright.out")
+    ruff_out = Path(f"{tmpdir}/ruff.out")
+    ruff_format_out = Path(f"{tmpdir}/ruff_format.out")
+    ruff_fix_out = Path(f"{tmpdir}/ruff_fix.out")
+    pytest_out = Path(f"{tmpdir}/pytest.out")
     tcss_outs: list[Path] = []
 
     results: list[tuple[str, bool, list[Path], str | None]] = []

@@ -17,12 +17,15 @@ if [[ ! -d "$input_folder" ]]; then
     exit 1
 fi
 
+# Pick temp dir: use $TMPDIR if set, else /tmp
+tmpdir="${TMPDIR:-/tmp}"
+
 # Derive zip name automatically from folder name
 folder_name=$(basename "$input_folder")
-output_zip="$HOME/Projects/${folder_name}.zip"
+output_zip="$tmpdir/${folder_name}.zip"
 
-# Ensure ~/Projects exists
-mkdir -p "$HOME/Projects"
+# Ensure temp dir exists
+mkdir -p "$tmpdir"
 
 # Create/update zip with relative paths
 (
