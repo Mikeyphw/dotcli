@@ -1,0 +1,115 @@
+#compdef ssh_helper.py
+
+# SSH Helper Zsh Completion
+# Features:
+# - fzf host selection w/ preview
+# - recursive remote path browsing
+# - remote session completion (tmux/zellij)
+
+_ssh_helper() {
+  local state curcontext="$curcontext" line
+  typeset -A opt_args
+
+  # Predefined remotes
+  local -A remotes=(
+    [Mobile]="root@192.168.15.20:8022"
+    [TV]="root@192.168.15.9:8022"
+    [PC]="user@192.168.15.15:22"
+  )
+
+  local -a actions=(
+    "menu:Show interactive menu"
+    "connect:SSH into a host (tmux/zellij)"
+    "copy:Copy files via rsync"
+    "browse:Browse remote files"
+    "exec:Execute remote command"
+    "search:Search files on remote"
+    "setup:Setup passwordless access"
+  )
+
+  _arguments -C \
+    '1:action:->action' \
+    '2:host:->host' \
+    '3:extra:->extra' && return 0
+
+  case $state in
+    action)
+      _describe -t actions 'ssh_helper actions' actions
+      ;;
+
+    host)
+      if (( $+commands[fzf] )); then
+        local choice
+        choice=$(printf "%s\n" ${(k)remotes} | \
+          fzf --ansi --prompt="Select host: " \
+              --preview "echo {1} && echo ${(q)remotes[{1}]}" \
+              --preview-window=down:3:wrap)
+        [[ -n "$choice" ]] && compadd "$choice"
+      else
+        compadd ${(k)remotes}
+      fi
+      ;;
+
+    extra)
+      case $words[2] in
+        connect)
+          local host="${remotes[$words[3]]}"
+          if [[ -n "$host" ]]; then
+            local addr=${host%:*}
+            local port=${host##*:}
+            local sessions
+            sessions=$(ssh -p "$port" "$addr" '
+              tmux list-sessions -F "tmux:{session_name}" 2>/dev/null
+              zellij list-sessions 2>/dev/null | sed "s/^/zellij:/"
+            ' 2>/dev/null)
+            [[ -n "$sessions" ]] && compadd ${(f)sessions}
+          fi
+          ;;
+
+        copy)
+          if (( CURRENT == 3 )); then
+            _path_files -/  # Local path
+          else
+            local host="${remotes[$words[3]]}"
+            if [[ -n "$host" ]]; then
+              local addr=${host%:*}
+              local port=${host##*:}
+              local remote_path
+              remote_path=$(ssh -p "$port" "$addr" '
+                f() {
+                  local dir="${1:-.}"
+                  while true; do
+                    selection=$(lsd -1 --group-dirs=first "$dir" 2>/dev/null || ls -1 "$dir" | \
+                      fzf --ansi --prompt="Remote [$dir]> " \
+                          --preview "bat --style=numbers --color=always $dir/{} || cat $dir/{}" \
+                          --bind "enter:reload(lsd -1 --group-dirs=first $dir/{} 2>/dev/null || ls -1 $dir/{})+change-prompt(Remote [$dir/{}]> )" \
+                          --bind "backspace:reload(lsd -1 --group-dirs=first $(dirname $dir) 2>/dev/null || ls -1 $(dirname $dir))+change-prompt(Remote [$(dirname $dir)]> )")
+                    [[ -z $selection ]] && break
+                    if [[ -d "$dir/$selection" ]]; then
+                      dir="$dir/$selection"
+                    else
+                      echo "$dir/$selection"
+                      break
+                    fi
+                  done
+                }
+                f
+              ')
+              [[ -n "$remote_path" ]] && compadd "$remote_path"
+            fi
+          fi
+          ;;
+
+        exec)
+          compadd "htop" "ls -la" "df -h" "uptime"
+          ;;
+
+        search)
+          compadd "log" "conf" "error" "tmp"
+          ;;
+      esac
+      ;;
+  esac
+}
+
+compdef _sshhelper sshhelper.py

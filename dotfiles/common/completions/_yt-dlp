@@ -1,0 +1,172 @@
+#compdef yt-dlp
+
+# Enhanced zsh completion for yt-dlp with fzf integration and advanced argument completion
+
+local -A _yt_dlp_opts_args _yt_dlp_opts_desc _yt_dlp_opts_choices
+local -a _yt_dlp_opts
+
+# Cache parsed help output to avoid repeated parsing
+if (( ! ${+_yt_dlp_parsed} )); then
+  # Parse yt-dlp --help output
+  local -a help_lines
+  help_lines=("${(@f)$(yt-dlp --help 2>/dev/null)}")
+
+  _yt_dlp_opts=()
+  _yt_dlp_opts_args=()
+  _yt_dlp_opts_desc=()
+  _yt_dlp_opts_choices=()
+
+  local in_options=0
+  local line optpart descpart optnames argname longest_opt longest_len opt desc
+
+  for line in $help_lines; do
+    # Detect start of options section
+    if [[ $line == *"Options:" ]]; then
+      in_options=1
+      continue
+    fi
+    # Skip empty lines before options
+    if (( in_options )) && [[ -z $line ]]; then
+      continue
+    fi
+    if (( in_options )); then
+      # Match option lines starting with spaces and dash(es)
+      if [[ $line =~ '^\s*(-[^\s,]+, )?--[^\s]+' ]]; then
+        # Split option part and description by two or more spaces
+        optpart=${line%%  *}
+        descpart=${line#"$optpart"}
+        descpart=${descpart## } # trim left spaces
+
+        # Extract option names separated by comma
+        local -a optnames_arr
+        optnames_arr=("${(@s/,/)optpart}")
+
+        # Trim spaces
+        for i in {1..$#optnames_arr}; do
+          optnames_arr[$i]=${optnames_arr[$i]## }
+          optnames_arr[$i]=${optnames_arr[$i]%% }
+        done
+
+        # Find longest option name and argument name
+        longest_opt=""
+        longest_len=0
+        argname=""
+        for opt in $optnames_arr; do
+          local opt_only arg_only
+          opt_only=${opt%% *}
+          arg_only=${opt#"$opt_only"}
+          arg_only=${arg_only## }
+          if (( ${#opt_only} > longest_len )); then
+            longest_opt=$opt_only
+            argname=$arg_only
+            longest_len=${#opt_only}
+          fi
+        done
+
+        _yt_dlp_opts+=$longest_opt
+        _yt_dlp_opts_args[$longest_opt]=$argname
+        _yt_dlp_opts_desc[$longest_opt]=$descpart
+      fi
+    fi
+  done
+
+  # Hardcoded argument choices for common options
+  _yt_dlp_opts_choices=(
+    --color "always auto never no_color auto-tty no_color-tty"
+    --format-sort "vcodec acodec asr abr vbr fps quality res lang ext filesize tbr"
+    --merge-output-format "avi flv mkv mov mp4 webm"
+    --audio-format "best aac alac flac m4a mp3 opus vorbis wav"
+    --convert-subs "ass lrc srt vtt none"
+    --convert-subtitles "ass lrc srt vtt none"
+    --convert-thumbnails "jpg png webp none"
+    --sponsorblock-mark "sponsor intro outro selfpromo preview filler interaction music_offtopic poi_highlight chapter all default"
+    --sponsorblock-remove "sponsor intro outro selfpromo preview filler interaction music_offtopic poi_highlight chapter all default"
+    --downloader "native aria2c avconv axel curl ffmpeg httpie wget"
+    --sub-format "srt ass vtt"
+  )
+
+  # Convert to associative array for quick lookup
+  local key val
+  for key val in ${(kv)_yt_dlp_opts_choices}; do
+    _yt_dlp_opts_choices[$key]=$val
+  done
+
+  _yt_dlp_parsed=1
+fi
+
+# Helper: fzf selection with preview of description
+_yt_dlp_fzf_select() {
+  local -a choices=("${(@f)$(echo $1)}")
+  local -A descs=("${(@kv)_yt_dlp_opts_desc}")
+  local selected
+
+  selected=$(printf '%s\n' "${choices[@]}" | fzf --height=15 --border --prompt="yt-dlp options> " --preview="echo {}: ${descs[{}]}" --preview-window=down:3)
+  echo $selected
+}
+
+# Helper: fzf selection for argument choices
+_yt_dlp_fzf_select_arg() {
+  local opt=$1
+  local choices_str=${_yt_dlp_opts_choices[$opt]}
+  if [[ -n $choices_str ]]; then
+    local selected
+    selected=$(printf '%s\n' ${(f)choices_str} | fzf --height=10 --border --prompt="Argument for $opt> ")
+    echo $selected
+  else
+    # No predefined choices, fallback to file completion
+    _files
+  fi
+}
+
+# Main completion function
+_yt_dlp() {
+  local context state line
+  typeset -A opt_args
+
+  # Use _arguments with dynamic options
+  local -a args
+  local opt arg desc
+
+  for opt in $_yt_dlp_opts; do
+    arg=${_yt_dlp_opts_args[$opt]}
+    desc=${_yt_dlp_opts_desc[$opt]}
+    if [[ -n $arg ]]; then
+      # Option with argument
+      if [[ -n ${_yt_dlp_opts_choices[$opt]} ]]; then
+        args+=("$opt[$desc]:$arg:->arg_$opt")
+      else
+        args+=("$opt[$desc]:$arg:_files")
+      fi
+    else
+      # Option without argument
+      args+=("$opt[$desc]")
+    fi
+  done
+
+  # Support multiple URLs as positional arguments
+  args+=('*:URLS:_urls')
+
+  _arguments -s -S -C -W '' \
+    "${args[@]}" \
+    && return 0
+
+  # Handle argument completion for options with choices
+  if [[ $state == arg_* ]]; then
+    local optname=${state#arg_}
+    local choices_str=${_yt_dlp_opts_choices[$optname]}
+    if [[ -n $choices_str ]]; then
+      compadd -Q -a -- ${(f)choices_str}
+      return 0
+    fi
+  fi
+
+  return 1
+}
+
+# URL completion fallback
+_urls() {
+  _files
+}
+
+# Register completion
+compdef _yt_dlp yt-dlp

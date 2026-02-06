@@ -1,0 +1,51 @@
+#!/bin/bash
+
+# Define the directory containing the folders
+WINERUNNERS_DIR="$HOME/.local/share/winerunners"
+
+# Check if the directory exists
+if [ ! -d "$WINERUNNERS_DIR" ]; then
+    echo "Directory $WINERUNNERS_DIR does not exist."
+    exit 1
+fi
+
+# Use Zenity to prompt the user to select a folder
+FOLDER=$(zenity --file-selection --directory --title="Select a WINE Folder" --filename="$WINERUNNERS_DIR/")
+
+# Check if the user canceled the selection
+if [ -z "$FOLDER" ]; then
+    echo "No folder selected. Exiting."
+    exit 1
+fi
+
+# Define the path for the winerunners.sh file
+WINERUNNERS_FILE="$HOME/winerunners.sh"
+
+# Delete the old winerunners.sh file if it exists
+if [ -f "$WINERUNNERS_FILE" ]; then
+    rm "$WINERUNNERS_FILE"
+fi
+
+# Create a new winerunners.sh file with the WINE variable and aliases
+{
+    echo "#!/bin/bash"
+    echo "export WINERUNNER=\"$FOLDER\""
+    echo "export WINE=\"$FOLDER/bin/wine\""
+} > "$WINERUNNERS_FILE"
+
+# Make the winerunners.sh file executable
+chmod +x "$WINERUNNERS_FILE"
+
+# Create symlinks for each file in the bin directory
+for file in "$FOLDER/bin/"*; do
+    if [ -f "$file" ]; then
+        filename=$(basename "$file")
+        ln -sf "$file" "$HOME/.local/bin/$filename"
+        chmod +x "$HOME/.local/bin/$filename"  # Make the symlink executable
+    fi
+done
+
+# Source the new winerunners.sh file to apply changes
+source "$WINERUNNERS_FILE"
+echo "WINE environment variable set to: $WINE"
+echo "Symlinks created for all executables in the bin directory."

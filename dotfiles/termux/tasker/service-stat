@@ -1,0 +1,3 @@
+#!/bin/bash
+ls /data/data/com.termux/files/usr/var/service >&2
+ls /data/data/com.termux/files/usr/var/services-available

@@ -1,0 +1,337 @@
+#compdef rcw
+
+# ---------------------------
+# Embedded official _rclone completion function
+# ---------------------------
+
+__rclone_debug()
+{
+    local file="$BASH_COMP_DEBUG_FILE"
+    if [[ -n ${file} ]]; then
+        echo "$*" >> "${file}"
+    fi
+}
+
+_rclone()
+{
+    local shellCompDirectiveError=1
+    local shellCompDirectiveNoSpace=2
+    local shellCompDirectiveNoFileComp=4
+    local shellCompDirectiveFilterFileExt=8
+    local shellCompDirectiveFilterDirs=16
+    local shellCompDirectiveKeepOrder=32
+
+    local lastParam lastChar flagPrefix requestComp out directive comp lastComp noSpace keepOrder
+    local -a completions
+
+    __rclone_debug "\n========= starting completion logic =========="
+    __rclone_debug "CURRENT: ${CURRENT}, words[*]: ${words[*]}"
+
+    # The user could have moved the cursor backwards on the command-line.
+    # We need to trigger completion from the $CURRENT location, so we need
+    # to truncate the command-line ($words) up to the $CURRENT location.
+    # (We cannot use $CURSOR as its value does not work when a command is an alias.)
+    words=("${=words[1,CURRENT]}")
+    __rclone_debug "Truncated words[*]: ${words[*]},"
+
+    lastParam=${words[-1]}
+    lastChar=${lastParam[-1]}
+    __rclone_debug "lastParam: ${lastParam}, lastChar: ${lastChar}"
+
+    # For zsh, when completing a flag with an = (e.g., rclone -n=<TAB>)
+    # completions must be prefixed with the flag
+    setopt local_options BASH_REMATCH
+    if [[ "${lastParam}" =~ '-.*=' ]]; then
+        # We are dealing with a flag with an =
+        flagPrefix="-P ${BASH_REMATCH}"
+    fi
+
+    # Prepare the command to obtain completions
+    requestComp="${words[1]} __complete ${words[2,-1]}"
+    if [ "${lastChar}" = "" ]; then
+        # If the last parameter is complete (there is a space following it)
+        # We add an extra empty parameter so we can indicate this to the go completion code.
+        __rclone_debug "Adding extra empty parameter"
+        requestComp="${requestComp} \"\""
+    fi
+
+    __rclone_debug "About to call: eval ${requestComp}"
+
+    # Use eval to handle any environment variables and such
+    out=$(eval ${requestComp} 2>/dev/null)
+    __rclone_debug "completion output: ${out}"
+
+    # Extract the directive integer following a : from the last line
+    local lastLine
+    while IFS=$'\n' read -r line; do
+        lastLine=${line}
+    done < <(printf "%s\n" "${out[@]}")
+    __rclone_debug "last line: ${lastLine}"
+
+    if [[ "${lastLine:0:1}" = ":" ]]; then
+        directive=${lastLine:1}
+        # Remove the directive including the : and the newline
+        local suffix
+        (( suffix=${#lastLine}+2))
+        out=${out[1,-$suffix]}
+    else
+        # There is no directive specified.  Leave $out as is.
+        __rclone_debug "No directive found.  Setting do default"
+        directive=0
+    fi
+
+    __rclone_debug "directive: ${directive}"
+    __rclone_debug "completions: ${out}"
+    __rclone_debug "flagPrefix: ${flagPrefix}"
+
+    if (( directive & shellCompDirectiveError )); then
+        __rclone_debug "Completion received error. Ignoring completions."
+        return
+    fi
+
+    local activeHelpMarker="_activeHelp_ "
+    local endIndex=${#activeHelpMarker}
+    local startIndex=$((endIndex + 1))
+    local hasActiveHelp=0
+    while IFS=$'\n' read -r comp; do
+        # Check if this is an activeHelp statement (i.e., prefixed with $activeHelpMarker)
+        if [[ "${comp:0:endIndex}" == "$activeHelpMarker" ]]; then
+            __rclone_debug "ActiveHelp found: $comp"
+            comp="${comp:startIndex}"
+            if [[ -n "$comp" ]]; then
+                compadd -x "${comp}"
+                __rclone_debug "ActiveHelp will need delimiter"
+                hasActiveHelp=1
+            fi
+            continue
+        fi
+
+        if [[ -n "$comp" ]]; then
+            # If requested, completions are returned with a description.
+            # The description is preceded by a TAB character.
+            # For zsh's _describe, we need to use a : instead of a TAB.
+            # We first need to escape any : as part of the completion itself.
+            comp=${comp//:/\\:}
+
+            local tab=$'\t'
+            comp=${comp//$tab/:}
+
+            __rclone_debug "Adding completion: ${comp}"
+            completions+=${comp}
+            lastComp=$comp
+        fi
+    done < <(printf "%s\n" "${out[@]}")
+
+    # Add a delimiter after the activeHelp statements, but only if:
+    # - there are completions following the activeHelp statements, or
+    # - file completion will be performed (so there will be choices after the activeHelp)
+    if (( hasActiveHelp == 1 )); then
+        if (( ${#completions} != 0 )) || (( (directive & shellCompDirectiveNoFileComp) == 0 )); then
+            __rclone_debug "Adding activeHelp delimiter"
+            compadd -x "--"
+            hasActiveHelp=0
+        fi
+    fi
+
+    if (( directive & shellCompDirectiveNoSpace )); then
+        __rclone_debug "Activating nospace."
+        noSpace="-S ''"
+    fi
+
+    if (( directive & shellCompDirectiveKeepOrder )); then
+        __rclone_debug "Activating keep order."
+        keepOrder="-V"
+    fi
+
+    if (( directive & shellCompDirectiveFilterFileExt )); then
+        # File extension filtering
+        local filteringCmd
+        filteringCmd='_files'
+        for filter in ${completions[@]}; do
+            if [[ ${filter[1]} != '*' ]]; then
+                # zsh requires a glob pattern to do file filtering
+                filter="*.$filter"
+            fi
+            filteringCmd+=" -g $filter"
+        done
+        filteringCmd+=" ${flagPrefix}"
+
+        __rclone_debug "File filtering command: $filteringCmd"
+        _arguments '*:filename:'"$filteringCmd"
+    elif (( directive & shellCompDirectiveFilterDirs )); then
+        # File completion for directories only
+        local subdir
+        subdir="${completions[1]}"
+        if [[ -n "$subdir" ]]; then
+            __rclone_debug "Listing directories in $subdir"
+            pushd "${subdir}" >/dev/null 2>&1
+        else
+            __rclone_debug "Listing directories in ."
+        fi
+
+        local result
+        _arguments '*:dirname:_files -/'" ${flagPrefix}"
+        result=$?
+        if [[ -n "$subdir" ]]; then
+            popd >/dev/null 2>&1
+        fi
+        return $result
+    else
+        __rclone_debug "Calling _describe"
+        if eval _describe $keepOrder "completions" completions $flagPrefix $noSpace; then
+            __rclone_debug "_describe found some completions"
+            return 0
+        else
+            __rclone_debug "_describe did not find completions."
+            __rclone_debug "Checking if we should do file completion."
+            if (( (directive & shellCompDirectiveNoFileComp) != 0 )); then
+                __rclone_debug "deactivating file completion"
+                return 1
+            else
+                __rclone_debug "Activating file completion"
+                _arguments '*:filename:_files'" ${flagPrefix}"
+            fi
+        fi
+    fi
+}
+
+# ---------------------------
+# Wrapper-specific completion logic
+# ---------------------------
+
+# Wrapper custom flags with short options
+local -a _rcw_wrapper_flags=(
+  '--no-default-flags[Disable default flags]'
+  '-n[Disable default flags]'
+  '--no-progress[Suppress progress output]'
+  '-p[Suppress progress output]'
+  '--no-automatic-progress[Disable automatic progress]'
+  '-a[Disable automatic progress]'
+  '--dry-run-wrapper[Enable rclone dry-run mode]'
+  '-d[Enable rclone dry-run mode]'
+  '--verbose[Enable verbose output]'
+  '-v[Enable verbose output]'
+  '--preview[Show the command that would be run]'
+  '-P[Show the command that would be run]'
+  '--simulate[Simulate command execution]'
+  '-s[Simulate command execution]'
+  '--cron[Run in cron mode]'
+  '-c[Run in cron mode]'
+  '-y[Auto-confirm prompts]'
+  '--yes[Auto-confirm prompts]'
+  '--notify[Enable notifications]'
+  '-t[Enable notifications]'
+)
+
+# Helper: get rclone remotes dynamically
+_rcw_get_remotes() {
+  local remotes
+  remotes=("${(@f)$(rclone listremotes 2>/dev/null)}")
+  # Remove trailing colon from remotes
+  remotes=(${remotes//:/})
+  echo $remotes
+}
+
+# Helper: fzf selection for completion (if fzf is installed)
+_rcw_fzf_select() {
+  if (( $+commands[fzf] )); then
+    local selected
+    selected=$(printf '%s\n' "$@" | fzf --height=10 --reverse --border --prompt="Select> ")
+    if [[ -n $selected ]]; then
+      echo $selected
+      return 0
+    fi
+  fi
+  return 1
+}
+
+# Main completion function for rcw
+_rcw() {
+  local curcontext="$curcontext" state line ret=1
+  typeset -A opt_args
+
+  # Current word and previous word
+  local cur="${words[CURRENT]}"
+  local prev="${words[CURRENT-1]}"
+
+  # If no command yet (only rcw typed), complete rclone commands
+  if (( CURRENT == 2 )); then
+    # Get rclone commands by calling rclone __complete
+    local rclone_cmds
+    rclone_cmds=("${(@f)$(rclone __complete 2>/dev/null)}")
+
+    # If no commands found, fallback to static list
+    if [[ -z $rclone_cmds ]]; then
+      rclone_cmds=(
+        copy sync move copyto moveto delete purge ls lsl lsd md5sum sha1sum check mount serve version help
+      )
+    fi
+
+    # Use fzf if available for interactive selection
+    if _rcw_fzf_select "${rclone_cmds[@]}"; then
+      compadd $selected
+    else
+      compadd -Q -- $rclone_cmds
+    fi
+    ret=0
+    return ret
+  fi
+
+  # After command, parse the command name
+  local cmd="${words[2]}"
+
+  # If completing flags (words starting with -), add wrapper flags + rclone flags
+  if [[ "$cur" == -* ]]; then
+    # Get rclone flags for the command by calling rclone __complete
+    # We call rclone __complete with the command and -- to get flags
+    local rclone_flags
+    rclone_flags=("${(@f)$(rclone __complete "$cmd" -- 2>/dev/null)}")
+
+    # Combine wrapper flags and rclone flags
+    compadd -Q -- "${_rcw_wrapper_flags[@]}" $rclone_flags
+    ret=0
+    return ret
+  fi
+
+  # Complete remotes if current word looks like remote or remote:path
+  if [[ "$cur" == *:* || "$cur" == * ]]; then
+    local remotes
+    remotes=($(_rcw_get_remotes))
+
+    # Compose remote completions with colon
+    local remote_completions=(${remotes/#/%f:})
+
+    # If current word contains colon, complete remote part
+    if [[ "$cur" == *:* ]]; then
+      local prefix=${cur%%:*}
+      local suffix=${cur#*:}
+      local matches=(${remotes:#$prefix*})
+      if (( ${#matches} > 0 )); then
+        compadd -Q -- "${matches[@]/#/$prefix}"
+        ret=0
+        return ret
+      fi
+    else
+      # Complete remotes if current word is empty or partial remote
+      local matches=(${remotes:#$cur*})
+      if (( ${#matches} > 0 )); then
+        compadd -Q -- "${matches[@]/#/$cur}"
+        ret=0
+        return ret
+      fi
+    fi
+  fi
+
+  # For all other cases, delegate to official rclone completion function
+  # Trick: temporarily replace words[1] with "rclone" to reuse _rclone logic
+  local -a saved_words
+  saved_words=("${words[@]}")
+  words[1]="rclone"
+  _rclone
+  ret=$?
+  words=("${saved_words[@]}")
+
+  return ret
+}
+
+compdef _rcw rcw

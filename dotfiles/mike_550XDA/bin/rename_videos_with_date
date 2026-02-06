@@ -1,0 +1,108 @@
+#!/bin/bash
+
+# Check if required arguments are provided
+if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
+    echo "Usage: $0 <source_directory> [default_year]"
+    echo "Example (with year): $0 /home/user/videos 2018"
+    echo "Example (no year):   $0 /home/user/videos"
+    exit 1
+fi
+
+SOURCE_DIR="$1"
+DEFAULT_YEAR="${2:-2023}"  # Default to 2023 if no year is provided
+LOG_FILE="$(dirname "$0")/video_renamer.log"
+SLEEP_INTERVAL=60  # Check every 60 seconds
+
+# Video file extensions to process
+VIDEO_EXTS=("mp4" "mkv" "avi" "mov" "wmv" "flv" "webm" "m4v" "mpg" "mpeg")
+
+# Function to log messages with timestamp
+log_message() {
+    local message="$(date '+%Y-%m-%d %H:%M:%S') - $1"
+    echo "$message" | tee -a "$LOG_FILE"
+}
+
+# Function to check if a file is video
+is_video_file() {
+    local file="$1"
+    local ext="${file##*.}"
+    for video_ext in "${VIDEO_EXTS[@]}"; do
+        if [ "${ext,,}" = "${video_ext,,}" ]; then
+            return 0
+        fi
+    done
+    return 1
+}
+
+# Function to check if file is in use
+is_file_in_use() {
+    local file="$1"
+    if lsof "$file" >/dev/null 2>&1; then
+        return 0
+    fi
+    return 1
+}
+
+# Function to extract and normalize dates in filenames
+rename_files() {
+    log_message "Renaming files in $SOURCE_DIR"
+
+    # Find all files to process
+    find "$SOURCE_DIR" -type f -name "*" | while read -r file; do
+        if ! is_video_file "$file"; then
+            continue
+        fi
+
+        if is_file_in_use "$file"; then
+            log_message "File in use, skipping: $file"
+            continue
+        fi
+
+        filename=$(basename "$file")
+
+        # Match "17th October 2018" or "17 October 2018" format
+        if [[ "$filename" =~ ([0-9]{1,2})(th|st|nd|rd)?[[:space:]](January|February|March|April|May|June|July|August|September|October|November|December)[[:space:]]?([0-9]{4})? ]]; then
+            day="${BASH_REMATCH[1]}"
+            month="${BASH_REMATCH[3]}"
+            year="${BASH_REMATCH[4]:-$DEFAULT_YEAR}"  # Use $DEFAULT_YEAR if year is missing
+
+            case "$month" in
+                January) month_num="01" ;;
+                February) month_num="02" ;;
+                March) month_num="03" ;;
+                April) month_num="04" ;;
+                May) month_num="05" ;;
+                June) month_num="06" ;;
+                July) month_num="07" ;;
+                August) month_num="08" ;;
+                September) month_num="09" ;;
+                October) month_num="10" ;;
+                November) month_num="11" ;;
+                December) month_num="12" ;;
+            esac
+
+            # Remove the matched date pattern from filename
+            clean_name="${filename//${BASH_REMATCH[0]}/}"
+            clean_name="${clean_name#" "}"  # Trim leading space
+            clean_name="${clean_name%" "}"  # Trim trailing space
+
+            # Construct new filename
+            new_filename="${year}-${month_num}-${day} - ${clean_name}"
+            new_file_path="$(dirname "$file")/$new_filename"
+
+            log_message "Renaming: $file to $new_file_path"
+            mv "$file" "$new_file_path"
+        fi
+    done
+}
+
+# Main loop
+log_message "Starting video file renamer script"
+log_message "Source directory: $SOURCE_DIR"
+log_message "Default year: $DEFAULT_YEAR"
+
+while true; do
+    rename_files
+    log_message "Sleeping for $SLEEP_INTERVAL seconds..."
+    sleep "$SLEEP_INTERVAL"
+done

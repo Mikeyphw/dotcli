@@ -1,0 +1,58 @@
+# ~/.config/yazi/yazi.toml
+[flavor]
+use = "Sweet Dracula"
+
+[mgr]
+show_hidden = true
+columns     = ["name", "size", "mtime"]
+
+[plugin]
+# Unified previewers list
+prepend_previewers = [
+  # Archives (ouch)
+  { mime = "application/*zip",            run = "ouch" },
+  { mime = "application/x-tar",           run = "ouch" },
+  { mime = "application/x-bzip2",         run = "ouch" },
+  { mime = "application/x-7z-compressed", run = "ouch" },
+  { mime = "application/x-rar",           run = "ouch" },
+  { mime = "application/vnd.rar",         run = "ouch" },
+  { mime = "application/x-xz",            run = "ouch" },
+  { mime = "application/xz",              run = "ouch" },
+  { mime = "application/x-zstd",          run = "ouch" },
+  { mime = "application/zstd",            run = "ouch" },
+  { mime = "application/java-archive",    run = "ouch" },
+
+  # Text/code (bat)
+  { mime = "text/*", run = "bat --style=plain --color=always" },
+  { mime = "text/toml", run = "bat --style=plain --color=always" },
+  { mime = "text/yaml", run = "bat --style=plain --color=always" },
+  { mime = "application/json", run = "bat --style=plain --color=always" },
+  { mime = "application/xml",  run = "bat --style=plain --color=always" },
+  { mime = "text/makefile",    run = "bat --style=plain --color=always" },
+  { mime = "text/dockerfile",  run = "bat --style=plain --color=always" },
+  { mime = "text/cmake",       run = "bat --style=plain --color=always" },
+  { mime = "text/ruby",        run = "bat --style=plain --color=always" },
+  { mime = "text/x-java",      run = "bat --style=plain --color=always" },
+  { mime = "text/x-python",    run = "bat --style=plain --color=always" },
+  { mime = "text/x-rust",      run = "bat --style=plain --color=always" },
+  { mime = "text/x-go",        run = "bat --style=plain --color=always" },
+  { mime = "text/x-lua",       run = "bat --style=plain --color=always" },
+  { mime = "application/javascript", run = "bat --style=plain --color=always" },
+  { mime = "application/typescript", run = "bat --style=plain --color=always" },
+
+  # Images (viu with fallback)
+  { mime = "image/*", run = "viu -w 100 -h 50 \"$1\" || file \"$1\" | bat --style=plain --color=always" },
+
+  # Audio (mediainfo with fallback)
+  { mime = "audio/*", run = "mediainfo \"$1\" | bat --style=plain --color=always || file \"$1\" | bat --style=plain --color=always" },
+
+  # Video (ffmpeg thumbnail + viu, fallback mediainfo, then file)
+  { mime = "video/*", run = "ffmpeg -i \"$1\" -vf 'thumbnail,scale=480:270' -frames:v 1 -f image2 - | viu -w 90 -h 45 || mediainfo \"$1\" | bat --style=plain --color=always || file \"$1\" | bat --style=plain --color=always" },
+]
+
+# MIME type fetcher (extends detection with mime-ext plugin)
+[[plugin.prepend_fetchers]]
+id   = "mime"
+url  = "*"
+run  = "mime-ext"
+prio = "high"

@@ -1,0 +1,68 @@
+#!/bin/bash
+
+# Directory to search for compressed files
+DIRECTORY="${1:-$HOME/Downloads}"  # Default to home directory if none provided
+DELETE_FLAG="${2:-false}" # Optional second argument: true to delete compressed files
+
+# Check if fdfind is installed
+if ! command -v fd &> /dev/null; then
+  echo "Error: fdfind (fd-find) is not installed. Please install it first."
+  echo "For Ubuntu/Debian: sudo apt install fd-find"
+  echo "For CentOS/RHEL: sudo yum install fd-find"
+  echo "For macOS (Homebrew): brew install fd"
+  exit 1
+fi
+
+# Check if unrar is installed (for RAR files)
+if ! command -v unrar &> /dev/null; then
+  echo "Error: unrar is not installed. Please install it first."
+  echo "For Ubuntu/Debian: sudo apt install unrar"
+  echo "For CentOS/RHEL: sudo yum install unrar"
+  exit 1
+fi
+
+# Function to check for manifest.json in compressed files
+check_and_handle() {
+  local file="$1"
+  local delete="$2"
+  local target_dir="$(dirname "$file")/no_Manifest_SV_mods"
+
+  # Create a temporary directory for extraction
+  temp_dir=$(mktemp -d)
+
+  # Try to extract the compressed file
+  case "$file" in
+    *.zip)    unzip -q "$file" -d "$temp_dir" ;;
+    *.tar.gz) tar -xzf "$file" -C "$temp_dir" ;;
+    *.tar)    tar -xf "$file" -C "$temp_dir" ;;
+    *.gz)     gunzip -c "$file" > "$temp_dir/$(basename "$file" .gz)" ;;
+    *.rar)    unrar x -y "$file" "$temp_dir" > /dev/null ;;
+    *)        echo "Unsupported file type: $file"; sudo rm -rf "$temp_dir"; return ;;
+  esac
+
+  # Check for manifest.json recursively in the extracted directory
+  if fd -t f manifest.json "$temp_dir" | grep -q .; then
+    echo "manifest.json found in $file"
+    if [ "$delete" = "true" ]; then
+      echo "Deleting $file..."
+      rm -v "$file"
+    fi
+  else
+    echo "No manifest.json found in $file. Moving to $target_dir"
+    mkdir -p "$target_dir"
+    mv -v "$file" "$target_dir/"
+  fi
+
+  # Clean up temporary directory with sudo
+  sudo rm -rf "$temp_dir"
+}
+
+export -f check_and_handle
+
+# Expand the directory path
+DIRECTORY=$(realpath "$DIRECTORY")
+
+echo "Searching for compressed files in: $DIRECTORY (non-recursive)"
+fd -e zip -e tar.gz -e tar -e gz -e rar . "$DIRECTORY" --max-depth 1 -x bash -c 'check_and_handle "$0" "'"$DELETE_FLAG"'"'
+
+echo "Operation complete."

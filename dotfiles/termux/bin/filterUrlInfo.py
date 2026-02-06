@@ -1,0 +1,82 @@
+import json
+import re
+import os
+import sys
+
+def str_to_bool(s: str) -> bool:
+    """
+    Convert string to boolean.
+    Accepts "true" or "false" (case insensitive).
+    Raises ValueError on invalid input.
+    """
+    if s.lower() == "true":
+        return True
+    elif s.lower() == "false":
+        return False
+    else:
+        raise ValueError(f"Invalid boolean value '{s}'. Please use 'true' or 'false'.")
+
+def filter_titles(data, ignored_flair, remove_fanart):
+    filtered_data = {}
+    
+    for url, title in data.items():
+        title_lower = title.lower()
+        
+        # Always exclude titles containing "by me" or "cosplay" if remove_fanart is true
+        if remove_fanart and ("by me" in title_lower or "cosplay" in title_lower):
+            continue
+        
+        if ignored_flair:
+            # Allowed titles must contain at least one: "cover", "variant", "by" (whole words), or #number
+            if (re.search(r'\b(cover|variant|by)\b', title_lower) or 
+                re.search(r'#\d+', title_lower)):
+                filtered_data[url] = title
+                continue
+            # Title does not meet criteria, exclude
+        else:
+            # Include all titles if ignored_flair is false and remove_fanart didn't exclude
+            filtered_data[url] = title
+
+    return filtered_data
+
+def main():
+    if len(sys.argv) != 4:
+        print("Usage: python filter_json.py <output_filename.json> <ignoredFlair:true|false> <remove_fanart:true|false>")
+        sys.exit(1)
+    
+    output_filename = sys.argv[1]
+    try:
+        ignored_flair = str_to_bool(sys.argv[2])
+        remove_fanart = str_to_bool(sys.argv[3])
+    except ValueError as e:
+        print(e)
+        print("Usage: python filter_json.py <output_filename.json> <ignoredFlair:true|false> <remove_fanart:true|false>")
+        sys.exit(1)
+
+    input_file_path = '/storage/emulated/0/Pictures/.tmp/url_info.json'
+    output_dir = os.path.dirname(input_file_path)
+    output_file_path = os.path.join(output_dir, output_filename)
+
+    if not os.path.exists(input_file_path):
+        print(f"Error: The file {input_file_path} does not exist.")
+        sys.exit(1)
+
+    try:
+        with open(input_file_path, 'r') as file:
+            data = json.load(file)
+    except json.JSONDecodeError as e:
+        print(f"Error parsing JSON file: {e}")
+        sys.exit(1)
+
+    filtered_data = filter_titles(data, ignored_flair, remove_fanart)
+
+    try:
+        with open(output_file_path, 'w') as outfile:
+            json.dump(filtered_data, outfile, indent=4)
+        print(f"Filtered JSON successfully saved to {output_file_path}")
+    except Exception as e:
+        print(f"Error writing output JSON file: {e}")
+        sys.exit(1)
+
+if __name__ == "__main__":
+    main()

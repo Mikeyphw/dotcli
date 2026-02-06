@@ -1,0 +1,34 @@
+#compdef encryptor.py
+
+_encryptor_py() {
+    local ret=1
+    local curcontext="$curcontext" state line
+    typeset -A opt_args
+
+    _arguments -C \
+        '(-a --action)'{-a,--action}'[Encrypt (e) or Decrypt (d)]:action:(e d)' \
+        '(-d --directory)'{-d,--directory}'[Target directory]:directory:_directories' \
+        '(-p --password)'{-p,--password}'[Encryption password]:password:' \
+        '(-r --recursive)'{-r,--recursive}'[Include subdirectories]' \
+        '(-m --mode)'{-m,--mode}'[Encryption mode]:mode:(both filename content)' \
+        '(-n --dry-run)'{-n,--dry-run}'[Simulate actions]' \
+        '(-g --glob)'{-g,--glob}'[Filter files by pattern (e.g. *.mp4)]:pattern:_encryptor_glob_files' \
+        '--force[Skip confirmation prompt]' \
+        && ret=0
+
+    return $ret
+}
+
+# Function to complete files based on glob pattern using fzf
+_encryptor_glob_files() {
+    local expl
+    local dir="${${(Q)words[(I)--directory]}:-.}"  # get directory if already typed
+    local pattern="${words[(I)--glob+1]}"           # current glob pattern
+    # fallback if pattern is empty
+    [[ -z $pattern ]] && pattern='*'
+
+    # Use fzf to select files
+    compadd -Q -- ${(f)"$(find $dir -type f -name "$pattern" | fzf --height 40% --reverse --prompt='Select file> ' )"}
+}
+
+_encryptor_py "$@"

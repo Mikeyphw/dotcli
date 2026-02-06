@@ -1,0 +1,5 @@
+#compdef mycli compress
+
+_arguments \
+  "--help[Show help message]" \
+  ":PDF file:_files -g '*.pdf'"

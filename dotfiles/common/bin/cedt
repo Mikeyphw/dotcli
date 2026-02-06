@@ -1,0 +1,605 @@
+#!/usr/bin/env python3
+"""
+script_edit.py - Modular CLI to edit scripts with backups, syntax checks, interactive selection, and command resolution.
+
+Core features:
+- Edit scripts with backup, rotation, diff, syntax check
+- Auto-detect language by extension and shebang
+- Syntax checks for common languages/interpreters if installed
+- Search/replace with rg/grep/Python fallback
+- Preview with bat/cat
+- Interactive file selection with fd/find + fzf/prompt
+- Command resolution: open the file behind a shell command (command -v / which)
+- Fuzzy command selection: browse available commands and open their files
+- Rich output if installed; otherwise plain text
+- Editor chain: micro -> nano -> vim -> vi -> $VISUAL/$EDITOR
+
+Subcommands:
+- edit: edit a file with backups, diff, checks
+- restore: restore from backup
+- backups: list backups for a file
+- find-file: interactively pick a script from a directory
+- open-cmd: resolve a command name to executable/script(s) and open it
+- list-cmds: fuzzy list commands in PATH and open one
+"""
+
+import argparse
+import os
+import sys
+import subprocess
+import shutil
+import time
+import json
+from datetime import datetime
+from pathlib import Path
+
+# ---- Optional Rich ----
+USE_RICH = False
+console = None
+try:
+    from rich.console import Console
+    from rich.table import Table
+    from rich.prompt import Prompt
+    from rich import box
+    USE_RICH = True
+    console = Console()
+except Exception:
+    pass
+
+def info(msg):
+    if USE_RICH: console.print(f"[cyan]INFO[/]: {msg}")
+    else: print(f"[INFO] {msg}")
+
+def warn(msg):
+    if USE_RICH: console.print(f"[yellow]WARN[/]: {msg}")
+    else: print(f"[WARN] {msg}")
+
+def error(msg):
+    if USE_RICH: console.print(f"[red]ERROR[/]: {msg}")
+    else: print(f"[ERROR] {msg}")
+
+def success(msg):
+    if USE_RICH: console.print(f"[green]OK[/]: {msg}")
+    else: print(f"[OK] {msg}")
+
+# ---- Config ----
+BACKUP_DIR = Path.home() / ".script_backups"
+DEFAULT_KEEP = 5
+
+# ---- Tool detection ----
+def which(cmd):
+    return shutil.which(cmd)
+
+BAT = which("bat") or which("batcat")
+CAT = which("cat") or "cat"
+RG = which("rg")
+GREP = which("grep") or "grep"
+FD = which("fd")
+FIND = which("find") or "find"
+FZF = which("fzf")
+DIFF = which("diff") or "diff"
+GIT = which("git")
+BASH = which("bash")
+SH = which("sh") or "sh"
+ZSH = which("zsh")
+KSH = which("ksh")
+PYTHON = sys.executable or which("python3") or which("python")
+RUBY = which("ruby")
+PERL = which("perl")
+PHP = which("php")
+NODE = which("node")
+LUA = which("lua")
+LUAC = which("luac")
+ZIG = which("zig")  # zig fmt/check is complex; not used for check
+GO = which("go")    # heavy to use for check; we skip by default
+YAMLLINT = which("yamllint")  # optional
+JQ = which("jq")  # optional JSON check alternative
+
+# ---- Editors ----
+def resolve_editor(explicit=None):
+    if explicit:
+        return explicit
+    for env in ("VISUAL", "EDITOR"):
+        if os.environ.get(env):
+            return os.environ.get(env)
+    for candidate in ("micro", "nano", "vim", "vi"):
+        if which(candidate):
+            return candidate
+    return "vi"
+
+# ---- Backups ----
+def ensure_backup_dir():
+    BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+
+def make_backup(file_path):
+    ensure_backup_dir()
+    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+    backup = BACKUP_DIR / f"{Path(file_path).name}.bak_{ts}"
+    shutil.copy2(file_path, backup)
+    info(f"Backup created: {backup}")
+    return backup
+
+def list_backups(base_name=None):
+    ensure_backup_dir()
+    pattern = f"{base_name}.bak_*" if base_name else "*.bak_*"
+    return sorted(BACKUP_DIR.glob(pattern), key=lambda p: p.stat().st_mtime, reverse=True)
+
+def rotate_backups(base_name, keep=DEFAULT_KEEP):
+    backups = list_backups(base_name)
+    removed = 0
+    for b in backups[keep:]:
+        try:
+            b.unlink()
+            removed += 1
+        except Exception:
+            pass
+    if removed:
+        info(f"Rotated backups: removed {removed} older backups")
+
+def restore_backup(backup_path, target_path):
+    shutil.copy2(backup_path, target_path)
+    success(f"Restored {target_path} from {backup_path}")
+
+# ---- Language detection ----
+def detect_language(file_path):
+    p = Path(file_path)
+    ext = p.suffix.lower()
+    # Extension-based
+    ext_map = {
+        ".sh": "bash",
+        ".bash": "bash",
+        ".zsh": "zsh",
+        ".ksh": "ksh",
+        ".py": "python",
+        ".rb": "ruby",
+        ".pl": "perl",
+        ".php": "php",
+        ".js": "javascript",
+        ".mjs": "javascript",
+        ".cjs": "javascript",
+        ".ts": "typescript",
+        ".lua": "lua",
+        ".json": "json",
+        ".yaml": "yaml",
+        ".yml": "yaml",
+    }
+    lang = ext_map.get(ext)
+    if lang:
+        return lang
+    # Shebang-based
+    try:
+        with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
+            first_line = f.readline().strip()
+        if first_line.startswith("#!"):
+            if "bash" in first_line: return "bash"
+            if "zsh" in first_line: return "zsh"
+            if "ksh" in first_line: return "ksh"
+            if "sh" in first_line: return "bash"
+            if "python" in first_line: return "python"
+            if "ruby" in first_line: return "ruby"
+            if "perl" in first_line: return "perl"
+            if "php" in first_line: return "php"
+            if "node" in first_line: return "javascript"
+            if "lua" in first_line: return "lua"
+    except Exception:
+        pass
+    return None
+
+# ---- Syntax checks for common languages ----
+def syntax_check(file_path):
+    lang = detect_language(file_path)
+    if not lang:
+        info("Language unknown, skipping syntax check.")
+        return True
+
+    # Dispatch based on language and available tools
+    if lang == "python":
+        cmd = [PYTHON, "-m", "py_compile", file_path] if PYTHON else None
+    elif lang == "bash":
+        cmd = [BASH or SH, "-n", file_path]
+    elif lang == "zsh":
+        cmd = [ZSH, "-n", file_path] if ZSH else None
+    elif lang == "ksh":
+        cmd = [KSH, "-n", file_path] if KSH else None
+    elif lang == "ruby":
+        cmd = [RUBY, "-c", file_path] if RUBY else None
+    elif lang == "perl":
+        cmd = [PERL, "-c", file_path] if PERL else None
+    elif lang == "php":
+        cmd = [PHP, "-l", file_path] if PHP else None
+    elif lang == "javascript":
+        # Node v20+ supports --check; otherwise skip
+        cmd = [NODE, "--check", file_path] if NODE else None
+    elif lang == "typescript":
+        # Heavy to require tsc; skip by default unless tsc present
+        TSC = which("tsc")
+        cmd = [TSC, "--noEmit", file_path] if TSC else None
+    elif lang == "lua":
+        cmd = [LUAC, "-p", file_path] if LUAC else None
+    elif lang == "json":
+        if JQ:
+            cmd = [JQ, ".", file_path]
+        else:
+            # Python parse fallback
+            try:
+                with open(file_path, "r", encoding="utf-8") as f:
+                    json.load(f)
+                return True
+            except Exception as e:
+                warn(f"JSON parse error: {e}")
+                return False
+    elif lang == "yaml":
+        cmd = [YAMLLINT, file_path] if YAMLLINT else None
+    else:
+        info(f"No checker for language: {lang}. Skipping.")
+        return True
+
+    if not cmd:
+        info(f"No available tool to check {lang}. Skipping.")
+        return True
+
+    result = subprocess.run(cmd)
+    return result.returncode == 0
+
+# ---- Diff preview ----
+def show_diff(original, edited):
+    orig = str(original)
+    edit = str(edited)
+    # git diff no-index if git exists
+    if GIT:
+        try:
+            subprocess.run([GIT, "diff", "--no-index", "--", orig, edit])
+            return
+        except Exception:
+            pass
+    if DIFF:
+        subprocess.run([DIFF, "-u", orig, edit])
+    else:
+        warn("No diff tool available.")
+
+# ---- Preview ----
+def preview_file(file_path):
+    if BAT:
+        subprocess.run([BAT, "--style=plain", "--paging=never", file_path])
+    else:
+        subprocess.run([CAT, file_path])
+
+# ---- Search/replace ----
+def search_in_file(file_path, pattern):
+    if RG:
+        subprocess.run([RG, "-n", pattern, file_path])
+    else:
+        subprocess.run([GREP, "-n", pattern, file_path])
+
+def replace_in_file(file_path, old, new, dry_run=False):
+    with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
+        content = f.read()
+    if old not in content:
+        warn("Pattern not found; no changes made.")
+        return False
+    updated = content.replace(old, new)
+    if dry_run:
+        tmp = Path(file_path).with_suffix(Path(file_path).suffix + ".tmp_preview")
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(updated)
+        show_diff(file_path, str(tmp))
+        try:
+            tmp.unlink()
+        except Exception:
+            pass
+        info("Dry run complete; original not modified.")
+        return True
+    with open(file_path, "w", encoding="utf-8") as f:
+        f.write(updated)
+    success("Replacement applied.")
+    return True
+
+# ---- Interactive selection ----
+def gather_candidates(start_dir):
+    candidates = []
+    if FD:
+        try:
+            res = subprocess.run(
+                [FD, "--type", "f", "--hidden", "--exclude", ".git", r"\.(sh|py|rb|pl|php|js|mjs|cjs|ts|lua|json|yml|yaml)$", start_dir],
+                stdout=subprocess.PIPE, text=True
+            )
+            candidates = [line.strip() for line in res.stdout.splitlines() if line.strip()]
+        except Exception:
+            candidates = []
+    if not candidates:
+        res = subprocess.run(
+            [FIND, start_dir, "-type", "f",
+             "(", "-name", "*.sh", "-o", "-name", "*.py", "-o", "-name", "*.rb",
+             "-o", "-name", "*.pl", "-o", "-name", "*.php", "-o", "-name", "*.js",
+             "-o", "-name", "*.mjs", "-o", "-name", "*.cjs", "-o", "-name", "*.ts",
+             "-o", "-name", "*.lua", "-o", "-name", "*.json", "-o", "-name", "*.yml",
+             "-o", "-name", "*.yaml", ")"],
+            stdout=subprocess.PIPE, text=True
+        )
+        candidates = [line.strip() for line in res.stdout.splitlines() if line.strip()]
+    return candidates
+
+def choose_from_list(items, title="Select an item"):
+    if not items:
+        return None
+    # Dedup while preserving order
+    seen = set()
+    unique = []
+    for i in items:
+        if i not in seen:
+            seen.add(i)
+            unique.append(i)
+    items = unique
+    if len(items) == 1:
+        return items[0]
+    if FZF:
+        try:
+            proc = subprocess.run(["fzf"], input="\n".join(items), text=True, stdout=subprocess.PIPE)
+            choice = proc.stdout.strip()
+            if choice:
+                return choice
+        except Exception:
+            pass
+    if USE_RICH:
+        table = Table(title=title, box=box.ROUNDED)
+        table.add_column("#", justify="right", width=4)
+        table.add_column("Item", overflow="fold")
+        for idx, item in enumerate(items, 1):
+            table.add_row(str(idx), item)
+        console.print(table)
+        sel = Prompt.ask("Enter index")
+    else:
+        info(title)
+        for idx, item in enumerate(items, 1):
+            print(f"{idx}) {item}")
+        sel = input("Enter index: ").strip()
+    try:
+        i = int(sel) - 1
+        if 0 <= i < len(items):
+            return items[i]
+    except Exception:
+        pass
+    return None
+
+# ---- Editing & permissions ----
+def edit_file(file_path, editor=None):
+    editor_cmd = resolve_editor(editor)
+    info(f"Opening in editor: {editor_cmd}")
+    subprocess.run([editor_cmd, file_path])
+    try:
+        os.chmod(file_path, os.stat(file_path).st_mode | 0o111)
+        success("Ensured executable permissions.")
+    except Exception as e:
+        warn(f"Could not set executable permissions: {e}")
+
+# ---- Command resolution ----
+def resolve_command_locations(name):
+    paths = []
+    # Prefer shell builtin 'command -v' to match shell behavior
+    try:
+        res = subprocess.run(["bash", "-lc", f"command -v {name}"], stdout=subprocess.PIPE, text=True)
+        out = res.stdout.strip()
+        if out:
+            for line in out.splitlines():
+                line = line.strip()
+                if line:
+                    paths.append(line)
+    except Exception:
+        pass
+    # Add shutil.which as fallback
+    w = which(name)
+    if w:
+        paths.append(w)
+    # Dedup preserving order
+    seen = set()
+    unique = []
+    for p in paths:
+        if p not in seen:
+            seen.add(p)
+            unique.append(p)
+    return unique
+
+def open_command_target(name, editor=None):
+    locations = resolve_command_locations(name)
+    if not locations:
+        error(f"No locations found for command: {name}")
+        return False
+
+    # If locations are identical, open directly
+    if len(locations) == 1:
+        target = locations[0]
+        info(f"Opening: {target}")
+        edit_file(target, editor=editor)
+        return True
+
+    # Sometimes command -v prints duplicates; dedup already done.
+    # If multiple distinct locations remain, ask the user.
+    choice = choose_from_list(locations, title=f"Select location for '{name}'")
+    if not choice:
+        error("No selection made.")
+        return False
+    info(f"Opening: {choice}")
+    edit_file(choice, editor=editor)
+    return True
+
+# ---- PATH commands listing (fuzzy) ----
+def list_path_commands():
+    cmds = []
+    # Bash builtin compgen -c (preferred)
+    try:
+        res = subprocess.run(["bash", "-lc", "compgen -c"], stdout=subprocess.PIPE, text=True)
+        lines = [l.strip() for l in res.stdout.splitlines() if l.strip()]
+        cmds.extend(lines)
+    except Exception:
+        pass
+    # Fallback: scan PATH dirs
+    if not cmds:
+        path_dirs = os.environ.get("PATH", "").split(os.pathsep)
+        seen = set()
+        for d in path_dirs:
+            try:
+                for entry in os.scandir(d):
+                    if not entry.is_file():
+                        continue
+                    if os.access(entry.path, os.X_OK):
+                        name = os.path.basename(entry.path)
+                        if name not in seen:
+                            seen.add(name)
+                            cmds.append(name)
+            except Exception:
+                continue
+    # Dedup and sort for stable output
+    return sorted(set(cmds))
+
+def choose_command_and_open(editor=None):
+    cmds = list_path_commands()
+    choice = choose_from_list(cmds, title="Select a command to open")
+    if not choice:
+        error("No command selected.")
+        return False
+    return open_command_target(choice, editor=editor)
+
+# ---- Argparse (subcommands) ----
+def build_parser():
+    parser = argparse.ArgumentParser(
+        prog="script_edit.py",
+        description="Modular script editor with backups, syntax checks, interactive selection, and command resolution.",
+        formatter_class=argparse.RawTextHelpFormatter
+    )
+    parser.add_argument("-E", "--editor", help="Override editor (default: micro->nano->vim->vi->$VISUAL/$EDITOR)")
+    parser.add_argument("-k", "--keep", type=int, default=DEFAULT_KEEP, help=f"Backups to keep per file (default: {DEFAULT_KEEP})")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    # edit subcommand
+    p_edit = sub.add_parser("edit", help="Edit a script file with backup and checks", formatter_class=argparse.RawTextHelpFormatter)
+    p_edit.add_argument("-f", "--file", required=False, help="Target script file")
+    p_edit.add_argument("-d", "--dir", default=".", help="Directory for interactive selection if -f is not given")
+    p_edit.add_argument("-i", "--interactive", action="store_true", help="Pick the file interactively (fd/find + fzf/prompt)")
+    p_edit.add_argument("-S", "--search", help="Search pattern in file before editing")
+    p_edit.add_argument("-R", "--replace", help='Replace "old=new" in file (use -D/--dry-run to preview)')
+    p_edit.add_argument("-D", "--dry-run", action="store_true", help="Preview replacements without writing")
+    p_edit.add_argument("--diff", action="store_true", help="Show diff against latest backup after editing")
+    p_edit.add_argument("-n", "--no-check", action="store_true", help="Skip syntax check after editing")
+
+    # restore subcommand
+    p_restore = sub.add_parser("restore", help="Restore a file from a backup")
+    p_restore.add_argument("-f", "--file", required=True, help="Target script file to restore over")
+    p_restore.add_argument("-b", "--backup", required=False, help="Backup path to restore from")
+    p_restore.add_argument("-L", "--list", action="store_true", help="List backups and choose one")
+
+    # backups subcommand
+    p_backups = sub.add_parser("backups", help="List backups for a file")
+    p_backups.add_argument("-f", "--file", required=True, help="Target script file")
+
+    # find-file subcommand
+    p_find = sub.add_parser("find-file", help="Interactively select a file from a directory and edit it")
+    p_find.add_argument("-d", "--dir", default=".", help="Directory to search")
+    p_find.add_argument("-E", "--editor", help="Override editor")
+
+    # open-cmd subcommand
+    p_open_cmd = sub.add_parser("open-cmd", help="Resolve a command to its file(s) and open it")
+    p_open_cmd.add_argument("-c", "--command", required=True, help="Command name to resolve (e.g., curl)")
+
+    # list-cmds subcommand
+    p_list_cmds = sub.add_parser("list-cmds", help="List available commands (fuzzy selectable) and open one")
+    p_list_cmds.add_argument("-E", "--editor", help="Override editor")
+
+    return parser
+
+# ---- Main dispatcher ----
+def main():
+    parser = build_parser()
+    args = parser.parse_args()
+
+    if args.cmd == "edit":
+        target = args.file
+        if args.interactive or not target:
+            candidates = gather_candidates(args.dir)
+            target = choose_from_list(candidates, title="Select a script to edit")
+            if not target:
+                sys.exit("No file selected.")
+        if not Path(target).exists():
+            sys.exit("File not found.")
+
+        base_name = Path(target).name
+        preview_file(target)
+        if args.search:
+            info(f"Searching for: {args.search}")
+            search_in_file(target, args.search)
+
+        if args.replace:
+            if "=" not in args.replace:
+                sys.exit('Use --replace "old=new"')
+            old, new = args.replace.split("=", 1)
+            make_backup(target)
+            rotate_backups(base_name, keep=args.keep)
+            ok = replace_in_file(target, old, new, dry_run=args.dry_run)
+            if not ok or args.dry_run:
+                return
+
+        backup = make_backup(target)
+        rotate_backups(base_name, keep=args.keep)
+        edit_file(target, editor=args.editor)
+
+        if args.diff:
+            latest = list_backups(base_name)
+            if latest:
+                show_diff(str(latest[0]), target)
+            else:
+                warn("No backups to diff against.")
+
+        if not args.no_check:
+            if syntax_check(target):
+                success("Syntax check passed.")
+            else:
+                warn(f"Syntax check failed. Consider restoring: {backup}")
+
+    elif args.cmd == "restore":
+        base_name = Path(args.file).name
+        if args.list:
+            backups = list_backups(base_name)
+            chosen = choose_from_list([str(b) for b in backups], title="Select backup to restore")
+            if not chosen:
+                sys.exit("No backup selected.")
+            restore_backup(chosen, args.file)
+        else:
+            if not args.backup:
+                sys.exit("Provide --backup path or use --list to choose.")
+            restore_backup(args.backup, args.file)
+
+    elif args.cmd == "backups":
+        base_name = Path(args.file).name
+        backups = list_backups(base_name)
+        if USE_RICH:
+            table = Table(title=f"Backups for {base_name}", box=box.ROUNDED)
+            table.add_column("Backup path")
+            table.add_column("Modified")
+            for b in backups:
+                table.add_row(str(b), time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(b.stat().st_mtime)))
+            console.print(table)
+        else:
+            for b in backups:
+                print(f"{b} {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(b.stat().st_mtime))}")
+
+    elif args.cmd == "find-file":
+        candidates = gather_candidates(args.dir)
+        target = choose_from_list(candidates, title="Select a script to edit")
+        if not target:
+            sys.exit("No file selected.")
+        backup = make_backup(target)
+        edit_file(target, editor=args.editor)
+        if not syntax_check(target):
+            warn(f"Syntax check failed. Consider restoring: {backup}")
+
+    elif args.cmd == "open-cmd":
+        ok = open_command_target(args.command, editor=args.editor)
+        if not ok:
+            sys.exit(1)
+
+    elif args.cmd == "list-cmds":
+        ok = choose_command_and_open(editor=args.editor)
+        if not ok:
+            sys.exit(1)
+
+if __name__ == "__main__":
+    main()

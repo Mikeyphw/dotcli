@@ -1,0 +1,157 @@
+#!/usr/bin/env python3
+import os
+import sys
+import argparse
+import fnmatch
+import subprocess
+from rich.console import Console
+from rich.tree import Tree
+
+console = Console()
+
+IGNORE_DIRS = {
+    "node_modules", "venv", ".venv", "env",
+    "__pycache__", "build", "dist", ".idea", ".vscode",
+    ".pytest_cache", ".next", ".nuxt", ".angular",
+    "coverage", "tmp", "temp", "logs", "out",
+    ".mypy_cache", ".tox", ".gradle", "target", "bin"
+}
+
+IGNORE_FILES = [
+    ".DS_Store", "Thumbs.db",
+    "*.log", "*.pid",
+    "*.env", ".env.*",
+    "*.pyc", "*.pyo",
+    "*.class",
+    "*.swp", "*.swo",
+    "*.bak", "*.tmp",
+    "*.coverage", "coverage.xml",
+    "npm-debug.log", "yarn-error.log",
+    "*.o", "*.obj", "*.exe",
+    "*.test"
+]
+
+def should_ignore(path, fname):
+    for d in IGNORE_DIRS:
+        if os.path.normpath(path).endswith(d):
+            return True
+    for pattern in IGNORE_FILES:
+        if fnmatch.fnmatch(fname, pattern):
+            return True
+    return False
+
+def collect_files(workdir, extensions, include_hidden):
+    collected = []
+    for root, dirs, files in os.walk(workdir):
+        dirs[:] = sorted([d for d in dirs if d not in IGNORE_DIRS])
+        for fname in sorted(files):
+            if not include_hidden and fname.startswith("."):
+                continue
+            if should_ignore(root, fname):
+                continue
+            if extensions:
+                if any(fname.lower().endswith(f".{ext}") for ext in extensions):
+                    collected.append(os.path.join(root, fname))
+            else:
+                collected.append(os.path.join(root, fname))
+    return collected
+
+def concat_files(files, workdir, markdown=False):
+    parts = []
+    base = os.path.basename(os.path.normpath(workdir))
+    for fpath in files:
+        relpath = os.path.relpath(fpath, workdir)
+        fullpath = os.path.join(base, relpath)
+        header = f"===== {fullpath} ====="
+        if markdown:
+            parts.append(f"### {fullpath}\n")
+            parts.append("```")
+        else:
+            parts.append(header)
+        try:
+            with open(fpath, "r", encoding="utf-8", errors="ignore") as f:
+                parts.append(f.read())
+        except Exception as e:
+            parts.append(f"[Error reading {fullpath}: {e}]")
+        if markdown:
+            parts.append("```")
+        parts.append("\n")
+    return "\n".join(parts)
+
+def render_tree(workdir, include_hidden, to_string=False):
+    tree = Tree(os.path.basename(os.path.normpath(workdir)))
+    for root, dirs, files in os.walk(workdir):
+        dirs[:] = sorted([d for d in dirs if d not in IGNORE_DIRS])
+        relroot = os.path.relpath(root, workdir)
+        parent = tree
+        if relroot != ".":
+            for part in relroot.split(os.sep):
+                parent = parent.add(part)
+        for fname in sorted(files):
+            if not include_hidden and fname.startswith("."):
+                continue
+            if should_ignore(root, fname):
+                continue
+            parent.add(fname)
+    if to_string:
+        from io import StringIO
+        buf = StringIO()
+        temp_console = Console(file=buf, force_terminal=False)
+        temp_console.print(tree)
+        return buf.getvalue()
+    else:
+        console.print(f"The following output is the tree of {workdir}\n")
+        console.print(tree)
+        return ""
+
+def main():
+    parser = argparse.ArgumentParser(description="Concatenate files with breadcrumb headers.")
+    parser.add_argument("-e", "--extensions", help="Comma-delimited list of extensions (e.g. 'py, css'). Case-insensitive.", default="")
+    parser.add_argument("-f", "--folder", required=True, help="Working directory.")
+    parser.add_argument("-m", "--mode", choices=["stdout", "file", "clipboard"], default="stdout", help="Output mode.")
+    parser.add_argument("-o", "--output", help="Output filename (required if mode=file).")
+    parser.add_argument("-t", "--tree", action="store_true", help="Output directory tree first.")
+    parser.add_argument("-H", "--hidden", action="store_true", help="Include hidden files and folders.")
+
+    args = parser.parse_args()
+
+    workdir = args.folder
+    if not os.path.isdir(workdir):
+        console.print(f"[red]Error: Directory '{workdir}' does not exist.[/red]", file=sys.stderr)
+        sys.exit(1)
+
+    extensions = [ext.strip().lower() for ext in args.extensions.split(",") if ext.strip()]
+    files = collect_files(workdir, extensions, args.hidden)
+
+    markdown = args.mode == "file" and args.output and args.output.lower().endswith(".md")
+
+    if args.mode == "stdout":
+        if args.tree:
+            render_tree(workdir, args.hidden, to_string=False)
+            console.print("\n")
+        text = concat_files(files, workdir, markdown=False)
+        console.print(text)
+    else:
+        result_parts = []
+        if args.tree:
+            result_parts.append(f"The following output is the tree of {workdir}\n")
+            result_parts.append(render_tree(workdir, args.hidden, to_string=True))
+            result_parts.append("\n")
+        result_parts.append(concat_files(files, workdir, markdown=markdown))
+        full_text = "\n".join(result_parts)
+
+        if args.mode == "file":
+            if not args.output:
+                console.print("[red]Error: --output is required when mode=file[/red]", file=sys.stderr)
+                sys.exit(1)
+            with open(os.path.expanduser(args.output), "w", encoding="utf-8") as f:
+                f.write(full_text)
+        elif args.mode == "clipboard":
+            try:
+                subprocess.run(["xclip", "-selection", "clipboard"], input=full_text.encode("utf-8"), check=True)
+            except Exception as e:
+                console.print(f"[red]Error copying to clipboard: {e}[/red]", file=sys.stderr)
+                sys.exit(1)
+
+if __name__ == "__main__":
+    main()

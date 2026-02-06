@@ -1,0 +1,186 @@
+#!/usr/bin/env python3
+# File: sync_chroot.py
+
+import os
+import subprocess
+import argparse
+import time
+import re
+from pathlib import Path
+from datetime import datetime
+from rich.console import Console
+from rich.progress import Progress, SpinnerColumn, BarColumn, TextColumn, TimeElapsedColumn
+
+console = Console()
+
+# Argument parser
+parser = argparse.ArgumentParser(description="Sync chroot between Termux and PC")
+parser.add_argument("--dry-run", action="store_true", help="Preview changes without syncing")
+parser.add_argument("--source", choices=["pc", "mobile"], help="Force source device (pc or mobile)")
+parser.add_argument("--verbose", action="store_true", help="Enable verbose rsync output")
+args = parser.parse_args()
+
+# Detect current host
+is_termux = os.environ.get("PREFIX") == "/data/data/com.termux/files/usr"
+host = "mobile" if is_termux else "pc"
+
+# Determine effective source and remote mode
+source = args.source if args.source else host
+remote = args.source is not None
+
+# Paths and settings
+exclude_list = [
+    "dev", "proc", "sys", "run", "tmp", "mnt", "media",
+    "home/termux", "home/mike/Documents", "home/mike/Downloads", "home/mike/Music",
+    "home/mike/Pictures", "home/mike/Videos", "sdcard", "home/mike/.cache"
+]
+exclude_file = "/tmp/chroot-exclude.txt"
+termux_ip = "192.168.15.20"
+termux_port = 8022
+termux_user = "u0_a425"
+termux_path = "/data/local/tmp/chrootubuntu"
+pc_ip = "192.168.15.15"
+pc_user = "mike"
+pc_path = "/media/mike/HomeII/chrootubuntu/chrootubuntu"
+
+# Logging setup
+log_dir = Path("/sdcard/.logs") if host == "mobile" else Path.home() / ".logs"
+log_dir.mkdir(parents=True, exist_ok=True)
+log_stamp = datetime.now().strftime("%Y-%m-%d")
+log_file = log_dir / f"sync_chroot-{log_stamp}.log"
+
+# Rotate logs older than 2 days
+for log in log_dir.glob("sync_chroot-*.log"):
+    try:
+        timestamp = log.name.split("-")[-1].split(".")[0]
+        log_date = datetime.strptime(timestamp, "%Y-%m-%d")
+        if (datetime.now() - log_date).days > 2:
+            log.unlink()
+    except Exception:
+        continue
+
+def log_line(text):
+    timestamp = datetime.now().strftime("[%Y-%m-%d %H:%M:%S]")
+    with open(log_file, "a") as f:
+        f.write(f"{timestamp} {text}\n")
+
+# Write exclude list to file
+with open(exclude_file, "w") as f:
+    f.write("\n".join(exclude_list))
+
+# Build base rsync command
+rsync_cmd = [
+    "sudo", "rsync", "-aH", "--delete",
+    f"--exclude-from={exclude_file}",
+    "--info=progress2"
+]
+if args.verbose:
+    rsync_cmd.append("-v")
+if args.dry_run:
+    rsync_cmd.append("--dry-run")
+
+# Choose correct SSH port
+ssh_port = 8022 if (remote and source == "pc") else 22
+ssh_opts = f"ssh -p {ssh_port} -o LogLevel=ERROR"
+
+# Debug info
+console.print(
+    f"[bold yellow]Host:[/bold yellow] {host}  "
+    f"[bold yellow]Source:[/bold yellow] {source}  "
+    f"[bold yellow]Remote:[/bold yellow] {remote}"
+)
+console.print(f"[bold yellow]Using SSH port:[/bold yellow] {ssh_port}")
+log_line(f"Host={host}, Source={source}, Remote={remote}, SSH port={ssh_port}")
+
+# Sync logic
+if source == "mobile":
+    console.print(f"[bold green]Source: mobile ({'remote' if remote else 'local'}) → Target: PC[/bold green]")
+    log_line("Source: mobile → Target: PC")
+    if remote:
+        rsync_cmd += [
+            "-e", ssh_opts,
+            "--rsync-path=sudo rsync",
+            f"{termux_user}@{termux_ip}:{termux_path}/", f"{pc_path}"
+        ]
+    else:
+        rsync_cmd += [f"{termux_path}/", f"{pc_path}"]
+else:
+    console.print(f"[bold blue]Source: PC ({'remote' if remote else 'local'}) → Target: mobile[/bold blue]")
+    log_line("Source: PC → Target: mobile")
+    if remote:
+        rsync_cmd += [
+            "-e", ssh_opts,
+            "--rsync-path=sudo rsync",
+            f"{pc_path}/", f"{termux_user}@{termux_ip}:{termux_path}"
+        ]
+    else:
+        rsync_cmd += [f"{pc_path}/", f"{termux_path}"]
+
+# Run rsync with progress and summary
+start_time = time.time()
+line_count = 0
+scan_pattern = re.compile(r"^0\s+0%\s+0\.00kB/s")
+progress_pattern = re.compile(r'(\d+(?:\.\d+)?)%')
+
+with Progress(
+    SpinnerColumn(),
+    TextColumn("[progress.description]{task.description}"),
+    BarColumn(),
+    TimeElapsedColumn(),
+    console=console
+) as progress:
+    task = progress.add_task("Syncing chroot directory...", total=100)
+
+    try:
+        log_line(f"rsync_cmd: {' '.join(rsync_cmd)}")
+        process = subprocess.Popen(rsync_cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        log_line(f"Process started with PID: {process.pid}")
+        progress.start_task(task)
+
+        while True:
+            line = process.stdout.readline()
+            if not line:
+                break
+            line = line.strip()
+            line_count += 1
+            log_line(line)
+            if args.verbose:
+                console.print(line)
+            elif "%" in line and not scan_pattern.match(line):
+                console.print(line)
+                match = progress_pattern.search(line)
+                if match:
+                    percent = float(match.group(1))
+                    progress.update(task, completed=percent)
+
+        try:
+            process.wait(timeout=3600)
+        except subprocess.TimeoutExpired:
+            console.print("\n[bold red]Sync timed out after 1 hour.[/bold red]")
+            log_line("Sync timed out after 1 hour")
+            process.terminate()
+            progress.update(task, completed=0)
+
+        duration = time.time() - start_time
+
+        if process.returncode == 0:
+            console.print(f"\n[bold green]✅ Sync completed successfully[/bold green]")
+            log_line("✅ Sync completed successfully")
+            progress.update(task, completed=100)
+        else:
+            console.print(f"\n[bold red]❌ Sync failed with exit code {process.returncode}[/bold red]")
+            log_line(f"❌ Sync failed with exit code {process.returncode}")
+            progress.update(task, completed=0)
+
+        console.print(f"[bold]📊 Summary:[/bold] {line_count} lines processed in {duration:.1f} seconds")
+        log_line(f"📊 Summary: {line_count} lines processed in {duration:.1f} seconds")
+
+    except KeyboardInterrupt:
+        console.print("\n[bold yellow]Sync interrupted by user.[/bold yellow]")
+        log_line("Sync interrupted by user")
+        process.terminate()
+        progress.update(task, completed=0)
+    except Exception as e:
+        console.print(f"[bold red]Error: {e}[/bold red]")
+        log_line(f"Error: {e}")
+        progress.update(task, completed=0)

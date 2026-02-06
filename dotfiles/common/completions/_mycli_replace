@@ -1,0 +1,5 @@
+#compdef mycli replace
+_arguments \
+  "--help[Show help message]" \
+  "--undo[Restore deleted file]" \
+  ":File to delete and reopen:_files"

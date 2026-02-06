@@ -1,0 +1,50 @@
+#compdef rc-grab rc-grab.py
+
+# Zsh completion for rc-grab with fzf-powered suggestions
+
+_rc_grab() {
+  local -a flags
+  local context state line
+  typeset -A opt_args
+
+  flags=(
+    '--dry-run[Simulate the move without executing]'
+    '--ignore-existing[Skip files that already exist]'
+    '--progress[Show rclone progress output]'
+    '--help[Show help message]'
+  )
+
+  _arguments -C \
+    '1:remote:_rc_grab_remotes' \
+    '2:filter:_rc_grab_globs' \
+    '3:destination:_rc_grab_dirs' \
+    '4:limit:(1 5 10 20 50 100)' \
+    '*::options:->options'
+
+  case $state in
+    options)
+      _values 'Available flags' $flags[@]
+      ;;
+  esac
+}
+
+_rc_grab_remotes() {
+  local remote
+  remote=$(rclone listremotes 2>/dev/null | fzf --height=10 --reverse --prompt="🌐 Select remote: ")
+  [[ -n $remote ]] && compadd -- "$remote"
+}
+
+_rc_grab_dirs() {
+  local dir
+  dir=$(find "$HOME" -type d -not -path '*/\.*' 2>/dev/null | fzf --height=10 --reverse --prompt="📁 Select destination: ")
+  [[ -n $dir ]] && compadd -- "$dir"
+}
+
+_rc_grab_globs() {
+  local glob
+  glob=$(echo "*.mp4\n*.jpg\n*.zip\n*.pdf\n*.txt\n*.docx\n*.png\n*.mkv" | fzf --height=10 --reverse --prompt="🔍 Select file pattern: ")
+  [[ -n $glob ]] && compadd -- "$glob"
+}
+
+# Load completion
+compdef _rc_grab rc-grab rc-grab.py

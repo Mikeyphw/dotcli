@@ -1,0 +1,14 @@
+{
+    "colorscheme": "solarized",
+    "tabsize": 4,
+    "autoindent": true,
+    "softwrap": true,
+    "ruler": true,
+    "hlsearch": true,
+    "ignorecase": true,
+    "savecursor": true,
+    "mkdir": true,
+    "mkparents": true,
+    "clipboard": "external",
+    "statusline": true
+}

@@ -1,0 +1,44 @@
+#!/usr/bin/env python3
+import os
+import sys
+from PIL import Image
+
+def slice_spritesheet(input_image, output_folder, tile_width, tile_height, start_num=0):
+    # Load the source image
+    img = Image.open(input_image)
+    sheet_width, sheet_height = img.size
+
+    # Calculate number of columns and rows
+    cols = sheet_width // tile_width
+    rows = sheet_height // tile_height
+
+    # Ensure output folder exists
+    os.makedirs(output_folder, exist_ok=True)
+
+    count = start_num
+    for row in range(rows):
+        for col in range(cols):
+            left = col * tile_width
+            upper = row * tile_height
+            right = left + tile_width
+            lower = upper + tile_height
+
+            tile = img.crop((left, upper, right, lower))
+            tile.save(os.path.join(output_folder, f"{count}.png"))
+            count += 1
+
+    print(f"Saved {count - start_num} tiles to {output_folder}, starting at {start_num}")
+
+if __name__ == "__main__":
+    if len(sys.argv) < 5:
+        print("Usage: python slice.py <input_image> <output_folder> <tile_width> <tile_height> [start_num]")
+        print("Example: python slice.py springobjects.png output 16 32 100")
+        sys.exit(1)
+
+    input_image = sys.argv[1]
+    output_folder = sys.argv[2]
+    tile_width = int(sys.argv[3])
+    tile_height = int(sys.argv[4])
+    start_num = int(sys.argv[5]) if len(sys.argv) > 5 else 0
+
+    slice_spritesheet(input_image, output_folder, tile_width, tile_height, start_num)

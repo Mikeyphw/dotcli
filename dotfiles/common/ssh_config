@@ -1,0 +1,9 @@
+Host termux
+    HostName 192.168.15.20
+    User u0_a514
+    Port 8022
+
+Host pc
+    HostName 192.168.15.15
+    User mike
+    Port 22

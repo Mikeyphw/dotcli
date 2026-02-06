@@ -1,0 +1,19 @@
+while IFS= read -r line; do
+    if [[ $line == \;* ]]; then
+        path=${line#;}
+        prepend=true
+    else
+        path=$line
+        prepend=false
+    fi
+    # Skip empty paths
+    [[ -z $path ]] && continue
+    # Check if path exists as a directory and is not already in PATH
+    if [[ -d $path ]] && [[ ":$PATH:" != *":$path:"* ]]; then
+        if $prepend; then
+            PATH="$path:$PATH"
+        else
+            PATH="$PATH:$path"
+        fi
+    fi
+done < $HOME/.path_exports

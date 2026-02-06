@@ -1,0 +1,152 @@
+{
+  "common": {
+    "nano-syntax": {
+      "target": null,
+      "type": "dir",
+      "ignore_hosts": [
+      ]
+    },
+    "home_sourcing/zsh_plugins.sh": {
+      "target": ".zsh_plugins",
+      "type": "file",
+      "ignore_hosts": [
+      ]
+    },
+    "config/hosty": {
+      "target": null,
+      "type": "dir"
+    },
+    "config/ulauncher": {
+      "target": null,
+      "type": "dir"
+    },
+    "config/atuin.toml": {
+      "target": null,
+      "type": "file"
+    },
+    "config/.nanorc": {
+      "target": null,
+      "type": "file"
+    },
+    "config/tmux.conf": {
+      "target": ".tmux.conf",
+      "type": "file"
+    },
+    "config/ripgreprc": {
+      "target": ".ripgreprc",
+      "type": "file"
+    },
+    "config/zsh": {
+      "target": null,
+      "type": "dir"
+    },
+    "config/topgrade.toml": {
+      "target": null,
+      "type": "file"
+    },
+    "config/yazi": {
+      "target": ".config/yazi",
+      "type": "dir"
+    },
+    "config/nvim": {
+      "target": ".config/nvim",
+      "type": "dir"
+    },
+    "completions": {
+      "target": ".completions/common",
+      "type": "dir",
+      "ignore_hosts": [
+      ]
+    },
+    "mycli": {
+      "target": null,
+      "type": "dir",
+      "ignore_hosts": [
+      ]
+    },
+    "bin": {
+      "target": ".local/bin/common",
+      "type": "dir",
+      "ignore_hosts": [
+      ]
+    },
+    "config/micro": {
+      "target": null,
+      "type": "dir"
+    },
+    "config/micro/bindings.json": {
+      "target": ".config/micro/bindings.json",
+      "type": "file"
+    },
+    "config/micro/settings.json": {
+      "target": ".config/micro/settings.json",
+      "type": "file"
+    }
+  },
+  "hosts": {
+    "mike_550XDA": {
+      "home_sourcing/autostart.sh": {
+        "target": ".autostart",
+        "type": "file"
+      },
+      "home_sourcing/aliases.sh": {
+        "target": ".aliases",
+        "type": "file"
+      },
+      "home_sourcing/functions.sh": {
+        "target": ".functions",
+        "type": "file"
+      },
+      "home_sourcing/exports.sh": {
+        "target": ".exports",
+        "type": "file"
+      },
+      "app-config": {
+        "target": null,
+        "type": "dir"
+      },
+      "completions": {
+        "target": ".completions/specific",
+        "type": "dir"
+      },
+      "yazi": {
+        "target": null,
+        "type": "dir"
+      },
+      "bin": {
+        "target": ".local/bin/specific",
+        "type": "dir"
+      }
+    },
+    "termux": {
+      "home_sourcing/autostart.sh": {
+        "target": ".autostart",
+        "type": "file"
+      },
+      "home_sourcing/aliases.sh": {
+        "target": ".aliases",
+        "type": "file"
+      },
+      "home_sourcing/exports.sh": {
+        "target": ".exports",
+        "type": "file"
+      },
+      "completions": {
+        "target": ".completions/specific",
+        "type": "dir"
+      },
+      "tasker": {
+        "target": null,
+        "type": "dir"
+      },
+      "bin": {
+        "target": ".local/bin/specific",
+        "type": "dir"
+      }
+    },
+    "chroot_env": {
+    },
+    "manjaro_chroot": {
+    }
+  }
+}

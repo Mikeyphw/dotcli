@@ -1,0 +1,294 @@
+#!/usr/bin/env python
+# path: rc_search.py
+import json, subprocess, time, os, sys, tempfile, re, hashlib
+from pathlib import Path
+from rich.console import Console
+from rich.table import Table
+from rich.prompt import Prompt
+import argparse
+from concurrent.futures import ThreadPoolExecutor, as_completed
+
+console = Console()
+
+# ---------- CONFIG ----------
+CACHE_DIR = Path.home() / ".rc_search_cache"
+CACHE_DIR.mkdir(exist_ok=True)
+CACHE_TTL = 60000  # seconds
+
+# Configurable lists
+RCLONE_REMOTES = ["All:", "Terabox:"]
+LOCAL_SEARCH_FOLDERS = [
+    str(Path.home() / "Videos"),
+    str(Path.home() / "dwhelper"),
+    "/media/mike/HomeII/Videos",
+]
+
+# Delay before starting Terabox fetch (seconds)
+TERABOX_DELAY_SEC = 5
+
+EXT_ICONS = {
+    ".txt": "📄", ".md": "📝", ".pdf": "📕", ".doc": "📃", ".docx": "📃",
+    ".xls": "📊", ".xlsx": "📊", ".csv": "📑", ".ppt": "📈", ".pptx": "📈",
+    ".py": "🐍", ".js": "📜", ".ts": "📜", ".html": "🌐", ".css": "🎨",
+    ".json": "🧾", ".xml": "🧾", ".yml": "🧾", ".yaml": "🧾", ".sh": "📟",
+    ".jpg": "🖼️", ".jpeg": "🖼️", ".png": "🖼️", ".gif": "🖼️", ".svg": "🧩", ".webp": "🖼️",
+    ".mp3": "🎵", ".wav": "🎶", ".flac": "🎶", ".aac": "🎶", ".ogg": "🎶",
+    ".mp4": "🎞️", ".mkv": "🎬", ".mov": "🎬", ".avi": "🎬", ".webm": "🎬",
+    ".zip": "🗜️", ".tar": "🗜️", ".gz": "🗜️", ".rar": "🗜️", ".7z": "🗜️",
+    ".exe": "💻", ".msi": "💻", ".apk": "📱", ".bat": "📟", ".bin": "💾",
+    ".db": "🗃️", ".log": "📓", ".torrent": "🌊", ".iso": "📀", ".dmg": "💿"
+}
+
+REMOTE_ICONS = {"All:": "🗂️", "Terabox:": "🗄️"}
+
+# ---------- ARGS ----------
+parser = argparse.ArgumentParser(description="Search and optionally delete files from rclone remotes or local.")
+parser.add_argument("patterns", nargs="*", help="Regex patterns to search for (ignored in fuzzy mode)")
+parser.add_argument("--delete", action="store_true", help="Prompt to delete matched files")
+parser.add_argument("--flush-cache", action="store_true", help="Clear and regenerate the file cache")
+parser.add_argument("--rg-flags", nargs=argparse.REMAINDER, help="Additional flags to pass to ripgrep")
+args = parser.parse_args()
+
+delete_flag = args.delete
+flush_cache = args.flush_cache
+rg_flags = args.rg_flags or []
+
+
+# ---------- CORE UTILS ----------
+def cache_path_for(source: str) -> Path:
+    h = hashlib.sha256(source.encode()).hexdigest()[:16]
+    return CACHE_DIR / f"{h}.json"
+
+
+def load_from_cache(source: str):
+    path = cache_path_for(source)
+    if not path.exists():
+        return None
+    age = time.time() - path.stat().st_mtime
+    if age > CACHE_TTL:
+        return None
+    with open(path, "r") as f:
+        return json.load(f)
+
+
+def save_to_cache(source: str, data):
+    path = cache_path_for(source)
+    with open(path, "w") as f:
+        json.dump(data, f)
+
+
+def format_size(bytes):
+    for unit in ['B', 'KB', 'MB', 'GB', 'TB']:
+        if bytes < 1024:
+            return f"{bytes:.1f} {unit}"
+        bytes /= 1024
+    return f"{bytes:.1f} PB"
+
+
+def get_icon(path, is_dir=False, is_symlink=False):
+    if is_symlink:
+        return "🔗"
+    if is_dir:
+        return "📁"
+    ext = os.path.splitext(path)[1].lower()
+    return EXT_ICONS.get(ext, "📄")
+
+
+# ---------- FETCH ----------
+def fetch_rclone_json(remote):
+    # Add optional delay for Terabox
+    if "Terabox" in remote:
+        console.print(f"[cyan]Waiting {TERABOX_DELAY_SEC}s before fetching {remote}...[/cyan]")
+        time.sleep(TERABOX_DELAY_SEC)
+    try:
+        result = subprocess.run(["rclone", "lsjson", "--recursive", remote],
+                                capture_output=True, text=True)
+        result.check_returncode()
+        files = json.loads(result.stdout)
+        valid = []
+        for f in files:
+            path_component = f.get("Path", "").strip()
+            if not path_component:
+                continue
+            base_remote = remote if remote.endswith(":") else remote + ":"
+            rclone_path = base_remote + path_component
+            valid.append({
+                "remote": remote,
+                "path": path_component,
+                "size": f.get("Size", 0),
+                "is_dir": f.get("IsDir", False),
+                "is_symlink": f.get("MimeType", "") == "inode/symlink",
+                "rclone_path": rclone_path
+            })
+        console.print(f"[blue]{remote}: fetched {len(valid)} items[/blue]")
+        return valid
+    except Exception as e:
+        console.print(f"[red]Error fetching {remote}: {e}[/red]")
+        return []
+
+
+def fetch_local_json(base, label):
+    files = []
+    base_path = Path(base).expanduser().resolve()
+    if not base_path.exists():
+        console.print(f"[red]Local path not found: {base}[/red]")
+        return []
+    for root, _, filenames in os.walk(base_path):
+        for name in filenames:
+            fpath = Path(root) / name
+            rel = os.path.relpath(str(fpath), str(base_path)).strip()
+            if not rel:
+                continue
+            try:
+                size = fpath.stat().st_size
+            except OSError:
+                size = 0
+            files.append({
+                "remote": label,
+                "path": rel,
+                "size": size,
+                "is_dir": False,
+                "is_symlink": os.path.islink(fpath),
+                "full_path": str(fpath),
+                "rclone_path": None
+            })
+    console.print(f"[blue]{label}: fetched {len(files)} items[/blue]")
+    return files
+
+
+def dedupe_files(files):
+    seen, result = set(), []
+    for f in files:
+        key = (f["remote"], f["path"])
+        if key not in seen:
+            seen.add(key)
+            result.append(f)
+    return result
+
+
+# ---------- PARALLEL FETCH ----------
+def fetch_and_cache():
+    sources = [("remote", r) for r in RCLONE_REMOTES]
+    for local_folder in LOCAL_SEARCH_FOLDERS:
+        path = Path(local_folder).expanduser().resolve()
+        if path.exists():
+            label = f"Local:{path.name}"
+            sources.append(("local", (str(path), label)))
+        else:
+            console.print(f"[yellow]Skipped missing local folder: {local_folder}[/yellow]")
+
+    all_files = []
+    with ThreadPoolExecutor(max_workers=min(6, len(sources))) as ex:
+        futures = []
+        for stype, data in sources:
+            if stype == "remote":
+                futures.append(ex.submit(fetch_rclone_json, data))
+            else:
+                base, label = data
+                futures.append(ex.submit(fetch_local_json, base, label))
+        for f in as_completed(futures):
+            all_files.extend(f.result())
+
+    all_files = dedupe_files(all_files)
+    save_to_cache("default", all_files)
+    console.print(f"[green]Cache built with {len(all_files)} total items.[/green]")
+    return all_files
+
+
+# ---------- SEARCH ----------
+def search_files(patterns):
+    pattern = "|".join(patterns or [])
+    if flush_cache:
+        for f in CACHE_DIR.glob("*.json"):
+            f.unlink()
+        console.print("[yellow]Cache cleared.[/yellow]")
+    all_files = load_from_cache("default") or fetch_and_cache()
+
+    with tempfile.NamedTemporaryFile(mode="w+", delete=False) as temp:
+        for f in all_files:
+            temp.write(f"{f['remote']}|{f['path']}\n")
+        temp.flush()
+        rg_result = subprocess.run(["rg", *rg_flags, pattern, temp.name],
+                                   capture_output=True, text=True)
+        matched_lines = rg_result.stdout.strip().split("\n") if rg_result.stdout.strip() else []
+    matched_set = set(matched_lines)
+    matches = [f for f in all_files if f"{f['remote']}|{f['path']}" in matched_set]
+    return matches
+
+
+# ---------- DISPLAY ----------
+def display_matches(matches):
+    table = Table(title="Matched Files", show_lines=True)
+    table.add_column("#", style="bold yellow")
+    table.add_column("Remote", style="cyan", no_wrap=True)
+    table.add_column("Path", style="green")
+    table.add_column("Size", style="magenta", justify="right")
+    for idx, f in enumerate(matches):
+        icon = get_icon(f["path"])
+        remote_icon = REMOTE_ICONS.get(f["remote"], "📁")
+        table.add_row(str(idx), f"{remote_icon} {f['remote']}",
+                      f"{icon} {f['path']}", format_size(f.get("size", 0)))
+    console.print(table)
+
+
+# ---------- DELETION ----------
+def perform_deletions(selected_items):
+    results = []
+    for item in selected_items:
+        full_path = item.get("full_path")
+        if full_path and os.path.exists(full_path):
+            try:
+                os.remove(full_path)
+                results.append((item, True, f"Deleted local: {full_path}"))
+            except Exception as e:
+                results.append((item, False, f"Failed to delete: {e}"))
+        else:
+            rclone_path = item.get("rclone_path")
+            if rclone_path:
+                cmd = ["rclone", "purge" if item.get("is_dir") else "delete", rclone_path]
+                p = subprocess.run(cmd, capture_output=True, text=True)
+                if p.returncode == 0:
+                    results.append((item, True, f"Deleted remote: {rclone_path}"))
+                else:
+                    results.append((item, False, f"rclone error: {p.stderr.strip()}"))
+            else:
+                results.append((item, False, f"Skipped invalid path: {full_path or '<none>'}"))
+
+    if any(ok for _, ok, _ in results):
+        console.print("[yellow]At least one file deleted. Rebuilding cache in parallel...[/yellow]")
+        for c in CACHE_DIR.glob("*.json"):
+            try:
+                c.unlink()
+            except Exception as e:
+                console.print(f"[red]Failed to remove cache {c.name}: {e}[/red]")
+        fetch_and_cache()
+    return results
+
+
+# ---------- MAIN ----------
+if __name__ == "__main__":
+    matches = search_files(args.patterns)
+    if not matches:
+        console.print("[yellow]No matches found[/yellow]")
+        sys.exit(0)
+    display_matches(matches)
+    if delete_flag:
+        selection = Prompt.ask("Select items to delete (e.g. '0,2-5' or 'all')", default="")
+        if selection.strip().lower() == "all":
+            selected = matches
+        else:
+            indices = []
+            for p in re.split(r"[,\s]+", selection):
+                if "-" in p:
+                    s, e = p.split("-")
+                    indices.extend(range(int(s), int(e) + 1))
+                elif p.isdigit():
+                    indices.append(int(p))
+            selected = [matches[i] for i in indices if 0 <= i < len(matches)]
+        if not selected:
+            console.print("[yellow]No valid items selected.[/yellow]")
+            sys.exit(0)
+        if Prompt.ask(f"Delete {len(selected)} selected items? (y/N)", default="N").lower() == "y":
+            results = perform_deletions(selected)
+            for item, ok, msg in results:
+                console.print(f"[green]✓[/green] {msg}" if ok else f"[red]✗[/red] {msg}")

@@ -1,0 +1,167 @@
+#compdef app
+# 🚀 Advanced async Zsh completion for `app`
+
+# --- Helpers ---
+_has() { command -v "$1" >/dev/null 2>&1 }
+_cache_dir="${HOME}/.cache/app_completions"
+mkdir -p "$_cache_dir"
+
+# --- Cached Enabled Managers ---
+_app_enabled_pkgmgrs() {
+  local cfg="${HOME}/.config/app/settings.conf"
+  local cache_file="$_cache_dir/enabled_mgrs.cache"
+  local mgr_map=(
+    "APP_APT:apt" "APP_DNF:dnf" "APP_PACMAN:pacman" "APP_YAY:yay"
+    "APP_PARU:paru" "APP_ZYPPER:zypper" "APP_FLATPAK:flatpak"
+    "APP_SNAP:snap" "APP_APPIMAGE:appimage" "APP_BREW:brew"
+    "APP_GOLANG:go" "APP_PIP:pip" "APP_CARGO:cargo"
+  )
+
+  # use cache if newer than config
+  if [[ -f $cache_file && $cache_file -nt $cfg ]]; then
+    cat "$cache_file"
+    return
+  fi
+
+  local active=()
+  [[ -f $cfg ]] || { print -l "${mgr_map[@]##*:}" >! "$cache_file"; cat "$cache_file"; return; }
+
+  for pair in "${mgr_map[@]}"; do
+    local key="${pair%%:*}" val="${pair##*:}"
+    grep -q "${key} *= *y" "$cfg" && active+=("$val")
+  done
+
+  print -l "${active[@]}" >! "$cache_file"
+  cat "$cache_file"
+}
+
+# --- Snap Channels ---
+_snap_channels=(beta candidate edge stable)
+
+# --- Actions ---
+_actions=(
+  "install:Install package(s)"
+  "remove:Uninstall package(s)"
+  "update:Refresh repositories"
+  "upgrade:Upgrade packages"
+  "dist-upgrade:Full system upgrade (APT only)"
+  "autoremove:Remove unused dependencies"
+  "purge:Remove packages and configs (APT only)"
+  "search:Search for packages"
+  "list:List installed packages"
+  "history:Show installation history"
+  "enable:Enable a package manager"
+  "disable:Disable a package manager"
+  "add-repo:Add a repository"
+  "rm-repo:Remove a repository"
+  "ls-repo:List repositories"
+  "settings:Show configuration and status"
+)
+
+# --- Package Fetcher (cached) ---
+_get_pkg_candidates() {
+  local mgr="$1" cache_file="$_cache_dir/${mgr}_packages.txt"
+  [[ -s "$cache_file" ]] && cat "$cache_file" && return
+
+  local pkgs
+  case "$mgr" in
+    apt)      pkgs=$(apt list --installed 2>/dev/null | cut -d/ -f1) ;;
+    dnf)      pkgs=$(dnf list installed 2>/dev/null | awk '{print $1}') ;;
+    pacman)   pkgs=$(pacman -Qq 2>/dev/null) ;;
+    yay|paru) pkgs=$($mgr -Qq 2>/dev/null) ;;
+    flatpak)  pkgs=$(flatpak list --app 2>/dev/null | awk '{print $1}') ;;
+    snap)     pkgs=$(snap list 2>/dev/null | awk 'NR>1{print $1}') ;;
+    brew)     pkgs=$(brew list 2>/dev/null) ;;
+    pip)      pkgs=$(pip list --format=freeze 2>/dev/null | cut -d= -f1) ;;
+    cargo)    pkgs=$(cargo install --list 2>/dev/null | awk '/:/ {print $1}') ;;
+    go)       pkgs=$(ls ~/go/bin 2>/dev/null) ;;
+    appimage) pkgs=$(find ~/.local/bin -type f -iname '*.AppImage' -exec basename {} \; 2>/dev/null) ;;
+    *)        pkgs=$(compgen -c) ;;
+  esac
+
+  print -l $pkgs >! "$cache_file"
+  echo "$pkgs"
+}
+
+# --- Package Info Preview ---
+_pkg_info_preview() {
+  local mgr="$1" pkg="$2"
+  case "$mgr" in
+    apt) apt show "$pkg" 2>/dev/null | bat --color=always --style=plain || apt show "$pkg" ;;
+    dnf) dnf info "$pkg" 2>/dev/null | bat --color=always --style=plain || dnf info "$pkg" ;;
+    brew) brew info "$pkg" 2>/dev/null | bat --color=always --style=plain || brew info "$pkg" ;;
+    flatpak) flatpak info "$pkg" 2>/dev/null | bat --color=always --style=plain || flatpak info "$pkg" ;;
+    snap) snap info "$pkg" 2>/dev/null | bat --color=always --style=plain || snap info "$pkg" ;;
+    pip) pip show "$pkg" 2>/dev/null | bat --color=always --style=plain || pip show "$pkg" ;;
+    cargo) cargo search "$pkg" 2>/dev/null | bat --color=always --style=plain || cargo search "$pkg" ;;
+    *) echo "No info available for $pkg" ;;
+  esac
+}
+
+# --- Async background population (optional) ---
+if _has async_init; then
+  async_init
+  _app_async_update() {
+    for mgr in $(_app_enabled_pkgmgrs); do
+      _get_pkg_candidates "$mgr" >/dev/null
+    done
+  }
+  async_start_worker app_cache
+  async_job app_cache _app_async_update
+fi
+
+# --- Package Completion ---
+_app_pkg_complete() {
+  local action mgr pkg_list
+  action=$words[1]
+  mgr=$(echo $words | grep -o '\-m [^ ]*' | awk '{print $2}')
+  [[ -z $mgr ]] && mgr="auto"
+  pkg_list=($(_get_pkg_candidates "$mgr"))
+
+  case "$action" in
+    install|remove|search|list|history)
+      if _has fzf; then
+        local selected
+        selected=$(printf "%s\n" "${pkg_list[@]}" | \
+          fzf --multi --ansi \
+          --preview "_pkg_info_preview ${mgr} {}" \
+          --preview-window=up:60%)
+        [[ -n $selected ]] && compadd -- $selected
+      else
+        compadd "${pkg_list[@]}"
+      fi
+      ;;
+    enable|disable)
+      compadd $(_app_enabled_pkgmgrs)
+      ;;
+    add-repo|rm-repo)
+      _files
+      ;;
+    *)
+      _message "No completions for this action"
+      ;;
+  esac
+}
+
+# --- Main Parser ---
+
+_arguments -C \
+  '(-m --manager)'{-m,--manager}'[Select package manager]:manager:($(_app_enabled_pkgmgrs))' \
+  '(-c --channel)'{-c,--channel}'[Snap channel]:channel:('"${_snap_channels[@]}"')' \
+  '(-r --restore)'{-r,--restore}'[Restore type]:restore:($(_app_enabled_pkgmgrs) all)' \
+  '(-gpg --gpg)'{-gpg,--gpg}'[PGP key URL]:url:_urls' \
+  '(-tag --tag)'{-tag,--tag}'[Cargo tag/version]' \
+  '(-y --yes)'{-y,--yes}'[Auto yes, skip confirmation]' \
+  '(-classic --classic)'{-classic,--classic}'[Classic confinement for snaps]' \
+  '(-raw --raw)'{-raw,--raw}'[Raw mode for history]' \
+  ':action:->action' \
+  '*:package:->package'
+
+case $state in
+  (action)
+    _describe '📦 Actions' _actions
+    ;;
+  (package)
+    _app_pkg_complete
+    ;;
+esac

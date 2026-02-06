@@ -1,0 +1,94 @@
+#compdef lsd ls
+
+local -a color_modes icon_modes icon_themes permission_modes size_modes date_modes sort_types group_modes blocks hyperlink_modes
+
+color_modes=(always auto never)
+icon_modes=(always auto never)
+icon_themes=(fancy unicode)
+permission_modes=(rwx octal attributes disable)
+size_modes=(default short bytes)
+date_modes=(date locale relative)
+sort_types=(size time version extension git none)
+group_modes=(none first last)
+blocks=(permission user group context size date name inode links git)
+hyperlink_modes=(always auto never)
+
+_arguments -s -C \
+  '--all[-a]:Include hidden files' \
+  '--almost-all[-A]:Include hidden files except . and ..' \
+  '--color=[Color output mode]: :->color' \
+  '--icon=[Icon display mode]: :->icon' \
+  '--icon-theme=[Icon theme]: :->theme' \
+  '--classify[-F]:Append indicator to entries' \
+  '--long[-l]:Long listing format' \
+  '--ignore-config[--ignore-config]:Ignore config file' \
+  '--config-file=[Custom config file path]:_files' \
+  '--oneline[-1]:One entry per line' \
+  '--recursive[-R]:Recurse into directories' \
+  '--human-readable[-h]:Human-readable sizes' \
+  '--tree[--tree]:Display as tree' \
+  '--depth=[Tree depth]:Specify recursion depth' \
+  '--directory-only[-d]:Show directories only' \
+  '--permission=[Permission display mode]: :->permission' \
+  '--size=[Size display mode]: :->size' \
+  '--total-size[--total-size]:Show total directory size' \
+  '--date=[Date display mode]: :->date' \
+  '--timesort[-t]:Sort by time' \
+  '--sizesort[-S]:Sort by size' \
+  '--extensionsort[-X]:Sort by extension' \
+  '--gitsort[-G]:Sort by git status' \
+  '--versionsort[-v]:Sort by version' \
+  '--sort=[Sort type]: :->sort' \
+  '--no-sort[-U]:Disable sorting' \
+  '--reverse[-r]:Reverse sort order' \
+  '--group-dirs=[Group directories]: :->group' \
+  '--group-directories-first[--group-directories-first]:Group dirs first' \
+  '--blocks=[Display blocks]: :->blocks' \
+  '--classic[--classic]:Classic ls mode' \
+  '--no-symlink[--no-symlink]:Hide symlink targets' \
+  '--ignore-glob=[Glob pattern]:Glob pattern to ignore' \
+  '--inode[-i]:Show inode numbers' \
+  '--git[-g]:Show git status (with --long)' \
+  '--dereference[-L]:Follow symlinks' \
+  '--context[-Z]:Show security context' \
+  '--hyperlink=[Hyperlink mode]: :->hyperlink' \
+  '--header[--header]:Show block headers' \
+  '--truncate-owner-after=[NUM]:Truncate owner/group names' \
+  '--truncate-owner-marker=[STR]:Truncation marker' \
+  '--literal[-N]:Print names without quoting' \
+  '--help[--help]:Show help' \
+  '--version[-V]:Show version' \
+  '*:files:_files' && return 0
+
+case $state in
+  color)
+    _values 'Color mode' $color_modes
+    ;;
+  icon)
+    _values 'Icon mode' $icon_modes
+    ;;
+  theme)
+    _values 'Icon theme' $icon_themes
+    ;;
+  permission)
+    _values 'Permission mode' $permission_modes
+    ;;
+  size)
+    _values 'Size mode' $size_modes
+    ;;
+  date)
+    _values 'Date mode' $date_modes
+    ;;
+  sort)
+    _values 'Sort type' $sort_types
+    ;;
+  group)
+    _values 'Group mode' $group_modes
+    ;;
+  blocks)
+    _values 'Blocks' $blocks
+    ;;
+  hyperlink)
+    _values 'Hyperlink mode' $hyperlink_modes
+    ;;
+esac

@@ -1,0 +1,44 @@
+#compdef fd
+
+# Completion for fd command
+
+_fd() {
+  local context state line
+  typeset -A opt_args
+
+  # List of common file extensions for --extension/-e option
+  local -a extensions
+  extensions=(
+    c cpp h hpp py js ts json md txt sh zsh go rs java class xml html css
+    rb php pl swift kt kts scala sc sql lua
+  )
+
+  # Use _arguments to parse options and arguments
+  _arguments -s \
+    '(-h --help)'{-h,--help}'[show help]' \
+    '(-V --version)'{-V,--version}'[show version]' \
+    '--absolute-path[print absolute paths]' \
+    '--color=[when to use colors]:color:(never always auto)' \
+    '--hidden[search hidden files and directories]' \
+    '--ignore-case[ignore case distinctions]' \
+    '--max-depth=[limit search depth]:depth:' \
+    '-t[filter by file type]:type:(f d l x)' \
+    '--type=[filter by file type]:type:(f d l x)' \
+    '-e[filter by file extension]:extension:('{$extensions}')' \
+    '--extension=[filter by file extension]:extension:('{$extensions}')' \
+    '--exec=[execute command on each search result]:command:' \
+    '--exec-batch=[execute command on all results at once]:command:' \
+    '--json[print results as JSON]' \
+    '--follow[follow symlinks]' \
+    '--glob=[search pattern with glob syntax]:pattern:' \
+    '--regex=[search pattern with regex syntax]:pattern:' \
+    '--max-results=[limit number of results]:number:' \
+    '--no-ignore[do not respect ignore files]' \
+    '--no-ignore-vcs[do not respect VCS ignore files]' \
+    '--no-ignore-parent[do not respect ignore files in parent directories]' \
+    '--print0[print null-separated results]' \
+    '--search-path=[directory to search]:directory:_directories' \
+    '*:pattern:_files'
+}
+
+_fd "$@"

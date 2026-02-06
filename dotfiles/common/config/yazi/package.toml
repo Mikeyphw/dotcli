@@ -1,0 +1,54 @@
+[[plugin.deps]]
+use = "ndtoan96/ouch"
+rev = "cfb9140"
+hash = "b5067143415bd2d46c0dfa57319ddcef"
+
+[[plugin.deps]]
+use = "Reledia/glow"
+rev = "bd3eaa5"
+hash = "92b5c58159a51c567f82b618cee2b78"
+
+[[plugin.deps]]
+use = "stelcodes/bunny"
+rev = "6ee99bc"
+hash = "417de633d0008580b386bd3358eea56f"
+
+[[plugin.deps]]
+use = "boydaihungst/thunar-bulk-rename"
+rev = "75e9eaa"
+hash = "c9def7878c94aa9b2171965c13f986c2"
+
+[[plugin.deps]]
+use = "pirafrank/what-size"
+rev = "179ebf6"
+hash = "57056b9728006881d580ccabe8154a9c"
+
+[[plugin.deps]]
+use = "hankertrix/augment-command"
+rev = "f0e6f44"
+hash = "9bcfdacce6b89dfd039a895c8403e5de"
+
+[[plugin.deps]]
+use = "yazi-rs/plugins:mime-ext"
+rev = "68f7d48"
+hash = "363bd15c7e32f36a814f13e22daaf5a"
+
+[[plugin.deps]]
+use = "yefengwu/dual-pane"
+rev = "6afb5e5"
+hash = "11b2ccf40b2a80cbb9664906b5660045"
+
+[[plugin.deps]]
+use = "walldmtd/fs-usage"
+rev = "da38c3e"
+hash = "5a691c4fb17201eab2edb94643d324ae"
+
+[[plugin.deps]]
+use = "yazi-rs/plugins:full-border"
+rev = "68f7d48"
+hash = "3996fc74044bc44144b323686f887e1"
+
+[[flavor.deps]]
+use = "Mikeyphw/yazi-sweet-dracula"
+rev = "027e372"
+hash = "7f7b9b4e50925872999e37bd11b95b01"

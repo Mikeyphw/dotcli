@@ -1,0 +1,214 @@
+#!/usr/bin/env python3
+# File: ssh_helper.py
+
+import argparse
+import subprocess
+import sys
+import time
+import re
+from pathlib import Path
+from typing import Optional
+from paramiko.config import SSHConfig
+
+
+# ---------------- Helpers ---------------- #
+def safe_run(cmd: list[str], capture: bool = False) -> Optional[str]:
+    try:
+        if capture:
+            return subprocess.check_output(cmd, text=True, stderr=subprocess.STDOUT).strip()
+        subprocess.run(cmd, check=True)
+        return ""
+    except subprocess.CalledProcessError as e:
+        print(f"[ERROR] {cmd[0]} failed: {e}")
+    except FileNotFoundError:
+        print(f"[ERROR] Command not found: {cmd[0]}")
+    return None
+
+
+def fzf_select(options: list[str], prompt: str, preview: Optional[str] = None) -> Optional[str]:
+    if not options:
+        return None
+    cmd = ["fzf", "--prompt", prompt]
+    if preview:
+        cmd += ["--preview", preview]
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    out, _ = proc.communicate("\n".join(options))
+    return out.strip() if proc.returncode == 0 and out else None
+
+
+def has_cmd(name: str) -> bool:
+    return subprocess.run(["which", name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+
+
+# ---------------- SSH Config ---------------- #
+def load_ssh_hosts() -> dict[str, dict[str, str]]:
+    config_path = Path.home() / ".ssh" / "config"
+    if not config_path.exists():
+        print("[ERROR] ~/.ssh/config not found.")
+        return {}
+    with open(config_path) as f:
+        cfg = SSHConfig()
+        cfg.parse(f)
+        hosts = {}
+        for host in cfg.get_hostnames():
+            if host == "*":
+                continue
+            data = cfg.lookup(host)
+            hosts[host] = {
+                "hostname": data.get("hostname", host),
+                "user": data.get("user", "root"),
+                "port": data.get("port", "22"),
+            }
+        return hosts
+
+
+def pick_remote(remote: Optional[str]) -> Optional[dict[str, str]]:
+    hosts = load_ssh_hosts()
+    if not hosts:
+        return None
+    if remote and remote.lower() in hosts:
+        return hosts[remote.lower()]
+    choice = fzf_select(sorted(hosts.keys()), "Remote: ")
+    return hosts.get(choice) if choice else None
+
+
+def split_host_port(info: dict[str, str]) -> tuple[str, str]:
+    user = info["user"]
+    hostname = info["hostname"]
+    port = info["port"]
+    return f"{user}@{hostname}", port
+
+
+# ---------------- Copy Enhancements ---------------- #
+def select_local_path(prompt: str) -> Optional[str]:
+    files = safe_run(["find", ".", "-type", "f"], capture=True)
+    if not files:
+        return None
+    return fzf_select(files.splitlines(), prompt)
+
+
+def select_remote_path(remote: dict[str, str], prompt: str) -> Optional[str]:
+    host, port = split_host_port(remote)
+    files = safe_run(["ssh", "-p", port, host, "find . -type f"], capture=True)
+    if not files:
+        return None
+    return fzf_select(files.splitlines(), prompt)
+
+
+def parse_pv_output(line: str) -> Optional[str]:
+    match = re.search(r"(\d+\.?\d*\s*\wB/s).*?ETA\s*(\S+)", line)
+    if match:
+        speed, eta = match.groups()
+        return f"Speed: {speed}, ETA: {eta}"
+    return None
+
+
+def run_with_pv(cmd: str) -> None:
+    proc = subprocess.Popen(cmd, shell=True, text=True, stderr=subprocess.PIPE)
+    try:
+        for line in proc.stderr:
+            summary = parse_pv_output(line)
+            if summary:
+                print(f"[TRANSFER] {summary}")
+        proc.wait()
+    except KeyboardInterrupt:
+        proc.terminate()
+        print("[INFO] Transfer aborted by user.")
+    if proc.returncode == 0:
+        print("[INFO] Transfer completed successfully.")
+    else:
+        print(f"[ERROR] Transfer failed (code {proc.returncode}).")
+
+
+# ---------------- Core actions ---------------- #
+def connect_to_host(remote: dict[str, str], session_type: str = "tmux", session_name: Optional[str] = "auto", command: Optional[str] = None) -> None:
+    host, port = split_host_port(remote)
+    if command:
+        subprocess.run(["ssh", "-t", "-p", port, host, command])
+        return
+
+    if session_type == "tmux":
+        cmd = f"tmux has-session -t {session_name} 2>/dev/null || tmux new -d -s {session_name}; exec tmux attach -t {session_name}"
+    elif session_type == "zellij":
+        cmd = f"zellij attach {session_name} || zellij --session {session_name}"
+    else:
+        print(f"[ERROR] Unknown session type: {session_type}")
+        return
+    subprocess.run(["ssh", "-t", "-p", port, host, cmd])
+
+
+def copy_files_local_to_remote(remote: dict[str, str], use_rsync: bool = False) -> None:
+    local_path = select_local_path("Local file: ")
+    if not local_path:
+        return
+    remote_path = input("Remote destination path (default ~): ") or "~"
+    host, port = split_host_port(remote)
+
+    if not use_rsync and has_cmd("pv"):
+        print("[INFO] Using pv for progress monitoring...")
+        cmd = f"tar cf - {local_path} | pv -ptebar | ssh -p {port} {host} 'tar xf - -C {remote_path}'"
+        run_with_pv(cmd)
+    else:
+        print("[INFO] Using rsync for transfer.")
+        safe_run(["rsync", "-avz", "--progress", "-e", f"ssh -p {port}", local_path, f"{host}:{remote_path}"])
+
+
+def copy_files_remote_to_local(remote: dict[str, str], use_rsync: bool = False) -> None:
+    remote_path = select_remote_path(remote, "Remote file: ")
+    if not remote_path:
+        return
+    local_path = input("Local destination path (default .): ") or "."
+    host, port = split_host_port(remote)
+
+    if not use_rsync and has_cmd("pv"):
+        print("[INFO] Using pv for progress monitoring...")
+        cmd = f"ssh -p {port} {host} 'tar cf - {remote_path}' | pv -ptebar | tar xf - -C {local_path}"
+        run_with_pv(cmd)
+    else:
+        print("[INFO] Using rsync for transfer.")
+        safe_run(["rsync", "-avz", "--progress", "-e", f"ssh -p {port}", f"{host}:{remote_path}", local_path])
+
+
+# ---------------- Menu ---------------- #
+def menu(use_rsync: bool = False) -> None:
+    remote = pick_remote(None)
+    if not remote:
+        sys.exit(0)
+    action = fzf_select(
+        [
+            "Connect",
+            "Copy Local → Remote",
+            "Copy Remote → Local",
+            "Setup Passwordless",
+        ],
+        "Action: ",
+    )
+    if not action:
+        sys.exit(0)
+
+    if action == "Connect":
+        connect_to_host(remote)
+    elif action == "Copy Local → Remote":
+        copy_files_local_to_remote(remote, use_rsync)
+    elif action == "Copy Remote → Local":
+        copy_files_remote_to_local(remote, use_rsync)
+    elif action == "Setup Passwordless":
+        host, port = split_host_port(remote)
+        safe_run(["ssh-copy-id", "-p", port, host])
+
+
+# ---------------- CLI ---------------- #
+def main() -> None:
+    parser = argparse.ArgumentParser(description="SSH Helper Tool with pv and fzf integration")
+    parser.add_argument("command", nargs="?", default="menu", help="menu | connect | copy | setup")
+    parser.add_argument("--use-rsync", action="store_true", help="Force rsync even if pv is available")
+    args = parser.parse_args()
+
+    if args.command == "menu":
+        menu(args.use_rsync)
+    else:
+        print("Only 'menu' mode supported in this version.")
+
+
+if __name__ == "__main__":
+    main()

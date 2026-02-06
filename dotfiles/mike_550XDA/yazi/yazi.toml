@@ -1,0 +1,25 @@
+[mgr]
+show_hidden = true
+[plugin]
+previewers = [
+  # 📁 Preview folders
+  { name = "*/", run = "folder", sync = true },
+
+  # 🖼️ Preview images using viu
+  { mime = "image/*", run = "viu --width 40 --height 20" },
+
+  # 🎬 Preview video metadata using ffprobe
+  { mime = "video/*", run = "ffprobe -v error -show_format -show_streams" },
+
+  # 🚫 Skip previews in mounted GVFS locations
+  { name = "/run/user/1000/gvfs/**/*", run = "noop" },
+
+  # 🚫 Skip previews in mounted external drives
+  { name = "/run/media/YOUR_USERNAME/**/*", run = "noop" }
+]
+
+preloaders = [
+  # Optional: prevent preloading in mounted locations
+  { name = "/run/user/1000/gvfs/**/*", run = "noop" },
+  { name = "/run/media/YOUR_USERNAME/**/*", run = "noop" }
+]

@@ -1,0 +1,198 @@
+#!/usr/bin/env python3
+# File: setup_chroot_ubuntu.py
+# Purpose: Ubuntu 22.04 chroot setup with JSON config + interactive DE selection + QEMU auto handling.
+
+import os
+import platform
+import subprocess
+import shutil
+import json
+from pathlib import Path
+
+CONFIG_FILE = Path(__file__).parent / "config.json"
+
+def run(cmd, check=True):
+    print(f"[+] {cmd}")
+    subprocess.run(cmd, shell=True, check=check)
+
+def is_termux():
+    """Detect if running in Termux (Android)."""
+    return "com.termux" in os.environ.get("PREFIX", "")
+
+def binfmt_registered():
+    """Check if binfmt_misc is already handling aarch64."""
+    try:
+        with open("/proc/sys/fs/binfmt_misc/qemu-aarch64", "r") as f:
+            return "enabled" in f.read()
+    except FileNotFoundError:
+        return False
+
+def setup_qemu(chroot_dir: Path):
+    """Install and prepare QEMU for ARM64 on x86_64 hosts."""
+    if platform.machine() != "x86_64":
+        print("[✓] Native ARM64 host detected — no QEMU required.")
+        return None
+
+    print("[*] x86_64 detected — preparing QEMU emulation for ARM64...")
+
+    if shutil.which("qemu-aarch64-static") is None:
+        print("[+] Installing qemu-user-static and binfmt-support...")
+        run("sudo apt-get update -y")
+        run("sudo apt-get install -y qemu-user-static binfmt-support")
+
+    qemu_src = "/usr/bin/qemu-aarch64-static"
+    qemu_dest = chroot_dir / "usr/bin/qemu-aarch64-static"
+    if not qemu_dest.exists():
+        qemu_dest.parent.mkdir(parents=True, exist_ok=True)
+        print(f"[+] Copying {qemu_src} → {qemu_dest}")
+        shutil.copy(qemu_src, qemu_dest)
+        run(f"chmod +x {qemu_dest}")
+
+    print("[✓] QEMU static binary available inside chroot.")
+    return qemu_dest
+
+def load_or_create_config():
+    """Load or create a default config.json file."""
+    default_config = {
+        "chroot_dir": "/data/local/tmp/chrootubuntu",
+        "rootfs_url": "https://cdimage.ubuntu.com/ubuntu-base/releases/22.04/release/ubuntu-base-22.04-base-arm64.tar.gz",
+        "username": "droidmaster",
+        "password": "1234",
+        "packages": "nano vim net-tools sudo git locales tzdata",
+        "timezone": "America/Sao_Paulo",
+        "desktop": "ask"  # ask interactively each run
+    }
+
+    if CONFIG_FILE.exists():
+        with open(CONFIG_FILE) as f:
+            config = json.load(f)
+    else:
+        config = default_config
+        with open(CONFIG_FILE, "w") as f:
+            json.dump(default_config, f, indent=4)
+        print(f"[+] Created default config.json at {CONFIG_FILE}")
+
+    return config
+
+def choose_desktop():
+    """Interactive prompt to choose DE."""
+    print("\nChoose a Desktop Environment (minimal):")
+    print("  [1] XFCE4")
+    print("  [2] KDE Plasma (minimal)")
+    print("  [3] LXQt")
+    print("  [4] None (headless server setup)")
+    choice = input("Enter number [1-4]: ").strip()
+    mapping = {"1": "xfce", "2": "kde", "3": "lxqt", "4": "none"}
+    return mapping.get(choice, "none")
+
+def main():
+    config = load_or_create_config()
+
+    # Detect environment
+    env_type = "Termux" if is_termux() else "PC"
+    arch = platform.machine()
+
+    print(f"[✓] Environment: {env_type}")
+    print(f"[✓] Architecture: {arch}")
+
+    # Desktop selection (if set to "ask" or missing)
+    desktop = config.get("desktop", "ask")
+    if desktop == "ask":
+        desktop = choose_desktop()
+        confirm = input(f"\nProceed with '{desktop}' desktop environment? [Y/n]: ").strip().lower()
+        if confirm == "n":
+            desktop = "none"
+
+    chroot_dir = Path(config["chroot_dir"])
+    rootfs_tar = chroot_dir / "ubuntu.tar.gz"
+
+    chroot_dir.mkdir(parents=True, exist_ok=True)
+    os.chdir(chroot_dir)
+
+    # Download Ubuntu rootfs
+    if not rootfs_tar.exists():
+        run(f"curl -L '{config['rootfs_url']}' -o '{rootfs_tar}'")
+
+    # Extract rootfs
+    if not (chroot_dir / "bin").exists():
+        run(f"tar xpvf '{rootfs_tar}' --numeric-owner")
+
+    # Setup QEMU if needed
+    qemu_path = None
+    if not is_termux():
+        qemu_path = setup_qemu(chroot_dir)
+
+    # Prepare mounts
+    run(f"mkdir -p {chroot_dir}/sdcard {chroot_dir}/dev/shm")
+    run(f"mount -o bind /dev {chroot_dir}/dev")
+    run(f"mount -t proc /proc {chroot_dir}/proc")
+    run(f"mount -t sysfs /sys {chroot_dir}/sys")
+    run(f"mount -t devpts devpts {chroot_dir}/dev/pts")
+
+    # Pick desktop package
+    desktop_pkg = ""
+    if desktop == "xfce":
+        desktop_pkg = "xfce4 xfce4-goodies"
+    elif desktop == "kde":
+        desktop_pkg = "kde-plasma-desktop"
+    elif desktop == "lxqt":
+        desktop_pkg = "lxqt-core"
+
+    # Build chroot commands
+    chroot_script = f"""
+set -e
+echo "nameserver 8.8.8.8" > /etc/resolv.conf
+echo "127.0.0.1 localhost" > /etc/hosts
+
+groupadd -g 3003 aid_inet || true
+groupadd -g 3004 aid_net_raw || true
+groupadd -g 1003 aid_graphics || true
+usermod -g 3003 -G 3003,3004 -a _apt || true
+usermod -G 3003 -a root || true
+
+apt update -y
+DEBIAN_FRONTEND=noninteractive apt upgrade -y
+apt install -y {config['packages']}
+
+if [ -n "{desktop_pkg}" ]; then
+  echo "[+] Installing minimal {desktop} desktop..."
+  apt install -y {desktop_pkg}
+fi
+
+ln -sf /usr/share/zoneinfo/{config['timezone']} /etc/localtime
+
+groupadd storage || true
+groupadd wheel || true
+useradd -m -g users -G wheel,audio,video,storage,aid_inet -s /bin/bash {config['username']}
+echo "{config['username']}:{config['password']}" | chpasswd
+echo "{config['username']} ALL=(ALL:ALL) ALL" >> /etc/sudoers
+
+locale-gen en_US.UTF-8
+apt-get autopurge -y snapd || true
+cat <<NOSNAP > /etc/apt/preferences.d/nosnap.pref
+Package: snapd
+Pin: release a=*
+Pin-Priority: -10
+NOSNAP
+
+echo "[✓] Chroot setup complete."
+"""
+
+    # Execute inside chroot (via QEMU if needed)
+    if platform.machine() == "x86_64" and not binfmt_registered():
+        chroot_cmd = f"sudo chroot {chroot_dir} /usr/bin/qemu-aarch64-static /bin/bash -c '{chroot_script}'"
+    else:
+        chroot_cmd = f"sudo chroot {chroot_dir} /bin/bash -c '{chroot_script}'"
+
+    print("\n[+] Starting chroot configuration...")
+    run(chroot_cmd)
+
+    # Cleanup
+    print("[+] Unmounting chroot...")
+    for m in ["dev/pts", "dev", "proc", "sys"]:
+        run(f"umount -lf {chroot_dir}/{m}", check=False)
+
+    print(f"[✓] Ubuntu chroot setup completed successfully ({desktop or 'no desktop'}) on {env_type} ({arch}).")
+
+if __name__ == "__main__":
+    main()

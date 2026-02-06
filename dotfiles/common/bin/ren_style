@@ -1,0 +1,238 @@
+#!/usr/bin/env python3
+import argparse
+import os
+import re
+import sys
+
+# --- Rich fallback ---
+try:
+    from rich.console import Console
+    from rich.table import Table
+    from rich.panel import Panel
+    from rich.text import Text
+
+    console = Console()
+    def info(msg): console.print(f"[cyan]{msg}[/cyan]")
+    def success(msg): console.print(f"[green]{msg}[/green]")
+    def warn(msg): console.print(f"[yellow]{msg}[/yellow]")
+    def error(msg): console.print(f"[red]{msg}[/red]")
+    RICH_AVAILABLE = True
+except ImportError:
+    def info(msg): print(msg)
+    def success(msg): print(msg)
+    def warn(msg): print(msg)
+    def error(msg): print(msg)
+    RICH_AVAILABLE = False
+
+
+# --- Formatter (structure only) ---
+class RichHelpFormatter(argparse.RawDescriptionHelpFormatter):
+    pass
+
+
+# --- Help rendering with Rich Panels ---
+def colorize_help(text: str) -> str:
+    text = re.sub(
+        r"^usage:(.*)$",
+        r"[bold cyan]Usage:[/bold cyan]\1",
+        text,
+        flags=re.I | re.M,
+    )
+    text = re.sub(
+        r"^positional arguments:",
+        r"[bold magenta]Arguments:[/bold magenta]",
+        text,
+        flags=re.I | re.M,
+    )
+    text = re.sub(
+        r"^optional arguments:",
+        r"[bold magenta]Options:[/bold magenta]",
+        text,
+        flags=re.I | re.M,
+    )
+    return text
+
+
+def print_rich_help(parser: argparse.ArgumentParser):
+    help_text = parser.format_help()
+
+    if not RICH_AVAILABLE:
+        print(help_text)
+        return
+
+    styled = Text.from_markup(colorize_help(help_text))
+    panel = Panel(
+        styled,
+        title="[bold cyan]ren_style — Help[/bold cyan]",
+        border_style="cyan",
+        padding=(1, 2),
+    )
+    console.print(panel)
+
+
+# --- Style transformation functions ---
+def to_snake(name): return "_".join(p.lower() for p in re.split(r'[\s\-_.]+', name) if p)
+def to_kebab(name): return "-".join(p.lower() for p in re.split(r'[\s\-_.]+', name) if p)
+def to_flat(name): return re.sub(r'[\s\-_\.]+', '', name).lower()
+def to_screaming_snake(name): return "_".join(p.upper() for p in re.split(r'[\s\-_.]+', name) if p)
+def to_upper(name): return re.sub(r'[\s\-_\.]+', '', name).upper()
+def to_camel(name):
+    parts = re.split(r'[\s\-_.]+', name)
+    return parts[0].lower() + "".join(p.capitalize() for p in parts[1:]) if parts else name
+def to_pascal(name): return "".join(p.capitalize() for p in re.split(r'[\s\-_.]+', name) if p)
+def to_title(name): return " ".join(p.capitalize() for p in re.split(r'[\s\-_.]+', name) if p)
+
+
+# --- Map styles and abbreviations ---
+STYLE_MAP = {
+    "snake": to_snake, "sn": to_snake,
+    "kebab": to_kebab, "kb": to_kebab,
+    "flat": to_flat, "fl": to_flat,
+    "screaming_snake": to_screaming_snake, "ss": to_screaming_snake,
+    "upper": to_upper, "up": to_upper,
+    "camel": to_camel, "ca": to_camel,
+    "pascal": to_pascal, "pa": to_pascal,
+    "title": to_title, "ti": to_title,
+}
+
+STYLE_EXAMPLES = {
+    "snake/sn": "my_file_name.txt",
+    "kebab/kb": "my-file-name.txt",
+    "flat/fl": "myfilename.txt",
+    "screaming_snake/ss": "MY_FILE_NAME.TXT",
+    "upper/up": "MYFILENAME.TXT",
+    "camel/ca": "myFileName.txt",
+    "pascal/pa": "MyFileName.txt",
+    "title/ti": "My File Name.txt",
+}
+
+
+# --- Rename logic ---
+def rename_file(path, style_func, dry_run=False, verbose=False, interactive=False):
+    dirname, filename = os.path.split(path)
+    base, ext = os.path.splitext(filename)
+    new_base = style_func(base)
+    new_name = new_base + ext
+    new_path = os.path.join(dirname, new_name)
+
+    if verbose or dry_run or interactive:
+        info(f"{filename} → {new_name}")
+
+    if interactive:
+        choice = input("Rename? [y/N] ").strip().lower()
+        if choice != "y":
+            warn(f"Skipped {filename}")
+            return
+
+    if not dry_run:
+        try:
+            if os.path.exists(new_path) and new_path != path:
+                warn(f"⚠ Skipping {filename}: target {new_name} already exists")
+                return
+            os.rename(path, new_path)
+            success(f"Renamed {filename} → {new_name}")
+        except PermissionError:
+            error(f"❌ Permission denied: {path}")
+        except OSError as e:
+            error(f"❌ Error renaming {path}: {e}")
+
+
+def should_skip(path, excludes):
+    for ex in excludes:
+        if os.path.abspath(path).startswith(os.path.abspath(ex)):
+            return True
+        if os.path.basename(path) == ex:
+            return True
+    return False
+
+
+def list_styles():
+    if RICH_AVAILABLE:
+        table = Table(title="Available Styles")
+        table.add_column("Style (abbr)", style="cyan")
+        table.add_column("Example", style="green")
+        for style, example in STYLE_EXAMPLES.items():
+            table.add_row(style, example)
+        console.print(table)
+    else:
+        print("Available styles:")
+        for style, example in STYLE_EXAMPLES.items():
+            print(f"  {style:20} → {example}")
+
+
+# --- Main ---
+def main():
+    parser = argparse.ArgumentParser(
+        description="Rename files into different styles",
+        epilog="""Available styles (with abbreviations):
+  snake/sn            → my_file_name.txt
+  kebab/kb            → my-file-name.txt
+  flat/fl             → myfilename.txt
+  screaming_snake/ss  → MY_FILE_NAME.TXT
+  upper/up            → MYFILENAME.TXT
+  camel/ca            → myFileName.txt
+  pascal/pa           → MyFileName.txt
+  title/ti            → My File Name.txt
+
+Usage examples:
+  ren_style snake file1.txt file2.txt
+  ren_style sn file1.txt file2.txt
+  ren_style pascal ./docs --ext .txt
+  ren_style kebab ./project -i -x build README.md
+  ren_style title ./myfolder -N -n -v --interactive
+        """,
+        formatter_class=RichHelpFormatter,
+    )
+
+    parser.add_argument("style", nargs="?", help="Style to apply")
+    parser.add_argument("targets", nargs="*", help="Files or folders to rename")
+    parser.add_argument("-n", "--dry-run", action="store_true", help="Preview changes without renaming")
+    parser.add_argument("-v", "--verbose", action="store_true", help="Verbose output")
+    parser.add_argument("-e", "--ext", nargs="*", help="Only rename files with these extensions")
+    parser.add_argument("-i", "--include-hidden", action="store_true", help="Include hidden files")
+    parser.add_argument("-N", "--non-recursive", action="store_true", help="Do not process subdirectories")
+    parser.add_argument("-x", "--exclude", nargs="*", default=[], help="Exclude specific files or folders")
+    parser.add_argument("--interactive", "--I", dest="interactive", action="store_true", help="Confirm each rename")
+    parser.add_argument("--list-styles", action="store_true", help="List all styles")
+
+    args = parser.parse_args()
+
+    if args.list_styles:
+        list_styles()
+        sys.exit(0)
+
+    if not args.style or not args.targets:
+        print_rich_help(parser)
+        sys.exit(1)
+
+    style_key = args.style.lower()
+    if style_key not in STYLE_MAP:
+        error(f"❌ Unknown style: {args.style}")
+        info("Available styles: " + ", ".join(sorted(STYLE_MAP.keys())))
+        sys.exit(1)
+
+    style_func = STYLE_MAP[style_key]
+
+    for target in args.targets:
+        if os.path.isdir(target):
+            for root, dirs, files in os.walk(target):
+                if args.non_recursive and root != target:
+                    continue
+                dirs[:] = [d for d in dirs if not should_skip(os.path.join(root, d), args.exclude)]
+                for f in files:
+                    full_path = os.path.join(root, f)
+                    if should_skip(full_path, args.exclude):
+                        continue
+                    if not args.include_hidden and f.startswith("."):
+                        continue
+                    if args.ext and os.path.splitext(f)[1].lower() not in [e.lower() for e in args.ext]:
+                        continue
+                    rename_file(full_path, style_func, args.dry_run, args.verbose, args.interactive)
+        elif os.path.isfile(target):
+            rename_file(target, style_func, args.dry_run, args.verbose, args.interactive)
+        else:
+            warn(f"⚠ Skipping {target}: not a file or folder")
+
+
+if __name__ == "__main__":
+    main()

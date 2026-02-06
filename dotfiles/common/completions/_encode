@@ -1,0 +1,107 @@
+#compdef encode.py encode
+
+# Zsh completion for encode.py / encode script
+# Supports:
+# - input_directory (existing directory)
+# - target_directory (existing directory or rclone remote)
+# - preset (preset names, with fzf interactive selection)
+# - sort_order (a/d)
+# - watch_mode (true/false)
+# - scaffold for subcommands (currently none)
+
+local context state line
+typeset -A opt_args
+
+# Preset options - you can extend this list or generate dynamically if needed
+local -a presets=(
+  "Fast 480p30"
+  "Very Fast 480p30"
+  "480"
+  "480p"
+  "480p30"
+  "Fast 720p30"
+  "Very Fast 720p30"
+  "Fast 1080p30"
+  "Very Fast 1080p30"
+  "HQ 1080p30 Surround"
+  "Super HQ 1080p30 Surround"
+  "Ultra HD"
+)
+
+# Sort order options
+local -a sort_orders=("a:Ascending" "d:Descending")
+
+# Watch mode options
+local -a watch_modes=("true" "false")
+
+# Helper: Use fzf for interactive selection if available
+function _fzf_select() {
+  if (( $+commands[fzf] )); then
+    # Use fzf to select from stdin
+    fzf --height=40% --reverse --border --prompt="$1> "
+  else
+    # fallback: just read line
+    echo "fzf not found, please type your choice:"
+    read -r choice
+    echo $choice
+  fi
+}
+
+# Helper: Complete rclone remotes (simple heuristic)
+function _rclone_remotes() {
+  if (( $+commands[rclone] )); then
+    rclone listremotes 2>/dev/null | sed 's/:$//'
+  fi
+}
+
+# Main completion function
+function _encode() {
+  local -a expl
+  local curcontext="$curcontext" state line
+  typeset -A opt_args
+
+  _arguments -C \
+    '1:input directory:_directories' \
+    '2:target directory:->target_dir' \
+    '3:preset:->preset' \
+    '4:sort order:->sort_order' \
+    '5:watch mode:->watch_mode' \
+    '*::args:->extra_args'
+
+  case $state in
+    target_dir)
+      # Complete either directories or rclone remotes
+      local -a remotes
+      remotes=(${(f)_rclone_remotes})
+      _describe -t remotes 'rclone remote' remotes && return 0
+      _directories
+      ;;
+    preset)
+      # Use fzf for interactive preset selection if no partial word
+      if [[ -z $words[CURRENT] ]]; then
+        local selected=$(_fzf_select "Preset")
+        if [[ -n $selected ]]; then
+          compadd -- $selected
+          return 0
+        fi
+      fi
+      compadd -Q -- $presets
+      ;;
+    sort_order)
+      compadd -Q -- $sort_orders
+      ;;
+    watch_mode)
+      compadd -Q -- $watch_modes
+      ;;
+    extra_args)
+      # No extra args defined, fallback to file completion
+      _files
+      ;;
+  esac
+}
+
+# Support subcommands scaffold (currently no subcommands)
+# You can extend this by adding subcommand cases here
+
+# Register the completion function for both encode.py and encode
+compdef _encode encode.py encode

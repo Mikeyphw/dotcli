@@ -1,0 +1,134 @@
+#!/usr/bin/env python3
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+
+# Try to import rich for pretty printing
+try:
+    from rich.console import Console
+    console = Console()
+except ImportError:
+    console = None
+
+
+def log(msg, style=None):
+    """Helper to print with rich if available, else plain."""
+    if console:
+        console.print(msg, style=style)
+    else:
+        print(msg)
+
+
+def clean_temp_files(dryrun=False):
+    """Remove Python/project hygiene files and directories."""
+    log("Cleaning project hygiene files...", style="bold cyan")
+
+    # Directories safe to delete
+    dirs_to_remove = [
+        "__pycache__",
+        ".pytest_cache",
+        ".ruff_cache",
+        ".mypy_cache",
+        ".hypothesis",
+        ".tox",
+        "htmlcov",
+    ]
+
+    # Files safe to delete
+    file_patterns = [
+        ".coverage",
+        "*.pyc",
+        "*.pyo",
+        "*~",
+        "*.swp",
+    ]
+
+    # Remove directories
+    for root, dirs, _ in os.walk(".", topdown=True):
+        for d in dirs:
+            if d in dirs_to_remove:
+                path = os.path.join(root, d)
+                if dryrun:
+                    log(f"[dry-run] Would remove directory: {path}", style="yellow")
+                else:
+                    shutil.rmtree(path, ignore_errors=True)
+                    log(f"Removed directory: {path}", style="green")
+
+    # Remove files
+    for root, _, files in os.walk("."):
+        for f in files:
+            for pattern in file_patterns:
+                if pattern.startswith("*") and f.endswith(pattern.replace("*", "")):
+                    path = os.path.join(root, f)
+                    if dryrun:
+                        log(f"[dry-run] Would remove file: {path}", style="yellow")
+                    else:
+                        os.remove(path)
+                        log(f"Removed file: {path}", style="green")
+                elif f == pattern:
+                    path = os.path.join(root, f)
+                    if dryrun:
+                        log(f"[dry-run] Would remove file: {path}", style="yellow")
+                    else:
+                        os.remove(path)
+                        log(f"Removed file: {path}", style="green")
+
+    log("Cleanup complete.", style="bold cyan")
+
+
+def clean_md_files(dryrun=False):
+    """Interactive Markdown cleanup with fzf + bat."""
+    try:
+        result = subprocess.run(
+            ["bash", "-c", "find . -type f -name '*.md' | fzf --multi "
+                           "--prompt='Select markdown files to delete: ' "
+                           "--preview 'bat --style=numbers --color=always {}' "
+                           "--preview-window=right:60%"],
+            capture_output=True,
+            text=True
+        )
+        files = result.stdout.strip()
+    except FileNotFoundError:
+        log("fzf or bat not installed.", style="red")
+        sys.exit(1)
+
+    if files:
+        log("You selected:\n" + files, style="bold magenta")
+        confirm = input("Are you sure you want to delete these files? [y/N] ")
+        if confirm.lower() == "y":
+            for f in files.splitlines():
+                if dryrun:
+                    log(f"[dry-run] Would remove: {f}", style="yellow")
+                else:
+                    os.remove(f)
+                    log(f"Removed: {f}", style="green")
+        else:
+            log("Aborted.", style="red")
+    else:
+        log("No files selected.", style="yellow")
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Project hygiene cleanup utility")
+    parser.add_argument(
+        "--clean-md", "-m",
+        action="store_true",
+        help="Interactive cleanup of Markdown files"
+    )
+    parser.add_argument(
+        "--dry-run", "-n",
+        action="store_true",
+        help="Show what would be deleted without actually removing"
+    )
+    args = parser.parse_args()
+
+    if args.clean_md:
+        clean_md_files(dryrun=args.dry_run)
+    else:
+        clean_temp_files(dryrun=args.dry_run)
+
+
+if __name__ == "__main__":
+    main()

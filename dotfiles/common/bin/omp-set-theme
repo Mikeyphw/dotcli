@@ -1,0 +1,117 @@
+#!/usr/bin/env zsh
+
+# Oh My Posh Theme Selector for Zsh with fzf, local cache, on-demand downloads, and smartcache integration
+
+set -euo pipefail
+
+THEMES_DIR="$HOME/.config/oh-my-posh/themes"
+
+mkdir -p "$THEMES_DIR"
+
+DEBUG=false
+[[ "${1:-}" == "--debug" ]] && DEBUG=true
+
+# Fetch theme list from GitHub
+themes_json="$(curl -s "https://api.github.com/repos/JanDeDobbeleer/oh-my-posh/contents/themes?ref=main")"
+theme_names="$(echo "$themes_json" | jq -r '.[] | select(.name | test("\\.omp\\.(json|yaml)$")) | .name | sub("\\.omp\\.(json|yaml)"; "")')"
+
+if [[ -z "$theme_names" ]]; then
+    echo "Error: Could not fetch theme list. Check your internet connection." >&2
+    exit 1
+fi
+
+# Offer bulk download if local themes are missing
+local_count=$(ls "$THEMES_DIR"/*.omp.(json|yaml)(N) | wc -l)
+if [[ "$local_count" -eq 0 ]]; then
+    echo "Local themes directory is empty. Downloading all themes..."
+    curl -sL "https://github.com/JanDeDobbeleer/oh-my-posh/releases/latest/download/themes.zip" | gunzip -c | tar -tf - | grep '\.omp\.\(json\|yaml\)$' | while read -r file; do
+        theme_name="${file:t:r}"
+        ext="${file##*.}"
+        curl -sL "https://raw.githubusercontent.com/JanDeDobbeleer/oh-my-posh/main/themes/${theme_name}.omp.$ext" -o "$THEMES_DIR/${theme_name}.omp.$ext"
+    done
+    echo "All themes downloaded to $THEMES_DIR."
+fi
+
+# Smart local file resolver
+ensure_local_file() {
+    local theme="$1"
+    local json_path="$THEMES_DIR/${theme}.omp.json"
+    local yaml_path="$THEMES_DIR/${theme}.omp.yaml"
+
+    if [[ -f "$json_path" ]]; then
+        echo "$json_path"
+        return 0
+    elif [[ -f "$yaml_path" ]]; then
+        echo "$yaml_path"
+        return 0
+    fi
+
+    local download_url="https://raw.githubusercontent.com/JanDeDobbeleer/oh-my-posh/main/themes/${theme}.omp.json"
+    if curl -s -f -o "$json_path" "$download_url"; then
+        echo "$json_path"
+        return 0
+    fi
+
+    echo "Theme '$theme' not found locally or remotely." >&2
+    return 1
+}
+
+# Interactive theme selection
+selected_theme="$(echo "$theme_names" | fzf \
+    --height=80% \
+    --border \
+    --preview='
+        #!/bin/sh
+        raw_theme="{}"
+        theme=$(printf "%s" "$raw_theme" | sed "s/^'\''//; s/'\''$//")
+        for ext in json yaml; do
+            path="$HOME/.config/oh-my-posh/themes/${theme}.omp.$ext"
+            if [ -f "$path" ]; then
+                PREFIX="${PREFIX:-/home/mike/.local}"
+                $PREFIX/bin/oh-my-posh print primary --config "$path" 2>&1
+                exit 0
+            fi
+        done
+        echo "Theme file not found: $HOME/.config/oh-my-posh/themes/${theme}.omp.(json|yaml)"
+    ' \
+    --preview-window="right:60%:wrap" \
+    --prompt="Select Oh My Posh theme: " \
+    --header="Use arrow keys to navigate, Enter to select. Previews show sample colored prompts (downloads if missing).")"
+
+# Apply and persist selection
+if [[ -n "$selected_theme" ]]; then
+    local_path="$(ensure_local_file "$selected_theme")"
+    if [[ -n "$local_path" ]]; then
+        echo ""
+        echo "Selected: $selected_theme"
+        echo "Local path: \$HOME${local_path#$HOME}"
+        echo ""
+
+        if $DEBUG; then
+            echo "DEBUG: oh-my-posh version:"
+            oh-my-posh --version || echo "Not installed"
+            echo ""
+            echo "DEBUG: Preview test output:"
+            oh-my-posh print primary --config "$local_path" || echo "Preview failed"
+            echo ""
+        fi
+
+        # Remove any previous Oh My Posh init lines
+        sed -i '/oh-my-posh init zsh/d' "$HOME/.zshrc"
+
+        # Get command name only
+        omp_bin="$(basename "$(command -v oh-my-posh)")"
+
+        # Append the new one
+        print -r -- "smartcache eval $omp_bin init zsh --config \"\$HOME${local_path#$HOME}\"" >> "$HOME/.zshrc"
+        echo "Updated ~/.zshrc (removed old Oh My Posh lines)."
+
+        # Auto-source the updated config
+        echo "Sourcing ~/.zshrc to apply changes..."
+        source "$HOME/.zshrc"
+    else
+        echo "Failed to prepare $selected_theme."
+    fi
+else
+    echo "No theme selected."
+fi

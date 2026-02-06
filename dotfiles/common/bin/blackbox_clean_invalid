@@ -1,0 +1,235 @@
+#!/bin/env python3
+import os
+import sys
+import re
+import signal
+import logging
+import subprocess
+import argparse
+from pathlib import Path
+from inotify_simple import INotify, flags
+
+WATCH_PATHS = [
+    "/home/mike/bkx",
+    "/home/mike/Documents/docs",
+    "/home/mike/pyncode",
+    "/home/mike/Projects",
+    "/home/mike/.python_scripts",
+    "/home/mike/copier_cli_tui"
+]
+
+TRASH_CMD = "/home/mike/.local/bin/trash-put"
+
+DENY_NAME_PATTERNS = [
+    r"^<",
+    r"\n",
+]
+
+ALLOW_NAME_PATTERNS = [
+    r"^<allowed>",
+]
+
+LOG_DIR = Path.home() / ".local" / "state"
+LOG_FILE = LOG_DIR / "folder_guard.log"
+
+
+def setup_logging() -> None:
+    LOG_DIR.mkdir(parents=True, exist_ok=True)
+    logging.basicConfig(
+        filename=str(LOG_FILE),
+        level=logging.INFO,
+        format="%(asctime)s [%(levelname)s] %(message)s",
+    )
+
+
+def is_safe_fs_name(name: str) -> bool:
+    if "/" in name:
+        return False
+    if "\x00" in name:
+        return False
+    return True
+
+
+def is_invalid_name(name: str) -> bool:
+    if not name or name in {".", ".."}:
+        return False
+
+    if name.startswith("."):
+        return False
+
+    if not is_safe_fs_name(name):
+        return False
+
+    for pattern in ALLOW_NAME_PATTERNS:
+        if re.search(pattern, name):
+            return False
+
+    for pattern in DENY_NAME_PATTERNS:
+        if re.search(pattern, name):
+            return True
+
+    return False
+
+
+def safe_trash(path: str) -> None:
+    subprocess.run([TRASH_CMD, path], check=True)
+
+
+def confirm(prompt: str) -> bool:
+    try:
+        return input(f"{prompt} [y/N]: ").strip().lower() == "y"
+    except EOFError:
+        return False
+
+
+def iter_entries(base: str):
+    stack = [base]
+
+    while stack:
+        current = stack.pop()
+        try:
+            with os.scandir(current) as it:
+                for entry in it:
+                    yield entry
+                    if entry.is_dir(follow_symlinks=False) and not entry.name.startswith("."):
+                        stack.append(entry.path)
+        except PermissionError:
+            continue
+
+
+def sweep(path: str, apply: bool) -> int:
+    matches: list[os.DirEntry] = []
+    malformed: list[str] = []
+
+    for entry in iter_entries(path):
+        name = entry.name
+
+        if not is_safe_fs_name(name):
+            malformed.append(repr(name))
+            continue
+
+        if is_invalid_name(name):
+            matches.append(entry)
+
+    if not matches and not malformed:
+        print("Nothing to delete.")
+        return 0
+
+    if matches:
+        print("The following paths would be trashed:\n")
+        for e in matches:
+            print(repr(e.path))
+
+    if malformed:
+        print("\n⚠️  Malformed names (not trashed):\n")
+        for m in malformed:
+            print(m)
+
+    if not matches:
+        return 0
+
+    if not apply:
+        if not confirm("\nProceed with trashing these paths?"):
+            print("Aborted.")
+            return 0
+
+    print("\nTrashing...")
+    for e in matches:
+        try:
+            safe_trash(e.path)
+            logging.warning(
+                "Trashed via sweep: %r inode=%d",
+                e.path,
+                e.inode(),
+            )
+        except Exception as exc:
+            logging.error(
+                "Failed to trash %r inode=%d: %s",
+                e.path,
+                e.inode(),
+                exc,
+            )
+
+    return 0
+
+
+def notify_desktop(title: str, message: str) -> None:
+    try:
+        subprocess.run(
+            ["/usr/bin/notify-send", title, message],
+            check=False,
+        )
+    except Exception:
+        pass
+
+
+def add_recursive_watches(inotify: INotify, base: str, wd_map: dict[int, str]) -> None:
+    for root, dirs, _ in os.walk(base):
+        dirs[:] = [d for d in dirs if not d.startswith(".")]
+        wd = inotify.add_watch(root, flags.CREATE)
+        wd_map[wd] = root
+
+
+def run_daemon() -> None:
+    setup_logging()
+
+    inotify = INotify()
+    wd_map: dict[int, str] = {}
+
+    for base in WATCH_PATHS:
+        add_recursive_watches(inotify, base, wd_map)
+        logging.info("Folder guard started on %s", base)
+
+    def shutdown(*_):
+        logging.info("Folder guard stopped")
+        sys.exit(0)
+
+    signal.signal(signal.SIGINT, shutdown)
+    signal.signal(signal.SIGTERM, shutdown)
+
+    while True:
+        for event in inotify.read():
+            parent = wd_map.get(event.wd)
+            if not parent:
+                continue
+
+            try:
+                with os.scandir(parent) as it:
+                    for entry in it:
+                        if entry.name != event.name:
+                            continue
+
+                        if is_invalid_name(entry.name):
+                            safe_trash(entry.path)
+                            logging.warning(
+                                "Trashed via event: %r inode=%d",
+                                entry.path,
+                                entry.inode(),
+                            )
+                            notify_desktop(
+                                "Folder Guard Alert",
+                                f"Moved invalid path to trash:\n{repr(entry.path)}",
+                            )
+                            break
+
+                        if entry.is_dir(follow_symlinks=False):
+                            wd = inotify.add_watch(entry.path, flags.CREATE)
+                            wd_map[wd] = entry.path
+            except FileNotFoundError:
+                continue
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--sweep", metavar="PATH", help="scan a folder for invalid names")
+    parser.add_argument("--apply", action="store_true", help="skip confirmation and trash")
+    args = parser.parse_args()
+
+    if args.sweep:
+        sys.exit(sweep(args.sweep, args.apply))
+
+    run_daemon()
+
+
+if __name__ == "__main__":
+    main()

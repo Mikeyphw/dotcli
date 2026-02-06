@@ -1,0 +1,5 @@
+#compdef mycli edit
+_arguments \
+  "--help[Show help message]" \
+  "--undo[Restore previous version]" \
+  "*:Files to edit:_files -g *.sh"

@@ -1,0 +1,5 @@
+#compdef mycli cliprun
+_arguments \
+  "--help[Show help message]" \
+  "-a[Append output to clipboard]" \
+  ":Command:_command_names -e"

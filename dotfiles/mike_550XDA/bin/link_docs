@@ -1,0 +1,55 @@
+#!/usr/bin/env python3
+import os
+import argparse
+import pathlib
+
+def main():
+    home = pathlib.Path.home()
+    src = home / "Documents" / "docs"
+
+    parser = argparse.ArgumentParser(
+        description="Create symlinks from $HOME/Documents/docs to target/docs"
+    )
+    parser.add_argument(
+        "target",
+        nargs="?",
+        default=os.getcwd(),
+        help="Target folder (default: current directory)"
+    )
+    parser.add_argument(
+        "-v", "--verbose",
+        action="store_true",
+        help="Enable verbose output"
+    )
+    args = parser.parse_args()
+
+    target = pathlib.Path(args.target).resolve()
+
+    # Ensure target ends with 'docs'
+    if target.name != "docs":
+        target = target / "docs"
+
+    target.mkdir(parents=True, exist_ok=True)
+
+    for item in src.iterdir():
+        dest = target / item.name
+
+        # If destination exists and is a symlink, remove it
+        if dest.is_symlink():
+            dest.unlink()
+            if args.verbose:
+                print(f"Removed existing symlink: {dest}")
+        elif dest.exists():
+            if args.verbose:
+                print(f"Skipping {dest} (real file/dir exists)")
+            continue
+
+        # Create symlink
+        dest.symlink_to(item)
+        if args.verbose:
+            print(f"Created symlink: {dest} -> {item}")
+
+    print(f"Symlinks created from {src} to {target}")
+
+if __name__ == "__main__":
+    main()

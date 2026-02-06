@@ -1,0 +1,61 @@
+#compdef rcsearch.py rc_fd
+
+# Zsh completion for rcsearch.py (search.py)
+# Uses fzf + lsd for previews
+
+_rcsearch() {
+  local state line expl
+
+  _arguments -C \
+    '(-h --help)'{-h,--help}'[Show help]' \
+    '--delete[Prompt to delete matched files]' \
+    '--flush-cache[Clear and regenerate cache]' \
+    '--fuzzy[Enable fuzzy mode: threshold (0-100)]:threshold:(10 30 50 70 80 90 95 100)' \
+    '--ignore[Words to ignore in fuzzy comparison]:words:_files' \
+    '--include-folders[Only search inside these folders (recursive)]:folder:_rcsearch_folders' \
+    '--exclude-folders[Exclude these folders (recursive)]:folder:_rcsearch_folders' \
+    '--ext[Filter by extension]:extension:_rcsearch_exts' \
+    '--rg-flags[Pass flags to ripgrep]:flags:_rcsearch_rgflags' \
+    '*:pattern:_rcsearch_patterns'
+}
+
+# --- Helpers ---
+
+# Extract available folders from cache
+_rcsearch_folders() {
+  local cache="$HOME/.rc_search_cache.json"
+  if [[ -f $cache ]]; then
+    jq -r '.[].path' "$cache" 2>/dev/null | \
+      sed 's#/[^/]*$##' | sort -u | \
+      fzf --ansi --multi --preview 'lsd --tree --depth 1 {}' --preview-window=right:40%:wrap
+  fi
+}
+
+# Suggest extensions from cache
+_rcsearch_exts() {
+  local cache="$HOME/.rc_search_cache.json"
+  if [[ -f $cache ]]; then
+    jq -r '.[].path' "$cache" 2>/dev/null | \
+      sed -n 's/.*\(\.[^.\/]*\)$/\1/p' | sort -u | \
+      fzf --ansi --multi --preview 'lsd --icon always --color=always --long {}' --preview-window=down:10%:wrap
+  else
+    compadd .mp4 .mkv .avi .jpg .png .pdf .docx .xlsx .zip .tar.gz
+  fi
+}
+
+# Suggest ripgrep flags
+_rcsearch_rgflags() {
+  compadd -S '' -- '--ignore-case' '--hidden' '--files' '--multiline' '--multiline-dotall'
+}
+
+# Pattern suggestions = file paths from cache
+_rcsearch_patterns() {
+  local cache="$HOME/.rc_search_cache.json"
+  if [[ -f $cache ]]; then
+    jq -r '.[].path' "$cache" 2>/dev/null | \
+      fzf --ansi --multi --preview 'lsd --icon always --color=always --long {}' --preview-window=right:40%:wrap
+  fi
+}
+
+# Register
+compdef _rcsearch rcsearch.py rc_fd
