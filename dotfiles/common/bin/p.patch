@@ -1,0 +1,283 @@
+--- a/apply_diff
++++ b/apply_diff
+@@ -77,6 +77,7 @@
+ class Spec:
+     files_to_write: dict[str, str]
+     patches: list[str]
+     files_to_remove: list[str]
+     tcss_validate_ignore: list[str]
++    verify_apply_py: str
+ 
+ 
+ @dataclass(frozen=True)
+ class CmdResult:
+@@ -176,6 +177,10 @@
+ 
+     ignore = ns.get("TCSS_VALIDATE_IGNORE", ["**/mikomn/**/tokens.tcss"])
+     if not isinstance(ignore, list) or not all(isinstance(p, str) for p in ignore):
+         _die("TCSS_VALIDATE_IGNORE must be list[str] if provided")
++
++    verify_apply_py = ns.get("VERIFY_APPLY_PY", "") or ""
++    if not isinstance(verify_apply_py, str):
++        _die("VERIFY_APPLY_PY must be str if provided")
+ 
+     return Spec(
+         files_to_write=files_to_write,
+         patches=patches,
+         files_to_remove=files_to_remove,
+         tcss_validate_ignore=ignore,
++        verify_apply_py=verify_apply_py,
+     )
+ 
+ 
+ def _write_if_changed(repo_root: Path, relpath: str, content: str) -> None:
+@@ -228,6 +233,16 @@
+     new_text = content if content.endswith("\n") else content + "\n"
+     if path.exists() and path.read_text(encoding="utf-8") == new_text:
+         return
+     path.write_text(new_text, encoding="utf-8")
++
++
++def _write_text_always(repo_root: Path, relpath: str, content: str) -> None:
++    path = repo_root / relpath
++    path.parent.mkdir(parents=True, exist_ok=True)
++    new_text = content if content.endswith("\n") else content + "\n"
++    path.write_text(new_text, encoding="utf-8")
+ 
+ 
+ _PATCH_HDR_RE = re.compile(r"^(---|\+\+\+)\s+(\S+)")
+ _LEADING_WS_RE = re.compile(r"^[ \t]+")
+ _CODE_FENCE_RE = re.compile(r"^\s*(```|~~~)")
+@@ -499,22 +514,66 @@
+     else:
+         path.unlink()
+ 
+ 
+-def _compute_touched_files(repo_root: Path, spec: Spec) -> list[str]:
+-    touched: set[str] = set(spec.files_to_write.keys()) | set(spec.files_to_remove)
+-    for p in spec.patches:
+-        touched |= _parse_paths_from_patch(p)
+-
+-    removed = set(spec.files_to_remove)
+-    existing_after: list[str] = []
+-    for rel in sorted(touched):
+-        if rel in removed:
+-            continue
+-        if (repo_root / rel).exists():
+-            existing_after.append(rel)
+-    return existing_after
++def _compute_action_plan(repo_root: Path, spec: Spec) -> dict[str, set[str]]:
++    """
++    Planned actions against current repo state.
++
++    Actions:
++      - create: file will be created (spec write / verify script) and does not exist yet
++      - overwrite: file will be written (spec write / verify script) and already exists
++      - patch: file is referenced by a patch
++      - remove: existing path(s) matched by FILES_TO_REMOVE
++    """
++    plan: dict[str, set[str]] = {}
++
++    for rel in spec.files_to_write.keys():
++        act = "overwrite" if (repo_root / rel).exists() else "create"
++        plan.setdefault(rel, set()).add(act)
++
++    if spec.verify_apply_py.strip():
++        rel = "verify_apply.py"
++        act = "overwrite" if (repo_root / rel).exists() else "create"
++        plan.setdefault(rel, set()).add(act)
++
++    for p in spec.patches:
++        for rel in _parse_paths_from_patch(p):
++            plan.setdefault(rel, set()).add("patch")
++
++    # IMPORTANT: only include removals that actually exist right now
++    for p in _expand_remove_entries(repo_root, spec.files_to_remove):
++        if not p.exists() and not p.is_symlink():
++            continue
++        try:
++            rel = str(p.relative_to(repo_root))
++        except Exception:
++            continue
++        plan.setdefault(rel.replace("\\", "/"), set()).add("remove")
++
++    return plan
++
++
++def _compute_touched_files(repo_root: Path, plan: dict[str, set[str]]) -> list[str]:
++    """Files to validate: those in plan not marked remove and that exist after apply."""
++    out: list[str] = []
++    for rel in sorted(plan.keys()):
++        if "remove" in plan[rel]:
++            continue
++        if (repo_root / rel).exists():
++            out.append(rel)
++    return out
+ 
+ 
+ def _matches_any_glob(relpath: str, patterns: Iterable[str]) -> bool:
+     return any(fnmatch.fnmatch(relpath, pat) for pat in patterns)
+ 
+ 
+-def _render_summary(repo_root: Path, spec_label: str, touched: list[str], *, title: str) -> None:
+-    if console and Table and Panel:
+-        meta = Table(show_header=False, box=None, pad_edge=False)
+-        meta.add_column(style="dim")
+-        meta.add_column()
+-        meta.add_row("repo_root", str(repo_root))
+-        meta.add_row("inputs", spec_label)
+-        meta.add_row("touched_files", str(len(touched)))
+-        console.print(Panel(meta, title=title, border_style="bright_blue"))
+-
+-        t = Table(title="Touched files", show_header=True, header_style="bold magenta", show_lines=True)
+-        t.add_column("#", justify="right", style="dim")
+-        t.add_column("path")
+-        for i, p in enumerate(touched, start=1):
+-            t.add_row(str(i), p)
+-        console.print(t)
+-    else:
+-        print(f"repo_root: {repo_root}\ninputs: {spec_label}\ntouched_files: {len(touched)}", flush=True)
+-        for p in touched:
+-            print(f"- {p}", flush=True)
++def _render_summary(repo_root: Path, spec_label: str, plan: dict[str, set[str]], *, title: str) -> None:
++    rows = [(rel, ",".join(sorted(plan[rel]))) for rel in sorted(plan.keys())]
++
++    if console and Table and Panel:
++        meta = Table(show_header=False, box=None, pad_edge=False)
++        meta.add_column(style="dim")
++        meta.add_column()
++        meta.add_row("repo_root", str(repo_root))
++        meta.add_row("inputs", spec_label)
++        meta.add_row("paths", str(len(rows)))
++        console.print(Panel(meta, title=title, border_style="bright_blue"))
++
++        t = Table(title="Planned changes", show_header=True, header_style="bold magenta", show_lines=True)
++        t.add_column("#", justify="right", style="dim")
++        t.add_column("path")
++        t.add_column("action", style="cyan")
++        t.add_column("exists", style="dim", justify="center")
++        for i, (rel, act) in enumerate(rows, start=1):
++            exists = "yes" if (repo_root / rel).exists() else "no"
++            t.add_row(str(i), rel, act, exists)
++        console.print(t)
++        return
++
++    print(f"repo_root: {repo_root}\ninputs: {spec_label}\npaths: {len(rows)}", flush=True)
++    for rel, act in rows:
++        exists = "yes" if (repo_root / rel).exists() else "no"
++        print(f"- {rel} [{act}] (exists={exists})", flush=True)
+ 
+ 
+ def _compute_would_touch(repo_root: Path, spec: Spec) -> dict[str, set[str]]:
+-    actions: dict[str, set[str]] = {}
+-    for rel in spec.files_to_write.keys():
+-        actions.setdefault(rel, set()).add("write")
+-    for rel in spec.files_to_remove:
+-        actions.setdefault(rel, set()).add("remove")
+-    for p in spec.patches:
+-        for rel in _parse_paths_from_patch(p):
+-            actions.setdefault(rel, set()).add("patch")
+-    return actions
++    plan = _compute_action_plan(repo_root, spec)
++    actions: dict[str, set[str]] = {}
++    for rel, acts in plan.items():
++        mapped: set[str] = set()
++        if "create" in acts or "overwrite" in acts:
++            mapped.add("write")
++        if "patch" in acts:
++            mapped.add("patch")
++        if "remove" in acts:
++            mapped.add("remove")
++        actions[rel] = mapped
++    return actions
+@@ -726,6 +785,7 @@
+ 
+     results: list[tuple[str, bool, list[Path], str | None]] = []
+     python_preflight_ok = True
++    has_verify_apply = bool(spec.verify_apply_py.strip())
+ 
+     def record(step: str, ok: bool, out_paths: list[Path], note: str | None = None) -> None:
+         results.append((step, ok, out_paths, note))
+@@ -770,7 +830,7 @@
+     if python_checks:
+         compile_targets = list(py_files)
+         if (repo_root / "verify_apply.py").exists():
+             compile_targets.append("verify_apply.py")
++        if not has_verify_apply and "verify_apply.py" in compile_targets:
++            compile_targets.remove("verify_apply.py")
+         try:
+             _ensure_python_compiles(repo_root, compile_targets, suppress_output=suppress_output)
+             record("python -m py_compile", True, [])
+@@ -778,12 +838,13 @@
+             python_preflight_ok = False
+             record("python -m py_compile", False, [], str(err))
+ 
+     if "pytest" in validate:
+-        if not python_preflight_ok:
+-            record("pytest", False, [pytest_out], "skipped (python preflight failed)")
+-        elif not (repo_root / "verify_apply.py").exists():
++        if not has_verify_apply:
+             pytest_out.write_text("", encoding="utf-8")
+-            record("pytest", False, [pytest_out], "verify_apply.py not found at repo root")
++            record("pytest", True, [pytest_out], "skipped (no VERIFY_APPLY_PY in spec)")
++        elif not python_preflight_ok:
++            record("pytest", False, [pytest_out], "skipped (python preflight failed)")
+         else:
+             r = run_validator(["pytest", "-q", "verify_apply.py"], tee_path=pytest_out)
+             record("pytest", r.code == 0, [pytest_out])
+@@ -791,14 +852,18 @@
+     if "pyright" in validate:
+         if not python_preflight_ok:
+             record("pyright", False, [pyright_out], "skipped (python preflight failed)")
+-        elif py_files:
+-            r = run_validator(["pyright", *py_files], tee_path=pyright_out)
+-            record("pyright", r.code == 0, [pyright_out])
+         else:
+-            pyright_out.write_text("", encoding="utf-8")
+-            record("pyright", True, [pyright_out], "no Python files touched")
++            targets = list(py_files)
++            if has_verify_apply:
++                targets.append("verify_apply.py")
++            if targets:
++                r = run_validator(["pyright", *targets], tee_path=pyright_out)
++                record("pyright", r.code == 0, [pyright_out])
++            else:
++                pyright_out.write_text("", encoding="utf-8")
++                record("pyright", True, [pyright_out], "no Python files touched")
+@@ -951,7 +1016,7 @@
+         spec_path = Path(args.spec).expanduser()
+         if not spec_path.is_absolute():
+             spec_path = (Path.cwd() / spec_path).resolve()
+         spec = _load_spec(spec_path)
+         spec_label_parts.append(f"spec={spec_path}")
+     else:
+-        spec = Spec(files_to_write={}, patches=[], files_to_remove=[], tcss_validate_ignore=["**/mikomn/**/tokens.tcss"])
++        spec = Spec(files_to_write={}, patches=[], files_to_remove=[], tcss_validate_ignore=["**/mikomn/**/tokens.tcss"], verify_apply_py="")
+@@ -972,12 +1037,13 @@
+         spec = Spec(
+             files_to_write=spec.files_to_write,
+             patches=[*spec.patches, *[txt for _, txt in patch_blobs]],
+             files_to_remove=spec.files_to_remove,
+             tcss_validate_ignore=spec.tcss_validate_ignore,
++            verify_apply_py=spec.verify_apply_py,
+         )
+         spec_label_parts.extend([f"patch={p}" for p in patch_paths])
+ 
+     spec_label = ", ".join(spec_label_parts) if spec_label_parts else "(none)"
+     validate_steps = _parse_validate_steps(args.validate)
++    plan = _compute_action_plan(repo_root, spec)
+@@ -1026,10 +1092,13 @@
+             _p(f"[dim]remove[/dim] {rel}" if console else f"remove {rel}")
+             _remove_path(p)
+ 
+-    touched = _compute_touched_files(repo_root, spec)
++        if spec.verify_apply_py.strip():
++            _write_text_always(repo_root, "verify_apply.py", spec.verify_apply_py)
++
++    touched = _compute_touched_files(repo_root, plan)
+     title = "Validate summary" if args.validate_only else "Apply summary"
+-    _render_summary(repo_root, spec_label, touched, title=title)
++    _render_summary(repo_root, spec_label, plan, title=title)
+ 
+     all_green = _verify_selected(
+         repo_root,

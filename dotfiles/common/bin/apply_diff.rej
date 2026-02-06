@@ -1,0 +1,10 @@
+--- apply_diff
++++ apply_diff
+@@ -77,6 +77,7 @@
+ class Spec:
+     files_to_write: dict[str, str]
+     patches: list[str]
+     files_to_remove: list[str]
+     tcss_validate_ignore: list[str]
++    verify_apply_py: str
+ 

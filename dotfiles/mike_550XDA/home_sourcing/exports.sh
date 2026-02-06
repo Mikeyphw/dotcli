@@ -1,4 +1,7 @@
 # General paths
+export SPEC=/tmp/spec.py
+export PATCH=/tmp/p.patch
+export MODULES="$HOME/Documents/python_scripts"
 export MEDIA="/media/$USER"
 export MOBILE="/run/user/1000/gvfs/sftp:host=192.168.15.20,port=1739/storage/emulated/0"
 export DESKTOP="$HOME/Desktop"

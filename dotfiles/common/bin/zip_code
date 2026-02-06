@@ -1,40 +1,56 @@
-#!/usr/bin/env bash
-# zip_folder.sh
-# Usage: ./zip_folder.sh /path/to/folder
+#!/usr/bin/env python3
+# zip_folder.py
+# Usage: python zip_folder.py /path/to/folder
 
-set -euo pipefail
+import os
+import sys
+import zipfile
 
-if [[ $# -lt 1 ]]; then
-    echo "Usage: $0 <input_folder>"
-    exit 1
-fi
+def should_exclude(path: str) -> bool:
+    exclude_patterns = ["/.history/", "/.git/", "/__pycache__/"]
+    exclude_suffixes = (".pyc", ".pyo", ".pyd")
+    for pat in exclude_patterns:
+        if pat in path:
+            return True
+    if path.endswith(exclude_suffixes):
+        return True
+    return False
 
-input_folder="$1"
+def zip_folder(input_folder: str, output_zip: str):
+    # Always overwrite: use mode="w"
+    with zipfile.ZipFile(output_zip, "w", zipfile.ZIP_DEFLATED) as zf:
+        for root, dirs, files in os.walk(input_folder):
+            dirs[:] = [d for d in dirs if not should_exclude(os.path.join(root, d))]
+            for file in files:
+                file_path = os.path.join(root, file)
+                if should_exclude(file_path):
+                    continue
+                rel_path = os.path.relpath(file_path, os.path.dirname(input_folder))
+                zf.write(file_path, rel_path)
 
-# Ensure input folder exists
-if [[ ! -d "$input_folder" ]]; then
-    echo "Error: Input folder '$input_folder' does not exist."
-    exit 1
-fi
+def main():
+    if len(sys.argv) < 2:
+        print(f"Usage: {sys.argv[0]} <input_folder>")
+        sys.exit(1)
 
-# Pick temp dir: use $TMPDIR if set, else /tmp
-tmpdir="${TMPDIR:-/tmp}"
+    input_folder = sys.argv[1]
+    if not os.path.isdir(input_folder):
+        print(f"Error: Input folder '{input_folder}' does not exist.")
+        sys.exit(1)
 
-# Derive zip name automatically from folder name
-folder_name=$(basename "$input_folder")
-output_zip="$tmpdir/${folder_name}.zip"
+    # Decide base Projects directory
+    if os.path.exists("/sdcard"):
+        base_dir = "/sdcard/Projects"
+    else:
+        base_dir = os.path.join(os.environ.get("HOME", ""), "Projects")
 
-# Ensure temp dir exists
-mkdir -p "$tmpdir"
+    os.makedirs(base_dir, exist_ok=True)
 
-# Create/update zip with relative paths
-(
-    cd "$(dirname "$input_folder")"
-    zip -ruq "$output_zip" "$folder_name" \
-        -x "*/.history/*" \
-           "*/.git/*"     \
-           "*/__pycache__/*" \
-           "*.pyc" "*.pyo" "*.pyd"
-)
+    folder_name = os.path.basename(input_folder.rstrip("/"))
+    output_zip = os.path.join(base_dir, f"{folder_name}.zip")
 
-echo "Archive created/updated: $output_zip"
+    zip_folder(input_folder, output_zip)
+    print(f"Archive created: {output_zip}")
+
+if __name__ == "__main__":
+    main()
