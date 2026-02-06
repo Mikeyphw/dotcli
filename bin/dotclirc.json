@@ -2,7 +2,7 @@
   "common": {
   },
   "hosts": {
-    "unknown": {
+    "termux": {
     }
   }
 }
