@@ -1,156 +1,129 @@
-if [[ "$HOSTNAME" == "mike_550XDA" ]]; then
-  # Plugins intended only for PC
+# ~/.zsh/zinit-plugins.zsh
+# Assumes zinit is already installed & sourced before this file.
 
-  zinit ice wait"1" lucid light-mode
-zinit light amyreese/zsh-titles
-
-
+# ┌────────────────────────────────────────────┐
+# │               Host-specific                │
+# └────────────────────────────────────────────┘
+if [[ "${HOSTNAME:-}" == "mike_550XDA" ]]; then
+  zinit wait"1" lucid light-mode for \
+    amyreese/zsh-titles
 fi
 
-zinit ice wait'1' lucid
-zinit light chrissicool/zsh-256color
-zinit ice wait'1' lucid
-zinit light none9632/zsh-sudo
-#zinit ice wait'1' lucid
-#zinit light mattmc3/zsh-safe-rm
-zinit ice wait'1' lucid
-zinit light Aloxaf/fzf-tab
-#zinit ice wait'1' lucid
-#zinit light mrjohannchang/fz.sh
-#zinit ice wait'1' lucid
-#zinit light mattmc3/ez-compinit
-#zinit ice wait'1' lucid
-#zinit light hlissner/zsh-autopair
+# ┌────────────────────────────────────────────┐
+# │                 Core UX                    │
+# └────────────────────────────────────────────┘
+zinit wait"1" lucid for \
+  chrissicool/zsh-256color \
+  none9632/zsh-sudo \
+  mellbourn/zabb
 
-zinit ice wait'1' lucid
-zinit light mellbourn/zabb
+# ┌────────────────────────────────────────────┐
+# │                   FZF                      │
+# └────────────────────────────────────────────┘
+fzf_plugins=(
+  Aloxaf/fzf-tab
+  # mrjohannchang/fz.sh
+  # ppcamp/zsh-fzf-rg
+)
+zinit wait"1" lucid light-mode for "${fzf_plugins[@]}"
+unset fzf_plugins
 
-#zinit ice wait"1" lucid light-mode
-#zinit light ppcamp/zsh-fzf-rg
+# ┌────────────────────────────────────────────┐
+# │       Navigation & Productivity Tools      │
+# └────────────────────────────────────────────┘
+zinit light qoomon/zsh-lazyload
 
-zinit ice wait"1" lucid light-mode
-zinit light z-shell/zsh-fancy-completions
+zinit wait"1" lucid light-mode for \
+  fdw/yazi-zoxide-zsh \
+  kjhaber/tm.zsh \
+  RobertAudi/tsm \
+  z-shell/zsh-lsd \
+  QuarticCat/zsh-smartcache
 
-zinit ice wait"1" lucid light-mode
-zinit light MenkeTechnologies/zsh-cargo-completion
-
-zinit wait lucid nocd depth=1 \
- atinit='ZSH_BASH_COMPLETIONS_FALLBACK_LAZYLOAD_DISABLE=true' \
-    for 3v1n0/zsh-bash-completions-fallback
-
-zinit ice wait"1" lucid light-mode
-zinit light marcelohmdias/zsh-atuin
-
-#zinit ice wait"1" lucid light-mode
-zinit light QuarticCat/zsh-smartcache
-
-#zinit ice wait"1" lucid light-mode
-#zinit light jnooree/zoxide-zsh-completion
+# Atuin: keep ONE (official)
+zinit wait"1" lucid light-mode for \
+  atuinsh/atuin
 
 # ┌────────────────────────────────────────────┐
 # │         Oh My Zsh Plugins & Libs           │
 # └────────────────────────────────────────────┘
+OMZ_REPO="ohmyzsh/ohmyzsh"
 
-zinit ice pick"lib/*.zsh"
-zinit light ohmyzsh/ohmyzsh
+zinit ice wait"1" lucid pick"lib/*.zsh"
+zinit light "${OMZ_REPO}"
 
-zinit ice pick"plugins/colored-man-pages/*.plugin.zsh"
-zinit light ohmyzsh/ohmyzsh
+omz_plugins=(
+  colored-man-pages
+  copybuffer
+  copyfile
+  copypath
+  extract
+  magic-enter
+  fancy-ctrl-z
+  otp
+)
 
-zinit ice pick"plugins/copybuffer/*.plugin.zsh"
-zinit light ohmyzsh/ohmyzsh
+for p in "${omz_plugins[@]}"; do
+  zinit ice wait"1" lucid pick"plugins/${p}/${p}.plugin.zsh"
+  zinit light "${OMZ_REPO}"
+done
 
-zinit ice pick"plugins/copyfile/*.plugin.zsh"
-zinit light ohmyzsh/ohmyzsh
-
-zinit ice pick"plugins/copypath/*.plugin.zsh"
-zinit light ohmyzsh/ohmyzsh
-
-zinit ice pick"plugins/extract/*.plugin.zsh"
-zinit light ohmyzsh/ohmyzsh
-
-zinit ice pick"plugins/magic-enter/*.plugin.zsh"
-zinit light ohmyzsh/ohmyzsh
-
-zinit ice pick"plugins/fancy-ctrl-z/*.plugin.zsh"
-zinit light ohmyzsh/ohmyzsh
-
-zinit ice pick"plugins/otp/*.plugin.zsh"
-zinit light ohmyzsh/ohmyzsh
-
-# ┌────────────────────────────────────────────┐
-# │         Navigation & Productivity Tools    │
-# └────────────────────────────────────────────┘
-
-
-zinit ice wait"1" lucid light-mode
-zinit light fdw/yazi-zoxide-zsh
-
-zinit light qoomon/zsh-lazyload
-
-zinit ice wait"1" lucid light-mode
-zinit light kjhaber/tm.zsh
-
-zinit ice wait"1" lucid light-mode
-zinit light RobertAudi/tsm
-
-zinit ice wait"1" lucid light-mode
-zinit light z-shell/zsh-lsd
-
-zinit ice wait"1" lucid light-mode
-zinit light atuinsh/atuin
-
+unset OMZ_REPO omz_plugins p
 
 # ┌────────────────────────────────────────────┐
 # │           Prompt & Visual Enhancements     │
 # └────────────────────────────────────────────┘
-zinit ice wait"1" lucid light-mode
-zinit light zpm-zsh/colors
-
-zinit ice wait"1" lucid light-mode
-zinit light zpm-zsh/colorize
-
-zinit ice wait"1" lucid light-mode
-zinit light marlonrichert/zcolors
-
-#zinit ice wait"1" lucid light-mode
-#zinit light wintermi/zsh-oh-my-posh
+zinit wait"1" lucid light-mode for \
+  zpm-zsh/colors \
+  zpm-zsh/colorize \
+  marlonrichert/zcolors
 
 # ┌────────────────────────────────────────────┐
 # │           Feedback & Notifications         │
 # └────────────────────────────────────────────┘
-
-zinit ice wait"1" lucid light-mode
-zinit light brymck/print-alias
+zinit wait"1" lucid light-mode for \
+  brymck/print-alias
 
 # ┌────────────────────────────────────────────┐
 # │           Error Handling & UX Helpers      │
 # └────────────────────────────────────────────┘
-zinit ice wait"1" lucid light-mode
-zinit light bepisdev/zshclean
-
-
-zinit ice wait"1" lucid light-mode
-zinit light akash329d/zsh-alias-finder
+zinit wait"1" lucid light-mode for \
+  bepisdev/zshclean \
+  akash329d/zsh-alias-finder
 
 # ┌────────────────────────────────────────────┐
-# │         Completion & Suggestions           │
+# │         Completions & Suggestions          │
 # └────────────────────────────────────────────┘
-zinit ice wait"0" lucid atinit='fpath+=("$HOME/.completions/common" "$HOME/.completions/specific")'
-zinit ice wait"2" blockf pick"src" lucid light-mode
+zinit ice wait"0" lucid light-mode blockf \
+  atinit='fpath+=("$HOME/.completions/common" "$HOME/.completions/specific")'
 zinit light zsh-users/zsh-completions
 
-zinit ice wait"2" lucid light-mode
-zinit light zsh-users/zsh-autosuggestions
+zinit ice wait"1" lucid nocd depth=1 blockf \
+  atinit='ZSH_BASH_COMPLETIONS_FALLBACK_LAZYLOAD_DISABLE=true'
+zinit light 3v1n0/zsh-bash-completions-fallback
+
+completion_plugins_extra=(
+  MenkeTechnologies/zsh-cargo-completion
+  z-shell/zsh-fancy-completions
+)
+zinit wait"1" lucid light-mode blockf for "${completion_plugins_extra[@]}"
+unset completion_plugins_extra
+
+zinit wait"2" lucid light-mode for \
+  zsh-users/zsh-autosuggestions \
+  zsh-users/zsh-history-substring-search
+
+# Load highlighting last
+zinit wait"2" lucid light-mode for \
+  zdharma-continuum/fast-syntax-highlighting
+
+# Replay compdefs/hooks for deferred completion plugins
+zinit cdreplay -q
 
 # ┌────────────────────────────────────────────┐
-# │         Final Deferred Visual Plugins      │
+# │                 Optional                  │
 # └────────────────────────────────────────────┘
-
-# Load history substring search first
-zinit ice wait"2" lucid light-mode
-zinit light zsh-users/zsh-history-substring-search
-
-# Load syntax highlighting after
-zinit ice wait"2" lucid light-mode
-zinit light zdharma-continuum/fast-syntax-highlighting
+# zinit wait"1" lucid light-mode for mattmc3/zsh-safe-rm
+# zinit wait"1" lucid light-mode for hlissner/zsh-autopair
+# zinit wait"1" lucid light-mode for jnooree/zoxide-zsh-completion
+# zinit wait"1" lucid light-mode for wintermi/zsh-oh-my-posh

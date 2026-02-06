@@ -1,100 +1,83 @@
 #!/usr/bin/env python3
 """
-apply_and_verify.py 🚀✨
+Step overlay runner for applying "spec" operations + diffs, with backup/restore and validations.
 
-A reusable, *fancy* step runner for applying "overlay specs" to a repo, with safe backups,
-clear plans, and optional validation.
+Spec file (Python)
+------------------
+The spec is a Python file loaded via runpy.run_path(). Define any of these variables:
 
-───────────────────────────────────────────────────────────────────────────────
-✅ What it does
-───────────────────────────────────────────────────────────────────────────────
-1) ALWAYS creates a timestamped backup 📦
-   - Location: $TMPDIR/<repo_name>/<YYYYMMDD_HHMMSS>/   (TMPDIR defaults to /tmp)
-   - Excludes: .git and common junk (node_modules, .venv, dist, build, __pycache__, …)
-   - Uses rsync if available ⚡ (falls back to Python copy)
+FILES_TO_WRITE: dict[str, str] (optional)
+    Repo-relative path -> full file contents. Written atomically.
+    If the file exists and differs, it is overwritten; otherwise created.
 
-2) Computes a "Planned changes" table 🧾
-   Shows every path that will be:
-   - 🟢 created
-   - 🟡 overwritten
-   - 🟦 patched
-   - 🔴 removed
-   … plus whether it exists right now.
+PATCHES: list[str] (optional)
+    Unified diff strings. Applied with: patch -p1 --forward --batch.
+    (You can also pass patch files via CLI --patch/-p.)
 
-3) Applies the spec 🛠️
-   - FILES_TO_WRITE: create/overwrite (atomic writes)
-   - PATCHES (+ CLI --patch): apply unified diffs via `patch -p1`
-   - FILES_TO_REMOVE: repo-relative paths and globs (** supported); only existing matches are removed
-   - VERIFY_APPLY_PY: optional; if non-empty, ALWAYS overwrites repo_root/verify_apply.py before validation
+FILES_TO_REMOVE: list[str] (optional)
+    Repo-relative paths OR glob patterns (supports **). Only existing matches are removed.
+    Non-existent matches are ignored and are NOT shown as delete actions.
 
-4) Validates (by default: fast) ✅
-   - Default (no --validate): ruff + pytest
-   - --validate keeps working (all/pytest/pyright/ruff/tcss)
+VERIFY_APPLY_PY: str (optional)
+    If present and non-empty, the runner ALWAYS overwrites repo_root/verify_apply.py with this content
+    right before validation. If empty/missing, pytest is skipped.
 
-5) Can restore a backup 🧯
-   - --restore-backup uses fzf to pick a backup snapshot
-   - Shows a restore plan (add/overwrite/delete) and asks for confirmation (or --yes)
-   - Supports --restore-dry-run
+TCSS_VALIDATE_IGNORE: list[str] (optional)
+    Glob patterns to exclude from TCSS validation. Default:
+    ["**/mikomn/**/tokens.tcss"]
 
-───────────────────────────────────────────────────────────────────────────────
-🧩 Spec file format (Python)
-───────────────────────────────────────────────────────────────────────────────
-A spec is a Python file loaded with runpy.run_path(). Define any of these variables:
+Example spec
+------------
+FILES_TO_WRITE = {
+    "src/hello.py": "def add(a: int, b: int) -> int:\n    return a + b\n",
+}
 
-FILES_TO_WRITE: dict[str, str]          # repo-relative path -> file content
-PATCHES: list[str]                      # each item is unified diff text (string)
-FILES_TO_REMOVE: list[str]              # repo-relative paths/globs (supports **)
-TCSS_VALIDATE_IGNORE: list[str]         # optional ignore globs for .tcss validation
-VERIFY_APPLY_PY: str                    # optional content written to verify_apply.py (enables pytest)
+PATCHES = [
+    \"\"\"\
+diff --git a/README.md b/README.md
+index e69de29..b7f783b 100644
+--- a/README.md
++++ b/README.md
+@@ -0,0 +1,2 @@
++# Example Repo
++Patched by apply_and_verify.py
+\"\"\"
+]
 
-Example spec:
+FILES_TO_REMOVE = [
+    "build/**",
+    "dist/**",
+    "old_notes.txt",
+]
 
-    # step_spec.py
+VERIFY_APPLY_PY = \"\"\"\
+def test_sanity():
+    assert 1 + 1 == 2
+\"\"\"
 
-    FILES_TO_WRITE = {
-        "src/hello.py": """    def add(a: int, b: int) -> int:
-        return a + b
-    """,
-    }
+Behavior highlights
+-------------------
+Backups
+    On every run (including --dry-run / --validate-only), creates a timestamped backup at:
+      $TMPDIR/<repo_name>/<YYYYMMDD_HHMMSS>   (TMPDIR defaults to /tmp)
+    Backups exclude .git and common junk (configurable via --backup-exclude).
+    Retention: keeps last N backups (default 30) and prunes older ones.
 
-    PATCHES = [
-        """    diff --git a/README.md b/README.md
-    index e69de29..b7f783b 100644
-    --- a/README.md
-    +++ b/README.md
-    @@ -0,0 +1,2 @@
-    +# Example Repo
-    +Patched by apply_and_verify.py
-    """
-    ]
+Restore
+    --restore-backup uses fzf to select a backup under $TMPDIR/<repo_name>, previews its contents,
+    then prints a restore plan (add/overwrite/delete) and asks for confirmation (unless --yes).
 
-    FILES_TO_REMOVE = [
-        "build/**",
-        "dist/**",
-        "old_notes.txt",
-    ]
-
-    TCSS_VALIDATE_IGNORE = ["**/mikomn/**/tokens.tcss"]
-
-    VERIFY_APPLY_PY = """    def test_sanity():
-        assert 1 + 1 == 2
-    """
-
-Run:
-    python3 apply_and_verify.py -r /path/to/repo -s step_spec.py
-
-───────────────────────────────────────────────────────────────────────────────
-Dependencies
-───────────────────────────────────────────────────────────────────────────────
-- rich (required)
-- patch (required to apply diffs)
-- ruff/pytest/pyright/mikomn-tools as needed by your chosen validations
-- fzf (required for --restore-backup)
+Validation
+    If --validate is NOT provided: runs a light default set {ruff, pytest}
+      - ruff: ruff format, then ruff check --fix (errors ignored), then ruff check
+      - pytest: pytest -q verify_apply.py (skipped if VERIFY_APPLY_PY missing/empty)
+    If --validate is provided: respects the flag values (all,pytest,pyright,ruff,tcss).
 """
 
 from __future__ import annotations
 
 import argparse
+import concurrent.futures as cf
 import fnmatch
 import os
 import py_compile
@@ -105,7 +88,7 @@ import shutil
 import stat
 import subprocess
 import sys
-import threading
+import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -116,48 +99,17 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
-
 console = Console(highlight=False)
 
 ValidateStep = Literal["pytest", "pyright", "ruff", "tcss"]
 
 
-# ─────────────────────────────────────────────────────────────────────────────
-# 🧰 Helpers
-# ─────────────────────────────────────────────────────────────────────────────
-
 def _tmpdir() -> Path:
     return Path(os.environ.get("TMPDIR") or "/tmp").expanduser().resolve()
 
 
-def _repo_name(repo_root: Path) -> str:
-    return repo_root.name or "repo"
-
-
-def _now_stamp() -> str:
-    return time.strftime("%Y%m%d_%H%M%S", time.localtime())
-
-
-def _emoji_action(action: str) -> str:
-    return {
-        "create": "🟢 create",
-        "overwrite": "🟡 overwrite",
-        "patch": "🟦 patch",
-        "remove": "🔴 remove",
-    }.get(action, action)
-
-
-def _color_action(action: str) -> str:
-    return {
-        "create": "green",
-        "overwrite": "yellow",
-        "patch": "cyan",
-        "remove": "red",
-    }.get(action, "white")
-
-
 def _die(msg: str, code: int = 2) -> None:
-    console.print(f"[bold red]💥 ERROR[/bold red]: {msg}")
+    console.print(f"[bold red]ERROR[/bold red]: {msg}")
     raise SystemExit(code)
 
 
@@ -173,29 +125,17 @@ def _cmd_str(cmd: list[str]) -> str:
     return " ".join(shlex.quote(c) for c in cmd)
 
 
-def _which(name: str) -> str | None:
-    return shutil.which(name)
+def _which(tool: str) -> str | None:
+    return shutil.which(tool)
 
 
-def _require_tool(name: str, *, hint: str | None = None) -> None:
-    if _which(name) is None:
-        extra = f" ({hint})" if hint else ""
-        _die(f"Required tool not found: {name}{extra}")
-
-
-@dataclass(frozen=True)
-class Spec:
-    files_to_write: dict[str, str]
-    patches: list[str]
-    files_to_remove: list[str]
-    tcss_validate_ignore: list[str]
-    verify_apply_py: str
-
-
-@dataclass(frozen=True)
-class CmdResult:
-    code: int
-    tail: str
+def _require_tool(tool: str, *, hint: str | None = None) -> None:
+    if _which(tool):
+        return
+    msg = f"Required tool not found on PATH: {tool}"
+    if hint:
+        msg += f" ({hint})"
+    _die(msg)
 
 
 def _run_cmd(
@@ -205,13 +145,13 @@ def _run_cmd(
     tee_path: Path | None = None,
     suppress_output: bool = False,
     check: bool = True,
-) -> CmdResult:
+) -> tuple[int, str]:
     if not suppress_output:
-        _rule(f"▶️  {_cmd_str(cmd)}")
-        _p(f"[dim]📁 cwd[/dim]: {cwd}")
+        _rule(_cmd_str(cmd))
+        _p(f"[dim]cwd[/dim]: {cwd}")
 
     tail_lines: list[str] = []
-    tail_keep = 180
+    tail_keep = 220
 
     tee_file = tee_path.open("w", encoding="utf-8") if tee_path else None
     try:
@@ -240,45 +180,22 @@ def _run_cmd(
 
     tail = "\n".join(tail_lines[-tail_keep:])
     if code != 0 and check:
-        console.print(f"\n[bold red]💥 ERROR[/bold red]: exit code {code}")
+        console.print(f"\n[bold red]ERROR[/bold red]: exit code {code}")
         if tail.strip():
             console.print(Panel(tail, title="last output", border_style="red"))
         raise SystemExit(code)
 
-    return CmdResult(code=code, tail=tail)
+    return code, tail
 
 
-# ─────────────────────────────────────────────────────────────────────────────
-# 🔒 Locking (avoid concurrent clobber)
-# ─────────────────────────────────────────────────────────────────────────────
+@dataclass(frozen=True)
+class Spec:
+    files_to_write: dict[str, str]
+    patches: list[str]
+    files_to_remove: list[str]
+    tcss_validate_ignore: list[str]
+    verify_apply_py: str
 
-class _RunLock:
-    def __init__(self, repo_root: Path) -> None:
-        self._lock_dir = _tmpdir() / f"{_repo_name(repo_root)}.apply_and_verify.lock"
-        self._acquired = False
-
-    def acquire(self) -> None:
-        try:
-            self._lock_dir.mkdir(parents=True, exist_ok=False)
-            (self._lock_dir / "pid").write_text(str(os.getpid()), encoding="utf-8")
-            self._acquired = True
-        except FileExistsError:
-            pid_path = self._lock_dir / "pid"
-            pid = pid_path.read_text(encoding="utf-8").strip() if pid_path.exists() else "?"
-            _die(f"Another run appears to be in progress (lock={self._lock_dir}, pid={pid}).")
-
-    def release(self) -> None:
-        if not self._acquired:
-            return
-        try:
-            shutil.rmtree(self._lock_dir)
-        except Exception:
-            pass
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# 🧩 Spec loading
-# ─────────────────────────────────────────────────────────────────────────────
 
 def _posix_rel(relpath: str) -> str:
     return relpath.replace("\\", "/")
@@ -301,6 +218,40 @@ def _resolve_repo_rel(repo_root: Path, relpath: str) -> Path:
     return repo_root / safe
 
 
+def _atomic_write_text(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = text if text.endswith("\n") else text + "\n"
+    fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(payload)
+        os.replace(tmp, path)
+    finally:
+        try:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
+        except Exception:
+            pass
+
+
+def _write_if_changed(repo_root: Path, relpath: str, content: str) -> None:
+    path = _resolve_repo_rel(repo_root, relpath)
+    new_text = content if content.endswith("\n") else content + "\n"
+    if path.exists():
+        try:
+            cur = path.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            cur = path.read_text(encoding="utf-8", errors="replace")
+        if cur == new_text:
+            return
+    _atomic_write_text(path, new_text)
+
+
+def _write_text_always(repo_root: Path, relpath: str, content: str) -> None:
+    path = _resolve_repo_rel(repo_root, relpath)
+    _atomic_write_text(path, content)
+
+
 def _load_spec(spec_path: Path) -> Spec:
     if not spec_path.exists():
         _die(f"Spec file not found: {spec_path}")
@@ -313,18 +264,16 @@ def _load_spec(spec_path: Path) -> Spec:
     ignore = ns.get("TCSS_VALIDATE_IGNORE", ["**/mikomn/**/tokens.tcss"])
     verify_apply_py = ns.get("VERIFY_APPLY_PY", "") or ""
 
-    if not isinstance(files_to_write, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in files_to_write.items()):
+    if not isinstance(files_to_write, dict) or not all(
+        isinstance(k, str) and isinstance(v, str) for k, v in files_to_write.items()
+    ):
         _die("If provided, FILES_TO_WRITE must be dict[str, str]")
-
     if not isinstance(patches, list) or not all(isinstance(p, str) for p in patches):
         _die("If provided, PATCHES must be list[str]")
-
     if not isinstance(files_to_remove, list) or not all(isinstance(p, str) for p in files_to_remove):
         _die("If provided, FILES_TO_REMOVE must be list[str]")
-
     if not isinstance(ignore, list) or not all(isinstance(p, str) for p in ignore):
         _die("TCSS_VALIDATE_IGNORE must be list[str] if provided")
-
     if not isinstance(verify_apply_py, str):
         _die("VERIFY_APPLY_PY must be str if provided")
 
@@ -337,297 +286,242 @@ def _load_spec(spec_path: Path) -> Spec:
     )
 
 
-# ─────────────────────────────────────────────────────────────────────────────
-# 📝 Atomic writes + diffs
-# ─────────────────────────────────────────────────────────────────────────────
-
-def _atomic_write_text(path: Path, text: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.tmp.{os.getpid()}")
-    tmp.write_text(text, encoding="utf-8")
-    os.replace(tmp, path)
+_PATCH_HDR_RE = re.compile(r"^(---|\+\+\+)\s+(\S+)")
+_LEADING_WS_RE = re.compile(r"^[ \t]+")
+_CODE_FENCE_RE = re.compile(r"^\s*(```|~~~)")
 
 
-def _unified_diff(old: str, new: str, fromfile: str, tofile: str) -> str:
-    import difflib
-
-    old_lines = old.splitlines(keepends=True)
-    new_lines = new.splitlines(keepends=True)
-    return "".join(difflib.unified_diff(old_lines, new_lines, fromfile=fromfile, tofile=tofile))
-
-
-def _write_if_changed(repo_root: Path, relpath: str, content: str, *, show_diff: bool) -> tuple[bool, str | None]:
-    path = _resolve_repo_rel(repo_root, relpath)
-    new_text = content if content.endswith("\n") else content + "\n"
-    if path.exists():
-        try:
-            old_text = path.read_text(encoding="utf-8")
-        except UnicodeDecodeError:
-            old_text = path.read_text(encoding="utf-8", errors="replace")
-        if old_text == new_text:
-            return False, None
-        diff = _unified_diff(old_text, new_text, f"a/{relpath}", f"b/{relpath}") if show_diff else None
-        _atomic_write_text(path, new_text)
-        return True, diff
-    _atomic_write_text(path, new_text)
-    return True, None
-
-
-def _write_text_always(repo_root: Path, relpath: str, content: str) -> None:
-    path = _resolve_repo_rel(repo_root, relpath)
-    new_text = content if content.endswith("\n") else content + "\n"
-    _atomic_write_text(path, new_text)
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# 📦 Backups (always)
-# ─────────────────────────────────────────────────────────────────────────────
-
-DEFAULT_BACKUP_EXCLUDES = [
-    ".git/**",
-    "**/.git/**",
-    "**/__pycache__/**",
-    "**/*.pyc",
-    "**/.pytest_cache/**",
-    "**/.mypy_cache/**",
-    "**/.ruff_cache/**",
-    "**/.venv/**",
-    "**/venv/**",
-    "**/node_modules/**",
-    "**/dist/**",
-    "**/build/**",
-]
-
-
-def _repo_backup_root(repo_root: Path) -> Path:
-    return _tmpdir() / _repo_name(repo_root)
-
-
-def _matches_any_glob(relpath: str, patterns: Iterable[str]) -> bool:
-    return any(fnmatch.fnmatch(relpath, pat) for pat in patterns)
-
-
-def _iter_repo_files(repo_root: Path, *, excludes: list[str]) -> list[Path]:
-    out: list[Path] = []
-    for p in repo_root.rglob("*"):
-        rel = p.relative_to(repo_root).as_posix()
-        if _matches_any_glob(rel, excludes):
+def _parse_paths_from_patch(patch_text: str) -> set[str]:
+    paths: set[str] = set()
+    for line in patch_text.splitlines():
+        m = _PATCH_HDR_RE.match(line)
+        if not m:
             continue
-        out.append(p)
+        tok = m.group(2)
+        if tok == "/dev/null":
+            continue
+        tok = re.sub(r"^(a/|b/)", "", tok)
+        paths.add(tok)
+    return paths
+
+
+def _excerpt(text: str, *, line_no_1based: int, radius: int = 12) -> str:
+    lines = text.splitlines()
+    if not lines:
+        return "(empty)"
+    n = max(1, min(line_no_1based, len(lines)))
+    lo = max(1, n - radius)
+    hi = min(len(lines), n + radius)
+    out: list[str] = []
+    for i in range(lo, hi + 1):
+        prefix = ">>" if i == n else "  "
+        out.append(f"{prefix} {i:5d} | {lines[i-1]}")
+    return "\n".join(out)
+
+
+def _strip_to_first_patch_marker(lines: list[str]) -> list[str]:
+    markers = ("diff --git ", "--- ", "Index:", "*** ", "+++ ")
+    for i, ln in enumerate(lines):
+        s = ln.lstrip()
+        if s.startswith(markers):
+            return lines[i:]
+    return lines
+
+
+def _auto_dedent_patch(lines: list[str]) -> list[str]:
+    if not lines:
+        return lines
+    markers = ("diff --git ", "--- ", "Index:", "*** ", "+++ ")
+    for ln in lines:
+        if not ln.strip():
+            continue
+        stripped = ln.lstrip(" \t")
+        if stripped.startswith(markers):
+            indent_len = len(ln) - len(stripped)
+            if indent_len <= 0:
+                return lines
+            non_empty = [x for x in lines if x.strip()]
+            enough = sum(1 for x in non_empty if len(x) - len(x.lstrip(" \t")) >= indent_len)
+            if non_empty and (enough / len(non_empty)) < 0.85:
+                return lines
+            return [x[indent_len:] if (len(x) - len(x.lstrip(" \t")) >= indent_len) else x for x in lines]
+        return lines
+    return lines
+
+
+def _sanitize_patch_text(raw: str) -> str:
+    txt = raw.lstrip("\ufeff")
+    txt = txt.replace("\r\n", "\n").replace("\r", "\n")
+    lines = txt.splitlines()
+    lines = [ln for ln in lines if not _CODE_FENCE_RE.match(ln)]
+    lines = _strip_to_first_patch_marker(lines)
+    lines = _auto_dedent_patch(lines)
+    out = "\n".join(lines)
+    if out and not out.endswith("\n"):
+        out += "\n"
     return out
 
 
-def _backup_retention(repo_root: Path, *, keep_last: int | None, prune_days: int | None) -> None:
-    root = _repo_backup_root(repo_root)
-    if not root.exists():
-        return
+def _validate_patch_structure(patch_text: str) -> tuple[bool, str | None, int | None]:
+    saw_old = False
+    saw_new = False
+    for i, ln in enumerate(patch_text.splitlines(), start=1):
+        if ln.startswith("diff --git "):
+            saw_old = False
+            saw_new = False
+            continue
+        if ln.startswith("--- "):
+            saw_old = True
+            saw_new = False
+            continue
+        if ln.startswith("+++ "):
+            if not saw_old:
+                return False, "Found '+++ ' without preceding '--- '", i
+            saw_new = True
+            continue
+        if ln.startswith("@@ "):
+            if not (saw_old and saw_new):
+                return False, "Found hunk '@@' before a complete '---/+++' header pair", i
+            continue
+    return True, None, None
 
-    backups = sorted([p for p in root.iterdir() if p.is_dir()], reverse=True)
 
-    to_delete: list[Path] = []
-    if keep_last is not None and keep_last >= 0 and len(backups) > keep_last:
-        to_delete.extend(backups[keep_last:])
-
-    if prune_days is not None and prune_days >= 0:
-        cutoff = time.time() - (prune_days * 86400)
-        for b in backups:
-            try:
-                if b.stat().st_mtime < cutoff:
-                    to_delete.append(b)
-            except Exception:
-                continue
-
-    uniq = []
-    seen = set()
-    for p in to_delete:
-        if p not in seen:
-            uniq.append(p)
-            seen.add(p)
-
-    for p in uniq:
+def _read_patch_files(patch_paths: list[Path], *, sanitize: bool) -> list[tuple[str, str]]:
+    patches: list[tuple[str, str]] = []
+    for p in patch_paths:
+        if not p.exists():
+            _die(f"Patch file not found: {p}")
         try:
-            shutil.rmtree(p)
+            raw = p.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            raw = p.read_text(encoding="utf-8", errors="replace")
+
+        txt = _sanitize_patch_text(raw) if sanitize else (raw if raw.endswith("\n") else raw + "\n")
+        ok, why, line_no = _validate_patch_structure(txt)
+        if not ok:
+            msg = f"Patch '{p.name}' looks corrupted: {why} (line {line_no})"
+            ex = _excerpt(txt, line_no_1based=line_no or 1)
+            console.print(f"[bold red]ERROR[/bold red]: {msg}")
+            console.print(Panel(ex, title="patch excerpt", border_style="yellow"))
+            raise SystemExit(2)
+
+        patches.append((p.name, txt))
+    return patches
+
+
+def _recent_rejects(repo_root: Path, *, since: float) -> list[Path]:
+    out: list[Path] = []
+    for p in repo_root.rglob("*.rej"):
+        try:
+            if p.stat().st_mtime >= since:
+                out.append(p)
         except Exception:
-            pass
+            continue
+    return sorted(out)
 
 
-def _make_backup(repo_root: Path, *, excludes: list[str], keep_last: int | None, prune_days: int | None) -> Path:
-    root = _repo_backup_root(repo_root)
-    root.mkdir(parents=True, exist_ok=True)
-
-    _backup_retention(repo_root, keep_last=keep_last, prune_days=prune_days)
-
-    stamp = _now_stamp()
-    dest = root / stamp
-    dest.mkdir(parents=True, exist_ok=False)
-
-    _rule("📦 Backup snapshot")
-    _p(f"[dim]to[/dim] {dest}")
-
-    if _which("rsync"):
-        cmd = [
-            "rsync",
-            "-a",
-            "--delete",
-            "--links",
-            "--safe-links",
-        ]
-        for pat in excludes:
-            cmd += ["--exclude", pat]
-        cmd += [str(repo_root) + "/", str(dest) + "/"]
-        _run_cmd(cmd, cwd=repo_root, check=True)
-        return dest
-
-    # Fallback: Python copy
-    for src in _iter_repo_files(repo_root, excludes=excludes):
-        rel = src.relative_to(repo_root)
-        dst = dest / rel
-        if src.is_dir():
-            dst.mkdir(parents=True, exist_ok=True)
-        elif src.is_symlink():
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            target = os.readlink(src)
-            os.symlink(target, dst)
-        elif src.is_file():
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(src, dst)
-
-    return dest
+def _recent_origs(repo_root: Path, *, since: float) -> list[Path]:
+    out: list[Path] = []
+    for p in repo_root.rglob("*.orig"):
+        try:
+            if p.stat().st_mtime >= since:
+                out.append(p)
+        except Exception:
+            continue
+    return sorted(out)
 
 
-def _list_backups(repo_root: Path) -> list[Path]:
-    root = _repo_backup_root(repo_root)
-    if not root.exists() or not root.is_dir():
-        return []
-    return sorted([p for p in root.iterdir() if p.is_dir()], reverse=True)
+def _apply_patch(repo_root: Path, patch_text: str, *, idx: int, label: str | None, keep_going: bool) -> bool:
+    """
+    Returns True on success, False on failure (unless keep_going=False, then exits).
+    """
+    _require_tool("patch", hint="install GNU patch")
+    cmd = ["patch", "-p1", "--forward", "--batch"]
+    suffix = f"  ({label})" if label else ""
+    title = f"{_cmd_str(cmd)}  (patch #{idx}){suffix}"
+    _rule(title)
+    _p(f"[dim]cwd[/dim]: {repo_root}")
 
+    start = time.time()
+    patch_payload = patch_text if patch_text.endswith("\n") else patch_text + "\n"
 
-def _fzf_select(items: list[str], *, prompt: str) -> str | None:
-    _require_tool("fzf", hint="Install fzf to use --restore-backup.")
+    tail_lines: list[str] = []
+    tail_keep = 260
+
     proc = subprocess.Popen(
-        ["fzf", "--prompt", prompt, "--height=40%", "--reverse"],
+        cmd,
+        cwd=str(repo_root),
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
         text=True,
+        bufsize=1,
     )
     assert proc.stdin is not None
     assert proc.stdout is not None
-    proc.stdin.write("\n".join(items))
+
+    proc.stdin.write(patch_payload)
     proc.stdin.close()
-    out = proc.stdout.read().strip()
-    proc.wait()
-    return out if out else None
 
+    for line in proc.stdout:
+        console.print(line, end="", markup=False)
+        tail_lines.append(line.rstrip("\n"))
+        if len(tail_lines) > tail_keep:
+            tail_lines = tail_lines[-tail_keep:]
 
-def _collect_snapshot_paths(snapshot_dir: Path) -> tuple[set[str], dict[str, Path]]:
-    rels: set[str] = set()
-    mapping: dict[str, Path] = {}
-    for p in snapshot_dir.rglob("*"):
-        if p.is_dir():
-            continue
-        rel = p.relative_to(snapshot_dir).as_posix()
-        rels.add(rel)
-        mapping[rel] = p
-    return rels, mapping
+    code = proc.wait()
+    tail = "\n".join(tail_lines[-tail_keep:])
 
-
-def _collect_repo_paths(repo_root: Path, *, excludes: list[str]) -> set[str]:
-    rels: set[str] = set()
-    for p in _iter_repo_files(repo_root, excludes=excludes):
-        if p.is_dir():
-            continue
-        rels.add(p.relative_to(repo_root).as_posix())
-    return rels
-
-
-def _symlink_points_outside_repo(repo_root: Path, symlink_path: Path) -> bool:
-    try:
-        target = os.readlink(symlink_path)
-    except OSError:
-        return True
-    # Treat absolute targets as unsafe
-    if os.path.isabs(target):
-        return True
-    # Resolve relative target relative to the link's parent
-    resolved = (symlink_path.parent / target).resolve()
-    try:
-        resolved.relative_to(repo_root.resolve())
-        return False
-    except Exception:
+    if code == 0:
         return True
 
+    already_applied_markers = [
+        "Reversed (or previously applied) patch detected",
+        "Skipping patch",
+        "patch detected!  Skipping",
+        "previously applied",
+    ]
+    if any(m in tail for m in already_applied_markers):
+        _p("[yellow]Patch already applied; continuing.[/yellow]")
+        return True
 
-def _show_restore_plan(repo_root: Path, snapshot_dir: Path, *, excludes: list[str]) -> tuple[list[str], list[str], list[str]]:
-    snap_rels, snap_map = _collect_snapshot_paths(snapshot_dir)
-    repo_rels = _collect_repo_paths(repo_root, excludes=excludes)
+    # More detailed diagnostics
+    excerpt = None
+    m = re.search(r"malformed patch at line\s+(\d+)", tail)
+    if m:
+        ln = int(m.group(1))
+        excerpt = _excerpt(patch_payload, line_no_1based=ln)
 
-    to_add = sorted(list(snap_rels - repo_rels))
-    to_delete = sorted(list(repo_rels - snap_rels))
-    candidates = sorted(list(snap_rels & repo_rels))
+    rejects = _recent_rejects(repo_root, since=start - 1)
+    origs = _recent_origs(repo_root, since=start - 1)
 
-    overwrites: list[str] = []
-    for rel in candidates:
-        src = snap_map[rel]
-        dst = repo_root / rel
+    console.print(f"\n[bold red]PATCH FAILED[/bold red]: exit code {code}")
+    if tail.strip():
+        console.print(Panel(tail, title="patch output (tail)", border_style="red"))
+    if excerpt:
+        console.print(Panel(excerpt, title="patch excerpt (around reported line)", border_style="yellow"))
+
+    if rejects:
+        listing = "\n".join(f"- {p.relative_to(repo_root)}" for p in rejects[:20])
+        if len(rejects) > 20:
+            listing += f"\n... ({len(rejects) - 20} more)"
+        console.print(Panel(listing, title="reject files (*.rej) created", border_style="red"))
+        # show the first reject content snippet
         try:
-            if src.is_symlink() or dst.is_symlink():
-                overwrites.append(rel)
-                continue
-            if src.read_bytes() != dst.read_bytes():
-                overwrites.append(rel)
+            r0 = rejects[0].read_text(encoding="utf-8", errors="replace")
+            console.print(Panel(r0[:4000], title=f"reject snippet: {rejects[0].name}", border_style="yellow"))
         except Exception:
-            overwrites.append(rel)
+            pass
 
-    meta = Table(show_header=False, box=None, pad_edge=False)
-    meta.add_column(style="dim")
-    meta.add_column()
-    meta.add_row("repo", str(repo_root))
-    meta.add_row("snapshot", str(snapshot_dir))
-    meta.add_row("add", str(len(to_add)))
-    meta.add_row("overwrite", str(len(overwrites)))
-    meta.add_row("delete", str(len(to_delete)))
-    console.print(Panel(meta, title="🧯 Restore plan", border_style="bright_blue"))
+    if origs:
+        listing = "\n".join(f"- {p.relative_to(repo_root)}" for p in origs[:20])
+        if len(origs) > 20:
+            listing += f"\n... ({len(origs) - 20} more)"
+        console.print(Panel(listing, title="original backup files (*.orig) created", border_style="cyan"))
 
-    def sample(title: str, items: list[str]) -> None:
-        if not items:
-            return
-        t = Table(title=title, show_header=False, show_lines=False)
-        t.add_column()
-        for x in items[:30]:
-            t.add_row(x)
-        if len(items) > 30:
-            t.add_row(f"... ({len(items) - 30} more)")
-        console.print(t)
-
-    sample(f"➕ ADD ({len(to_add)})", to_add)
-    sample(f"✍️  OVERWRITE ({len(overwrites)})", overwrites)
-    sample(f"🗑️  DELETE ({len(to_delete)})", to_delete)
-
-    # Symlink safety warnings
-    unsafe_links = []
-    for rel, src in snap_map.items():
-        if src.is_symlink():
-            # Simulate restore destination symlink path:
-            dst = repo_root / rel
-            if _symlink_points_outside_repo(repo_root, dst):
-                unsafe_links.append(rel)
-    if unsafe_links:
-        console.print(Panel(
-            "\n".join(unsafe_links[:50]) + ("\n... (more)" if len(unsafe_links) > 50 else ""),
-            title="⚠️ Potentially unsafe symlinks (would be restored as-is)",
-            border_style="yellow",
-        ))
-
-    return to_add, overwrites, to_delete
-
-
-def _confirm(prompt: str, *, assume_yes: bool) -> bool:
-    if assume_yes:
-        return True
-    console.print(f"[bold yellow]{prompt}[/bold yellow] [dim](y/N)[/dim] ", end="")
-    ans = input().strip().lower()
-    return ans in {"y", "yes"}
+    if not keep_going:
+        raise SystemExit(code)
+    return False
 
 
 def _on_rm_error(func, path: str, exc_info) -> None:  # noqa: ANN001
@@ -657,229 +551,6 @@ def _remove_path(path: Path) -> None:
         _die(f"Failed to remove: {path} ({e})")
 
 
-def _restore_from_snapshot(repo_root: Path, snapshot_dir: Path, *, excludes: list[str]) -> None:
-    snap_rels, snap_map = _collect_snapshot_paths(snapshot_dir)
-    repo_rels = _collect_repo_paths(repo_root, excludes=excludes)
-
-    # Delete extras
-    for rel in sorted(list(repo_rels - snap_rels)):
-        _remove_path(repo_root / rel)
-
-    # Copy snapshot -> repo (overwrite)
-    for rel, src in snap_map.items():
-        if _matches_any_glob(rel, excludes):
-            continue
-        dst = repo_root / rel
-        dst.parent.mkdir(parents=True, exist_ok=True)
-
-        if src.is_symlink():
-            # Safety: keep as-is, but don't follow links during restore
-            if dst.exists() or dst.is_symlink():
-                _remove_path(dst)
-            os.symlink(os.readlink(src), dst)
-            continue
-
-        if src.is_file():
-            if dst.exists() and dst.is_dir():
-                shutil.rmtree(dst, onerror=_on_rm_error)
-            shutil.copy2(src, dst)
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# 🧩 PATCH handling
-# ─────────────────────────────────────────────────────────────────────────────
-
-_PATCH_HDR_RE = re.compile(r"^(---|\+\+\+)\s+(\S+)")
-_CODE_FENCE_RE = re.compile(r"^\s*(```|~~~)")
-
-
-def _parse_paths_from_patch(patch_text: str) -> set[str]:
-    paths: set[str] = set()
-    for line in patch_text.splitlines():
-        m = _PATCH_HDR_RE.match(line)
-        if not m:
-            continue
-        tok = m.group(2)
-        if tok == "/dev/null":
-            continue
-        tok = re.sub(r"^(a/|b/)", "", tok)
-        paths.add(tok)
-    return paths
-
-
-def _strip_to_first_patch_marker(lines: list[str]) -> list[str]:
-    markers = ("diff --git ", "--- ", "Index:", "*** ", "+++ ")
-    for i, ln in enumerate(lines):
-        if ln.lstrip().startswith(markers):
-            return lines[i:]
-    return lines
-
-
-def _auto_dedent_patch(lines: list[str]) -> list[str]:
-    if not lines:
-        return lines
-    markers = ("diff --git ", "--- ", "Index:", "*** ", "+++ ")
-    for ln in lines:
-        if not ln.strip():
-            continue
-        stripped = ln.lstrip(" \t")
-        if stripped.startswith(markers):
-            indent_len = len(ln) - len(stripped)
-            if indent_len <= 0:
-                return lines
-            non_empty = [x for x in lines if x.strip()]
-            enough = sum(1 for x in non_empty if len(x) - len(x.lstrip(" \t")) >= indent_len)
-            if non_empty and (enough / len(non_empty)) < 0.85:
-                return lines
-            return [x[indent_len:] if (len(x) - len(x.lstrip(" \t")) >= indent_len) else x for x in lines]
-        return lines
-    return lines
-
-
-def _sanitize_patch_text(raw: str) -> str:
-    txt = raw.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
-    lines = txt.splitlines()
-    lines = [ln for ln in lines if not _CODE_FENCE_RE.match(ln)]
-    lines = _strip_to_first_patch_marker(lines)
-    lines = _auto_dedent_patch(lines)
-    out = "\n".join(lines)
-    return out + ("\n" if out and not out.endswith("\n") else "")
-
-
-def _validate_patch_structure(patch_text: str) -> tuple[bool, str | None, int | None]:
-    saw_old = False
-    saw_new = False
-    for i, ln in enumerate(patch_text.splitlines(), start=1):
-        if ln.startswith("diff --git "):
-            saw_old = False
-            saw_new = False
-            continue
-        if ln.startswith("--- "):
-            saw_old = True
-            saw_new = False
-            continue
-        if ln.startswith("+++ "):
-            if not saw_old:
-                return False, "Found '+++ ' without preceding '--- '", i
-            saw_new = True
-            continue
-        if ln.startswith("@@ "):
-            if not (saw_old and saw_new):
-                return False, "Found hunk '@@' before a complete '---/+++' header pair", i
-            continue
-    return True, None, None
-
-
-def _excerpt(text: str, *, line_no_1based: int, radius: int = 12) -> str:
-    lines = text.splitlines()
-    if not lines:
-        return "(empty)"
-    n = max(1, min(line_no_1based, len(lines)))
-    lo = max(1, n - radius)
-    hi = min(len(lines), n + radius)
-    out: list[str] = []
-    for i in range(lo, hi + 1):
-        prefix = ">>" if i == n else "  "
-        out.append(f"{prefix} {i:5d} | {lines[i-1]}")
-    return "\n".join(out)
-
-
-def _read_patch_files(patch_paths: list[Path], *, sanitize: bool) -> list[tuple[str, str]]:
-    patches: list[tuple[str, str]] = []
-    for p in patch_paths:
-        if not p.exists():
-            _die(f"Patch file not found: {p}")
-        try:
-            raw = p.read_text(encoding="utf-8")
-        except UnicodeDecodeError:
-            raw = p.read_text(encoding="utf-8", errors="replace")
-
-        txt = _sanitize_patch_text(raw) if sanitize else (raw if raw.endswith("\n") else raw + "\n")
-
-        ok, why, line_no = _validate_patch_structure(txt)
-        if not ok:
-            msg = f"Patch '{p.name}' looks corrupted: {why} (line {line_no})"
-            ex = _excerpt(txt, line_no_1based=line_no or 1)
-            console.print(f"[bold red]💥 ERROR[/bold red]: {msg}")
-            console.print(Panel(ex, title="patch excerpt", border_style="yellow"))
-            raise SystemExit(2)
-
-        patches.append((p.name, txt))
-    return patches
-
-
-def _apply_patch(repo_root: Path, patch_text: str, *, idx: int, label: str | None = None) -> None:
-    _require_tool("patch", hint="Install GNU patch (or compatible).")
-
-    cmd = ["patch", "-p1", "--forward", "--batch", "--reject-file=-"]
-    suffix = f"  ({label})" if label else ""
-    _rule(f"🧩 Applying patch #{idx}{suffix}")
-    _p(f"[dim]📁 cwd[/dim]: {repo_root}")
-
-    patch_payload = patch_text if patch_text.endswith("\n") else patch_text + "\n"
-
-    proc = subprocess.Popen(
-        cmd,
-        cwd=str(repo_root),
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        bufsize=1,
-    )
-    assert proc.stdin is not None
-    assert proc.stdout is not None
-
-    proc.stdin.write(patch_payload)
-    proc.stdin.close()
-
-    tail_lines: list[str] = []
-    tail_keep = 240
-    rej_output: list[str] = []
-
-    for line in proc.stdout:
-        console.print(line, end="", markup=False)
-        tail_lines.append(line.rstrip("\n"))
-        if len(tail_lines) > tail_keep:
-            tail_lines = tail_lines[-tail_keep:]
-        # with --reject-file=-, rejects are printed inline; keep a copy
-        if line.startswith("***************") or line.startswith("********"):
-            rej_output.append(line)
-
-    code = proc.wait()
-    tail = "\n".join(tail_lines[-tail_keep:])
-
-    if code == 0:
-        return
-
-    already_applied_markers = [
-        "Reversed (or previously applied) patch detected",
-        "Skipping patch",
-        "patch detected!  Skipping",
-        "previously applied",
-    ]
-    if any(m in tail for m in already_applied_markers):
-        _p("[yellow]⚠️ Patch already applied; continuing.[/yellow]")
-        return
-
-    m = re.search(r"malformed patch at line\s+(\d+)", tail)
-    excerpt = None
-    if m:
-        ln = int(m.group(1))
-        excerpt = _excerpt(patch_payload, line_no_1based=ln)
-
-    console.print(f"\n[bold red]💥 ERROR[/bold red]: patch failed (exit code {code})")
-    if tail.strip():
-        console.print(Panel(tail, title="patch output", border_style="red"))
-    if excerpt:
-        console.print(Panel(excerpt, title="patch excerpt (around reported line)", border_style="yellow"))
-    raise SystemExit(code)
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# 🗑️ Removes + globs
-# ─────────────────────────────────────────────────────────────────────────────
-
 _GLOB_CHARS_RE = re.compile(r"[*?\[]")
 
 
@@ -900,6 +571,8 @@ def _expand_remove_entries(repo_root: Path, entries: list[str]) -> list[Path]:
             continue
 
         for candidate in repo_root.rglob("*"):
+            if ".git" in candidate.parts:
+                continue
             try:
                 rel = candidate.relative_to(repo_root)
             except Exception:
@@ -914,10 +587,6 @@ def _expand_remove_entries(repo_root: Path, entries: list[str]) -> list[Path]:
     out.sort(key=lambda p: (len(str(p)), str(p)))
     return out
 
-
-# ─────────────────────────────────────────────────────────────────────────────
-# 🧾 Planning / summaries
-# ─────────────────────────────────────────────────────────────────────────────
 
 def _compute_action_plan(repo_root: Path, spec: Spec) -> dict[str, set[str]]:
     plan: dict[str, set[str]] = {}
@@ -960,16 +629,7 @@ def _compute_touched_files(repo_root: Path, plan: dict[str, set[str]]) -> list[s
 
 
 def _render_plan(repo_root: Path, spec_label: str, plan: dict[str, set[str]], *, title: str) -> None:
-    rows = []
-    for rel in sorted(plan.keys()):
-        acts = sorted(plan[rel], key=lambda a: ("remove", "overwrite", "create", "patch").index(a) if a in {"remove","overwrite","create","patch"} else 99)
-        rows.append((rel, acts))
-
-    counts = {k: 0 for k in ("create", "overwrite", "patch", "remove")}
-    for _, acts in rows:
-        for a in acts:
-            if a in counts:
-                counts[a] += 1
+    rows = [(rel, ",".join(sorted(plan[rel]))) for rel in sorted(plan.keys())]
 
     meta = Table(show_header=False, box=None, pad_edge=False)
     meta.add_column(style="dim")
@@ -977,33 +637,30 @@ def _render_plan(repo_root: Path, spec_label: str, plan: dict[str, set[str]], *,
     meta.add_row("repo_root", str(repo_root))
     meta.add_row("inputs", spec_label)
     meta.add_row("paths", str(len(rows)))
-    meta.add_row("🟢 create", str(counts["create"]))
-    meta.add_row("🟡 overwrite", str(counts["overwrite"]))
-    meta.add_row("🟦 patch", str(counts["patch"]))
-    meta.add_row("🔴 remove", str(counts["remove"]))
     console.print(Panel(meta, title=title, border_style="bright_blue"))
 
-    t = Table(title="🧾 Planned changes", show_header=True, header_style="bold magenta", show_lines=True)
+    t = Table(title="Planned changes", show_header=True, header_style="bold magenta", show_lines=True)
     t.add_column("#", justify="right", style="dim")
     t.add_column("path")
     t.add_column("action", style="cyan")
     t.add_column("exists", style="dim", justify="center")
-
-    for i, (rel, acts) in enumerate(rows, start=1):
+    for i, (rel, act) in enumerate(rows, start=1):
         exists = "yes" if (repo_root / rel).exists() else "no"
-        decorated = []
-        for a in acts:
-            decorated.append(f"[{_color_action(a)}]{_emoji_action(a)}[/{_color_action(a)}]")
-        t.add_row(str(i), rel, " • ".join(decorated), exists)
+        t.add_row(str(i), rel, act, exists)
     console.print(t)
 
 
-# ─────────────────────────────────────────────────────────────────────────────
-# 🧪 Validators
-# ─────────────────────────────────────────────────────────────────────────────
+def _render_touched_files(touched: list[str]) -> None:
+    t = Table(title="Touched files (validation candidates)", show_header=True, header_style="bold magenta", show_lines=True)
+    t.add_column("#", justify="right", style="dim")
+    t.add_column("path")
+    for i, rel in enumerate(touched, start=1):
+        t.add_row(str(i), rel)
+    console.print(t)
 
-class _PythonCompileFailed(Exception):
-    pass
+
+def _matches_any_glob(relpath: str, patterns: Iterable[str]) -> bool:
+    return any(fnmatch.fnmatch(relpath, pat) for pat in patterns)
 
 
 def _fix_tabs_in_leading_indentation(file_path: Path) -> bool:
@@ -1011,15 +668,13 @@ def _fix_tabs_in_leading_indentation(file_path: Path) -> bool:
         raw = file_path.read_text(encoding="utf-8")
     except UnicodeDecodeError:
         raw = file_path.read_text(encoding="utf-8", errors="replace")
-
     if "\t" not in raw:
         return False
 
-    leading_ws_re = re.compile(r"^[ \t]+")
     changed = False
     out_lines: list[str] = []
     for line in raw.splitlines(keepends=True):
-        m = leading_ws_re.match(line)
+        m = _LEADING_WS_RE.match(line)
         if m and "\t" in m.group(0):
             prefix = m.group(0)
             out_lines.append(prefix.expandtabs(8) + line[m.end() :])
@@ -1034,13 +689,17 @@ def _fix_tabs_in_leading_indentation(file_path: Path) -> bool:
     return True
 
 
+class _PythonCompileFailed(Exception):
+    pass
+
+
 def _ensure_python_compiles(repo_root: Path, rel_py_files: list[str], *, suppress_output: bool) -> None:
     if not rel_py_files:
         return
 
     if not suppress_output:
-        _rule("🐍 python -m py_compile (preflight)")
-        _p(f"[dim]📁 cwd[/dim]: {repo_root}")
+        _rule("python -m py_compile (preflight)")
+        _p(f"[dim]cwd[/dim]: {repo_root}")
 
     pending = list(dict.fromkeys(rel_py_files))
     fixed: set[str] = set()
@@ -1052,7 +711,7 @@ def _ensure_python_compiles(repo_root: Path, rel_py_files: list[str], *, suppres
                 py_compile.compile(str(repo_root / rel), doraise=True)
             if fixed and not suppress_output:
                 msg = "Auto-fixed TAB indentation in:\n  - " + "\n  - ".join(sorted(fixed))
-                _p(f"[yellow]⚠️ {msg}[/yellow]")
+                _p(f"[yellow]{msg}[/yellow]")
             return
         except py_compile.PyCompileError as err:
             exc = err.exc_value
@@ -1084,7 +743,13 @@ def _verify_selected(
     apply_fixes: bool,
     verbose: bool,
 ) -> bool:
-    py_files = [p for p in touched if p.endswith(".py")]
+    has_verify_apply = bool(spec.verify_apply_py.strip())
+
+    py_files = [p for p in touched if p.endswith(".py") and p != "verify_apply.py"]
+    if has_verify_apply and (repo_root / "verify_apply.py").exists():
+        if "verify_apply.py" not in py_files:
+            pass
+
     tcss_files = [p for p in touched if p.endswith(".tcss") and not _matches_any_glob(p, spec.tcss_validate_ignore)]
     suppress_output = not verbose
 
@@ -1097,44 +762,32 @@ def _verify_selected(
 
     results: list[tuple[str, bool, list[Path], str | None]] = []
     python_preflight_ok = True
-    has_verify_apply = bool(spec.verify_apply_py.strip())
 
-    def record(step: str, ok: bool, out_paths: list[Path], note: str | None = None) -> None:
-        results.append((step, ok, out_paths, note))
+    def record(step: str, ok: bool, outs: list[Path], note: str | None = None) -> None:
+        results.append((step, ok, outs, note))
 
-    def run_validator(cmd: list[str], *, tee_path: Path | None = None) -> CmdResult:
-        return _run_cmd(
-            cmd,
-            cwd=repo_root,
-            tee_path=tee_path,
-            suppress_output=suppress_output,
-            check=False,
-        )
+    def run_validator(cmd: list[str], *, tee_path: Path | None = None) -> tuple[int, str]:
+        return _run_cmd(cmd, cwd=repo_root, tee_path=tee_path, suppress_output=suppress_output, check=False)
 
-    # Tool checks (only for requested validators)
+    # Ruff format + fix
     if "ruff" in validate and py_files:
-        _require_tool("ruff")
-    if "pytest" in validate:
-        _require_tool("pytest")
-    if "pyright" in validate:
-        _require_tool("pyright")
-    if "tcss" in validate and tcss_files:
-        _require_tool("mikomn-tools", hint="Needed for TCSS validation.")
+        _require_tool("ruff", hint="pipx install ruff / pip install ruff")
+        if apply_fixes:
+            code, _ = run_validator(["ruff", "format", *py_files], tee_path=ruff_format_out)
+            record("ruff format", code == 0, [ruff_format_out])
 
-    # Ruff format + fix (apply mode)
-    if "ruff" in validate and py_files and apply_fixes:
-        r = run_validator(["ruff", "format", *py_files], tee_path=ruff_format_out)
-        record("ruff format", r.code == 0, [ruff_format_out])
+            code, _ = run_validator(["ruff", "check", "--fix", *py_files], tee_path=ruff_fix_out)
+            note = None if code == 0 else f"ignored (exit code {code})"
+            record("ruff check --fix", True, [ruff_fix_out], note)
+        else:
+            code, _ = run_validator(["ruff", "format", "--check", *py_files], tee_path=ruff_format_out)
+            record("ruff format --check", code == 0, [ruff_format_out])
 
-        r = run_validator(["ruff", "check", "--fix", *py_files], tee_path=ruff_fix_out)
-        note = None if r.code == 0 else f"ignored (exit code {r.code})"
-        record("ruff check --fix", True, [ruff_fix_out], note)
-
-    # Preflight compile for python validators
+    # Python preflight
     python_checks = {"pytest", "pyright", "ruff"} & set(validate)
     if python_checks:
         compile_targets = list(py_files)
-        if has_verify_apply and "verify_apply.py" not in compile_targets:
+        if has_verify_apply:
             compile_targets.append("verify_apply.py")
         try:
             _ensure_python_compiles(repo_root, compile_targets, suppress_output=suppress_output)
@@ -1143,70 +796,47 @@ def _verify_selected(
             python_preflight_ok = False
             record("python -m py_compile", False, [], str(err))
 
-    # Parallelize pyright + ruff check (safe) 🔥
-    threads: list[threading.Thread] = []
-    lock = threading.Lock()
-
-    def _t_record(step: str, ok: bool, outs: list[Path], note: str | None = None) -> None:
-        with lock:
-            record(step, ok, outs, note)
-
-    def run_pyright() -> None:
+    # Run pyright and ruff check in parallel when possible
+    def run_pyright() -> tuple[bool, list[Path], str | None]:
         if "pyright" not in validate:
-            return
+            return True, [], "not selected"
         if not python_preflight_ok:
-            _t_record("pyright", False, [pyright_out], "skipped (python preflight failed)")
-            return
+            return False, [pyright_out], "skipped (python preflight failed)"
+        _require_tool("pyright", hint="npm i -g pyright / pipx install pyright")
         targets = list(py_files)
-        if has_verify_apply and "verify_apply.py" not in targets:
+        if has_verify_apply:
             targets.append("verify_apply.py")
         if not targets:
             pyright_out.write_text("", encoding="utf-8")
-            _t_record("pyright", True, [pyright_out], "no Python files touched")
-            return
-        r = run_validator(["pyright", *targets], tee_path=pyright_out)
-        _t_record("pyright", r.code == 0, [pyright_out])
+            return True, [pyright_out], "no Python files touched"
+        code, _ = run_validator(["pyright", *targets], tee_path=pyright_out)
+        return code == 0, [pyright_out], None
 
-    def run_ruff_checks() -> None:
+    def run_ruff_check() -> tuple[bool, list[Path], str | None]:
         if "ruff" not in validate:
-            return
+            return True, [], "not selected"
         if not python_preflight_ok:
             ruff_out.write_text("", encoding="utf-8")
-            _t_record("ruff check", False, [ruff_out], "skipped (python preflight failed)")
-            return
+            return False, [ruff_out], "skipped (python preflight failed)"
         if not py_files:
             ruff_out.write_text("", encoding="utf-8")
-            _t_record("ruff check", True, [ruff_out], "no Python files touched")
-            return
-        # In validate-only mode, also do format --check (keeps older behavior)
-        if not apply_fixes:
-            r = run_validator(["ruff", "format", "--check", *py_files], tee_path=ruff_format_out)
-            _t_record("ruff format --check", r.code == 0, [ruff_format_out])
-        r = run_validator(["ruff", "check", *py_files], tee_path=ruff_out)
-        _t_record("ruff check", r.code == 0, [ruff_out])
+            return True, [ruff_out], "no Python files touched"
+        _require_tool("ruff", hint="pipx install ruff / pip install ruff")
+        code, _ = run_validator(["ruff", "check", *py_files], tee_path=ruff_out)
+        return code == 0, [ruff_out], None
 
-    def run_tcss() -> None:
-        if "tcss" not in validate:
-            return
-        if not tcss_files:
-            _t_record("tcss validate", True, [], "no TCSS files touched")
-            return
-        for i, f in enumerate(tcss_files, start=1):
-            out = _tmpdir() / f"tcss_validate_{i}.out"
-            tcss_outs.append(out)
-            r = run_validator(["mikomn-tools", "tcss", "validate", f], tee_path=out)
-            _t_record(f"tcss validate: {f}", r.code == 0, [out])
+    parallel_jobs: list[tuple[str, cf.Future]] = []
+    with cf.ThreadPoolExecutor(max_workers=2) as ex:
+        if "pyright" in validate:
+            parallel_jobs.append(("pyright", ex.submit(run_pyright)))
+        if "ruff" in validate:
+            parallel_jobs.append(("ruff check", ex.submit(run_ruff_check)))
 
-    # Launch parallel checks
-    for fn in (run_pyright, run_ruff_checks, run_tcss):
-        t = threading.Thread(target=fn, daemon=True)
-        threads.append(t)
-        t.start()
+    for name, fut in parallel_jobs:
+        ok, outs, note = fut.result()
+        record(name, ok, outs, note)
 
-    for t in threads:
-        t.join()
-
-    # Pytest (serial, after formatting/fixes)
+    # Pytest
     if "pytest" in validate:
         if not has_verify_apply:
             pytest_out.write_text("", encoding="utf-8")
@@ -1214,32 +844,49 @@ def _verify_selected(
         elif not python_preflight_ok:
             record("pytest", False, [pytest_out], "skipped (python preflight failed)")
         else:
-            r = run_validator(["pytest", "-q", "verify_apply.py"], tee_path=pytest_out)
-            record("pytest", r.code == 0, [pytest_out])
+            _require_tool("pytest", hint="pip install pytest")
+            code, _ = run_validator(["pytest", "-q", "verify_apply.py"], tee_path=pytest_out)
+            record("pytest", code == 0, [pytest_out])
 
-    any_failed = any(not ok for _, ok, _, _ in results)
+    # TCSS
+    if "tcss" in validate:
+        if not tcss_files:
+            record("tcss validate", True, [], "no TCSS files touched")
+        else:
+            _require_tool("mikomn-tools", hint="install mikomn-tools")
+            for i, f in enumerate(tcss_files, start=1):
+                out = _tmpdir() / f"tcss_validate_{i}.out"
+                tcss_outs.append(out)
+                code, _ = run_validator(["mikomn-tools", "tcss", "validate", f], tee_path=out)
+                record(f"tcss validate: {f}", code == 0, [out])
 
-    _rule("✅ Validation results")
+    any_failed = any(not ok for _, ok, _, note in results if note != "not selected")
+
+    _rule("Validation results")
     for step, ok, outs, note in results:
-        status = "[green]✅ OK[/green]" if ok else "[red]❌ FAIL[/red]"
+        if note == "not selected":
+            continue
+        status = "[green]OK[/green]" if ok else "[red]FAIL[/red]"
         msg = f"{step}: {status}"
         if note:
-            msg += f" ([dim]{note}[/dim])"
+            msg += f" ({note})"
         if outs:
-            msg += "  " + "  ".join(f"[dim]📄 {p}[/dim]" for p in outs)
+            msg += "  " + "  ".join(f"[dim]see[/dim] {p}" for p in outs)
         _p(msg)
 
+    if suppress_output:
+        if any(s == "pyright" for s, *_ in results):
+            _p(f"[dim]pyright output:[/dim] {_tmpdir() / 'pyright.out'}")
+        if any(s.startswith("ruff") for s, *_ in results):
+            _p(f"[dim]ruff output:[/dim] {_tmpdir() / 'ruff.out'}")
+        if any(s == "pytest" for s, *_ in results):
+            _p(f"[dim]pytest output:[/dim] {_tmpdir() / 'pytest.out'}")
+
     if not any_failed:
-        _p("[bold green]🎉 ALL GREEN[/bold green]")
-    else:
-        _p("[bold yellow]⚠️ Some validations failed[/bold yellow]")
+        _p("[bold green]ALL GREEN[/bold green]")
 
     return not any_failed
 
-
-# ─────────────────────────────────────────────────────────────────────────────
-# 🧭 CLI parsing + main flow
-# ─────────────────────────────────────────────────────────────────────────────
 
 def _warn_write_and_patch_overlap(spec: Spec) -> None:
     patched: set[str] = set()
@@ -1249,7 +896,7 @@ def _warn_write_and_patch_overlap(spec: Spec) -> None:
     if not overlap:
         return
     msg = "Spec writes and patches the same files (can cause hunk failures):\n  - " + "\n  - ".join(overlap)
-    _p(f"[yellow]⚠️ {msg}[/yellow]")
+    _p(f"[yellow]{msg}[/yellow]")
 
 
 def _parse_validate_steps(raw: list[str] | None) -> set[ValidateStep]:
@@ -1275,32 +922,297 @@ def _parse_validate_steps(raw: list[str] | None) -> set[ValidateStep]:
     return {t for t in tokens if t != "all"}  # type: ignore[return-value]
 
 
+def _repo_backup_root(repo_root: Path) -> Path:
+    return _tmpdir() / repo_root.name
+
+
+def _now_stamp() -> str:
+    return time.strftime("%Y%m%d_%H%M%S", time.localtime())
+
+
+DEFAULT_BACKUP_EXCLUDE = [
+    ".git/**",
+    "**/__pycache__/**",
+    "**/*.pyc",
+    ".venv/**",
+    "venv/**",
+    "node_modules/**",
+    "dist/**",
+    "build/**",
+    ".mypy_cache/**",
+    ".pytest_cache/**",
+    ".ruff_cache/**",
+]
+
+
+def _is_excluded(rel_posix: str, patterns: list[str]) -> bool:
+    return any(fnmatch.fnmatch(rel_posix, pat) for pat in patterns)
+
+
+def _make_backup(repo_root: Path, *, keep: int, exclude: list[str]) -> Path:
+    backups_root = _repo_backup_root(repo_root)
+    backups_root.mkdir(parents=True, exist_ok=True)
+
+    stamp = _now_stamp()
+    dest = backups_root / stamp
+    dest.mkdir(parents=True, exist_ok=False)
+
+    # Prefer rsync for speed when available
+    if _which("rsync"):
+        exclude_args: list[str] = []
+        for pat in exclude:
+            exclude_args.extend(["--exclude", pat])
+        cmd = ["rsync", "-a", "--delete", *exclude_args, f"{repo_root}/", f"{dest}/"]
+        code, tail = _run_cmd(cmd, cwd=repo_root, suppress_output=True, check=False)
+        if code != 0:
+            console.print(Panel(tail, title="rsync backup failed; falling back to python copy", border_style="yellow"))
+        else:
+            _prune_backups(repo_root, keep=keep)
+            _p("[green]Backup done[/green]")
+            return dest
+
+    # Python copy fallback
+    for src in repo_root.rglob("*"):
+        if ".git" in src.parts:
+            continue
+        try:
+            rel = src.relative_to(repo_root).as_posix()
+        except Exception:
+            continue
+        if _is_excluded(rel, exclude):
+            continue
+
+        dst = dest / rel
+        if src.is_dir():
+            dst.mkdir(parents=True, exist_ok=True)
+        elif src.is_symlink():
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            os.symlink(os.readlink(src), dst)
+        elif src.is_file():
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dst)
+
+    _prune_backups(repo_root, keep=keep)
+    _p("[green]Backup done[/green]")
+    return dest
+
+
+def _list_backups(repo_root: Path) -> list[Path]:
+    root = _repo_backup_root(repo_root)
+    if not root.exists() or not root.is_dir():
+        return []
+    return sorted([p for p in root.iterdir() if p.is_dir()], reverse=True)
+
+
+def _prune_backups(repo_root: Path, *, keep: int) -> None:
+    backups = _list_backups(repo_root)
+    if keep <= 0:
+        return
+    for p in backups[keep:]:
+        try:
+            shutil.rmtree(p, onerror=_on_rm_error)
+        except Exception:
+            pass
+
+
+def _fzf_select_backup(repo_root: Path) -> Path | None:
+    backups = _list_backups(repo_root)
+    if not backups:
+        return None
+    root = _repo_backup_root(repo_root)
+    items = [p.name for p in backups]
+
+    _require_tool("fzf", hint="install fzf")
+
+    preview_cmd = f"ls -la {shlex.quote(str(root))}/{{}} | sed -n '1,120p'"
+    cmd = ["fzf", "--prompt", "Select backup> ", "--height=40%", "--reverse", "--preview", preview_cmd]
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    assert proc.stdin is not None
+    assert proc.stdout is not None
+    proc.stdin.write("\n".join(items))
+    proc.stdin.close()
+    out = proc.stdout.read().strip()
+    proc.wait()
+    if not out:
+        return None
+    return root / out
+
+
+def _collect_backup_paths(backup_dir: Path) -> tuple[set[str], dict[str, Path]]:
+    rels: set[str] = set()
+    mapping: dict[str, Path] = {}
+    for p in backup_dir.rglob("*"):
+        if p.is_dir():
+            continue
+        rel = p.relative_to(backup_dir).as_posix()
+        rels.add(rel)
+        mapping[rel] = p
+    return rels, mapping
+
+
+def _collect_repo_paths(repo_root: Path) -> set[str]:
+    rels: set[str] = set()
+    for p in repo_root.rglob("*"):
+        if ".git" in p.parts or p.is_dir():
+            continue
+        rels.add(p.relative_to(repo_root).as_posix())
+    return rels
+
+
+def _show_restore_plan(repo_root: Path, backup_dir: Path) -> tuple[list[str], list[str], list[str]]:
+    backup_rels, _ = _collect_backup_paths(backup_dir)
+    repo_rels = _collect_repo_paths(repo_root)
+
+    to_add = sorted(list(backup_rels - repo_rels))
+    to_delete = sorted(list(repo_rels - backup_rels))
+    candidates = sorted(list(backup_rels & repo_rels))
+
+    overwrites: list[str] = []
+    for rel in candidates:
+        src = backup_dir / rel
+        dst = repo_root / rel
+        try:
+            if src.is_symlink() or dst.is_symlink():
+                overwrites.append(rel)
+                continue
+            if src.read_bytes() != dst.read_bytes():
+                overwrites.append(rel)
+        except Exception:
+            overwrites.append(rel)
+
+    meta = Table(show_header=False, box=None, pad_edge=False)
+    meta.add_column(style="dim")
+    meta.add_column()
+    meta.add_row("repo", str(repo_root))
+    meta.add_row("backup", str(backup_dir))
+    meta.add_row("add", str(len(to_add)))
+    meta.add_row("overwrite", str(len(overwrites)))
+    meta.add_row("delete", str(len(to_delete)))
+    console.print(Panel(meta, title="Restore plan", border_style="bright_blue"))
+
+    def sample(title: str, items: list[str]) -> None:
+        if not items:
+            return
+        t = Table(title=title, show_header=False, show_lines=False)
+        t.add_column()
+        for x in items[:30]:
+            t.add_row(x)
+        if len(items) > 30:
+            t.add_row(f"... ({len(items) - 30} more)")
+        console.print(t)
+
+    sample(f"ADD ({len(to_add)})", to_add)
+    sample(f"OVERWRITE ({len(overwrites)})", overwrites)
+    sample(f"DELETE ({len(to_delete)})", to_delete)
+
+    return to_add, overwrites, to_delete
+
+
+def _confirm(prompt: str, *, assume_yes: bool) -> bool:
+    if assume_yes:
+        return True
+    console.print(f"[bold yellow]{prompt}[/bold yellow] [dim](y/N)[/dim] ", end="")
+    ans = input().strip().lower()
+    return ans in {"y", "yes"}
+
+
+def _ensure_safe_restore(repo_root: Path, backup_dir: Path) -> None:
+    # Basic safety: ensure backup_dir is inside TMPDIR/repo_name
+    root = _repo_backup_root(repo_root).resolve()
+    bd = backup_dir.resolve()
+    if root not in bd.parents and bd != root:
+        _die(f"Refusing to restore from unexpected location: {backup_dir}")
+
+
+def _restore_from_backup(repo_root: Path, backup_dir: Path) -> None:
+    _ensure_safe_restore(repo_root, backup_dir)
+
+    backup_rels, backup_map = _collect_backup_paths(backup_dir)
+    repo_rels = _collect_repo_paths(repo_root)
+
+    # Delete files not present in backup (excluding .git)
+    extra = sorted(list(repo_rels - backup_rels))
+    for rel in extra:
+        target = repo_root / rel
+        _remove_path(target)
+
+    # Copy backup -> repo (overwrite)
+    for rel, src in backup_map.items():
+        dst = repo_root / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+
+        if src.is_symlink():
+            if dst.exists() or dst.is_symlink():
+                _remove_path(dst)
+            os.symlink(os.readlink(src), dst)
+            continue
+
+        if src.is_file():
+            if dst.exists() and dst.is_dir():
+                shutil.rmtree(dst, onerror=_on_rm_error)
+            shutil.copy2(src, dst)
+
+
+def _lock_path(repo_root: Path) -> Path:
+    return _tmpdir() / f"{repo_root.name}.apply_and_verify.lock"
+
+
+def _acquire_lock(repo_root: Path) -> None:
+    lock = _lock_path(repo_root)
+    try:
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(str(lock), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        os.write(fd, str(os.getpid()).encode("utf-8"))
+        os.close(fd)
+    except FileExistsError:
+        _die(f"Another run appears active (lock exists): {lock}")
+
+
+def _release_lock(repo_root: Path) -> None:
+    lock = _lock_path(repo_root)
+    try:
+        lock.unlink(missing_ok=True)
+    except Exception:
+        pass
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(prog="apply_and_verify.py")
 
     ap.add_argument("-r", "--repo", required=True, type=str, help="Path to the repository root")
     ap.add_argument("-s", "--spec", type=str, default=None, help="Path to step spec Python file")
-    ap.add_argument("-p", "--patch", action="append", default=[], help="Path to unified diff file to apply (repeatable)")
+    ap.add_argument("-p", "--patch", action="append", default=[], help="Path to a unified diff file to apply (repeatable)")
 
-    ap.add_argument("--dry-run", action="store_true", help="Show planned changes and exit (no changes)")
-    ap.add_argument("--validate-only", action="store_true", help="Skip apply; only run selected validations")
-    ap.add_argument("--validate", action="append", default=None, help="Validation steps: all,pytest,pyright,ruff,tcss")
-    ap.add_argument("-v", "--verbose", action="store_true", help="Show full output from validators")
-    ap.add_argument("--no-sanitize", action="store_true", help="Disable patch sanitation (debug)")
-
-    ap.add_argument("--show-write-diff", action="store_true", help="Show unified diff for overwritten FILES_TO_WRITE entries")
-
-    ap.add_argument("--restore-backup", action="store_true", help="Restore repo from a backup snapshot using fzf selection")
-    ap.add_argument("--restore-dry-run", action="store_true", help="Show restore plan and exit (requires --restore-backup)")
-    ap.add_argument("--yes", action="store_true", help="Assume yes for prompts (restore confirmation)")
-
-    ap.add_argument("--keep-backups", type=int, default=20, help="Keep last N backups (default: 20)")
-    ap.add_argument("--prune-backups-days", type=int, default=None, help="Delete backups older than N days")
+    ap.add_argument("-d", "--dry-run", action="store_true", help="Show plan + touched files and exit (no changes)")
+    ap.add_argument("-V", "--validate-only", action="store_true", help="Skip apply; run selected validations only")
     ap.add_argument(
+        "-t",
+        "--validate",
+        action="append",
+        default=None,
+        help="Validation steps: all,pytest,pyright,ruff,tcss (repeatable and/or comma-separated)",
+    )
+    ap.add_argument("-v", "--verbose", action="store_true", help="Show full output from validators")
+    ap.add_argument("-n", "--no-sanitize", action="store_true", help="Disable patch sanitation (debug)")
+
+    ap.add_argument("-R", "--restore-backup", action="store_true", help="Restore repo from a TMPDIR backup using fzf")
+    ap.add_argument("-y", "--yes", action="store_true", help="Assume yes for restore confirmation")
+
+    ap.add_argument("-k", "--keep-going", action="store_true", help="Keep going after patch failures; report at end")
+
+    ap.add_argument(
+        "-K",
+        "--keep-backups",
+        type=int,
+        default=30,
+        help="How many backups to keep under TMPDIR/repo_name (default: 30)",
+    )
+    ap.add_argument(
+        "-E",
         "--backup-exclude",
         action="append",
         default=[],
-        help="Additional backup/restore exclude glob (repeatable). Uses fnmatch against repo-relative POSIX paths.",
+        help="Exclude pattern for backup/restore (repeatable). Defaults include venv/node_modules/build/etc.",
     )
 
     args = ap.parse_args()
@@ -1309,57 +1221,28 @@ def main() -> None:
     if not repo_root.exists():
         _die(f"Repo root does not exist: {repo_root}")
 
-    lock = _RunLock(repo_root)
-    lock.acquire()
+    _acquire_lock(repo_root)
     try:
         os.chdir(repo_root)
 
-        excludes = DEFAULT_BACKUP_EXCLUDES + list(args.backup_exclude)
-
-        console.print(
-            Panel.fit(
-                Text.assemble(
-                    ("apply_and_verify.py\n", "bold"),
-                    ("Fancy step runner 🚀✨\n", "white"),
-                    ("repo: ", "dim"),
-                    (str(repo_root), "cyan"),
-                ),
-                border_style="bright_blue",
-                title="🧩 step applier",
-            )
-        )
-
-        # ── Restore flow (no spec required)
         if args.restore_backup:
-            backups = _list_backups(repo_root)
-            if not backups:
-                _die(f"No backups found at {_repo_backup_root(repo_root)}")
+            backup_dir = _fzf_select_backup(repo_root)
+            if not backup_dir:
+                _die(f"No backups found at {_repo_backup_root(repo_root)}", code=1)
 
-            selected = _fzf_select([p.name for p in backups], prompt="Select backup> ")
-            if not selected:
-                _die("No backup selected.", code=1)
-
-            snapshot_dir = _repo_backup_root(repo_root) / selected
-            _show_restore_plan(repo_root, snapshot_dir, excludes=excludes)
-
-            if args.restore_dry_run:
-                _p("[bold green]✅ Restore dry-run complete[/bold green]")
-                return
-
-            if not _confirm(f"Restore snapshot '{selected}' into repo? This will modify files.", assume_yes=args.yes):
+            _show_restore_plan(repo_root, backup_dir)
+            if not _confirm(f"Restore backup '{backup_dir.name}' into repo?", assume_yes=args.yes):
                 _die("Cancelled.", code=1)
 
-            _rule("🧯 Restoring snapshot")
-            _p(f"[dim]from[/dim] {snapshot_dir}")
-            _restore_from_snapshot(repo_root, snapshot_dir, excludes=excludes)
-            _p("[bold green]🎉 RESTORE COMPLETE[/bold green]")
+            _rule("Restoring")
+            _restore_from_backup(repo_root, backup_dir)
+            _p("[bold green]RESTORE COMPLETE[/bold green]")
             return
 
-        # ── Require patch tool if we might apply patches
-        if not args.validate_only:
-            _require_tool("patch", hint="Needed for applying PATCHES/--patch.")
+        # Always backup first (even for dry-run/validate-only)
+        excludes = DEFAULT_BACKUP_EXCLUDE + list(args.backup_exclude)
+        _make_backup(repo_root, keep=args.keep_backups, exclude=excludes)
 
-        # ── Load spec + patch inputs
         spec_label_parts: list[str] = []
         if args.spec:
             spec_path = Path(args.spec).expanduser()
@@ -1384,7 +1267,7 @@ def main() -> None:
             patch_paths.append(pp)
 
         if not args.spec and not patch_paths:
-            _die("Provide at least one of: --spec or --patch")
+            _die("Provide at least one of: --spec/-s or --patch/-p")
 
         patch_blobs = _read_patch_files(patch_paths, sanitize=not args.no_sanitize)
         if patch_blobs:
@@ -1400,61 +1283,61 @@ def main() -> None:
         spec_label = ", ".join(spec_label_parts) if spec_label_parts else "(none)"
         validate_steps = _parse_validate_steps(args.validate)
 
-        # ── Always backup first (even dry-run / validate-only)
-        _make_backup(
-            repo_root,
-            excludes=excludes,
-            keep_last=args.keep_backups,
-            prune_days=args.prune_backups_days,
+        console.print(
+            Panel.fit(
+                Text.assemble(
+                    ("apply_and_verify.py\n", "bold"),
+                    ("step runner\n", "white"),
+                    ("repo: ", "dim"),
+                    (str(repo_root), "cyan"),
+                    ("\n", "white"),
+                    ("inputs: ", "dim"),
+                    (spec_label, "cyan"),
+                ),
+                border_style="bright_blue",
+                title="step applier",
+            )
         )
 
-        # ── Compute plan from current state
         plan = _compute_action_plan(repo_root, spec)
 
         if args.dry_run:
-            _render_plan(repo_root, spec_label, plan, title="🧪 Dry run (no changes applied)")
+            _render_plan(repo_root, spec_label, plan, title="Dry run (no changes applied)")
+            touched = _compute_touched_files(repo_root, plan)
+            _render_touched_files(touched)
             return
 
-        # ── Apply phase
+        failures: list[str] = []
+
         if not args.validate_only:
             _warn_write_and_patch_overlap(spec)
 
-            # Write files (atomic) + optional diffs
-            any_diffs: list[str] = []
             for rel, content in spec.files_to_write.items():
-                changed, diff = _write_if_changed(repo_root, rel, content, show_diff=args.show_write_diff)
-                if changed:
-                    _p(f"✍️  wrote {rel}")
-                if diff:
-                    any_diffs.append(diff)
+                _write_if_changed(repo_root, rel, content)
 
-            if any_diffs:
-                console.print(Panel("\n".join(any_diffs), title="🧾 Write diffs", border_style="cyan"))
-
-            # Apply patches
             for i, patch_text in enumerate(spec.patches, start=1):
-                _apply_patch(repo_root, patch_text, idx=i)
+                ok = _apply_patch(repo_root, patch_text, idx=i, label=None, keep_going=args.keep_going)
+                if not ok:
+                    failures.append(f"patch #{i} failed")
 
-            # Remove paths (existing matches only)
             expanded = [p for p in _expand_remove_entries(repo_root, spec.files_to_remove) if p.exists() or p.is_symlink()]
-            if spec.files_to_remove and not expanded:
-                _p("[yellow]⚠️ FILES_TO_REMOVE matched nothing existing.[/yellow]")
             if expanded:
-                _rule(f"🗑️ Removing ({len(expanded)}) path(s)")
+                _rule(f"Removing ({len(expanded)}) path(s)")
             for p in sorted(expanded, key=lambda x: len(str(x)), reverse=True):
                 rel = _posix_rel(str(p.relative_to(repo_root)))
-                _p(f"🔴 remove {rel}")
+                _p(f"[dim]remove[/dim] {rel}")
                 _remove_path(p)
 
-            # Write verify_apply.py right before validation (always overwrite)
             if spec.verify_apply_py.strip():
                 _write_text_always(repo_root, "verify_apply.py", spec.verify_apply_py)
-                _p("🧪 wrote verify_apply.py (from spec)")
 
-        # ── Summary + validation
-        plan_after = _compute_action_plan(repo_root, spec) if not args.validate_only else plan
+        # Recompute plan/touched after changes for accurate tables
+        plan_after = _compute_action_plan(repo_root, spec)
         touched = _compute_touched_files(repo_root, plan_after)
-        _render_plan(repo_root, spec_label, plan_after, title="📌 Apply summary" if not args.validate_only else "📌 Validate-only summary")
+
+        title = "Validate summary" if args.validate_only else "Apply summary"
+        _render_plan(repo_root, spec_label, plan_after, title=title)
+        _render_touched_files(touched)
 
         all_green = _verify_selected(
             repo_root,
@@ -1466,14 +1349,19 @@ def main() -> None:
         )
 
         if not args.validate_only:
-            _p("[bold green]🎉 APPLY SUCCEEDED[/bold green]")
+            if failures:
+                _p("[bold yellow]APPLY HAD ERRORS[/bold yellow]")
+                for f in failures:
+                    _p(f"[yellow]-[/yellow] {f}")
+            else:
+                _p("[bold green]APPLY SUCCEEDED[/bold green]")
 
-        if not all_green:
-            _p("[bold yellow]⚠️ VALIDATION HAD ERRORS[/bold yellow]")
+        if not all_green or failures:
+            _p("[bold yellow]RUN HAD ERRORS[/bold yellow]")
             raise SystemExit(1)
 
     finally:
-        lock.release()
+        _release_lock(repo_root)
 
 
 if __name__ == "__main__":
