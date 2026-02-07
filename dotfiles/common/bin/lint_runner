@@ -1,0 +1,172 @@
+#!/bin/bash
+# Script to run ruff check --fix or pyright and organize errors by type and file
+# Usage: <command> <source>
+#   command: all, ruff, pyright
+#   source: directory or file path
+
+set -e
+
+COMMAND_TYPE="${1:-}"
+SOURCE="${2:-.}"
+
+if [[ -z "$COMMAND_TYPE" ]]; then
+    echo "Usage: $0 <command> <source>"
+    echo "  command: all, ruff, pyright"
+    echo "  source: directory or file path (default: .)"
+    exit 1
+fi
+
+# Create temp directory for outputs
+# Use $TMPDIR if set, otherwise fall back to /tmp
+TMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/lint_runner.XXXXXX")
+trap "rm -rf $TMP_DIR" EXIT
+
+# Function to parse and categorize errors
+categorize_errors() {
+    local input_file="$1"
+    local output_file="$2"
+    local error_type="$3"
+    
+    if [[ ! -s "$input_file" ]]; then
+        echo "No $error_type errors found." > "$output_file"
+        return 0
+    fi
+    
+    # Initialize sections
+    local by_type=""
+    local by_file=""
+    
+    # Parse errors by type
+    if [[ "$error_type" == "ruff" ]]; then
+        by_type=$(awk -F: '{print $3":"$4}' "$input_file" 2>/dev/null | sort | uniq -c | sort -rn | awk '{print "  "$2" ("$1" errors):"}' || true)
+        if [[ -z "$by_type" ]]; then
+            by_type=$(awk -F: '{print $3}' "$input_file" 2>/dev/null | sort | uniq -c | sort -rn | awk '{print "  "$2" ("$1" errors):"}' || true)
+        fi
+    else
+        # pyright errors
+        by_type=$(awk -F: '{print $NF}' "$input_file" 2>/dev/null | sort | uniq -c | sort -rn | awk '{print "  "$2" ("$1" errors):"}' || true)
+    fi
+    
+    # Parse errors by file
+    by_file=$(awk -F: '{print $1}' "$input_file" 2>/dev/null | sort | uniq -c | sort -rn | awk '{print "  "$2" ("$1" errors):"}' || true)
+    
+    # Write organized output
+    {
+        echo "=========================================="
+        echo "ERRORS BY TYPE ($error_type)"
+        echo "=========================================="
+        if [[ -n "$by_type" ]]; then
+            echo "$by_type"
+        else
+            echo "  (none)"
+        fi
+        echo ""
+        echo "=========================================="
+        echo "ERRORS BY FILE ($error_type)"
+        echo "=========================================="
+        if [[ -n "$by_file" ]]; then
+            echo "$by_file"
+        else
+            echo "  (none)"
+        fi
+        echo ""
+        echo "=========================================="
+        echo "RAW OUTPUT ($error_type)"
+        echo "=========================================="
+        cat "$input_file"
+    } > "$output_file"
+}
+
+# Run ruff check --fix
+run_ruff() {
+    echo "Running ruff check --fix on: $SOURCE"
+    ruff check --fix "$SOURCE" 2>&1 | tee "$TMP_DIR/ruff_output.txt" || true
+    
+    if [[ -s "$TMP_DIR/ruff_output.txt" ]]; then
+        categorize_errors "$TMP_DIR/ruff_output.txt" "$TMP_DIR/ruff_errors_by_type.txt" "ruff"
+        echo "Ruff errors organized in: $TMP_DIR/ruff_errors_by_type.txt"
+    else
+        echo "No ruff errors found."
+        echo "No ruff errors found." > "$TMP_DIR/ruff_errors_by_type.txt"
+    fi
+}
+
+# Run pyright
+run_pyright() {
+    echo "Running pyright on: $SOURCE"
+    pyright "$SOURCE" 2>&1 | tee "$TMP_DIR/pyright_output.txt" || true
+    
+    if [[ -s "$TMP_DIR/pyright_output.txt" ]]; then
+        # Filter only error lines (pyright outputs info and error lines)
+        grep -E "^.*error.*$" "$TMP_DIR/pyright_output.txt" > "$TMP_DIR/pyright_errors.txt" 2>/dev/null || true
+        
+        if [[ -s "$TMP_DIR/pyright_errors.txt" ]]; then
+            categorize_errors "$TMP_DIR/pyright_errors.txt" "$TMP_DIR/pyright_errors_by_type.txt" "pyright"
+            echo "Pyright errors organized in: $TMP_DIR/pyright_errors_by_type.txt"
+        else
+            echo "No pyright errors found."
+            echo "No pyright errors found." > "$TMP_DIR/pyright_errors_by_type.txt"
+        fi
+    else
+        echo "No pyright output captured."
+        echo "No pyright output captured." > "$TMP_DIR/pyright_errors_by_type.txt"
+    fi
+}
+
+# Create combined summary file
+create_summary() {
+    {
+        echo "=============================================="
+        echo "LINTING SUMMARY"
+        echo "=============================================="
+        echo "Source: $SOURCE"
+        echo "Date: $(date)"
+        echo ""
+        
+        if [[ -f "$TMP_DIR/ruff_errors_by_type.txt" ]]; then
+            cat "$TMP_DIR/ruff_errors_by_type.txt"
+            echo ""
+        fi
+        
+        if [[ -f "$TMP_DIR/pyright_errors_by_type.txt" ]]; then
+            cat "$TMP_DIR/pyright_errors_by_type.txt"
+            echo ""
+        fi
+    } > "$TMP_DIR/summary.txt"
+}
+
+# Main execution
+case "$COMMAND_TYPE" in
+    "all")
+        run_ruff
+        echo ""
+        run_pyright
+        ;;
+    "ruff")
+        run_ruff
+        ;;
+    "pyright")
+        run_pyright
+        ;;
+    *)
+        echo "Unknown command: $COMMAND_TYPE"
+        echo "Valid commands: all, ruff, pyright"
+        exit 1
+        ;;
+esac
+
+# Create summary
+create_summary
+
+echo ""
+echo "=============================================="
+echo "OUTPUT FILES:"
+echo "=============================================="
+echo "Summary: $TMP_DIR/summary.txt"
+echo "Ruff raw: $TMP_DIR/ruff_output.txt"
+echo "Ruff organized: $TMP_DIR/ruff_errors_by_type.txt"
+echo "Pyright raw: $TMP_DIR/pyright_output.txt"
+echo "Pyright organized: $TMP_DIR/pyright_errors_by_type.txt"
+echo ""
+echo "Temp directory: $TMP_DIR"
+
