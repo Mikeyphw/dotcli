@@ -1,109 +1,151 @@
-# ──────────────────────────────────────────────────────────────────────
-# ─── TERMUX ALIASES ───────────────────────────────────────────────────
-# ──────────────────────────────────────────────────────────────────────
+# home_sourcing/aliases.sh
+# Zsh-focused (uses [[ ]], print, etc). Source from zsh.
 
-alias pjct_send="rsync -avz --delete -e 'ssh' /sdcard/Inventory mike@$IP_PC:Documents/Projects"
-alias send_dtf="rsync -avz --delete -e 'ssh' $TERMUX__HOME/.dotfiles mike@$IP_PC:"
-alias get_dtf="rsync -avz --delete -e 'ssh' mike@$IP_PC:.dotfiles $TERMUX__HOME"
+have() { command -v "$1" >/dev/null 2>&1; }
 
-# ─── General Aliases ───────────────────────────────────────────────────
-alias sudo="sudo -T --shell=zsh --export-paths=\"$PATH\""
-alias td="tudo-wrapper"
-alias sd="sudo-wrapper"
-alias termuxx11="$LOCAL_BIN/launch-termux-x11.sh"
-alias copy='termux-clipboard-set'
-# alias xcp='termux-clipboard-set'  # commented out
-alias xcv='termux-clipboard-get'
-alias sdc="cd /sdcard"
-alias pf="cd $PREFIX"
+alias_if_have() {
+  local name="$1"; shift
+  local bin="${1%% *}"
+  have "$bin" || return 0
+  alias "${name}=$*"
+}
+
+alias_if_file() {
+  local name="$1" file="$2"
+  [[ -x "$file" ]] || return 0
+  alias "${name}=$file"
+}
+
+alias_cd() {
+  local name="$1" dir="$2"
+  [[ -d "$dir" ]] || return 0
+  alias "${name}=cd ${dir}"
+}
+
+_need_ip_pc() {
+  if [[ -z "${IP_PC:-}" ]]; then
+    print -u2 -- "IP_PC is not set."
+    return 1
+  fi
+}
+
+# ─── Rsync helpers (functions, not aliases) ───────────────────────
+pjct_send() {
+  _need_ip_pc || return 1
+  rsync -avz --delete -e ssh "/sdcard/Inventory/" "mike@${IP_PC}:Documents/Projects"
+}
+send_dtf() {
+  _need_ip_pc || return 1
+  rsync -avz --delete -e ssh "${TERMUX__HOME:-$HOME}/.dotfiles/" "mike@${IP_PC}:"
+}
+get_dtf() {
+  _need_ip_pc || return 1
+  rsync -avz --delete -e ssh "mike@${IP_PC}:.dotfiles/" "${TERMUX__HOME:-$HOME}/"
+}
+
+# ─── Termux / Android integrations (lazy) ─────────────────────────
+alias_if_have copy termux-clipboard-set
+alias_if_have xcv termux-clipboard-get
+alias_if_have termuxx11 ~/.local/bin/launch-termux-x11.sh
+
+# ─── Privilege helpers (only if they exist) ───────────────────────
+alias_if_have td tudo-wrapper
+alias_if_have sd sudo-wrapper
 alias sus='sudo -E zsh'
-alias dust="dust -r"
 
-# ─── Ubuntu Shortcuts ──────────────────────────────────────────────────
-alias ubntc="start-ubuntu -c"
-alias ubntg="start-ubuntu -g"
-alias ubntl="start-ubuntu -l"
-alias ubntr="start-ubuntu -r"
+# Optional: wrap sudo only if it exists + opt-in
+if have sudo && [[ "${TERMUX_WRAP_SUDO:-0}" == "1" ]]; then
+  sudo() { command sudo -T --shell=zsh --export-paths="$PATH" "$@"; }
+fi
 
-# ─── Navigation Shortcuts ──────────────────────────────────────────────
-alias archives="cd /data/data/com.termux/cache/apt/archives/"
-alias ss="cd /sdcard/Pictures/Screenshots/"
-alias ms="cd /sdcard/Movies"
-alias dl="cd /sdcard/Download"
-alias ds="cd /sdcard/Documents"
+# ─── Navigation ───────────────────────────────────────────────────
+alias_cd sdc /sdcard
+alias_cd pf  "$PREFIX"
+alias_cd archives /data/data/com.termux/cache/apt/archives
+alias_cd ss /sdcard/Pictures/Screenshots
+alias_cd ms /sdcard/Movies
+alias_cd dl /sdcard/Download
+alias_cd ds /sdcard/Documents
 
-# ─── System Info & Fetch ───────────────────────────────────────────────
-alias neo="neofetch"
-alias neodebug="bash ~/.config/neofetch/debug-logo.sh \$1"
-alias disk="bash ~/.scripts/system/fetch.sh storage"
-alias battery="bash ~/.scripts/system/fetch.sh battery"
-alias fetch="bash ~/.scripts/system/fetch.sh \$@"
-alias fetchconf="nano ~/.scripts/system/fetch.sh"
+# ─── Ubuntu shortcuts (lazy) ──────────────────────────────────────
+if have start-ubuntu; then
+  alias ubntc='start-ubuntu -c'
+  alias ubntg='start-ubuntu -g'
+  alias ubntl='start-ubuntu -l'
+  alias ubntr='start-ubuntu -r'
+fi
 
-# ─── Package Management ────────────────────────────────────────────────
-alias pkgi='pkg i'
-alias ni='nala install'
-alias hi="nala update && nala upgrade && start-ubuntu -c 'sudo nala update && sudo nala upgrade'"
-alias pacupg="pkg upgrade"
-alias pacupd="pkg update"
+# ─── System info helpers (functions; args-safe) ───────────────────
+alias_if_have neo neofetch
 
-# ─── Toys & Visuals ────────────────────────────────────────────────────
-alias 256colors2="~/.scripts/toys/256colors2.pl"
-alias bloks="~/.scripts/toys/bloks"
-alias colortest="~/.scripts/toys/colortest"
-alias colortest-slim="~/.scripts/toys/colortest-slim"
-alias colorview="~/.scripts/toys/colorview"
-alias colorbars="~/.scripts/toys/colorbars"
-alias panes="~/.scripts/toys/panes"
-alias pipes1="~/.scripts/toys/pipes1"
-alias pipes2="~/.scripts/toys/pipes2"
-alias pipes2-slim="~/.scripts/toys/pipes2-slim"
-alias dna="~/.scripts/toys/dna"
-alias ghost="~/.scripts/toys/ghost"
-alias jfetch="~/.scripts/toys/jfetch"
-alias pacman="~/.scripts/toys/pacman"
-alias pipesx="~/.scripts/toys/pipesx"
-alias rains="~/.scripts/toys/rains"
-alias spacey="~/.scripts/toys/spacey"
+neodebug() { bash ~/.config/neofetch/debug-logo.sh "${1:-}"; }
+disk()    { bash ~/.scripts/system/fetch.sh storage; }
+battery() { bash ~/.scripts/system/fetch.sh battery; }
+fetch()   { bash ~/.scripts/system/fetch.sh "$@"; }
 
-# ─── Configuration Files ───────────────────────────────────────────────
-alias fontused="cat ~/.config/mytermux/fonts/used.log"
-alias colorused="cat ~/.config/mytermux/colorscheme/used.log"
-alias zshused="cat ~/.config/mytermux/zsh/used.log"
+alias_if_have fetchconf 'nano ~/.scripts/system/fetch.sh'
 
-alias mpdconf="nano ~/.config/mpd/mpd.conf"
-alias mpconf="nano /data/data/com.termux/files/usr/etc/mpd.conf"
-alias ncmconf="nano ~/.config/ncmpcpp/config"
+# ─── Package management (lazy) ────────────────────────────────────
+alias_if_have pkgi 'pkg i'
+alias_if_have pacupg 'pkg upgrade'
+alias_if_have pacupd 'pkg update'
 
-alias nviminit="nano ~/.config/nvim/init.lua"
-alias nvimtheme="nano ~/.config/nvim/lua/chadrc.lua"
-alias nvimplug="nano ~/.config/nvim/lua/pluginList.lua"
-alias nvimmap="nano ~/.config/nvim/lua/mappings.lua"
-alias nvimpacnit="nano ~/.config/nvim/lua/packerInit.lua"
-alias nvimsin="nano ~/.config/nvim/lua/core/xshin.lua"
-alias nvimhighlight="nano ~/.config/nvim/lua/hightlights.lua"
-alias nvimcore="nano ~/.config/nvim/lua/core/init.lua"
+if have nala; then
+  alias ni='nala install'
+  alias hi='nala update && nala upgrade && start-ubuntu -c "sudo nala update && sudo nala upgrade"'
+fi
 
-alias neoconf="nano ~/.config/neofetch/config.conf"
-alias neoscript="nano ~/.config/neofetch/script.sh"
-alias rxconf="nano ~/.local/bin/rxfetch"
+# ─── Toys & visuals (only if scripts exist) ───────────────────────
+alias_if_file 256colors2 ~/.scripts/toys/256colors2.pl
+alias_if_file bloks ~/.scripts/toys/bloks
+alias_if_file colortest ~/.scripts/toys/colortest
+alias_if_file colortest-slim ~/.scripts/toys/colortest-slim
+alias_if_file colorview ~/.scripts/toys/colorview
+alias_if_file colorbars ~/.scripts/toys/colorbars
+alias_if_file panes ~/.scripts/toys/panes
+alias_if_file pipes1 ~/.scripts/toys/pipes1
+alias_if_file pipes2 ~/.scripts/toys/pipes2
+alias_if_file pipes2-slim ~/.scripts/toys/pipes2-slim
+alias_if_file dna ~/.scripts/toys/dna
+alias_if_file ghost ~/.scripts/toys/ghost
+alias_if_file jfetch ~/.scripts/toys/jfetch
+alias_if_file pacman ~/.scripts/toys/pacman
+alias_if_file pipesx ~/.scripts/toys/pipesx
+alias_if_file rains ~/.scripts/toys/rains
+alias_if_file spacey ~/.scripts/toys/spacey
 
-alias awesomeconf="nano ~/.config/awesomeshot/awesomeshot.conf"
-alias loginconf="nano ~/.scripts/login.sh"
-alias myipconf="nano ~/.scripts/ip.sh"
-alias termconf="nano ~/.termux/termux.properties"
-alias schemeconf="nano ~/.scripts/colorscheme/colors.sh"
-alias fontsconf="nano ~/.scripts/fonts/fonts.sh"
-alias zshthemeconf="nano ~/.scripts/zsh/changetheme.sh"
+# ─── Quick config openers (lazy editor) ───────────────────────────
+alias_if_have fontused  'cat ~/.config/mytermux/fonts/used.log'
+alias_if_have colorused 'cat ~/.config/mytermux/colorscheme/used.log'
+alias_if_have zshused   'cat ~/.config/mytermux/zsh/used.log'
 
-alias apaconf="nano $PREFIX/etc/apache2/httpd.conf"
-alias phpmyadminconf="nano $PREFIX/etc/phpmyadmin/config.inc.php"
-#alias ls='eza $eza_params'
-#alias l='eza --git-ignore $eza_params'
-#alias ll='eza --all --header --long $eza_params'
-#alias llm='eza --all --header --long --sort=modified $eza_params'
-#alias la='eza -lbhHigUmuSa'
-#alias lx='eza -lbhHigUmuSa@'
-#alias lt='eza --tree $eza_params'
-#alias tree='eza --tree $eza_params'
-alias rclone='$HOME/.local/bin/common/rcw'
+alias_if_have mpdconf   'nano ~/.config/mpd/mpd.conf'
+alias_if_have mpconf    'nano ~/.termux/usr/etc/mpd.conf'
+alias_if_have ncmconf   'nano ~/.config/ncmpcpp/config'
+
+alias_if_have nviminit       'nano ~/.config/nvim/init.lua'
+alias_if_have nvimtheme      'nano ~/.config/nvim/lua/chadrc.lua'
+alias_if_have nvimplug       'nano ~/.config/nvim/lua/pluginList.lua'
+alias_if_have nvimmap        'nano ~/.config/nvim/lua/mappings.lua'
+alias_if_have nvimpacnit     'nano ~/.config/nvim/lua/packerInit.lua'
+alias_if_have nvimsin        'nano ~/.config/nvim/lua/core/xshin.lua'
+alias_if_have nvimhighlight  'nano ~/.config/nvim/lua/hightlights.lua'
+alias_if_have nvimcore       'nano ~/.config/nvim/lua/core/init.lua'
+
+alias_if_have neoconf   'nano ~/.config/neofetch/config.conf'
+alias_if_have neoscript 'nano ~/.config/neofetch/script.sh'
+alias_if_have rxconf    'nano ~/.local/bin/rxfetch'
+
+alias_if_have awesomeconf 'nano ~/.config/awesomeshot/awesomeshot.conf'
+alias_if_have loginconf   'nano ~/.scripts/login.sh'
+alias_if_have myipconf    'nano ~/.scripts/ip.sh'
+alias_if_have termconf    'nano ~/.termux/termux.properties'
+alias_if_have schemeconf  'nano ~/.scripts/colorscheme/colors.sh'
+alias_if_have fontsconf   'nano ~/.scripts/fonts/fonts.sh'
+alias_if_have zshthemeconf 'nano ~/.scripts/zsh/changetheme.sh'
+
+alias_if_have apaconf      'nano $PREFIX/etc/apache2/httpd.conf'
+alias_if_have phpmyadminconf 'nano $PREFIX/etc/phpmyadmin/config.inc.php'
+
+# rclone wrapper (lazy)
+[[ -x ~/.local/bin/common/rcw ]] && alias rclone='~/.local/bin/common/rcw'

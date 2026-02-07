@@ -1,3 +1,6 @@
+# home_sourcing/functions.sh
+# Larger helpers.
+
 ya() {
   if [[ "$1" == "pack" ]]; then
     shift
@@ -6,132 +9,166 @@ ya() {
     command ya "$@"
   fi
 }
+
 vdi_mount_tool() {
-    local vdi_path=""
-    local mount_point=""
-    local do_umount=false
+  emulate -L zsh
+  setopt pipefail
 
-    # Parse flags
-    while [[ $# -gt 0 ]]; do
-        case "$1" in
-            --umount|-u)
-                do_umount=true
-                shift
-                ;;
-            --vdi|-v)
-                vdi_path="$2"
-                shift 2
-                ;;
-            --mountpoint|-m)
-                mount_point="$2"
-                shift 2
-                ;;
-            *)
-                echo "Unknown option: $1"
-                return 1
-                ;;
-        esac
+  local vdi_path=""
+  local mount_point=""
+  local do_umount=false
+  local device=""
+  local part=""
+  local readonly=false
+
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --umount|-u) do_umount=true; shift ;;
+      --vdi|-v) vdi_path="$2"; shift 2 ;;
+      --mountpoint|-m) mount_point="$2"; shift 2 ;;
+      --device|-d) device="$2"; shift 2 ;;
+      --part|-p) part="$2"; shift 2 ;;          # e.g. nbd0p2 (or full /dev/nbd0p2)
+      --readonly|-r) readonly=true; shift ;;
+      *) print -u2 -- "Unknown option: $1"; return 1 ;;
+    esac
+  done
+
+  [[ -n "$vdi_path" ]] || { print -u2 -- "Error: --vdi <path> required"; return 1; }
+  command -v qemu-nbd >/dev/null 2>&1 || { print -u2 -- "Missing: qemu-nbd"; return 127; }
+  command -v mountpoint >/dev/null 2>&1 || { print -u2 -- "Missing: mountpoint"; return 127; }
+
+  # Pick a free nbd device if not specified
+  if [[ -z "$device" ]]; then
+    local i cand
+    for i in {0..15}; do
+      cand="/dev/nbd${i}"
+      [[ -b "$cand" ]] || continue
+      if ! lsblk -n "$cand" >/dev/null 2>&1; then
+        device="$cand"
+        break
+      fi
+      # If lsblk works, ensure it's not connected (no partitions)
+      if [[ -z "$(lsblk -n -o NAME "$cand" 2>/dev/null | tail -n +2)" ]]; then
+        device="$cand"
+        break
+      fi
     done
+  fi
 
-    if [[ -z "$vdi_path" ]]; then
-        echo "Error: VDI path is required. Use --vdi <path>"
-        return 1
-    fi
+  [[ -n "$device" ]] || { print -u2 -- "Error: no free /dev/nbdX found (try --device)"; return 1; }
 
-    if $do_umount; then
-        if [[ -z "$mount_point" ]]; then
-            echo "Error: Mount point required for unmounting. Use --mountpoint <path>"
-            return 1
-        fi
+  if $do_umount; then
+    [[ -n "$mount_point" ]] || { print -u2 -- "Error: --mountpoint required for unmount"; return 1; }
 
-        if mountpoint -q "$mount_point"; then
-            sudo umount "$mount_point"
-            echo "Unmounted $mount_point"
-        else
-            echo "Mount point $mount_point is not mounted."
-        fi
-
-        sudo qemu-nbd --disconnect /dev/nbd0
-        echo "Disconnected /dev/nbd0"
+    if mountpoint -q "$mount_point"; then
+      sudo umount "$mount_point" || return 1
+      print -- "Unmounted $mount_point"
     else
-        if [[ -z "$mount_point" ]]; then
-            echo "Error: Mount point required. Use --mountpoint <path>"
-            return 1
-        fi
-
-        sudo modprobe nbd max_part=8
-        sudo qemu-nbd --connect=/dev/nbd0 "$vdi_path"
-        sleep 2
-
-        # Detect partition
-        local part=$(ls /dev/nbd0p* | head -n 1)
-        if [[ -z "$part" ]]; then
-            echo "Error: No partition found on /dev/nbd0"
-            sudo qemu-nbd --disconnect /dev/nbd0
-            return 1
-        fi
-
-        sudo mkdir -p "$mount_point"
-        sudo mount "$part" "$mount_point"
-        echo "Mounted $vdi_path ($part) to $mount_point"
+      print -- "Mount point not mounted: $mount_point"
     fi
+
+    sudo qemu-nbd --disconnect "$device" >/dev/null 2>&1 || true
+    print -- "Disconnected $device"
+    return 0
+  fi
+
+  [[ -n "$mount_point" ]] || { print -u2 -- "Error: --mountpoint <path> required"; return 1; }
+
+  local ro_flag=()
+  $readonly && ro_flag=(--read-only)
+
+  sudo modprobe nbd max_part=16 >/dev/null 2>&1 || true
+  sudo qemu-nbd "${ro_flag[@]}" --connect="$device" "$vdi_path" || return 1
+
+  # Best effort: settle partitions
+  sudo partprobe "$device" >/dev/null 2>&1 || true
+  command -v udevadm >/dev/null 2>&1 && sudo udevadm settle >/dev/null 2>&1 || true
+
+  # Determine partition
+  local part_path=""
+  if [[ -n "$part" ]]; then
+    part_path="$part"
+    [[ "$part_path" == /dev/* ]] || part_path="/dev/$part_path"
+  else
+    part_path="$(ls "${device}"p* 2>/dev/null | head -n 1)"
+  fi
+
+  if [[ -z "$part_path" || ! -b "$part_path" ]]; then
+    print -u2 -- "Error: no partition found on $device (try --part nbdXpY)"
+    sudo qemu-nbd --disconnect "$device" >/dev/null 2>&1 || true
+    return 1
+  fi
+
+  sudo mkdir -p "$mount_point" || { sudo qemu-nbd --disconnect "$device" >/dev/null 2>&1 || true; return 1; }
+  sudo mount "$part_path" "$mount_point" || { sudo qemu-nbd --disconnect "$device" >/dev/null 2>&1 || true; return 1; }
+
+  print -- "Mounted: $vdi_path -> $part_path at $mount_point (device=$device)"
 }
 
 remove_hiberfile() {
-    if [ -z "$1" ]; then
-        echo "Usage: remove_hiberfile /dev/sdXY"
-        return 1
-    fi
-    NTFS_PARTITION="$1"
-    sudo ntfsfix "$NTFS_PARTITION"
-    sudo ntfs-3g -o remove_hiberfile "$NTFS_PARTITION" /mnt
-    if [ $? -eq 0 ]; then
-        echo "Hibernation file removed successfully."
-        sudo umount /mnt
-    else
-        echo "Failed to remove hibernation file."
-    fi
+  emulate -L zsh
+  setopt pipefail
+
+  local ntfs_part="${1:-}"
+  local mnt="${2:-/mnt}"
+  [[ -n "$ntfs_part" ]] || { print -u2 -- "Usage: remove_hiberfile /dev/sdXY [/mntpoint]"; return 2; }
+
+  command -v ntfsfix >/dev/null 2>&1 || { print -u2 -- "Missing: ntfsfix"; return 127; }
+  command -v ntfs-3g >/dev/null 2>&1 || { print -u2 -- "Missing: ntfs-3g"; return 127; }
+
+  sudo mkdir -p "$mnt" || return 1
+  sudo ntfsfix "$ntfs_part" || return 1
+  sudo ntfs-3g -o remove_hiberfile "$ntfs_part" "$mnt" || { print -u2 -- "Failed to remove hiberfile"; return 1; }
+  sudo umount "$mnt" >/dev/null 2>&1 || true
+  print -- "Hibernation file removed from $ntfs_part"
 }
 
 gitcl() {
-    if [ ! -d "$HOME/Git" ]; then
-        mkdir "$HOME/Git"
-    fi
-    cd "$HOME/Git" || return
-    git clone "$1"
+  local url="${1:-}"
+  [[ -n "$url" ]] || { print -u2 -- "Usage: gitcl <repo-url> [git args...]"; return 2; }
+  mkdir -p "$HOME/Git" && cd "$HOME/Git" || return 1
+  shift || true
+  git clone "$url" "$@"
 }
 
 clean_cache() {
-    local cache_dirs=(
-        "$HOME/.cache"
-        "/home/mike/.wine/drive_c/users/mike/.thumbnails"
-        "/home/mike/.wine/drive_c/users/mike/Temp"
-        "/home/mike/Games/the-sims-3/drive_c/users/mike/.thumbnails"
-        "/home/mike/Games/the-sims-3/drive_c/users/mike/Temp"
-    )
-    for dir in "${cache_dirs[@]}"; do
-        if [ -d "$dir" ]; then
-            echo "Cleaning cache in: $dir"
-            /usr/bin/rm -rf "$dir"/*
-        else
-            echo "Directory does not exist: $dir"
-        fi
-    done
+  emulate -L zsh
+  setopt nullglob
+
+  local cache_dirs=(
+    "$HOME/.cache"
+    "$HOME/.wine/drive_c/users/mike/.thumbnails"
+    "$HOME/.wine/drive_c/users/mike/Temp"
+    "$HOME/Games/the-sims-3/drive_c/users/mike/.thumbnails"
+    "$HOME/Games/the-sims-3/drive_c/users/mike/Temp"
+  )
+
+  local dir
+  for dir in "${cache_dirs[@]}"; do
+    if [[ -d "$dir" ]]; then
+      print -- "Cleaning: $dir"
+      rm -rf -- "${dir:?}/"* 2>/dev/null || true
+    fi
+  done
 }
 
 create_project_folder() {
-    if [ -z "$1" ]; then
-        echo "Usage: create_project_folder <folderName>"
-        return 1
-    fi
-    local folderName="$1"
-    local folderPath=~/Documents/Projects/"$folderName"
-    mkdir -p "$folderPath"
-    if [ "$XDG_SESSION_TYPE" = "wayland" ]; then
-        winepath_output=$(winepath --windows "$folderPath")
-        echo "$winepath_output" | wl-copy
-    else
-        winepath_output=$(winepath --windows "$folderPath")
-        echo "$winepath_output\\" | xsel -b -i
-    fi
+  emulate -L zsh
+  local name="${1:-}"
+  [[ -n "$name" ]] || { print -u2 -- "Usage: create_project_folder <folderName>"; return 2; }
+
+  local folder_path="$HOME/Documents/Projects/$name"
+  mkdir -p "$folder_path" || return 1
+
+  command -v winepath >/dev/null 2>&1 || { print -u2 -- "Missing: winepath"; return 127; }
+  local win_path
+  win_path="$(winepath --windows "$folder_path")" || return 1
+
+  if [[ "${XDG_SESSION_TYPE:-}" == "wayland" ]] && command -v wl-copy >/dev/null 2>&1; then
+    print -r -- "$win_path" | wl-copy
+  elif command -v xsel >/dev/null 2>&1; then
+    print -r -- "${win_path}\\" | xsel -b -i
+  else
+    print -r -- "$win_path"
+  fi
 }

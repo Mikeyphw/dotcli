@@ -118,7 +118,7 @@ zinit wait"2" lucid light-mode for \
   zdharma-continuum/fast-syntax-highlighting
 
 # Replay compdefs/hooks for deferred completion plugins
-zinit cdreplay -q
+#zinit cdreplay -q
 
 # ┌────────────────────────────────────────────┐
 # │                 Optional                  │

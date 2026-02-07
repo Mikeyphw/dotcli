@@ -1,77 +1,51 @@
+# home_sourcing/autostart.sh
 #!/usr/bin/env bash
-#cursor bar or bold pipe
-echo -e "\e[2 q"
-
 export COLUMNS LINES
+# Cursor shape: 2=block, 4=underline, 6=bar
+: "${TERMUX_CURSOR_SHAPE:=6}"
+printf '\e[%s q' "$TERMUX_CURSOR_SHAPE"
 
-#cursor underline    
-echo -e "\e[4 q"
+: "${TERMUX__HOME:=$HOME}"
 
-#cursor pipe
-echo -e "\e[6 q"
+# Mounts (quiet, background) if helper exists
+if [[ -x "$TERMUX__HOME/chroot-mounts.sh" ]]; then
+  ( "$TERMUX__HOME/chroot-mounts.sh" -m -q >/dev/null 2>&1 & )
+fi
 
-#c
+# Stop termux-x11 only if running
+if command -v pgrep >/dev/null 2>&1 && command -v pkill >/dev/null 2>&1; then
+  if pgrep -x termux-x11 >/dev/null 2>&1; then
+    if command -v sudo >/dev/null 2>&1; then
+      sudo pkill -x termux-x11 >/dev/null 2>&1 || true
+    else
+      pkill -x termux-x11 >/dev/null 2>&1 || true
+    fi
+  fi
+fi
 
-#if [ "$TMUX" == "" ]; then
-
-#  tmux
-
-#fi
-
-#if [ ! -f ~/.scripts/pid/login ]; then
-        
-  # bash ~/.scripts/login.sh
-
-#fi
-
-#rxfetch
-
-#$TERMUX__HOME/.local/bin/alien
-( $TERMUX__HOME/chroot-mounts.sh -m -q &> /dev/null & )
-# SSH for Git & GitHub!
-#SSH_ENV="${HOME}/.ssh/agent-environment"
-
-#function start_agent {
-#  termux-toast -b "#FFFFFF" -c "#000000" -g top "Initialising new SSH Agent" &> /dev/null
-#  ssh-agent | sed 's/^echo/#echo/' > "${SSH_ENV}"
-
-#  termux-toast -b "#FFFFFF" -c "#000000" -g top "Succeeded" &> /dev/null
-#  chmod 600 "${SSH_ENV}"
-#  . "${SSH_ENV}" > /dev/null
-#  ssh-add;
-#}
-
-#if [ -f "${SSH_ENV}" ]; then
-#  . "${SSH_ENV}" > /dev/null
-#  ps -ef | grep ${SSH_AGENT_PID} | grep ssh-agent$ > /dev/null || {
-#    start_agent;
-#  }
-#else
-#  start_agent
-#fi
-#su -c "chown u0_a579:u0_a579 $PREFIX/tmp"
-sudo pkill termux-x11
 cd_tmp_dir() {
   local tmp_dir_file="/sdcard/.tmp-dir.txt"
   local tmp_cmd_file="/sdcard/.tmp-cmd.txt"
 
-  if [[ -f "$tmp_dir_file" ]]; then
-    local target_dir
-    target_dir=$(<"$tmp_dir_file")
+  [[ -f "$tmp_dir_file" ]] || return 0
 
-    if [[ -d "$target_dir" ]]; then
-      cd "$target_dir" || return
-      rm "$tmp_dir_file"
+  local target_dir
+  target_dir="$(<"$tmp_dir_file")"
 
-      if [[ -f "$tmp_cmd_file" ]]; then
-        local cmd
-        cmd=$(<"$tmp_cmd_file")
-        eval "$cmd"
-        rm "$tmp_cmd_file"
-      fi
-    else
-      echo "Target directory '$target_dir' does not exist."
+  if [[ -d "$target_dir" ]]; then
+    cd "$target_dir" || return 0
+    rm -f "$tmp_dir_file"
+
+    # Default safe: no execution from shared storage unless enabled.
+    if [[ -f "$tmp_cmd_file" && "${TERMUX_AUTOSTART_ALLOW_EVAL:-0}" == "1" ]]; then
+      local cmd
+      cmd="$(<"$tmp_cmd_file")"
+      rm -f "$tmp_cmd_file"
+      bash -lc "$cmd"
     fi
+  else
+    printf "Target directory '%s' does not exist.\n" "$target_dir" >&2
   fi
 }
+
 cd_tmp_dir

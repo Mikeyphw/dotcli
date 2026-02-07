@@ -1,38 +1,73 @@
-# General paths
-export SPEC=/tmp/spec.py
-export PATCH=/tmp/p.patch
-export MODULES="$HOME/Documents/python_scripts"
-export MEDIA="/media/$USER"
-export MOBILE="/run/user/1000/gvfs/sftp:host=192.168.15.20,port=1739/storage/emulated/0"
-export DESKTOP="$HOME/Desktop"
-export DOWNLOADS="$HOME/Downloads"
-export VIDEOS="$HOME/Videos"
-export DOCUMENTS="$HOME/Documents"
-export DWHELPER="$HOME/dwhelper"
-export MUSIC="$HOME/Music"
-export PICTURES="$HOME/Pictures"
-export GIT_FOLDER="$HOME/Git"
-export GAMES="$HOME/Games"
-export WAYDROID_ROOT="$HOME/.local/share/waydroid/data"
-export WAYDROID_SD="$WAYDROID_ROOT/media/0"
-export WAYDROID_APP_DATA="$WAYDROID_ROOT/data"
-export CHROOT="$WAYDROID_ROOT/local/tmp/chrootubuntu"
-# Game-related paths
-export HOMEII="/media/mike/HomeII"
-export AOMX="$HOME/Games/age-of-mythology-extended-edition/drive_c/Program Files/Age.of.Mythology.Extended.Edition.v2.8"
-export STARDEWMODS="/home/mike/.var/app/io.github.Adda0.Stardrop/config/Stardrop/Data/Selected Mods"
-export FAVORITES="$HOME/.wine/drive_c/users/mike/Favorites"
+# home_sourcing/exports.sh
+# Shell exports for PC. Keep secrets out of here.
 
-# Miscellaneous
-export GMAIL_APP_PASSWORD="mdse lilf ymbz bxcc"
+# ─── Paths / Folders ───────────────────────────────────────────────
+export MEDIA="/media/${USER}"
+export DESKTOP="${DESKTOP:-$HOME/Desktop}"
+export DOWNLOADS="${DOWNLOADS:-$HOME/Downloads}"
+export VIDEOS="${VIDEOS:-$HOME/Videos}"
+export DOCUMENTS="${DOCUMENTS:-$HOME/Documents}"
+export MUSIC="${MUSIC:-$HOME/Music}"
+export PICTURES="${PICTURES:-$HOME/Pictures}"
+export GIT_FOLDER="${GIT_FOLDER:-$HOME/Git}"
+export GAMES="${GAMES:-$HOME/Games}"
+export DWHELPER="${DWHELPER:-$HOME/dwhelper}"
 
-# PATH modifications
-export PATH="$HOME/bin:$HOME/.local/bin:/usr/local/bin:$PATH"
-export PATH="$PATH:/home/mike/.local/bin/myScripts"
-export PATH="$PATH:$HOME/.local/share/flatpak/exports/bin:/var/lib/flatpak/exports/bin"
-export PATH="$HOME/.cargo/bin:$PATH"
+# If you mount your phone via GVFS, this path only exists when mounted.
+# Prefer setting MOBILE_MOUNT yourself (per session) instead of baking a static host here.
+export MOBILE_MOUNT="${MOBILE_MOUNT:-/run/user/1000/gvfs}"
 
+# Waydroid
+export WAYDROID_ROOT="${WAYDROID_ROOT:-$HOME/.local/share/waydroid/data}"
+export WAYDROID_SD="${WAYDROID_SD:-$WAYDROID_ROOT/media/0}"
+export WAYDROID_APP_DATA="${WAYDROID_APP_DATA:-$WAYDROID_ROOT/data}"
+export CHROOT="${CHROOT:-$WAYDROID_ROOT/local/tmp/chrootubuntu}"
 
-export ANDROID_NDK_ROOT="$HOME/.local/share/android-ndk/android-ndk-r25"     
-export ANDROID_API=21 
-export TERMUX="/data/data/com.termux/files/home"
+# Game-related
+export HOMEII="${HOMEII:-/media/mike/HomeII}"
+export AOMX="${AOMX:-$HOME/Games/age-of-mythology-extended-edition/drive_c/Program Files/Age.of.Mythology.Extended.Edition.v2.8}"
+export STARDEWMODS="${STARDEWMODS:-$HOME/.var/app/io.github.Adda0.Stardrop/config/Stardrop/Data/Selected Mods}"
+export FAVORITES="${FAVORITES:-$HOME/.wine/drive_c/users/${USER}/Favorites}"
+
+# Android dev
+export ANDROID_NDK_ROOT="${ANDROID_NDK_ROOT:-$HOME/.local/share/android-ndk/android-ndk-r25}"
+export ANDROID_API="${ANDROID_API:-21}"
+export TERMUX="${TERMUX:-/data/data/com.termux/files/home}"
+
+# ─── PATH (idempotent) ────────────────────────────────────────────
+path_prepend() {
+  [ -d "$1" ] || return 0
+  case ":${PATH-}:" in
+    *":$1:"*) return 0 ;;
+    "") PATH="$1" ;;
+    *) PATH="$1:$PATH" ;;
+  esac
+}
+
+path_append() {
+  [ -d "$1" ] || return 0
+  case ":${PATH-}:" in
+    *":$1:"*) return 0 ;;
+    "") PATH="$1" ;;
+    *) PATH="$PATH:$1" ;;
+  esac
+}
+
+path_prepend "$HOME/bin"
+path_prepend "$HOME/.local/bin"
+path_append  "$HOME/.local/bin/myScripts"
+path_prepend "$HOME/.cargo/bin"
+
+# Flatpak exports (exist on many systems)
+path_append "$HOME/.local/share/flatpak/exports/bin"
+path_append "/var/lib/flatpak/exports/bin"
+
+export PATH
+
+# ─── Secrets (local, untracked) ────────────────────────────────────
+# Put secrets in: ~/.config/secrets/env (chmod 600) and add it to .gitignore.
+# Example: export GMAIL_APP_PASSWORD="...."
+if [ -f "$HOME/.config/secrets/env" ]; then
+  # shellcheck disable=SC1090
+  . "$HOME/.config/secrets/env"
+fi
