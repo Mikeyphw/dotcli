@@ -1,10 +1,15 @@
 #!/usr/bin/env python3
 # zip_folder.py
-# Usage: python zip_folder.py /path/to/folder
+# Usage:
+#   Archive: python zip_folder.py /path/to/folder
+#   Restore: python zip_folder.py --restore /path/to/archive.zip /path/to/repo
 
 import os
 import sys
 import zipfile
+import argparse
+import shutil
+import tempfile
 
 def should_exclude(path: str) -> bool:
     exclude_patterns = ["/.history/", "/.git/", "/__pycache__/"]
@@ -17,7 +22,6 @@ def should_exclude(path: str) -> bool:
     return False
 
 def zip_folder(input_folder: str, output_zip: str):
-    # Always overwrite: use mode="w"
     with zipfile.ZipFile(output_zip, "w", zipfile.ZIP_DEFLATED) as zf:
         for root, dirs, files in os.walk(input_folder):
             dirs[:] = [d for d in dirs if not should_exclude(os.path.join(root, d))]
@@ -28,29 +32,94 @@ def zip_folder(input_folder: str, output_zip: str):
                 rel_path = os.path.relpath(file_path, os.path.dirname(input_folder))
                 zf.write(file_path, rel_path)
 
+def find_pyproject(base: str) -> str | None:
+    for root, dirs, files in os.walk(base):
+        if "pyproject.toml" in files:
+            return root
+    return None
+
+def restore_repo(archive: str, repo_dir: str):
+    if not os.path.isdir(repo_dir):
+        print(f"Error: Repo dir '{repo_dir}' does not exist.")
+        sys.exit(1)
+
+    # Extract archive to temp
+    with tempfile.TemporaryDirectory() as tmpdir:
+        with zipfile.ZipFile(archive, "r") as zf:
+            zf.extractall(tmpdir)
+
+        arc_root = find_pyproject(tmpdir) or tmpdir
+        repo_root = find_pyproject(repo_dir) or repo_dir
+
+        # Confirm pyproject.toml presence
+        arc_py = os.path.join(arc_root, "pyproject.toml")
+        repo_py = os.path.join(repo_root, "pyproject.toml")
+
+        if not os.path.exists(arc_py):
+            print("Warning: Archive has no pyproject.toml detected.")
+        if not os.path.exists(repo_py):
+            print("Warning: Repo has no pyproject.toml detected.")
+
+        # If both exist, confirm with user
+        if os.path.exists(arc_py) and os.path.exists(repo_py):
+            print(f"Archive pyproject.toml at: {arc_py}")
+            print(f"Repo pyproject.toml at: {repo_py}")
+            confirm = input("Proceed with restore (y/N)? ").strip().lower()
+            if confirm != "y":
+                print("Restore aborted.")
+                return
+
+        # Clean repo dir except .git
+        for item in os.listdir(repo_dir):
+            if item == ".git":
+                continue
+            path = os.path.join(repo_dir, item)
+            if os.path.isdir(path):
+                shutil.rmtree(path)
+            else:
+                os.remove(path)
+
+        # Copy contents
+        for item in os.listdir(arc_root):
+            src = os.path.join(arc_root, item)
+            dst = os.path.join(repo_root, item)
+            if os.path.isdir(src):
+                shutil.copytree(src, dst, dirs_exist_ok=True)
+            else:
+                shutil.copy2(src, dst)
+
+    print(f"Repo restored from {archive} into {repo_dir}")
+
 def main():
-    if len(sys.argv) < 2:
-        print(f"Usage: {sys.argv[0]} <input_folder>")
-        sys.exit(1)
+    parser = argparse.ArgumentParser()
+    parser.add_argument("input", help="Folder (for archive) or archive (for restore)")
+    parser.add_argument("output", nargs="?", help="Repo dir (for restore)")
+    parser.add_argument("--restore", action="store_true", help="Restore repo from archive")
+    args = parser.parse_args()
 
-    input_folder = sys.argv[1]
-    if not os.path.isdir(input_folder):
-        print(f"Error: Input folder '{input_folder}' does not exist.")
-        sys.exit(1)
-
-    # Decide base Projects directory
-    if os.path.exists("/sdcard"):
-        base_dir = "/sdcard/Projects"
+    if args.restore:
+        if not args.output:
+            print("Error: Must specify repo dir when using --restore")
+            sys.exit(1)
+        restore_repo(args.input, args.output)
     else:
-        base_dir = os.path.join(os.environ.get("HOME", ""), "Projects")
+        input_folder = args.input
+        if not os.path.isdir(input_folder):
+            print(f"Error: Input folder '{input_folder}' does not exist.")
+            sys.exit(1)
 
-    os.makedirs(base_dir, exist_ok=True)
+        if os.path.exists("/sdcard"):
+            base_dir = "/sdcard/Projects"
+        else:
+            base_dir = os.path.join(os.environ.get("HOME", ""), "Projects")
 
-    folder_name = os.path.basename(input_folder.rstrip("/"))
-    output_zip = os.path.join(base_dir, f"{folder_name}.zip")
+        os.makedirs(base_dir, exist_ok=True)
 
-    zip_folder(input_folder, output_zip)
-    print(f"Archive created: {output_zip}")
+        folder_name = os.path.basename(input_folder.rstrip("/"))
+        output_zip = os.path.join(base_dir, f"{folder_name}.zip")
+
+        zip_folder(input_folder, output_zip)
+        print(f"Archive created: {output_zip}")
 
 if __name__ == "__main__":
     main()
