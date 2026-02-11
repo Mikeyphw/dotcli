@@ -1,0 +1,160 @@
+#compdef apply_verify
+
+# Zsh completions for apply_verify (Typer CLI).
+#
+# Features:
+# - Subcommand + option completion for: apply, restore-backup, validate
+# - Optional fzf + bat integration for interactive selection of repo/spec/patch paths
+#
+# Install:
+#   mkdir -p ~/.completions/common
+#   cp small-modules/apply_verify/completions/_apply_verify ~/.completions/common/_apply_verify
+#   fpath=(~/.completions/common $fpath)
+#   autoload -Uz compinit && compinit
+
+autoload -Uz is-at-least
+
+_apply_verify__has() { command -v "$1" >/dev/null 2>&1 }
+
+_apply_verify__fd() {
+  if _apply_verify__has fd; then
+    command fd "$@"
+  elif _apply_verify__has fdfind; then
+    command fdfind "$@"
+  else
+    return 1
+  fi
+}
+
+_apply_verify__fzf_select() {
+  # Reads newline-delimited candidates on stdin, prints selection(s) on stdout.
+  local preview
+  preview=$'if [[ -d {} ]]; then command ls -la -- {} 2>/dev/null | head -n 200; \n'\
+$'elif command -v bat >/dev/null 2>&1; then bat --style=numbers --color=always -- {} 2>/dev/null | head -n 400; \n'\
+$'else sed -n "1,200p" -- {} 2>/dev/null; fi'
+
+  command fzf --multi --height=40% --layout=reverse --border \
+    --prompt='apply_verify> ' \
+    --preview="$preview" --preview-window=right,60%,wrap
+}
+
+_apply_verify__compadd_paths() {
+  # Usage: _apply_verify__compadd_paths <kind> [globs...]
+  # kind: file|dir
+  local kind="$1"; shift
+  local -a candidates selected
+  local out
+
+  if [[ "$kind" == "dir" ]]; then
+    if _apply_verify__has fzf; then
+      out="$(_apply_verify__fd -t d -H -I . 2>/dev/null | sed 's#^\\./##' | head -n 4000)"
+      if [[ -n "$out" ]]; then
+        candidates=(${(f)out})
+        selected=("${(@f)$(printf '%s\n' "${candidates[@]}" | _apply_verify__fzf_select)}")
+        [[ ${#selected[@]} -gt 0 ]] && compadd -Q -- "${selected[@]}" && return
+      fi
+    fi
+    _files -/
+    return
+  fi
+
+  # kind == file
+  if _apply_verify__has fzf; then
+    if [[ $# -gt 0 ]]; then
+      # Prefer fd with globs; fall back to _files.
+      out="$(_apply_verify__fd -t f -H -I --strip-cwd-prefix --glob "${@}" 2>/dev/null | head -n 8000)"
+      if [[ -n "$out" ]]; then
+        candidates=(${(f)out})
+        selected=("${(@f)$(printf '%s\n' "${candidates[@]}" | _apply_verify__fzf_select)}")
+        [[ ${#selected[@]} -gt 0 ]] && compadd -Q -- "${selected[@]}" && return
+      fi
+    fi
+  fi
+
+  _files
+}
+
+_apply_verify__complete_repo()  { _apply_verify__compadd_paths dir; }
+_apply_verify__complete_spec()  { _apply_verify__compadd_paths file '*.toml' '*.py'; }
+_apply_verify__complete_patch() { _apply_verify__compadd_paths file '*.patch' '*.diff' '*.udiff' '*.txt'; }
+
+_apply_verify__complete_validate_steps() {
+  local -a steps
+  steps=(
+    all:'All validations'
+    pytest:'Run verify_apply.py'
+    pyright:'Type-check changed files'
+    ruff:'Format + lint'
+    tcss:'Validate .tcss with mikomn-tools'
+  )
+  _describe -t validate-steps 'validate steps' steps
+}
+
+_apply_verify__cmd_apply() {
+  local -a args
+  args=(
+    '(-r --repo)'{-r,--repo}'[Path to repo root]:repo:_apply_verify__complete_repo'
+    '(-t --title)'{-t,--title}'[Step title]:title:'
+    '(-s --spec)'{-s,--spec}'[Path to spec Python/TOML file]:spec:_apply_verify__complete_spec'
+    '(-p --patch)'{-p,--patch}'[Unified diff file (repeatable)]:patch:_apply_verify__complete_patch'
+    '(-n --dry-run)'{-n,--dry-run}'[Show plan; apply nothing]'
+    '(-o --validate-only)'{-o,--validate-only}'[Skip apply; only run selected validations]'
+    '(-y --yes)'{-y,--yes}'[Skip confirmation prompt]'
+    '(-c --validate)'{-c,--validate}'[Validation steps (repeatable and/or comma-separated)]:steps:_apply_verify__complete_validate_steps'
+    '(-v --verbose)'{-v,--verbose}'[Show full output from validators]'
+    '(-S --no-sanitize)'{-S,--no-sanitize}'[Disable patch sanitation]'
+    '(-d --show-write-diff)'{-d,--show-write-diff}'[Show unified diff for FILES_TO_WRITE overwrites/creates]'
+    '(-k --keep-backups)'{-k,--keep-backups}'[Keep last N backups]:N: '
+    '(-P --prune-backups-days)'{-P,--prune-backups-days}'[Prune backups older than N days]:days: '
+    '(-x --exclude)'{-x,--exclude}'[Extra backup exclude glob (repeatable)]:glob: '
+    '(-W --warnings-as-errors)'{-W,--warnings-as-errors}'[Treat warnings as errors]'
+    '(-e --explain)'{-e,--explain}'[Explain why each file is touched]'
+    '--patch-dry-run[Preflight patches with patch --dry-run]'
+    '--no-patch-dry-run[Disable patch preflight]'
+    '--by-hunk[Keep partial apply and write *_to_fix patch with only failed hunks; skip pytest]'
+    '--fail-on-already-applied[Treat "patch already applied" as an error]'
+    '--reapply-patches[If a patch is already applied, reverse it and apply again]'
+  )
+  _arguments -s -S $args
+}
+
+_apply_verify__cmd_restore_backup() {
+  local -a args
+  args=(
+    '(-r --repo)'{-r,--repo}'[Path to repo root]:repo:_apply_verify__complete_repo'
+    '(-y --yes)'{-y,--yes}'[Skip confirmation prompt]'
+    '(-n --dry-run)'{-n,--dry-run}'[Show restore plan; do not restore]'
+    '(-a --allow-unsafe-symlinks)'{-a,--allow-unsafe-symlinks}'[Allow restoring symlinks that point outside repo]'
+    '(-x --exclude)'{-x,--exclude}'[Extra exclude glob for restore (repeatable)]:glob: '
+  )
+  _arguments -s -S $args
+}
+
+_apply_verify__cmd_validate() {
+  local -a args
+  args=(
+    '(-r --repo)'{-r,--repo}'[Path to repo root]:repo:_apply_verify__complete_repo'
+    '(-t --title)'{-t,--title}'[Step title]:title:'
+    '(-s --spec)'{-s,--spec}'[Path to spec Python/TOML file]:spec:_apply_verify__complete_spec'
+    '(-p --patch)'{-p,--patch}'[Unified diff file (repeatable)]:patch:_apply_verify__complete_patch'
+    '(-v --verbose)'{-v,--verbose}'[Show full output from validators]'
+    '(-S --no-sanitize)'{-S,--no-sanitize}'[Disable patch sanitation]'
+    '(-W --warnings-as-errors)'{-W,--warnings-as-errors}'[Treat warnings as errors]'
+  )
+  _arguments -s -S $args
+}
+
+_apply_verify() {
+  local state
+  _arguments -C \
+    '1:command:(apply restore-backup validate)' \
+    '*::args:->args' && return
+
+  case $words[1] in
+    apply) _apply_verify__cmd_apply ;;
+    restore-backup) _apply_verify__cmd_restore_backup ;;
+    validate) _apply_verify__cmd_validate ;;
+  esac
+}
+
+_apply_verify "$@"

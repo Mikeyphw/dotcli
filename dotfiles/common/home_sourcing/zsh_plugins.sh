@@ -38,7 +38,13 @@ zinit wait"1" lucid light-mode for \
   kjhaber/tm.zsh \
   RobertAudi/tsm \
   z-shell/zsh-lsd \
-  QuarticCat/zsh-smartcache
+  QuarticCat/zsh-smartcache \
+  romkatv/zsh-no-ps2 \
+  Freed-Wu/zsh-command-not-found \
+  Automaat/zsh-clean-history \
+  tolkonepiu/vscode-shell-integration-zsh-plugin \
+  lgdevlop/zsh-smart-insert 
+  #MichaelAquilina/zsh-autoswitch-virtualenv
 
 # Atuin: keep ONE (official)
 zinit wait"1" lucid light-mode for \
@@ -76,8 +82,8 @@ unset OMZ_REPO omz_plugins p
 zinit wait"1" lucid light-mode for \
   zpm-zsh/colors \
   zpm-zsh/colorize \
-  marlonrichert/zcolors
-
+  marlonrichert/zcolors \
+  Freed-Wu/zsh-help
 # ┌────────────────────────────────────────────┐
 # │           Feedback & Notifications         │
 # └────────────────────────────────────────────┘
@@ -110,8 +116,9 @@ zinit wait"1" lucid light-mode blockf for "${completion_plugins_extra[@]}"
 unset completion_plugins_extra
 
 zinit wait"2" lucid light-mode for \
+  murku/omz_poetry_plugin \
   zsh-users/zsh-autosuggestions \
-  zsh-users/zsh-history-substring-search
+  zsh-users/zsh-history-substring-search 
 
 # Load highlighting last
 zinit wait"2" lucid light-mode for \
