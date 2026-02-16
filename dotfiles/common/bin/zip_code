@@ -12,9 +12,51 @@ import shutil
 import tempfile
 
 def should_exclude(path: str) -> bool:
-    exclude_patterns = ["/.history/", "/.git/", "/__pycache__/"]
-    exclude_suffixes = (".pyc", ".pyo", ".pyd")
+    # Directory/folder patterns to exclude
+    exclude_patterns = [
+        "/.history/",
+        "/.git/",
+        "/__pycache__/",
+        # .NET project folders
+        "/bin/",
+        "/obj/",
+        "/Debug/",
+        "/Release/",
+        "/x64/",
+        "/x86/",
+        "/bld/",
+        "/Log/",
+        "/Logs/",
+        "/artifacts/",
+        "/CodeCoverage/",
+        "/TestResults/",
+        "/TestResult*/",
+        "/BuildLog.*",
+    ]
+    # File suffix patterns to exclude
+    exclude_suffixes = (
+        ".pyc",
+        ".pyo",
+        ".pyd",
+        # .NET project files
+        ".nupkg",
+        ".snupkg",
+        ".binlog",
+    )
+    # Partial path patterns to exclude (contains)
+    exclude_partials = [
+        "project.lock.json",
+        "project.fragment.lock.json",
+        "ScaffoldingReadMe.txt",
+        "~$",
+        ".VisualState.xml",
+        "TestResult.xml",
+        "nunit-",
+    ]
     for pat in exclude_patterns:
+        if pat in path:
+            return True
+    for pat in exclude_partials:
         if pat in path:
             return True
     if path.endswith(exclude_suffixes):

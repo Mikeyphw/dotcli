@@ -1,0 +1,665 @@
+#!/usr/bin/env python3
+"""
+zip2git: apply a patch ZIP (containing a single top-level repo folder) into a local Git repo and commit it.
+
+Behavior
+- Refuses to run if the repo has uncommitted changes unless --force.
+- Validates ZIP structure and hardens against Zip Slip.
+- Clears the working tree (everything except .git), extracts ZIP contents, stages all changes, previews them,
+  and commits using Git's native editor flow (git commit --edit -F <file>).
+- Tracks processed ZIPs and a JSONL history under ~/.cache/<repo_name>/.
+
+Exit codes
+- 0  success
+- 10 duplicate ZIP already processed
+- 11 ZIP invalid structure
+- 12 ZIP unsafe path traversal
+- 20 git failure
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as _dt
+import json
+import os
+import re
+import shutil
+import stat
+import subprocess
+import tempfile
+import zipfile
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
+from typing import Iterable, List, Optional, Sequence, Tuple
+
+from rich.console import Console
+from rich.table import Table
+
+console = Console()
+
+
+class ExitCode:
+    OK = 0
+    USAGE = 2
+    NOT_A_REPO = 3
+    DIRTY_REPO = 4
+    DUPLICATE_ZIP = 10
+    ZIP_INVALID = 11
+    ZIP_UNSAFE = 12
+    GIT_FAILED = 20
+
+
+@dataclass(frozen=True)
+class ChangedFile:
+    status: str
+    path: str
+    path2: Optional[str] = None
+
+
+def _run(
+    cmd: Sequence[str],
+    *,
+    check: bool = True,
+    cwd: Optional[Path] = None,
+    capture: bool = True,
+    env: Optional[dict] = None,
+) -> subprocess.CompletedProcess:
+    try:
+        return subprocess.run(
+            list(cmd),
+            cwd=str(cwd) if cwd else None,
+            text=True,
+            capture_output=capture,
+            check=check,
+            env=env,
+        )
+    except subprocess.CalledProcessError as e:
+        stdout = (e.stdout or "").strip()
+        stderr = (e.stderr or "").strip()
+        if stdout:
+            console.print(f"[red]stdout:[/red]\n{stdout}")
+        if stderr:
+            console.print(f"[red]stderr:[/red]\n{stderr}")
+        raise
+
+
+def _run_git(repo: Path, args: Sequence[str], *, check: bool = True) -> subprocess.CompletedProcess:
+    return _run(["git", "-C", str(repo), *args], check=check)
+
+
+def _is_git_repo(repo: Path) -> bool:
+    return (repo / ".git").is_dir()
+
+
+def _ensure_clean_repo(repo: Path, force: bool) -> None:
+    if force:
+        return
+    res = _run_git(repo, ["status", "--porcelain"], check=True)
+    if res.stdout.strip():
+        console.print("[red]Error:[/red] Repo has uncommitted changes. Commit/stash them or use --force.")
+        raise SystemExit(ExitCode.DIRTY_REPO)
+
+
+def _clear_repo_except_git(repo: Path) -> None:
+    for item in repo.iterdir():
+        if item.name == ".git":
+            continue
+        if item.is_dir():
+            shutil.rmtree(item)
+        else:
+            item.unlink(missing_ok=True)
+
+
+def _split_camel(s: str) -> List[str]:
+    if not s:
+        return []
+    parts = re.findall(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[0-9]+", s)
+    return [p for p in parts if p]
+
+
+def _repo_tokens(repo_folder: str) -> List[str]:
+    raw = re.split(r"[_\-]+", repo_folder)
+    toks: List[str] = []
+    for seg in raw:
+        if seg:
+            toks.extend(_split_camel(seg))
+    return [t.lower() for t in toks if t]
+
+
+def _zip_tokens(zip_stem: str) -> List[str]:
+    raw = re.split(r"[_\-]+", zip_stem)
+    toks: List[str] = []
+    for seg in raw:
+        if seg:
+            toks.extend(_split_camel(seg))
+    return [t for t in toks if t]
+
+
+def _strip_prefix_sequence(tokens: List[str], prefix: List[str]) -> Tuple[bool, List[str]]:
+    if not prefix:
+        return True, tokens
+    if len(tokens) < len(prefix):
+        return False, tokens
+    if [t.lower() for t in tokens[: len(prefix)]] == [p.lower() for p in prefix]:
+        return True, tokens[len(prefix) :]
+    return False, tokens
+
+
+def _validate_zip_structure_and_safety(zip_path: Path, repo_folder: str) -> None:
+    try:
+        with zipfile.ZipFile(zip_path, "r") as zf:
+            for zi in zf.infolist():
+                name = zi.filename
+                p = PurePosixPath(name)
+                if not p.parts:
+                    continue
+
+                if p.parts[0] != repo_folder:
+                    console.print(f"[red]Error:[/red] Zip member outside top folder: {name}")
+                    raise SystemExit(ExitCode.ZIP_INVALID)
+
+                rel = PurePosixPath(*p.parts[1:])
+                if not rel.parts:
+                    continue
+
+                if rel.is_absolute() or any(part == ".." for part in rel.parts):
+                    console.print(f"[red]Error:[/red] Unsafe zip member path: {name}")
+                    raise SystemExit(ExitCode.ZIP_UNSAFE)
+
+                if any(re.fullmatch(r"[A-Za-z]:", part) for part in rel.parts):
+                    console.print(f"[red]Error:[/red] Unsafe zip member path (drive): {name}")
+                    raise SystemExit(ExitCode.ZIP_UNSAFE)
+    except zipfile.BadZipFile:
+        console.print("[red]Error:[/red] Invalid ZIP file.")
+        raise SystemExit(ExitCode.ZIP_INVALID)
+
+
+def _zipinfo_mode(zi: zipfile.ZipInfo) -> int:
+    return (zi.external_attr >> 16) & 0xFFFF
+
+
+def _zipinfo_is_symlink(zi: zipfile.ZipInfo) -> bool:
+    return stat.S_IFMT(_zipinfo_mode(zi)) == stat.S_IFLNK
+
+
+def _extract_zip_preserving_metadata(zip_path: Path, repo: Path, repo_folder: str) -> None:
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        for zi in zf.infolist():
+            name = zi.filename
+            p = PurePosixPath(name)
+            if not p.parts or p.parts[0] != repo_folder:
+                continue
+
+            rel = PurePosixPath(*p.parts[1:])
+            if not rel.parts:
+                continue
+
+            target = repo / Path(*rel.parts)
+
+            if name.endswith("/"):
+                target.mkdir(parents=True, exist_ok=True)
+                continue
+
+            target.parent.mkdir(parents=True, exist_ok=True)
+
+            wrote_symlink = False
+            if _zipinfo_is_symlink(zi):
+                wrote_symlink = True
+                try:
+                    link_target = zf.read(zi).decode("utf-8", errors="strict")
+                except Exception:
+                    link_target = zf.read(zi).decode("utf-8", errors="replace")
+
+                try:
+                    if target.exists() or target.is_symlink():
+                        target.unlink()
+                    os.symlink(link_target, target)
+                except (OSError, NotImplementedError):
+                    wrote_symlink = False
+                    with zf.open(zi, "r") as src, open(target, "wb") as dst:
+                        shutil.copyfileobj(src, dst)
+            else:
+                with zf.open(zi, "r") as src, open(target, "wb") as dst:
+                    shutil.copyfileobj(src, dst)
+
+            mode = _zipinfo_mode(zi)
+            if mode and not wrote_symlink:
+                try:
+                    os.chmod(target, mode)
+                except OSError:
+                    pass
+
+
+def _cache_dir(repo_folder: str) -> Path:
+    return Path.home() / ".cache" / repo_folder
+
+
+def _processed_file(repo_folder: str) -> Path:
+    return _cache_dir(repo_folder) / "processed.txt"
+
+
+def _history_file(repo_folder: str) -> Path:
+    return _cache_dir(repo_folder) / "history.jsonl"
+
+
+def _is_duplicate(repo_folder: str, zip_stem: str) -> bool:
+    pf = _processed_file(repo_folder)
+    if pf.exists():
+        if zip_stem in {ln.strip() for ln in pf.read_text(encoding="utf-8").splitlines() if ln.strip()}:
+            return True
+
+    hf = _history_file(repo_folder)
+    if hf.exists():
+        for line in hf.read_text(encoding="utf-8").splitlines():
+            try:
+                obj = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if obj.get("zip_stem") == zip_stem:
+                return True
+    return False
+
+
+def _mark_processed(repo_folder: str, zip_stem: str) -> None:
+    cd = _cache_dir(repo_folder)
+    cd.mkdir(parents=True, exist_ok=True)
+    with open(_processed_file(repo_folder), "a", encoding="utf-8") as f:
+        f.write(zip_stem + "\n")
+
+
+def _append_history(
+    repo_folder: str,
+    *,
+    zip_path: Path,
+    zip_stem: str,
+    repo_path: Path,
+    commit_sha: str,
+    commit_message: str,
+    changed_files: List[ChangedFile],
+) -> None:
+    cd = _cache_dir(repo_folder)
+    cd.mkdir(parents=True, exist_ok=True)
+
+    entry = {
+        "timestamp": _dt.datetime.now().astimezone().isoformat(timespec="seconds"),
+        "repo": str(repo_path),
+        "zip_path": str(zip_path),
+        "zip_stem": zip_stem,
+        "commit_sha": commit_sha,
+        "commit_message": commit_message,
+        "changed_files": [
+            {"status": cf.status, "path": cf.path, "path2": cf.path2} for cf in changed_files
+        ],
+    }
+
+    with open(_history_file(repo_folder), "a", encoding="utf-8") as f:
+        f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+
+
+def _parse_name_status(lines: Iterable[str]) -> List[ChangedFile]:
+    out: List[ChangedFile] = []
+    for raw in lines:
+        line = raw.strip("\n")
+        if not line:
+            continue
+        parts = line.split("\t")
+        status = parts[0]
+        if status.startswith(("R", "C")):
+            if len(parts) >= 3:
+                out.append(ChangedFile(status=status, path=parts[1], path2=parts[2]))
+            elif len(parts) == 2:
+                out.append(ChangedFile(status=status, path=parts[1]))
+        else:
+            if len(parts) >= 2:
+                out.append(ChangedFile(status=status, path=parts[1]))
+            else:
+                out.append(ChangedFile(status=status, path=""))
+    return out
+
+
+def _stage_and_list_changes(repo: Path) -> List[ChangedFile]:
+    _run_git(repo, ["add", "-A"], check=True)
+    res = _run_git(repo, ["diff", "--name-status", "--cached"], check=True)
+    return _parse_name_status(res.stdout.splitlines())
+
+
+def _render_changes_table(changed: List[ChangedFile]) -> None:
+    table = Table(title="Staged Changes")
+    table.add_column("Status", style="cyan", no_wrap=True)
+    table.add_column("Path", style="magenta")
+    table.add_column("Path 2", style="magenta")
+    for cf in changed:
+        table.add_row(cf.status, cf.path, cf.path2 or "")
+    console.print(table)
+
+
+def _humanize_token(tok: str) -> str:
+    camel_parts = _split_camel(tok)
+    if len(camel_parts) > 1 and not tok.isupper():
+        return " ".join([p.upper() if p.isupper() else p.capitalize() for p in camel_parts])
+    if tok.isupper():
+        return tok
+    return tok.capitalize()
+
+
+def _format_patch_tokens(tokens: List[str]) -> str:
+    if not tokens:
+        return ""
+
+    i = 0
+    out: List[str] = []
+    while i < len(tokens):
+        t = tokens[i]
+        tl = t.lower()
+
+        if tl == "phase" and i + 1 < len(tokens) and re.fullmatch(r"\d+", tokens[i + 1]):
+            major = tokens[i + 1]
+            j = i + 2
+            minors: List[str] = []
+            while j < len(tokens) and re.fullmatch(r"\d+", tokens[j]):
+                minors.append(tokens[j])
+                j += 1
+            ver = major + ("." + ".".join(minors) if minors else "")
+            out.append(f"Phase {ver}")
+            i = j
+            continue
+
+        m_phase = re.fullmatch(r"phase(\d+)", tl)
+        if m_phase:
+            major = m_phase.group(1)
+            j = i + 1
+            minors: List[str] = []
+            while j < len(tokens) and re.fullmatch(r"\d+", tokens[j]):
+                minors.append(tokens[j])
+                j += 1
+            ver = major + ("." + ".".join(minors) if minors else "")
+            out.append(f"Phase {ver}")
+            i = j
+            continue
+
+        if tl == "v" and i + 1 < len(tokens) and re.fullmatch(r"\d+", tokens[i + 1]):
+            major = tokens[i + 1]
+            j = i + 2
+            rest: List[str] = []
+            while j < len(tokens) and re.fullmatch(r"\d+", tokens[j]):
+                rest.append(tokens[j])
+                j += 1
+            ver = major + ("." + ".".join(rest) if rest else "")
+            out.append(f"v{ver}")
+            i = j
+            continue
+
+        m_v = re.fullmatch(r"v(\d+)", tl)
+        if m_v:
+            major = m_v.group(1)
+            j = i + 1
+            rest: List[str] = []
+            while j < len(tokens) and re.fullmatch(r"\d+", tokens[j]):
+                rest.append(tokens[j])
+                j += 1
+            ver = major + ("." + ".".join(rest) if rest else "")
+            out.append(f"v{ver}")
+            i = j
+            continue
+
+        out.append(_humanize_token(t))
+        i += 1
+
+    return ", ".join(out)
+
+
+def _build_initial_commit_message(repo_folder: str, zip_stem: str) -> str:
+    tokens = _zip_tokens(zip_stem)
+    repo_toks = _repo_tokens(repo_folder)
+
+    ok, rest = _strip_prefix_sequence(tokens, repo_toks)
+    if not ok:
+        console.print(f"[red]Error:[/red] Zip filename must start with repo name tokens: {repo_folder}")
+        raise SystemExit(ExitCode.ZIP_INVALID)
+
+    rest = [t for t in rest if t.lower() != "patched"]
+    patch = _format_patch_tokens(rest)
+
+    msg = f"Patch(es): {patch}".rstrip()
+    if msg.endswith(":") or msg.endswith(": "):
+        msg = "Patch(es):"
+    return msg + "\n"
+
+
+def _git_commit_edit(repo: Path, initial_message: str) -> Tuple[bool, str]:
+    with tempfile.NamedTemporaryFile("w", delete=False, encoding="utf-8") as tf:
+        tf.write(initial_message)
+        tf.flush()
+        msg_path = tf.name
+
+    try:
+        try:
+            _run_git(repo, ["commit", "--edit", "-F", msg_path], check=True)
+        except subprocess.CalledProcessError:
+            console.print("[yellow]Commit aborted or failed; staged changes remain.[/yellow]")
+            return False, ""
+        commit_msg = _run_git(repo, ["log", "-1", "--pretty=%B"], check=True).stdout
+        return True, commit_msg
+    finally:
+        try:
+            os.unlink(msg_path)
+        except OSError:
+            pass
+
+
+def _parse_since(s: Optional[str]) -> Optional[_dt.datetime]:
+    if not s:
+        return None
+    s = s.strip()
+    if not s:
+        return None
+
+    m = re.fullmatch(r"(\d+)([dhwm])", s.lower())
+    if m:
+        n = int(m.group(1))
+        unit = m.group(2)
+        delta = {
+            "h": _dt.timedelta(hours=n),
+            "d": _dt.timedelta(days=n),
+            "w": _dt.timedelta(weeks=n),
+            "m": _dt.timedelta(days=30 * n),
+        }[unit]
+        return _dt.datetime.now().astimezone() - delta
+
+    try:
+        dt = _dt.datetime.fromisoformat(s)
+        return dt if dt.tzinfo else dt.replace(tzinfo=_dt.datetime.now().astimezone().tzinfo)
+    except ValueError:
+        pass
+
+    try:
+        d = _dt.date.fromisoformat(s)
+        return _dt.datetime.combine(d, _dt.time.min).astimezone()
+    except ValueError:
+        console.print("[red]Error:[/red] Invalid --since. Use ISO datetime/date or like 7d/24h/2w/1m.")
+        raise SystemExit(ExitCode.USAGE)
+
+
+def _load_history(repo_folder: str) -> List[dict]:
+    hf = _history_file(repo_folder)
+    if not hf.exists():
+        return []
+    out: List[dict] = []
+    for line in hf.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        try:
+            out.append(json.loads(line))
+        except json.JSONDecodeError:
+            continue
+    return out
+
+
+def _show_history(repo_folder: str, *, since: Optional[_dt.datetime], limit: Optional[int]) -> None:
+    entries = _load_history(repo_folder)
+
+    if since is not None:
+        kept = []
+        for e in entries:
+            ts = e.get("timestamp")
+            if not ts:
+                continue
+            try:
+                dt = _dt.datetime.fromisoformat(ts)
+            except ValueError:
+                continue
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=_dt.datetime.now().astimezone().tzinfo)
+            if dt >= since:
+                kept.append(e)
+        entries = kept
+
+    entries.sort(key=lambda e: e.get("timestamp", ""), reverse=True)
+    if limit is not None:
+        entries = entries[:limit]
+
+    if not entries:
+        console.print(f"[yellow]No history found for repo '{repo_folder}'.[/yellow]")
+        return
+
+    table = Table(title=f"zip2git History — {repo_folder}")
+    table.add_column("Timestamp", style="cyan", no_wrap=True)
+    table.add_column("ZIP", style="magenta")
+    table.add_column("Commit", style="green", no_wrap=True)
+    table.add_column("Subject", style="white")
+
+    for e in entries:
+        ts = e.get("timestamp", "")
+        zip_stem = e.get("zip_stem", "")
+        sha = str(e.get("commit_sha", ""))[:8]
+        msg = e.get("commit_message", "") or ""
+        subject = msg.splitlines()[0] if msg else ""
+        table.add_row(ts, zip_stem, sha, subject)
+
+    console.print(table)
+
+
+def _delete_previous_zips(zip_path: Path, repo_folder: str) -> None:
+    parent = zip_path.parent
+    for f in parent.glob(f"{repo_folder}*.zip"):
+        if f.resolve() == zip_path.resolve():
+            continue
+        console.print(f"[yellow]Deleting old zip:[/yellow] {f.name}")
+        f.unlink(missing_ok=True)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(description="Apply a patch ZIP into a local Git repo and commit it.")
+    p.add_argument("zip_file", nargs="?", help="Path to the patch ZIP file")
+    p.add_argument("repo_path", nargs="?", help="Path to the local git repository (default: cwd)")
+
+    p.add_argument("-d", "--dry-run", action="store_true", help="Preview changes without committing")
+    p.add_argument(
+        "-D",
+        "--delete-previous",
+        action="store_true",
+        help="Delete previous '<repo>*.zip' files in the ZIP's parent dir (except current)",
+    )
+    p.add_argument("-H", "--show-history", action="store_true", help="Show commit history for the repo")
+    p.add_argument("-n", "--limit", type=int, help="Limit history entries (use with -H/--show-history)")
+    p.add_argument(
+        "-s",
+        "--since",
+        help="Filter history since ISO datetime/date or relative like 7d/24h/2w/1m (use with -H/--show-history)",
+    )
+    p.add_argument(
+        "-f",
+        "--force",
+        action="store_true",
+        help="Run even if the repo has uncommitted changes (dangerous)",
+    )
+    return p
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    args = build_parser().parse_args(argv)
+
+    if args.show_history:
+        if args.repo_path:
+            repo_folder = Path(args.repo_path).resolve().name
+        elif args.zip_file:
+            repo_folder = Path(args.zip_file).resolve().name
+        else:
+            repo_folder = Path.cwd().resolve().name
+
+        since_dt = _parse_since(args.since)
+        _show_history(repo_folder, since=since_dt, limit=args.limit)
+        return ExitCode.OK
+
+    repo_path = Path(args.repo_path).resolve() if args.repo_path else Path.cwd().resolve()
+    repo_folder = repo_path.name
+
+    if not _is_git_repo(repo_path):
+        console.print(f"[red]Error:[/red] Not a git repo: {repo_path}")
+        return ExitCode.NOT_A_REPO
+
+    if not args.zip_file:
+        console.print("[red]Error:[/red] zip_file is required unless --show-history is used.")
+        return ExitCode.USAGE
+
+    zip_path = Path(args.zip_file).resolve()
+    if not zip_path.exists():
+        console.print(f"[red]Error:[/red] ZIP not found: {zip_path}")
+        return ExitCode.USAGE
+    zip_stem = zip_path.stem
+
+    _ensure_clean_repo(repo_path, force=args.force)
+
+    if _is_duplicate(repo_folder, zip_stem):
+        console.print(f"[yellow]Duplicate:[/yellow] ZIP '{zip_stem}' was already processed.")
+        return ExitCode.DUPLICATE_ZIP
+
+    _validate_zip_structure_and_safety(zip_path, repo_folder)
+    initial_message = _build_initial_commit_message(repo_folder, zip_stem)
+
+    _clear_repo_except_git(repo_path)
+    _extract_zip_preserving_metadata(zip_path, repo_path, repo_folder)
+
+    try:
+        changed = _stage_and_list_changes(repo_path)
+    except subprocess.CalledProcessError:
+        console.print("[red]Error:[/red] Git failed while staging/diffing.")
+        return ExitCode.GIT_FAILED
+
+    _render_changes_table(changed)
+
+    if args.dry_run:
+        console.print("[yellow]Dry-run:[/yellow] no commit performed.")
+        console.print("[bold]Initial commit message:[/bold]")
+        console.print(initial_message.rstrip("\n"))
+        return ExitCode.OK
+
+    try:
+        ok, final_msg = _git_commit_edit(repo_path, initial_message)
+        if not ok:
+            return ExitCode.GIT_FAILED
+
+        sha = _run_git(repo_path, ["rev-parse", "HEAD"], check=True).stdout.strip()
+        _mark_processed(repo_folder, zip_stem)
+        _append_history(
+            repo_folder,
+            zip_path=zip_path,
+            zip_stem=zip_stem,
+            repo_path=repo_path,
+            commit_sha=sha,
+            commit_message=final_msg,
+            changed_files=changed,
+        )
+
+        if args.delete_previous:
+            _delete_previous_zips(zip_path, repo_folder)
+
+        console.print(f"[bold green]Commit successful:[/bold green] {sha[:8]}")
+        return ExitCode.OK
+    except subprocess.CalledProcessError:
+        console.print("[red]Error:[/red] Git failed.")
+        return ExitCode.GIT_FAILED
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

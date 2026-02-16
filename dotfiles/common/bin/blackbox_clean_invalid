@@ -14,6 +14,7 @@ WATCH_PATHS = [
     "/home/mike/Documents/docs",
     "/home/mike/pyncode",
     "/home/mike/Projects",
+    "/home/mike/Documents/Projects",
     "/home/mike/.python_scripts",
     "/home/mike/copier_cli_tui"
 ]
