@@ -1,70 +1,20 @@
 #compdef zip2git
 
-_zip2git_fzf_pick() {
-  local prompt="$1"; shift
-  local -a items
-  items=("$@")
-  (( ${#items} )) || return 1
-
-  if (( $+commands[fzf] )); then
-    local sel
-    sel="$(
-      printf '%s\n' "${items[@]}" | fzf --prompt "${prompt}> " --height 40% --reverse --no-multi
-    )" || return 1
-    compadd -Q -- "$sel"
-    return 0
-  fi
-
-  compadd -Q -- "${items[@]}"
-}
-
-_zip2git_zip_files() {
-  local -a files
-  files=(${(f)"$(command find . -maxdepth 4 -type f -name '*.zip' 2>/dev/null | sed 's|^\./||' | sort -u)"})
-  _zip2git_fzf_pick "zip" "${files[@]}"
-}
-
-_zip2git_repo_paths() {
-  local -a repos
-  repos=(${(f)"$(
-    command find . -maxdepth 5 -type d -name .git -prune 2>/dev/null \
-      | sed 's|^\./||' | sed 's|/\.git$||' | sort -u
-  )"})
-  repos+=(".")
-  _zip2git_fzf_pick "repo" "${repos[@]}"
-}
-
-_zip2git_since() {
-  local -a sugg
-  sugg=("24h" "7d" "14d" "30d" "90d" "180d" "1m" "2w")
-  _zip2git_fzf_pick "since" "${sugg[@]}"
-}
-
-_zip2git_arg1() {
-  if (( ${words[(Ie)--show-history]} || ${words[(Ie)-H]} )); then
-    _zip2git_repo_paths
-  else
-    _zip2git_zip_files
-  fi
-}
-
-_zip2git_arg2() {
-  _zip2git_repo_paths
-}
-
 _zip2git() {
-  local -a opt_args
+  typeset -A opt_args
 
   _arguments -s -S \
+    '(-z --zip)'{-z,--zip}'[ZIP file (required unless -H/--show-history)]:zip file:_files -g "*.zip"' \
+    '(-r --repo)'{-r,--repo}'[Local git repo path (required)]:repo path:_files -/' \
+    '(-t --zip-type)'{-t,--zip-type}'[ZIP type (required unless -H/--show-history)]:type:(full patch)' \
+    '(-x --delete-list)'{-x,--delete-list}'[Patch-only: file with newline-separated paths to delete]:file:_files' \
     '(-d --dry-run)'{-d,--dry-run}'[Preview changes without committing]' \
-    '(-D --delete-previous)'{-D,--delete-previous}'[Delete previous <repo>*.zip files near the ZIP]' \
-    '(-H --show-history)'{-H,--show-history}'[Show commit history]' \
-    '(-n --limit)'{-n,--limit}'[Limit history entries]:limit:(10 20 50 100 200)' \
-    '(-s --since)'{-s,--since}'[History since ISO datetime/date or 7d/24h/2w/1m]:since:_zip2git_since' \
+    '(-D --delete-previous)'{-D,--delete-previous}'[Delete previous zips sharing same prefix]' \
+    '(-H --show-history)'{-H,--show-history}'[Show commit history for the repo]' \
+    '(-n --limit)'{-n,--limit}'[Limit history entries (with -H)]:limit:(10 20 50 100 200)' \
+    '(-s --since)'{-s,--since}'[History since ISO datetime/date or 7d/24h/2w/1m (with -H)]:since:(24h 7d 14d 30d 90d 180d 1m 2w)' \
     '(-f --force)'{-f,--force}'[Run even if repo is dirty (dangerous)]' \
-    '1:zip file or repo (with -H):_zip2git_arg1' \
-    '2:repo path:_zip2git_arg2' \
-    && return 0
+    && return
 }
 
 compdef _zip2git zip2git
