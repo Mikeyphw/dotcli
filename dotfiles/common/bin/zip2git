@@ -26,14 +26,6 @@ Patch-only deletions
 - Optional delete list file: newline-separated paths relative to the working dir.
 - Only allowed with --zip-type patch.
 
-Pre-commit pull
-- After you confirm commit (answer 'y'), runs:
-  - exports staged diff to a temp patch
-  - cleans repo to allow pulling
-  - git pull --ff-only (interactive/TTY attached)
-  - reapplies the staged patch (--index --binary)
-- If pull/apply fails, restores the repo back to the pre-pull state + re-staged patch and aborts.
-
 Patch repack (default)
 - After a successful commit in patch mode, the source ZIP file is replaced in-place with a ZIP
   containing the full content of the working dir.
@@ -45,8 +37,9 @@ Abort behavior
   - git reset --hard
   - git clean -fdx
 
-Editor
-- Explicitly uses "micro" for the commit message editor.
+Termux note
+- git commit opens an interactive editor. This script runs it with capture=False (TTY attached)
+  and explicitly forces the editor to "micro".
 """
 
 from __future__ import annotations
@@ -145,17 +138,6 @@ def _is_git_repo(repo: Path) -> bool:
     return (repo / ".git").is_dir()
 
 
-def _ensure_micro_exists() -> None:
-    if shutil.which(MICRO_EDITOR):
-        return
-    console.print(
-        f"[red]Error:[/red] Editor '{MICRO_EDITOR}' not found in PATH.\n"
-        f"Install it (e.g. Termux): `pkg install micro`\n"
-        "Or change MICRO_EDITOR in the script."
-    )
-    raise SystemExit(ExitCode.USAGE)
-
-
 def _ensure_clean_repo(repo: Path, force: bool, zip_type: str) -> None:
     if force:
         return
@@ -252,7 +234,8 @@ def _validate_zip_structure_and_safety(zip_path: Path, repo_name: str, subdir: O
         with zipfile.ZipFile(zip_path, "r") as zf:
             has_any = False
             for zi in zf.infolist():
-                p = PurePosixPath(zi.filename)
+                name = zi.filename
+                p = PurePosixPath(name)
                 if not p.parts:
                     continue
 
@@ -263,15 +246,13 @@ def _validate_zip_structure_and_safety(zip_path: Path, repo_name: str, subdir: O
                     raise SystemExit(ExitCode.ZIP_INVALID)
 
                 if len(p.parts) >= 2 and p.parts[1] == repo_name:
-                    console.print(
-                        f"[red]Error:[/red] Unexpected nested repo folder in ZIP: {repo_name}/{repo_name}/..."
-                    )
+                    console.print(f"[red]Error:[/red] Unexpected nested repo folder in ZIP: {repo_name}/{repo_name}/...")
                     raise SystemExit(ExitCode.ZIP_INVALID)
 
                 if subdir is not None:
                     if len(p.parts) < 2 or p.parts[1] != subdir:
                         console.print(
-                            f"[red]Error:[/red] ZIP content must be under '{repo_name}/{subdir}/...'. Found: {zi.filename}"
+                            f"[red]Error:[/red] ZIP content must be under '{repo_name}/{subdir}/...'. Found: {name}"
                         )
                         raise SystemExit(ExitCode.ZIP_INVALID)
 
@@ -282,11 +263,11 @@ def _validate_zip_structure_and_safety(zip_path: Path, repo_name: str, subdir: O
                 has_any = True
 
                 if rel.is_absolute() or any(part == ".." for part in rel.parts):
-                    console.print(f"[red]Error:[/red] Unsafe zip member path: {zi.filename}")
+                    console.print(f"[red]Error:[/red] Unsafe zip member path: {name}")
                     raise SystemExit(ExitCode.ZIP_UNSAFE)
 
                 if any(re.fullmatch(r"[A-Za-z]:", part) for part in rel.parts):
-                    console.print(f"[red]Error:[/red] Unsafe zip member path (drive): {zi.filename}")
+                    console.print(f"[red]Error:[/red] Unsafe zip member path (drive): {name}")
                     raise SystemExit(ExitCode.ZIP_UNSAFE)
 
             if not has_any:
@@ -580,61 +561,7 @@ def _build_initial_commit_message(subdir: Optional[str], patch_tokens: List[str]
     return f"{subdir}: {base}\n" if subdir else base + "\n"
 
 
-def _git_has_upstream(repo: Path) -> bool:
-    try:
-        _run_git(repo, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"], check=True)
-        return True
-    except subprocess.CalledProcessError:
-        return False
-
-
-def _export_staged_patch(repo: Path, patch_path: Path) -> None:
-    res = _run_git(repo, ["diff", "--cached", "--binary"], check=True)
-    patch_path.write_text(res.stdout, encoding="utf-8")
-
-
-def _restore_state_with_patch(repo: Path, pre_head: str, patch_path: Path) -> None:
-    _run_git(repo, ["reset", "--hard", pre_head], check=True)
-    _run_git(repo, ["clean", "-fdx"], check=True)
-    _run_git(repo, ["apply", "--index", "--binary", str(patch_path)], check=True)
-
-
-def _pull_ff_only_before_commit(repo: Path) -> None:
-    if not _git_has_upstream(repo):
-        console.print("[yellow]Skipping git pull:[/yellow] no upstream configured for current branch.")
-        return
-
-    pre_head = _run_git(repo, ["rev-parse", "HEAD"], check=True).stdout.strip()
-
-    with tempfile.NamedTemporaryFile("w", delete=False, encoding="utf-8") as tf:
-        patch_path = Path(tf.name)
-
-    try:
-        _export_staged_patch(repo, patch_path)
-
-        _run_git(repo, ["reset", "--hard"], check=True)
-        _run_git(repo, ["clean", "-fdx"], check=True)
-
-        try:
-            _run_git(repo, ["pull", "--ff-only"], check=True, capture=False)
-        except subprocess.CalledProcessError:
-            console.print("[red]Error:[/red] git pull --ff-only failed. Restoring previous state.")
-            _restore_state_with_patch(repo, pre_head, patch_path)
-            raise
-
-        try:
-            _run_git(repo, ["apply", "--index", "--binary", str(patch_path)], check=True)
-        except subprocess.CalledProcessError:
-            console.print("[red]Error:[/red] Patch no longer applies after pull. Restoring previous state.")
-            _restore_state_with_patch(repo, pre_head, patch_path)
-            raise
-    finally:
-        patch_path.unlink(missing_ok=True)
-
-
 def _git_commit_edit(repo: Path, initial_message: str) -> Tuple[bool, str]:
-    _ensure_micro_exists()
-
     with tempfile.NamedTemporaryFile("w", delete=False, encoding="utf-8") as tf:
         tf.write(initial_message)
         tf.flush()
@@ -647,7 +574,7 @@ def _git_commit_edit(repo: Path, initial_message: str) -> Tuple[bool, str]:
                 repo,
                 ["-c", f"core.editor={MICRO_EDITOR}", "commit", "--edit", "-F", msg_path],
                 check=True,
-                capture=False,
+                capture=False,  # critical: keep TTY for Termux/editor
                 env=env,
             )
         except subprocess.CalledProcessError:
@@ -661,183 +588,6 @@ def _git_commit_edit(repo: Path, initial_message: str) -> Tuple[bool, str]:
             os.unlink(msg_path)
         except OSError:
             pass
-
-
-def _normalize_rel_path(s: str) -> Optional[Path]:
-    s = s.strip()
-    if not s or s.startswith("#"):
-        return None
-    p = Path(s)
-    if p.is_absolute() or any(part == ".." for part in p.parts):
-        console.print(f"[red]Error:[/red] Unsafe delete path: {s}")
-        raise SystemExit(ExitCode.USAGE)
-    if p.parts and p.parts[0] == ".git":
-        console.print(f"[red]Error:[/red] Refusing to delete inside .git: {s}")
-        raise SystemExit(ExitCode.USAGE)
-    return p
-
-
-def _apply_delete_list(working_dir: Path, delete_list_file: Path) -> List[str]:
-    if not delete_list_file.exists():
-        console.print(f"[red]Error:[/red] Delete list file not found: {delete_list_file}")
-        raise SystemExit(ExitCode.USAGE)
-
-    deleted: List[str] = []
-    for line in delete_list_file.read_text(encoding="utf-8").splitlines():
-        rel = _normalize_rel_path(line)
-        if rel is None:
-            continue
-
-        target = working_dir / rel
-        if not (target.exists() or target.is_symlink()):
-            console.print(f"[yellow]Warn:[/yellow] Delete target not found: {rel.as_posix()}")
-            continue
-
-        if target.is_dir() and not target.is_symlink():
-            shutil.rmtree(target)
-        else:
-            target.unlink(missing_ok=True)
-        deleted.append(rel.as_posix())
-
-    return deleted
-
-
-def _prompt_yes_no(prompt: str) -> bool:
-    try:
-        ans = input(prompt).strip().lower()
-    except EOFError:
-        return False
-    return ans in ("y", "yes")
-
-
-def _print_summary(
-    *,
-    repo_path: Path,
-    zip_path: Path,
-    zip_type: str,
-    repo_name: str,
-    subdir: Optional[str],
-    working_dir: Path,
-    initial_message: str,
-    delete_list: Optional[Path],
-    deleted_paths: List[str],
-    change_counts: dict[str, int],
-) -> None:
-    table = Table(title="Summary")
-    table.add_column("Key", style="cyan", no_wrap=True)
-    table.add_column("Value", style="white")
-    table.add_row("Repo", str(repo_path))
-    table.add_row("Repo Name", repo_name)
-    table.add_row("ZIP", str(zip_path))
-    table.add_row("ZIP Type", zip_type)
-    table.add_row("Subdir", subdir or "(none)")
-    table.add_row("Working Dir", str(working_dir))
-    table.add_row("Delete List", str(delete_list) if delete_list else "(none)")
-    if delete_list:
-        table.add_row("Deleted Paths", str(len(deleted_paths)))
-    table.add_row("Proposed Commit Msg", initial_message.strip())
-    counts_str = ", ".join(f"{_group_label(k)}={v}" for k, v in sorted(change_counts.items()))
-    table.add_row("Changes", counts_str or "(none)")
-    if zip_type == ZIP_TYPE_PATCH:
-        table.add_row("Post-Commit", "Repack source ZIP with full working dir content")
-    table.add_row("Pre-Commit", "git pull --ff-only (after you confirm commit)")
-    console.print(table)
-
-
-def _zipinfo_from_stat(arcname: str, st_mode: int, mtime: float) -> zipfile.ZipInfo:
-    zi = zipfile.ZipInfo(PurePosixPath(arcname).as_posix())
-    dt = _dt.datetime.fromtimestamp(mtime)
-    zi.date_time = (dt.year, dt.month, dt.day, dt.hour, dt.minute, dt.second)
-    zi.create_system = 3
-    zi.external_attr = (st_mode & 0xFFFF) << 16
-    return zi
-
-
-def _zip_add_symlink(zf: zipfile.ZipFile, arcname: str, link_target: str, st_mode: int, mtime: float) -> None:
-    zi = _zipinfo_from_stat(arcname, st_mode, mtime)
-    if stat.S_IFMT(st_mode) != stat.S_IFLNK:
-        zi.external_attr = ((stat.S_IFLNK | 0o777) & 0xFFFF) << 16
-    zf.writestr(zi, link_target)
-
-
-def _repack_zip_from_working_dir(
-    zip_path: Path, *, repo_name: str, subdir: Optional[str], working_dir: Path
-) -> None:
-    parent = zip_path.parent
-    tmp_path = parent / f".{zip_path.name}.tmp"
-    prefix = f"{repo_name}/" if subdir is None else f"{repo_name}/{subdir}/"
-
-    def should_skip_dir(name: str) -> bool:
-        return name == ".git"
-
-    with zipfile.ZipFile(tmp_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
-        for dirpath, dirnames, filenames in os.walk(working_dir, topdown=True, followlinks=False):
-            dirnames[:] = [d for d in dirnames if not should_skip_dir(d)]
-
-            rel_dir = Path(dirpath).relative_to(working_dir)
-            arc_dir = prefix + ("" if rel_dir == Path(".") else PurePosixPath(rel_dir.as_posix()).as_posix() + "/")
-
-            if not dirnames and not filenames and rel_dir != Path("."):
-                st = os.lstat(dirpath)
-                zi = _zipinfo_from_stat(arc_dir, st.st_mode, st.st_mtime)
-                zf.writestr(zi, b"")
-                continue
-
-            for fname in filenames:
-                src = Path(dirpath) / fname
-                if src.name == ".git":
-                    continue
-                rel = src.relative_to(working_dir)
-                arcname = prefix + PurePosixPath(rel.as_posix()).as_posix()
-
-                st = os.lstat(src)
-                if stat.S_ISLNK(st.st_mode):
-                    _zip_add_symlink(zf, arcname, os.readlink(src), st.st_mode, st.st_mtime)
-                    continue
-
-                zf.write(src, arcname)
-                try:
-                    zf.getinfo(arcname).external_attr = (st.st_mode & 0xFFFF) << 16
-                except KeyError:
-                    pass
-
-    os.replace(tmp_path, zip_path)
-
-
-def _delete_previous_zips(zip_path: Path, *, prefix: str) -> None:
-    parent = zip_path.parent
-    for f in parent.glob("*.zip"):
-        if f.resolve() == zip_path.resolve():
-            continue
-        if f.stem.startswith(prefix):
-            console.print(f"[yellow]Deleting old zip:[/yellow] {f.name}")
-            f.unlink(missing_ok=True)
-
-
-def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(description="Apply a ZIP into a local Git repo and commit it.")
-    p.add_argument("-z", "--zip", dest="zip_file", help="Path to the ZIP file (required unless --show-history)")
-    p.add_argument("-r", "--repo", dest="repo_path", required=True, help="Path to the local git repository")
-
-    p.add_argument(
-        "-t",
-        "--zip-type",
-        choices=[ZIP_TYPE_FULL, ZIP_TYPE_PATCH],
-        help="ZIP type: full or patch (required unless --show-history)",
-    )
-    p.add_argument(
-        "-x",
-        "--delete-list",
-        help="Patch-only: file with newline-separated paths to delete (relative to working dir)",
-    )
-
-    p.add_argument("-d", "--dry-run", action="store_true", help="Preview changes without committing")
-    p.add_argument("-D", "--delete-previous", action="store_true", help="Delete previous zips sharing the same prefix")
-    p.add_argument("-H", "--show-history", action="store_true", help="Show commit history for the repo")
-    p.add_argument("-n", "--limit", type=int, help="Limit history entries (use with -H/--show-history)")
-    p.add_argument("-s", "--since", help="Filter history since ISO datetime/date or relative like 7d/24h/2w/1m")
-    p.add_argument("-f", "--force", action="store_true", help="Run even if repo is dirty (dangerous)")
-    return p
 
 
 def _parse_since(s: Optional[str]) -> Optional[_dt.datetime]:
@@ -936,6 +686,182 @@ def _show_history(repo_name: str, *, since: Optional[_dt.datetime], limit: Optio
     console.print(table)
 
 
+def _delete_previous_zips(zip_path: Path, *, prefix: str) -> None:
+    parent = zip_path.parent
+    for f in parent.glob("*.zip"):
+        if f.resolve() == zip_path.resolve():
+            continue
+        if f.stem.startswith(prefix):
+            console.print(f"[yellow]Deleting old zip:[/yellow] {f.name}")
+            f.unlink(missing_ok=True)
+
+
+def _normalize_rel_path(s: str) -> Optional[Path]:
+    s = s.strip()
+    if not s or s.startswith("#"):
+        return None
+    p = Path(s)
+    if p.is_absolute() or any(part == ".." for part in p.parts):
+        console.print(f"[red]Error:[/red] Unsafe delete path: {s}")
+        raise SystemExit(ExitCode.USAGE)
+    if p.parts and p.parts[0] == ".git":
+        console.print(f"[red]Error:[/red] Refusing to delete inside .git: {s}")
+        raise SystemExit(ExitCode.USAGE)
+    return p
+
+
+def _apply_delete_list(working_dir: Path, delete_list_file: Path) -> List[str]:
+    if not delete_list_file.exists():
+        console.print(f"[red]Error:[/red] Delete list file not found: {delete_list_file}")
+        raise SystemExit(ExitCode.USAGE)
+
+    deleted: List[str] = []
+    for line in delete_list_file.read_text(encoding="utf-8").splitlines():
+        rel = _normalize_rel_path(line)
+        if rel is None:
+            continue
+
+        target = working_dir / rel
+        if not (target.exists() or target.is_symlink()):
+            console.print(f"[yellow]Warn:[/yellow] Delete target not found: {rel.as_posix()}")
+            continue
+
+        if target.is_dir() and not target.is_symlink():
+            shutil.rmtree(target)
+        else:
+            target.unlink(missing_ok=True)
+        deleted.append(rel.as_posix())
+
+    return deleted
+
+
+def _prompt_yes_no(prompt: str) -> bool:
+    try:
+        ans = input(prompt).strip().lower()
+    except EOFError:
+        return False
+    return ans in ("y", "yes")
+
+
+def _print_summary(
+    *,
+    repo_path: Path,
+    zip_path: Path,
+    zip_type: str,
+    repo_name: str,
+    subdir: Optional[str],
+    working_dir: Path,
+    initial_message: str,
+    delete_list: Optional[Path],
+    deleted_paths: List[str],
+    change_counts: dict[str, int],
+) -> None:
+    table = Table(title="Summary")
+    table.add_column("Key", style="cyan", no_wrap=True)
+    table.add_column("Value", style="white")
+    table.add_row("Repo", str(repo_path))
+    table.add_row("Repo Name", repo_name)
+    table.add_row("ZIP", str(zip_path))
+    table.add_row("ZIP Type", zip_type)
+    table.add_row("Subdir", subdir or "(none)")
+    table.add_row("Working Dir", str(working_dir))
+    table.add_row("Delete List", str(delete_list) if delete_list else "(none)")
+    if delete_list:
+        table.add_row("Deleted Paths", str(len(deleted_paths)))
+    table.add_row("Proposed Commit Msg", initial_message.strip())
+    counts_str = ", ".join(f"{_group_label(k)}={v}" for k, v in sorted(change_counts.items()))
+    table.add_row("Changes", counts_str or "(none)")
+    if zip_type == ZIP_TYPE_PATCH:
+        table.add_row("Post-Commit", "Repack source ZIP with full working dir content")
+    console.print(table)
+
+
+def _zipinfo_from_stat(arcname: str, st_mode: int, mtime: float) -> zipfile.ZipInfo:
+    zi = zipfile.ZipInfo(PurePosixPath(arcname).as_posix())
+    dt = _dt.datetime.fromtimestamp(mtime)
+    zi.date_time = (dt.year, dt.month, dt.day, dt.hour, dt.minute, dt.second)
+    zi.create_system = 3
+    zi.external_attr = (st_mode & 0xFFFF) << 16
+    return zi
+
+
+def _zip_add_symlink(zf: zipfile.ZipFile, arcname: str, link_target: str, st_mode: int, mtime: float) -> None:
+    zi = _zipinfo_from_stat(arcname, st_mode, mtime)
+    if stat.S_IFMT(st_mode) != stat.S_IFLNK:
+        zi.external_attr = ((stat.S_IFLNK | 0o777) & 0xFFFF) << 16
+    zf.writestr(zi, link_target)
+
+
+def _repack_zip_from_working_dir(
+    zip_path: Path, *, repo_name: str, subdir: Optional[str], working_dir: Path
+) -> None:
+    parent = zip_path.parent
+    tmp_path = parent / f".{zip_path.name}.tmp"
+    prefix = f"{repo_name}/" if subdir is None else f"{repo_name}/{subdir}/"
+
+    def should_skip_dir(name: str) -> bool:
+        return name == ".git"
+
+    with zipfile.ZipFile(tmp_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+        for dirpath, dirnames, filenames in os.walk(working_dir, topdown=True, followlinks=False):
+            dirnames[:] = [d for d in dirnames if not should_skip_dir(d)]
+
+            rel_dir = Path(dirpath).relative_to(working_dir)
+            arc_dir = prefix + ("" if rel_dir == Path(".") else PurePosixPath(rel_dir.as_posix()).as_posix() + "/")
+
+            if not dirnames and not filenames and rel_dir != Path("."):
+                st = os.lstat(dirpath)
+                zi = _zipinfo_from_stat(arc_dir, st.st_mode, st.st_mtime)
+                zf.writestr(zi, b"")
+                continue
+
+            for fname in filenames:
+                src = Path(dirpath) / fname
+                if src.name == ".git":
+                    continue
+                rel = src.relative_to(working_dir)
+                arcname = prefix + PurePosixPath(rel.as_posix()).as_posix()
+
+                st = os.lstat(src)
+                if stat.S_ISLNK(st.st_mode):
+                    _zip_add_symlink(zf, arcname, os.readlink(src), st.st_mode, st.st_mtime)
+                    continue
+
+                zf.write(src, arcname)
+                try:
+                    zf.getinfo(arcname).external_attr = (st.st_mode & 0xFFFF) << 16
+                except KeyError:
+                    pass
+
+    os.replace(tmp_path, zip_path)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(description="Apply a ZIP into a local Git repo and commit it.")
+    p.add_argument("-z", "--zip", dest="zip_file", help="Path to the ZIP file (required unless --show-history)")
+    p.add_argument("-r", "--repo", dest="repo_path", required=True, help="Path to the local git repository")
+
+    p.add_argument(
+        "-t",
+        "--zip-type",
+        choices=[ZIP_TYPE_FULL, ZIP_TYPE_PATCH],
+        help="ZIP type: full or patch (required unless --show-history)",
+    )
+    p.add_argument(
+        "-x",
+        "--delete-list",
+        help="Patch-only: file with newline-separated paths to delete (relative to working dir)",
+    )
+
+    p.add_argument("-d", "--dry-run", action="store_true", help="Preview changes without committing")
+    p.add_argument("-D", "--delete-previous", action="store_true", help="Delete previous zips sharing the same prefix")
+    p.add_argument("-H", "--show-history", action="store_true", help="Show commit history for the repo")
+    p.add_argument("-n", "--limit", type=int, help="Limit history entries (use with -H/--show-history)")
+    p.add_argument("-s", "--since", help="Filter history since ISO datetime/date or relative like 7d/24h/2w/1m")
+    p.add_argument("-f", "--force", action="store_true", help="Run even if repo is dirty (dangerous)")
+    return p
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     args = build_parser().parse_args(argv)
 
@@ -1029,8 +955,6 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return ExitCode.OK
 
     try:
-        _pull_ff_only_before_commit(repo_path)
-
         ok, final_msg = _git_commit_edit(repo_path, initial_message)
         if not ok:
             return ExitCode.GIT_FAILED
