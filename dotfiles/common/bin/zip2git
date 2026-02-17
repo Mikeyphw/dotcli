@@ -37,8 +37,9 @@ Abort behavior
   - git reset --hard
   - git clean -fdx
 
-History
-- Stored as JSONL at ~/.cache/<repo_name>/history.jsonl, plus processed.txt to prevent duplicates.
+Termux note
+- git commit opens an interactive editor. This script runs it with capture=False (TTY attached)
+  and explicitly forces the editor to "micro".
 """
 
 from __future__ import annotations
@@ -61,6 +62,8 @@ from rich.console import Console
 from rich.table import Table
 
 console = Console()
+
+MICRO_EDITOR = "micro"
 
 
 class ExitCode:
@@ -85,6 +88,14 @@ class ChangedFile:
     path2: Optional[str] = None
 
 
+def _merge_env(extra: Optional[dict]) -> Optional[dict]:
+    if not extra:
+        return None
+    env = os.environ.copy()
+    env.update({k: str(v) for k, v in extra.items()})
+    return env
+
+
 def _run(
     cmd: Sequence[str],
     *,
@@ -100,7 +111,7 @@ def _run(
             text=True,
             capture_output=capture,
             check=check,
-            env=env,
+            env=_merge_env(env),
         )
     except subprocess.CalledProcessError as e:
         stdout = (e.stdout or "").strip()
@@ -112,8 +123,15 @@ def _run(
         raise
 
 
-def _run_git(repo: Path, args: Sequence[str], *, check: bool = True) -> subprocess.CompletedProcess:
-    return _run(["git", "-C", str(repo), *args], check=check)
+def _run_git(
+    repo: Path,
+    args: Sequence[str],
+    *,
+    check: bool = True,
+    capture: bool = True,
+    env: Optional[dict] = None,
+) -> subprocess.CompletedProcess:
+    return _run(["git", "-C", str(repo), *args], check=check, capture=capture, env=env)
 
 
 def _is_git_repo(repo: Path) -> bool:
@@ -130,13 +148,13 @@ def _ensure_clean_repo(repo: Path, force: bool, zip_type: str) -> None:
     if zip_type == ZIP_TYPE_FULL:
         extra = (
             "This tool wipes the worktree (everything except .git).\n"
-            "Using [bold]--force[/bold] can delete your uncommitted changes.\n"
+            "Using --force can delete your uncommitted changes.\n"
             "Recommended: `git stash push -u` or commit your work first."
         )
     else:
         extra = (
             "This tool extracts over your repo and can overwrite files.\n"
-            "Using [bold]--force[/bold] can lose uncommitted changes.\n"
+            "Using --force can lose uncommitted changes.\n"
             "Recommended: `git stash push -u` or commit your work first."
         )
 
@@ -228,9 +246,7 @@ def _validate_zip_structure_and_safety(zip_path: Path, repo_name: str, subdir: O
                     raise SystemExit(ExitCode.ZIP_INVALID)
 
                 if len(p.parts) >= 2 and p.parts[1] == repo_name:
-                    console.print(
-                        f"[red]Error:[/red] Unexpected nested repo folder in ZIP: {repo_name}/{repo_name}/..."
-                    )
+                    console.print(f"[red]Error:[/red] Unexpected nested repo folder in ZIP: {repo_name}/{repo_name}/...")
                     raise SystemExit(ExitCode.ZIP_INVALID)
 
                 if subdir is not None:
@@ -268,8 +284,7 @@ def _extract_zip_preserving_metadata(
     prefix = (repo_name,) if subdir is None else (repo_name, subdir)
     with zipfile.ZipFile(zip_path, "r") as zf:
         for zi in zf.infolist():
-            name = zi.filename
-            p = PurePosixPath(name)
+            p = PurePosixPath(zi.filename)
             if not p.parts:
                 continue
             if p.parts[: len(prefix)] != prefix:
@@ -281,7 +296,7 @@ def _extract_zip_preserving_metadata(
 
             target = target_root / Path(*rel.parts)
 
-            if name.endswith("/"):
+            if zi.filename.endswith("/"):
                 target.mkdir(parents=True, exist_ok=True)
                 continue
 
@@ -380,9 +395,7 @@ def _append_history(
         "deleted_paths": deleted_paths,
         "commit_sha": commit_sha,
         "commit_message": commit_message,
-        "changed_files": [
-            {"status": cf.status, "path": cf.path, "path2": cf.path2} for cf in changed_files
-        ],
+        "changed_files": [{"status": cf.status, "path": cf.path, "path2": cf.path2} for cf in changed_files],
     }
 
     with open(_history_file(repo_name), "a", encoding="utf-8") as f:
@@ -442,14 +455,12 @@ def _render_changes_grouped(changed: List[ChangedFile]) -> dict[str, int]:
         buckets.setdefault(_group_key(cf.status), []).append(cf)
 
     counts = {k: len(v) for k, v in buckets.items()}
-
     order = ["A", "M", "D", "R", "C", "T", "U"]
     keys = [k for k in order if k in buckets] + sorted(k for k in buckets if k not in order)
 
     for k in keys:
         items = buckets[k]
-        title = f"{_group_label(k)} ({k}) — {len(items)}"
-        table = Table(title=title)
+        table = Table(title=f"{_group_label(k)} ({k}) — {len(items)}")
         table.add_column("Status", style="cyan", no_wrap=True)
         table.add_column("Path", style="magenta")
         table.add_column("Path 2", style="magenta")
@@ -547,10 +558,7 @@ def _build_initial_commit_message(subdir: Optional[str], patch_tokens: List[str]
     base = f"Patch(es): {patch}".rstrip()
     if base.endswith(":") or base.endswith(": "):
         base = "Patch(es):"
-
-    if subdir:
-        return f"{subdir}: {base}\n"
-    return base + "\n"
+    return f"{subdir}: {base}\n" if subdir else base + "\n"
 
 
 def _git_commit_edit(repo: Path, initial_message: str) -> Tuple[bool, str]:
@@ -561,10 +569,18 @@ def _git_commit_edit(repo: Path, initial_message: str) -> Tuple[bool, str]:
 
     try:
         try:
-            _run_git(repo, ["commit", "--edit", "-F", msg_path], check=True)
+            env = {"GIT_EDITOR": MICRO_EDITOR, "EDITOR": MICRO_EDITOR, "VISUAL": MICRO_EDITOR}
+            _run_git(
+                repo,
+                ["-c", f"core.editor={MICRO_EDITOR}", "commit", "--edit", "-F", msg_path],
+                check=True,
+                capture=False,  # critical: keep TTY for Termux/editor
+                env=env,
+            )
         except subprocess.CalledProcessError:
             console.print("[yellow]Commit aborted or failed; staged changes remain.[/yellow]")
             return False, ""
+
         commit_msg = _run_git(repo, ["log", "-1", "--pretty=%B"], check=True).stdout
         return True, commit_msg
     finally:
@@ -743,25 +759,20 @@ def _print_summary(
     table = Table(title="Summary")
     table.add_column("Key", style="cyan", no_wrap=True)
     table.add_column("Value", style="white")
-
     table.add_row("Repo", str(repo_path))
     table.add_row("Repo Name", repo_name)
     table.add_row("ZIP", str(zip_path))
     table.add_row("ZIP Type", zip_type)
     table.add_row("Subdir", subdir or "(none)")
     table.add_row("Working Dir", str(working_dir))
+    table.add_row("Delete List", str(delete_list) if delete_list else "(none)")
     if delete_list:
-        table.add_row("Delete List", str(delete_list))
         table.add_row("Deleted Paths", str(len(deleted_paths)))
-    else:
-        table.add_row("Delete List", "(none)")
     table.add_row("Proposed Commit Msg", initial_message.strip())
-
     counts_str = ", ".join(f"{_group_label(k)}={v}" for k, v in sorted(change_counts.items()))
     table.add_row("Changes", counts_str or "(none)")
     if zip_type == ZIP_TYPE_PATCH:
         table.add_row("Post-Commit", "Repack source ZIP with full working dir content")
-
     console.print(table)
 
 
@@ -796,9 +807,7 @@ def _repack_zip_from_working_dir(
             dirnames[:] = [d for d in dirnames if not should_skip_dir(d)]
 
             rel_dir = Path(dirpath).relative_to(working_dir)
-            arc_dir = prefix + (
-                "" if rel_dir == Path(".") else PurePosixPath(rel_dir.as_posix()).as_posix() + "/"
-            )
+            arc_dir = prefix + ("" if rel_dir == Path(".") else PurePosixPath(rel_dir.as_posix()).as_posix() + "/")
 
             if not dirnames and not filenames and rel_dir != Path("."):
                 st = os.lstat(dirpath)
@@ -845,25 +854,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     p.add_argument("-d", "--dry-run", action="store_true", help="Preview changes without committing")
-    p.add_argument(
-        "-D",
-        "--delete-previous",
-        action="store_true",
-        help="Delete previous zips sharing the same prefix (repo[_subdir_<name>])",
-    )
+    p.add_argument("-D", "--delete-previous", action="store_true", help="Delete previous zips sharing the same prefix")
     p.add_argument("-H", "--show-history", action="store_true", help="Show commit history for the repo")
     p.add_argument("-n", "--limit", type=int, help="Limit history entries (use with -H/--show-history)")
-    p.add_argument(
-        "-s",
-        "--since",
-        help="Filter history since ISO datetime/date or relative like 7d/24h/2w/1m (use with -H/--show-history)",
-    )
-    p.add_argument(
-        "-f",
-        "--force",
-        action="store_true",
-        help="Run even if repo is dirty (dangerous)",
-    )
+    p.add_argument("-s", "--since", help="Filter history since ISO datetime/date or relative like 7d/24h/2w/1m")
+    p.add_argument("-f", "--force", action="store_true", help="Run even if repo is dirty (dangerous)")
     return p
 
 
@@ -918,12 +913,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if args.zip_type == ZIP_TYPE_FULL:
         _clear_dir_except_dotgit(working_dir)
 
-    _extract_zip_preserving_metadata(
-        zip_path,
-        repo_name=repo_name,
-        subdir=subdir,
-        target_root=working_dir,
-    )
+    _extract_zip_preserving_metadata(zip_path, repo_name=repo_name, subdir=subdir, target_root=working_dir)
 
     if args.zip_type == ZIP_TYPE_PATCH and delete_list_path:
         deleted_paths = _apply_delete_list(working_dir, delete_list_path)

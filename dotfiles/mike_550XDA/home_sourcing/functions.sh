@@ -1,6 +1,15 @@
 # home_sourcing/functions.sh
 # Larger helpers.
 
+sv-zip2git() {
+  if [ -z "$1" ]; then
+    echo "Usage: zip2gitpush <zipfile>"
+    return 1
+  fi
+
+  zip2git -D -t full -z "$1" -r "$HOME/Documents/Projects/Mike_SVMods" && cd "$HOME/Documents/Projects/Mike_SVMods" && git push
+}
+
 ya() {
   if [[ "$1" == "pack" ]]; then
     shift
