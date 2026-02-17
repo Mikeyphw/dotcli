@@ -1,5 +1,13 @@
 # home_sourcing/exports.sh
 # Sourced by your shell. Keep this file POSIX-ish.
+sv-zip2git() {
+  if [ -z "$1" ]; then
+    echo "Usage: zip2gitpush <zipfile>"
+    return 1
+  fi
+
+  zip2git -D -t full -z "$1" -r "$HOME/Documents/Projects/Mike_SVMods" && cd "$HOME/Documents/Projects/Mike_SVMods" && git push
+}
 
 : "${TERMUX__HOME:=$HOME}"
 export TERMUX__HOME
