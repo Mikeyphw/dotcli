@@ -4,13 +4,11 @@ _sv_zip2git_expand_leading() {
   emulate -L zsh
   local s="$1" var name val
 
-  # Expand leading ~ or ~/
   if [[ "$s" == "~" || "$s" == "~/"* ]]; then
     print -r -- "${HOME}${s#\~}"
     return 0
   fi
 
-  # Expand leading $VAR or ${VAR} (only the leading token; no command substitution)
   if [[ "$s" == '$'* ]]; then
     if [[ "$s" == '${'*'}'* ]]; then
       name="${s#\$\{}"
@@ -39,7 +37,6 @@ _sv-zip2git() {
   local raw_dir search_dir expanded_raw
   local -a matches cands picked
 
-  # Decide the directory prefix the user typed (keep it literal, e.g. $DOWNLOADS/)
   if [[ "$raw" == */ ]]; then
     raw_dir="$raw"
   elif [[ "$raw" == *'/'* ]]; then
@@ -57,18 +54,25 @@ _sv-zip2git() {
   [[ -d "$search_dir" ]] || return 0
   [[ "$search_dir" != */ ]] && search_dir+="/"
 
-  # Fast zsh glob, safe for spaces. (N) => empty array if no match
   matches=("${search_dir}"Mike_SVMods*.zip(N))
   (( ${#matches} )) || return 0
 
-  # Build candidates using the same prefix the user typed (keeps $VARS/ or ~/)
   local f
   for f in "${matches[@]}"; do
     cands+=("${raw_dir}${f:t}")
   done
 
   if command -v fzf >/dev/null 2>&1; then
-    picked=("${(@f)$(print -r -l -- "${cands[@]}" | fzf --multi --prompt='sv-zip2git> ')}")
+    picked=("${(@f)$(print -r -l -- "${cands[@]}" | \
+      awk '{
+        orig=$0; disp=$0;
+        sub(/^Mike_SVMods_subdir_/, "", disp);
+        if (orig ~ /^Mike_SVMods_subdir_Tests/) {
+          disp="\033[31m***TEST***\033[0m " disp;
+        }
+        print orig "\t" disp
+      }' | \
+      fzf --ansi --multi --prompt='sv-zip2git> ' --with-nth=2 | cut -f1)}")
     (( ${#picked} )) || return 0
     compadd -Q -- "${picked[@]}"
   else

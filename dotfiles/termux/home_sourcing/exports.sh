@@ -2,28 +2,67 @@
 # Sourced by your shell. Keep this file POSIX-ish.
 sv-zip2git() {
   if [ $# -eq 0 ]; then
-    echo "Usage: sv-zip2git [flags] <zipfile1> [zipfile2 ...]"
+    echo "Usage: sv-zip2git [flags] <zipfile1> [zipfile2 ...] -D <dirpath>"
     return 1
   fi
 
   PROJECT_DIR="$HOME/Mike_SVMods"
 
-  # Separate flags from zip files
   local flags=()
   local zips=()
-  for arg in "$@"; do
-    case "$arg" in
+  local test_zips=()
+  local dir_path=""
+
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      -D)
+        shift
+        if [[ $# -eq 0 ]]; then
+          echo "Error: -D requires a directory path"
+          return 1
+        fi
+        dir_path="$1"
+        ;;
       -*)
-        flags+=("$arg")
+        flags+=("$1")
         ;;
       *)
-        zips+=("-z" "$arg")
+        if [[ "$1" == Mike_SVMods*.zip ]]; then
+          if [[ "$1" == Mike_SVMods_subdir_Tests*.zip ]]; then
+            test_zips+=("-z" "$1")
+          else
+            zips+=("-z" "$1")
+          fi
+        fi
         ;;
     esac
+    shift
   done
 
-  # Run zip2git with all flags and zip inputs together
-  zip2git -D -t full "${flags[@]}" "${zips[@]}" -r "$PROJECT_DIR" || return 1
+  # If directory flag is provided, add its zips
+  if [[ -n "$dir_path" && -d "$dir_path" ]]; then
+    for file in "$dir_path"/*.zip; do
+      [[ -e "$file" ]] || continue
+      base=$(basename "$file")
+      if [[ "$base" == Mike_SVMods*.zip ]]; then
+        if [[ "$base" == Mike_SVMods_subdir_Tests*.zip ]]; then
+          test_zips+=("-z" "$file")
+        else
+          zips+=("-z" "$file")
+        fi
+      fi
+    done
+  fi
+
+  # Run zip2git for main zips
+  if [[ ${#zips[@]} -gt 0 ]]; then
+    zip2git -D -t full "${flags[@]}" "${zips[@]}" -r "$PROJECT_DIR" || return 1
+  fi
+
+  # Run zip2git for test zips separately
+  if [[ ${#test_zips[@]} -gt 0 ]]; then
+    zip2git -D -t patch "${flags[@]}" "${test_zips[@]}" -r "$PROJECT_DIR" || return 1
+  fi
 
   cd "$PROJECT_DIR" && git push
 }
