@@ -13,9 +13,9 @@ Commands:
   - pick
 
 Files:
-  - DB JSON:       /data/local/tmp/reddit_wallpapers.json
-  - Bag JSON:      /data/local/tmp/reddit_wallpapers_bag.json
-  - Exclusions:    /data/local/tmp/reddit-wallpapers/excluded.txt (comma-separated percent-encoded URLs)
+  - DB JSON:       ~/.cache/reddit-wallpaper/reddit_wallpapers.json
+  - Bag JSON:      ~/.cache/reddit-wallpaper/reddit_wallpapers_bag.json
+  - Exclusions:    ~/.cache/reddit-wallpaper/excluded.txt (comma-separated percent-encoded URLs)
   - Output image:  /storage/emulated/0/.tmp/chosen.jpg
   - Output meta:   /storage/emulated/0/.tmp/chosen.json
 """
@@ -37,10 +37,11 @@ from pathlib import Path
 from typing import Any, Optional
 
 
-DB_JSON = Path("/data/local/tmp/reddit_wallpapers.json")
-BAG_JSON = Path("/data/local/tmp/reddit_wallpapers_bag.json")
-EXCLUDED_TXT = Path("/data/local/tmp/reddit-wallpapers/excluded.txt")
-
+TERMUX_HOME = Path(os.environ.get("HOME", "/data/data/com.termux/files/home"))
+STATE_DIR = TERMUX_HOME / ".cache" / "reddit-wallpaper"
+DB_JSON = STATE_DIR / "reddit_wallpapers.json"
+BAG_JSON = STATE_DIR / "reddit_wallpapers_bag.json"
+EXCLUDED_TXT = STATE_DIR / "excluded.txt"
 EXTERNAL = os.environ.get("EXTERNAL_STORAGE", "/storage/emulated/0")
 TMP_DIR = Path(EXTERNAL) / ".tmp"
 CHOSEN_JPG = TMP_DIR / "chosen.jpg"

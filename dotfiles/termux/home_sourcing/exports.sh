@@ -6,7 +6,7 @@ sv-zip2git() {
     return 1
   fi
 
-  zip2git -D -t full -z "$1" -r "$HOME/Documents/Projects/Mike_SVMods" && cd "$HOME/Documents/Projects/Mike_SVMods" && git push
+  zip2git -D -t full -z "$1" -r "$HOME/Mike_SVMods" && cd "$HOME/Mike_SVMods" && git push
 }
 
 : "${TERMUX__HOME:=$HOME}"
