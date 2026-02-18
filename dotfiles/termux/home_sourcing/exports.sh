@@ -1,14 +1,32 @@
 # home_sourcing/exports.sh
 # Sourced by your shell. Keep this file POSIX-ish.
 sv-zip2git() {
-  if [ -z "$1" ]; then
-    echo "Usage: zip2gitpush <zipfile>"
+  if [ $# -eq 0 ]; then
+    echo "Usage: sv-zip2git [flags] <zipfile1> [zipfile2 ...]"
     return 1
   fi
 
-  zip2git -D -t full -z "$1" -r "$HOME/Mike_SVMods" && cd "$HOME/Mike_SVMods" && git push
-}
+  PROJECT_DIR="$HOME/Mike_SVMods"
 
+  # Separate flags from zip files
+  local flags=()
+  local zips=()
+  for arg in "$@"; do
+    case "$arg" in
+      -*)
+        flags+=("$arg")
+        ;;
+      *)
+        zips+=("-z" "$arg")
+        ;;
+    esac
+  done
+
+  # Run zip2git with all flags and zip inputs together
+  zip2git -D -t full "${flags[@]}" "${zips[@]}" -r "$PROJECT_DIR" || return 1
+
+  cd "$PROJECT_DIR" && git push
+}
 : "${TERMUX__HOME:=$HOME}"
 export TERMUX__HOME
 
