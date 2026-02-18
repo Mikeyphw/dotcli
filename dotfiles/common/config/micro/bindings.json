@@ -2,5 +2,7 @@
     "Alt-/": "lua:comment.comment",
     "Alt-d": "command:copycharbelow",
     "Alt-u": "command:copycharabove",
+    "Ctrl-r": "lua:codeRunner.codeRunner",
     "CtrlUnderscore": "lua:comment.comment",
+    "Escape": "lua:replace.onEscape"
 }

@@ -1,5 +1,7 @@
 alias n='nano'
 alias m='micro'
+alias gtpl='git pull'
+alias gtph='git push'
 alias snano="sudo nano --rcfile=~/.nanorc"
 alias qedit="nano --tempfile --backup"
 alias sqedit="sudo nano --rcfile=~/.nanorc --tempfile --backup"
