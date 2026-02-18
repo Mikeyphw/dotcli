@@ -1,20 +1,16 @@
 #compdef zip2git
-
 _zip2git() {
-  typeset -A opt_args
-
   _arguments -s -S \
-    '(-z --zip)'{-z,--zip}'[ZIP file (required unless -H/--show-history)]:zip file:_files -g "*.zip"' \
+    '*(-z --zip)'{-z,--zip}'[ZIP file(s) (repeatable; required unless -H)]:zip file:_files -g "*.zip"' \
     '(-r --repo)'{-r,--repo}'[Local git repo path (required)]:repo path:_files -/' \
-    '(-t --zip-type)'{-t,--zip-type}'[ZIP type (required unless -H/--show-history)]:type:(full patch)' \
-    '(-x --delete-list)'{-x,--delete-list}'[Patch-only: file with newline-separated paths to delete]:file:_files' \
+    '(-t --zip-type)'{-t,--zip-type}'[ZIP type (required unless -H)]:type:(full patch)' \
+    '(-x --delete-list)'{-x,--delete-list}'[Patch-only: file of paths to delete]:file:_files' \
+    '(-Z --delete-source-zip)'{-Z,--delete-source-zip}'[Delete committed source ZIPs (end of run); skips repack]' \
+    '(-D --delete-previous)'{-D,--delete-previous}'[Delete previous ZIPs by prefix (end of run)]' \
     '(-d --dry-run)'{-d,--dry-run}'[Preview changes without committing]' \
-    '(-D --delete-previous)'{-D,--delete-previous}'[Delete previous zips sharing same prefix]' \
-    '(-H --show-history)'{-H,--show-history}'[Show commit history for the repo]' \
+    '(-H --show-history)'{-H,--show-history}'[Show commit history]' \
     '(-n --limit)'{-n,--limit}'[Limit history entries (with -H)]:limit:(10 20 50 100 200)' \
-    '(-s --since)'{-s,--since}'[History since ISO datetime/date or 7d/24h/2w/1m (with -H)]:since:(24h 7d 14d 30d 90d 180d 1m 2w)' \
-    '(-f --force)'{-f,--force}'[Run even if repo is dirty (dangerous)]' \
-    && return
+    '(-s --since)'{-s,--since}'[History since ISO datetime/date or 7d/24h/2w/1m]:since:(24h 7d 14d 30d 90d 180d 1m 2w)' \
+    '(-f --force)'{-f,--force}'[Run even if repo is dirty (dangerous)]'
 }
-
 compdef _zip2git zip2git
