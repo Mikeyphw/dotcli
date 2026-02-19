@@ -58,6 +58,12 @@ Prompts
 - Skip/Abort/etc prompts are single-letter choices.
 - If a ZIP produces no git changes, you get a letter menu (mark processed / skip / abort).
 
+Diff output
+- By default, only prints counts per operation (no filenames).
+- -v/--verbose prints detailed grouped diff tables.
+- During the commit prompt you can choose (D)iff once to see detailed tables, then you
+  will be re-prompted to commit/abort (without a diff option).
+
 Post-run deletions
 - -Z/--delete-source-zip: delete committed source zips (end of run)
 - -D/--delete-previous: delete older zips in same scope (manifest-matched) (end of run)
@@ -718,16 +724,39 @@ def _group_label(key: str) -> str:
     }.get(key, f"Other ({key})")
 
 
-def _render_changes_grouped(changed: List[ChangedFile]) -> dict[str, int]:
+def _change_counts(changed: List[ChangedFile]) -> dict[str, int]:
+    buckets: dict[str, int] = {}
+    for cf in changed:
+        k = _group_key(cf.status)
+        buckets[k] = buckets.get(k, 0) + 1
+    return buckets
+
+
+def _render_change_counts_table(counts: dict[str, int]) -> None:
+    if not counts:
+        console.print("[yellow]No staged changes.[/yellow]")
+        return
+
+    order = ["A", "M", "D", "R", "C", "T", "U"]
+    keys = [k for k in order if k in counts] + sorted(k for k in counts if k not in order)
+
+    table = Table(title="Changes (counts)")
+    table.add_column("Operation", style="cyan", no_wrap=True)
+    table.add_column("Count", style="white", justify="right", no_wrap=True)
+    for k in keys:
+        table.add_row(f"{_group_label(k)} ({k})", str(counts[k]))
+    console.print(table)
+
+
+def _render_changes_detailed(changed: List[ChangedFile]) -> None:
     if not changed:
         console.print("[yellow]No staged changes.[/yellow]")
-        return {}
+        return
 
     buckets: dict[str, List[ChangedFile]] = {}
     for cf in changed:
         buckets.setdefault(_group_key(cf.status), []).append(cf)
 
-    counts = {k: len(v) for k, v in buckets.items()}
     order = ["A", "M", "D", "R", "C", "T", "U"]
     keys = [k for k in order if k in buckets] + sorted(k for k in buckets if k not in order)
 
@@ -740,8 +769,6 @@ def _render_changes_grouped(changed: List[ChangedFile]) -> dict[str, int]:
         for cf in items:
             table.add_row(cf.status, cf.path, cf.path2 or "")
         console.print(table)
-
-    return counts
 
 
 def _normalize_rel_path(s: str) -> Optional[Path]:
@@ -790,7 +817,14 @@ def _git_blob_bytes_at_head(repo: Path, git_path: str) -> Optional[bytes]:
     return cp.stdout
 
 
-def _zip_sample_files(zip_path: Path, *, repo_name: str, subdir: Optional[str], seed: str, n: int = 3) -> List[Tuple[str, bytes]]:
+def _zip_sample_files(
+    zip_path: Path,
+    *,
+    repo_name: str,
+    subdir: Optional[str],
+    seed: str,
+    n: int = 3,
+) -> List[Tuple[str, bytes]]:
     prefix = (repo_name,) if subdir is None else (repo_name, subdir)
 
     with zipfile.ZipFile(zip_path, "r") as zf:
@@ -970,8 +1004,8 @@ def _build_initial_commit_message(repo_name: str, plan: ZipPlan, working_dir: Pa
 
     if extras:
         body += "\nIncluded older full snapshots (not previously applied):\n"
-        for p in extras:
-            body += f"- {p[0]} {p[1]}\n"
+        for pid, title in extras:
+            body += f"- {pid} {title}\n"
 
     if m.notes.strip():
         body += "\nNotes:\n" + m.notes.rstrip() + "\n"
@@ -979,7 +1013,14 @@ def _build_initial_commit_message(repo_name: str, plan: ZipPlan, working_dir: Pa
     return subject + "\n" + body
 
 
-def _print_summary(repo_path: Path, repo_name: str, plan: ZipPlan, working_dir: Path, deleted_paths: List[str], change_counts: dict[str, int]) -> None:
+def _print_summary(
+    repo_path: Path,
+    repo_name: str,
+    plan: ZipPlan,
+    working_dir: Path,
+    deleted_paths: List[str],
+    change_counts: dict[str, int],
+) -> None:
     m = plan.manifest
     table = Table(title="Summary")
     table.add_column("Key", style="cyan", no_wrap=True)
@@ -1006,7 +1047,7 @@ def _print_summary(repo_path: Path, repo_name: str, plan: ZipPlan, working_dir: 
     console.print(table)
 
 
-def _plan_zips(repo_name: str, zip_paths: List[Path]) -> List[ZipPlan]:
+def _plan_zips(repo_name: str, zip_paths: List[Path]) -> List[RunItem]:
     plans: List[ZipPlan] = []
 
     for zp in zip_paths:
@@ -1118,6 +1159,7 @@ def _process_one_zip(
     item: RunItem,
     force: bool,
     dry_run: bool,
+    verbose: bool,
 ) -> Tuple[bool, bool, List[ZipPlan]]:
     """
     returns (committed_or_finalized, skipped, additionally_mark_processed)
@@ -1135,7 +1177,6 @@ def _process_one_zip(
     extra_not_applied: List[ZipPlan] = []
     additionally_mark: List[ZipPlan] = []
 
-    # Option A logic: only for a kept newest FULL plan with superseded full snapshots.
     if m.zip_type == ZIP_TYPE_FULL and superseded_fulls:
         for older in superseded_fulls:
             if _is_duplicate(repo_name, older.dup_key):
@@ -1175,15 +1216,18 @@ def _process_one_zip(
             touched = True
 
         changed = _stage_and_list_changes(repo_path)
-        change_counts = _render_changes_grouped(changed)
+        counts = _change_counts(changed)
 
-        _print_summary(repo_path, repo_name, plan, working_dir, deleted_paths, change_counts)
+        _print_summary(repo_path, repo_name, plan, working_dir, deleted_paths, counts)
+        _render_change_counts_table(counts)
+
+        if verbose:
+            _render_changes_detailed(changed)
 
         if dry_run:
             console.print("[yellow]Dry-run:[/yellow] no commit performed. Changes remain on disk and staged.")
             return False, False, []
 
-        # No changes -> show diagnostics + letter menu
         if not changed:
             console.print(
                 "[bold yellow]Git reports no staged changes.[/bold yellow]\n"
@@ -1248,12 +1292,20 @@ def _process_one_zip(
             console.print(f"[green]Marked processed (no changes):[/green] {zip_path.name}")
             return True, False, additionally_mark
 
-        do_commit = _choice(
+        decision = _choice(
             "[bold]Commit these staged changes?[/bold]",
-            choices=[("c", "ommit"), ("a", "bort")],
+            choices=[("c", "ommit"), ("d", "iff"), ("a", "bort")],
             default_key="a",
         )
-        if do_commit != "c":
+        if decision == "d":
+            _render_changes_detailed(changed)
+            decision = _choice(
+                "[bold]Commit these staged changes?[/bold]",
+                choices=[("c", "ommit"), ("a", "bort")],
+                default_key="a",
+            )
+
+        if decision != "c":
             _revert_repo_to_head(repo_path)
             console.print("[yellow]Aborted:[/yellow] reverted repo to HEAD.")
             return False, False, []
@@ -1326,6 +1378,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="Path to the local git repository (optional if ZIP2GIT_REPO is set)",
     )
 
+    p.add_argument("-v", "--verbose", action="store_true", help="Show detailed diff tables (filenames)")
     p.add_argument("-Z", "--delete-source-zip", action="store_true", help="Delete committed source ZIPs (end of run)")
     p.add_argument("-D", "--delete-previous", action="store_true", help="Delete older ZIPs in same scope (end of run)")
     p.add_argument("-d", "--dry-run", action="store_true", help="Preview changes without committing")
@@ -1427,12 +1480,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     input_set = {p.resolve() for p in zip_files}
 
     for item in run_items:
-        committed, skipped, also_marked = _process_one_zip(
+        committed, _skipped, also_marked = _process_one_zip(
             repo_path=repo_path,
             repo_name=repo_name,
             item=item,
             force=args.force,
             dry_run=args.dry_run,
+            verbose=args.verbose,
         )
         if committed:
             committed_plans.append(item.plan)
