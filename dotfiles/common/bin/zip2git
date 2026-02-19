@@ -20,28 +20,28 @@ ZIP requirements (manifest-based)
 
 Manifest (zip2git.json) fields
 - schema_version: "1"
-- zip_type: "full" | "patch"
+- zip_type: "replacement" | "incremental"
 - subdir: null or "SingleFolderName"
 - patch: { id: str, title: str }
 - created_at: str (ISO recommended)
 - notes: optional str
-- delete_paths: optional list[str] (only allowed for zip_type="patch")
+- delete_paths: optional list[str] (only allowed for zip_type="incremental")
 
 Behavior
-- zip_type="full": wipe working dir (everything except top-level .git) then extract
-- zip_type="patch": extract over working dir; apply delete_paths if present
+- zip_type="replacement": wipe working dir (everything except top-level .git) then extract
+- zip_type="incremental": extract over working dir; apply delete_paths if present
 
 Ordering (multiple zips)
 - Scope Core (subdir=null) first, then subdir scopes (alphabetical)
 - Within a scope: by manifest.created_at (fallback to file mtime), old -> new
 
 Full-snapshot collapse (Option A)
-- If multiple zip_type="full" ZIPs exist for the same scope in the same run:
-  - process ONLY the newest full ZIP
-  - before committing, check each older full ZIP to see if it's "already applied":
+- If multiple zip_type="replacement" ZIPs exist for the same scope in the same run:
+  - process ONLY the newest replacement ZIP
+  - before committing, check each older replacement ZIP to see if it's "already applied":
     - if already processed (history key), consider applied
     - else sample-compare ZIP vs git HEAD (existing logic)
-  - include the newest patch title + any older full patch titles that are NOT applied
+  - include the newest patch title + any older replacement patch titles that are NOT applied
     in the commit message (while still processing only the newest ZIP)
 
 Git safety
@@ -100,8 +100,8 @@ MICRO_EDITOR = "micro"
 SCOPE_CORE = "Core"
 MANIFEST_NAME = "zip2git.json"
 
-ZIP_TYPE_FULL = "full"
-ZIP_TYPE_PATCH = "patch"
+ZIP_TYPE_REPLACEMENT = "replacement"
+ZIP_TYPE_INCREMENTAL = "incremental"
 
 
 class ExitCode:
@@ -417,8 +417,8 @@ def _read_manifest(zip_path: Path) -> Manifest:
         raise ValueError("schema_version must be '1'")
 
     zip_type = str(obj.get("zip_type", "")).strip().lower()
-    if zip_type not in (ZIP_TYPE_FULL, ZIP_TYPE_PATCH):
-        raise ValueError("zip_type must be 'full' or 'patch'")
+    if zip_type not in (ZIP_TYPE_REPLACEMENT, ZIP_TYPE_INCREMENTAL):
+        raise ValueError("zip_type must be 'replacement' or 'incremental'")
 
     subdir = obj.get("subdir", None)
     if subdir is None:
@@ -452,8 +452,8 @@ def _read_manifest(zip_path: Path) -> Manifest:
     else:
         raise ValueError("delete_paths must be a list of strings")
 
-    if zip_type != ZIP_TYPE_PATCH and delete_paths:
-        raise ValueError("delete_paths is only allowed for zip_type='patch'")
+    if zip_type != ZIP_TYPE_INCREMENTAL and delete_paths:
+        raise ValueError("delete_paths is only allowed for zip_type='incremental'")
 
     mtime = zip_path.stat().st_mtime
     created_at_epoch = _parse_created_at_epoch(created_at, fallback=mtime)
@@ -1003,7 +1003,7 @@ def _build_initial_commit_message(repo_name: str, plan: ZipPlan, working_dir: Pa
     )
 
     if extras:
-        body += "\nIncluded older full snapshots (not previously applied):\n"
+        body += "\nIncluded older replacement snapshots (not previously applied):\n"
         for pid, title in extras:
             body += f"- {pid} {title}\n"
 
@@ -1085,8 +1085,8 @@ def _plan_zips(repo_name: str, zip_paths: List[Path]) -> List[RunItem]:
 
     for scope in sorted(grouped.keys(), key=scope_key):
         ps = grouped[scope]
-        fulls = [p for p in ps if p.manifest.zip_type == ZIP_TYPE_FULL]
-        others = [p for p in ps if p.manifest.zip_type != ZIP_TYPE_FULL]
+        fulls = [p for p in ps if p.manifest.zip_type == ZIP_TYPE_REPLACEMENT]
+        others = [p for p in ps if p.manifest.zip_type != ZIP_TYPE_REPLACEMENT]
 
         superseded_map: dict[Path, List[ZipPlan]] = {}
 
@@ -1177,7 +1177,7 @@ def _process_one_zip(
     extra_not_applied: List[ZipPlan] = []
     additionally_mark: List[ZipPlan] = []
 
-    if m.zip_type == ZIP_TYPE_FULL and superseded_fulls:
+    if m.zip_type == ZIP_TYPE_REPLACEMENT and superseded_fulls:
         for older in superseded_fulls:
             if _is_duplicate(repo_name, older.dup_key):
                 continue
@@ -1204,14 +1204,14 @@ def _process_one_zip(
     touched = False
 
     try:
-        if m.zip_type == ZIP_TYPE_FULL:
+        if m.zip_type == ZIP_TYPE_REPLACEMENT:
             _clear_dir_except_dotgit(working_dir)
             touched = True
 
         _extract_zip_preserving_metadata(zip_path, repo_name=repo_name, subdir=subdir, target_root=working_dir)
         touched = True
 
-        if m.zip_type == ZIP_TYPE_PATCH and m.delete_paths:
+        if m.zip_type == ZIP_TYPE_INCREMENTAL and m.delete_paths:
             deleted_paths = _apply_delete_paths(working_dir, m.delete_paths)
             touched = True
 
