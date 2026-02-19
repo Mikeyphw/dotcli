@@ -1,7 +1,6 @@
-#compdef zip2git
 _zip2git() {
   _arguments -s -S \
-    '*(-z --zip)'{-z,--zip}'[ZIP inputs: .zip files, dirs (reads *.zip), or globs]:path:_files -/' \
+    '(-z --zip)'{-z,--zip}'[ZIP inputs: .zip files, dirs (reads *.zip), or globs]:path:_files -/' \
     '(-r --repo)'{-r,--repo}'[Repo path (optional if ZIP2GIT_REPO is set)]:repo path:_files -/' \
     '(-Z --delete-source-zip)'{-Z,--delete-source-zip}'[Delete committed source ZIPs (end of run)]' \
     '(-D --delete-previous)'{-D,--delete-previous}'[Delete older ZIPs in same scope (end of run)]' \
