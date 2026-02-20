@@ -1,0 +1,49 @@
+# File: completions/_patch2git
+#compdef patch2git
+
+# zsh completion for patch2git with fzf multi-select support for -p/--patch.
+# Env toggles:
+#   PATCH2GIT_FZF=1 (default) | 0
+#   PATCH2GIT_FZF_MAXDEPTH=6 (default)
+
+_patch2git_archives() {
+  local use_fzf="${PATCH2GIT_FZF:-1}"
+  local maxdepth="${PATCH2GIT_FZF_MAXDEPTH:-6}"
+  local -a candidates
+  local selected
+
+  candidates=("${(@f)$(command find . -maxdepth ${maxdepth} -type f \( \
+      -name '*.zip' -o -name '*.tar.zst' -o -name '*.tar.gz' -o -name '*.tgz' \
+    \) 2>/dev/null | sed 's|^\./||' | LC_ALL=C sort)}")
+
+  if (( ${#candidates} == 0 )); then
+    _files -g '*.zip' -g '*.tar.zst' -g '*.tar.gz' -g '*.tgz'
+    return
+  fi
+
+  if (( use_fzf )) && (( $+commands[fzf] )); then
+    selected=$(printf '%s\n' "${candidates[@]}" | fzf --multi --prompt='patch2git patches> ' --height=45% --reverse) || return 1
+    [[ -n "$selected" ]] && compadd -- ${(f)selected}
+    return
+  fi
+
+  compadd -- "${candidates[@]}"
+}
+
+_patch2git() {
+  _arguments -s -S \
+    '(-p --patch -z --zip)'{-p,--patch}'[Patch archive(s), dir(s), or glob(s)]:archive-or-path:_patch2git_archives' \
+    '(-p --patch -z --zip)'{-z,--zip}'[Legacy alias for --patch]:archive-or-path:_patch2git_archives' \
+    '(-r --repo)'{-r,--repo}'[Path to git repo]:repo:_directories' \
+    '(-v --verbose)'{-v,--verbose}'[Show detailed diff tables]' \
+    '(--delete-source-patch -Z --delete-source-zip)'--delete-source-patch'[Delete committed source patch archives (end of run)]' \
+    '(--delete-source-patch -Z --delete-source-zip)'{-Z,--delete-source-zip}'[Legacy alias for --delete-source-patch]' \
+    '(-D --delete-previous)'{-D,--delete-previous}'[Delete older patch archives in same scope (end of run)]' \
+    '(-d --dry-run)'{-d,--dry-run}'[Preview changes without committing]' \
+    '(-H --show-history)'{-H,--show-history}'[Show history for this repo]' \
+    '(-n --limit)'{-n,--limit}'[Limit history entries (with -H)]:limit:(1 5 10 20 50 100)' \
+    '(-f --force)'{-f,--force}'[Run even if repo is dirty]' \
+    '*::args:_files'
+}
+
+compdef _patch2git patch2git

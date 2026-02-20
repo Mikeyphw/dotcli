@@ -1,24 +1,57 @@
 #!/usr/bin/env python3
 """
-zip2git: apply one or more ZIPs into a local Git repo and commit them.
+patch2git: apply one or more compressed patch archives into a local Git repo and commit each one.
 
-NEW: Replacement snapshot history (per-scope)
-- A per-scope JSON file is committed into the repo:
-  - Core scope: <repo>/.zip2git_replacements_history.json
-  - Subdir scope: <repo>/<subdir>/.zip2git_replacements_history.json
-- It records replacement (full snapshot) patches only.
+Supported inputs (-p/--patch):
+- .zip
+- .tar.zst
+- .tar.gz / .tgz
+- a directory (non-recursive: reads *.zip, *.tar.zst, *.tar.gz, *.tgz)
+- a glob pattern (expanded by this tool too)
 
-NEW: Embedded history-aware replacement skipping
-- If multiple replacement ZIPs exist for the same scope in a single run:
-  - We look for the history JSON embedded in the newest replacement ZIP (same per-scope path).
-  - Older replacement ZIPs are skipped ONLY if their patch.id is listed in that history JSON.
-  - Skipped replacement ZIPs are queued for end-of-run deletion.
-  - For skipped replacement ZIPs not already applied (cache key OR HEAD sample-match),
-    their titles are included in the newer ZIP's commit message.
+Repo
+- -r/--repo is optional if PATCH2GIT_REPO env var is set.
+- PATCH2GIT_REPO must point to an existing directory containing a git repo.
 
-Safety
-- The per-scope history JSON is never deleted during any replacement wipe.
-- delete_paths cannot delete the history JSON.
+Archive requirements (manifest-based)
+- Archive root contains:
+  - patch2git.json (or legacy zip2git.json)
+  - <repo_name>/...
+- Manifest is metadata-only and is NOT extracted.
+
+Manifest (patch2git.json) fields (schema v1)
+- schema_version: "1"
+- patch_type: "replacement" | "incremental"   (legacy: zip_type)
+- subdir: null or "SingleFolderName"
+- patch: { id: str, title: str }
+- created_at: str (ISO recommended)
+- based_on_patch: optional str (BASENAME ONLY; no directory components) (aliases: based_on, built_on, built_from, base_archive)
+- notes: optional str
+- delete_paths: optional list[str] (only allowed for patch_type="incremental")
+
+Behavior
+- patch_type="replacement": wipe working dir (everything except reserved files) then extract
+- patch_type="incremental": extract over working dir; apply delete_paths if present
+
+Reserved files (never deleted by wipe)
+- .git (only at repo root)
+- .patch2git_replacements_history.json (per-scope replacement snapshot history)
+
+Ordering (multiple archives)
+- Scope Core (subdir=null) first, then subdir scopes (alphabetical)
+- Within a scope: by manifest.created_at (fallback to file mtime), old -> new
+
+Git behavior
+- At start: if upstream exists and HEAD is behind, auto `git pull --ff-only` (only if repo is clean).
+- At end (non-dry-run): `git push` (only if upstream exists and at least one commit was created).
+
+Console output
+- Avoid printing full filesystem paths; show basenames only where this tool prints paths.
+
+Post-run deletions
+- --delete-source-patch: delete committed source archives (end of run)
+- --delete-previous: delete older archives in same scope (manifest-matched) (end of run)
+- Overlap-safe: a file is deleted at most once.
 """
 
 from __future__ import annotations
@@ -48,13 +81,19 @@ console = Console()
 
 MICRO_EDITOR = "micro"
 SCOPE_CORE = "Core"
-MANIFEST_NAME = "zip2git.json"
 
-ZIP_TYPE_REPLACEMENT = "replacement"
-ZIP_TYPE_INCREMENTAL = "incremental"
+MANIFEST_NAME = "patch2git.json"
+LEGACY_MANIFEST_NAME = "zip2git.json"
 
-REPLACEMENT_HISTORY_NAME = ".zip2git_replacements_history.json"
+PATCH_TYPE_REPLACEMENT = "replacement"
+PATCH_TYPE_INCREMENTAL = "incremental"
+
+REPLACEMENT_HISTORY_NAME = ".patch2git_replacements_history.json"
 REPLACEMENT_HISTORY_SCHEMA_VERSION = "1"
+
+TOOL_NAME = "patch2git"
+ENV_REPO = "PATCH2GIT_REPO"
+ENV_REPO_LEGACY = "ZIP2GIT_REPO"
 
 
 class ExitCode:
@@ -62,10 +101,9 @@ class ExitCode:
     USAGE = 2
     NOT_A_REPO = 3
     DIRTY_REPO = 4
-    BEHIND_UPSTREAM = 5
-    DUPLICATE_ZIP = 10
-    ZIP_INVALID = 11
-    ZIP_UNSAFE = 12
+    DUPLICATE_PATCH = 10
+    PATCH_INVALID = 11
+    PATCH_UNSAFE = 12
     GIT_FAILED = 20
 
 
@@ -79,18 +117,20 @@ class ChangedFile:
 @dataclass(frozen=True)
 class Manifest:
     schema_version: str
-    zip_type: str
+    patch_type: str
     subdir: Optional[str]
     patch_id: str
     patch_title: str
     created_at: str
     created_at_epoch: float
+    based_on_patch: str
     notes: str
     delete_paths: List[str]
+    manifest_filename: str
 
 
 @dataclass(frozen=True)
-class ZipPlan:
+class PatchPlan:
     path: Path
     mtime: float
     manifest: Manifest
@@ -110,15 +150,15 @@ class ZipPlan:
 
 @dataclass(frozen=True)
 class RunItem:
-    plan: ZipPlan
-    superseded_fulls: List[ZipPlan]
+    plan: PatchPlan
+    superseded_fulls: List[PatchPlan]
 
 
 @dataclass(frozen=True)
 class ProcessResult:
     finalized: bool
     skipped: bool
-    auto_delete_zips: List[Path]
+    auto_delete_archives: List[Path]
 
 
 @dataclass(frozen=True)
@@ -127,6 +167,22 @@ class ReplacementHistoryEntry:
     patch_title: str
     created_at: str
     created_at_epoch: float
+
+
+def _bn(p: Path) -> str:
+    return p.name
+
+
+def _basename_only(s: str) -> str:
+    raw = (s or "").strip()
+    if not raw:
+        return ""
+    raw = raw.replace("\\", "/")
+    while raw.endswith("/"):
+        raw = raw[:-1]
+    if not raw:
+        return ""
+    return raw.split("/")[-1].strip()
 
 
 def _merge_env(extra: Optional[dict]) -> Optional[dict]:
@@ -207,22 +263,45 @@ def _is_git_repo(repo: Path) -> bool:
     return (repo / ".git").is_dir()
 
 
+def _ensure_tar_exists() -> None:
+    if shutil.which("tar"):
+        return
+    console.print("[red]Error:[/red] 'tar' not found in PATH (required for .tar.*).")
+    raise SystemExit(ExitCode.USAGE)
+
+
+def _is_tar_zst(p: Path) -> bool:
+    return p.name.lower().endswith(".tar.zst")
+
+
+def _is_tar_gz(p: Path) -> bool:
+    n = p.name.lower()
+    return n.endswith(".tar.gz") or n.endswith(".tgz")
+
+
+def _is_zip(p: Path) -> bool:
+    return p.suffix.lower() == ".zip"
+
+
+def _is_supported_archive(p: Path) -> bool:
+    return _is_zip(p) or _is_tar_zst(p) or _is_tar_gz(p)
+
+
 def _ensure_micro_exists() -> None:
     if shutil.which(MICRO_EDITOR):
         return
-    console.print(
-        f"[red]Error:[/red] Editor '{MICRO_EDITOR}' not found in PATH.\n"
-        "Install it:\n"
-        "  Termux: `pkg install micro`"
-    )
+    console.print(f"[red]Error:[/red] Editor '{MICRO_EDITOR}' not found in PATH.")
     raise SystemExit(ExitCode.USAGE)
+
+
+def _git_is_dirty(repo: Path) -> bool:
+    return bool(_run_git(repo, ["status", "--porcelain"], check=True).stdout.strip())
 
 
 def _ensure_clean_repo(repo: Path, force: bool) -> None:
     if force:
         return
-    res = _run_git(repo, ["status", "--porcelain"], check=True)
-    if not res.stdout.strip():
+    if not _git_is_dirty(repo):
         return
     console.print(
         "[red]Error:[/red] Repo has uncommitted changes.\n"
@@ -245,22 +324,38 @@ def _git_has_upstream(repo: Path) -> bool:
         return False
 
 
-def _require_not_behind_upstream(repo: Path) -> None:
+def _pull_if_needed(repo: Path) -> None:
     if not _git_has_upstream(repo):
         return
+    if _git_is_dirty(repo):
+        console.print("[red]Error:[/red] Repo is dirty; refusing to auto-pull.")
+        raise SystemExit(ExitCode.DIRTY_REPO)
 
     _run_git(repo, ["fetch", "--prune"], check=True, capture=True)
-
     behind = int(_run_git(repo, ["rev-list", "--count", "HEAD..@{u}"], check=True).stdout.strip() or "0")
     ahead = int(_run_git(repo, ["rev-list", "--count", "@{u}..HEAD"], check=True).stdout.strip() or "0")
-    if behind > 0:
-        console.print(
-            "[red]Error:[/red] Your branch is behind upstream.\n"
-            f"  Behind: {behind} commit(s)\n"
-            f"  Ahead : {ahead} commit(s)\n"
-            "Pull first (recommended): `git pull --ff-only`"
-        )
-        raise SystemExit(ExitCode.BEHIND_UPSTREAM)
+
+    if behind <= 0:
+        return
+
+    console.print(f"[yellow]Upstream behind detected:[/yellow] behind={behind}, ahead={ahead} -> pulling (ff-only)")
+    try:
+        _run_git(repo, ["pull", "--ff-only"], check=True, capture=True)
+    except subprocess.CalledProcessError:
+        console.print("[red]Error:[/red] Auto-pull failed (ff-only).")
+        raise SystemExit(ExitCode.GIT_FAILED)
+
+
+def _push_at_end(repo: Path) -> None:
+    if not _git_has_upstream(repo):
+        console.print("[yellow]Note:[/yellow] No upstream configured; skipping git push.")
+        return
+    console.print("[yellow]Pushing:[/yellow] git push")
+    try:
+        _run_git(repo, ["push"], check=True, capture=True)
+    except subprocess.CalledProcessError:
+        console.print("[red]Error:[/red] git push failed.")
+        raise SystemExit(ExitCode.GIT_FAILED)
 
 
 def _choice(prompt: str, *, choices: List[Tuple[str, str]], default_key: str) -> str:
@@ -270,23 +365,23 @@ def _choice(prompt: str, *, choices: List[Tuple[str, str]], default_key: str) ->
 
 
 def _resolve_repo_path(arg_repo: Optional[str]) -> Path:
-    raw = arg_repo or os.environ.get("ZIP2GIT_REPO", "")
+    raw = arg_repo or os.environ.get(ENV_REPO, "") or os.environ.get(ENV_REPO_LEGACY, "")
     if not raw.strip():
         console.print(
             "[red]Error:[/red] Repo path missing.\n"
-            "Provide -r/--repo or set ZIP2GIT_REPO to your repo directory."
+            f"Provide -r/--repo or set {ENV_REPO} to your repo directory."
         )
         raise SystemExit(ExitCode.USAGE)
 
     p = Path(raw).expanduser().resolve()
     if not p.exists():
-        console.print(f"[red]Error:[/red] Repo path does not exist: {p}")
+        console.print(f"[red]Error:[/red] Repo path does not exist: {_bn(p)}")
         raise SystemExit(ExitCode.USAGE)
     if not p.is_dir():
-        console.print(f"[red]Error:[/red] Repo path is not a directory: {p}")
+        console.print(f"[red]Error:[/red] Repo path is not a directory: {_bn(p)}")
         raise SystemExit(ExitCode.USAGE)
     if not _is_git_repo(p):
-        console.print(f"[red]Error:[/red] Not a git repo (missing .git): {p}")
+        console.print(f"[red]Error:[/red] Not a git repo (missing .git): {_bn(p)}")
         raise SystemExit(ExitCode.NOT_A_REPO)
     return p
 
@@ -313,7 +408,7 @@ def _expand_inputs(raw_inputs: List[str]) -> List[Path]:
 
         if not candidates:
             ch = _choice(
-                f"[bold yellow]No matches for input:[/bold yellow] {raw}",
+                f"[bold yellow]No matches for input:[/bold yellow] {Path(raw).name}",
                 choices=[("s", "kip"), ("a", "bort")],
                 default_key="s",
             )
@@ -325,7 +420,7 @@ def _expand_inputs(raw_inputs: List[str]) -> List[Path]:
             p = Path(c).expanduser()
             if not p.exists():
                 ch = _choice(
-                    f"[bold yellow]Path does not exist:[/bold yellow] {p}",
+                    f"[bold yellow]Path does not exist:[/bold yellow] {p.name}",
                     choices=[("s", "kip"), ("a", "bort")],
                     default_key="s",
                 )
@@ -334,8 +429,14 @@ def _expand_inputs(raw_inputs: List[str]) -> List[Path]:
                 continue
 
             if p.is_dir():
-                for z in sorted(p.glob("*.zip")):
-                    add(z)
+                for f in sorted(p.glob("*.zip")):
+                    add(f)
+                for f in sorted(p.glob("*.tar.zst")):
+                    add(f)
+                for f in sorted(p.glob("*.tar.gz")):
+                    add(f)
+                for f in sorted(p.glob("*.tgz")):
+                    add(f)
                 continue
 
             add(p)
@@ -347,7 +448,7 @@ def _validate_subdir_name(subdir: str) -> None:
     p = Path(subdir)
     if p.is_absolute() or any(part in ("..", ".") for part in p.parts) or len(p.parts) != 1:
         console.print(f"[red]Error:[/red] Invalid subdir in manifest: {subdir}")
-        raise SystemExit(ExitCode.ZIP_INVALID)
+        raise SystemExit(ExitCode.PATCH_INVALID)
 
 
 def _parse_created_at_epoch(s: str, fallback: float) -> float:
@@ -365,28 +466,82 @@ def _parse_created_at_epoch(s: str, fallback: float) -> float:
         return fallback
 
 
-def _read_manifest(zip_path: Path) -> Manifest:
+def _zip_read_member_bytes(archive_path: Path, member: str) -> bytes:
+    with zipfile.ZipFile(archive_path, "r") as zf:
+        return zf.read(member)
+
+
+def _tar_list_members_zst(archive_path: Path) -> List[str]:
+    _ensure_tar_exists()
+    cp = _run(["tar", "--zstd", "-tf", str(archive_path)], check=True, capture=True)
+    return [ln.strip().lstrip("./") for ln in cp.stdout.splitlines() if ln.strip()]
+
+
+def _tar_list_members_gz(archive_path: Path) -> List[str]:
+    _ensure_tar_exists()
+    cp = _run(["tar", "-tzf", str(archive_path)], check=True, capture=True)
+    return [ln.strip().lstrip("./") for ln in cp.stdout.splitlines() if ln.strip()]
+
+
+def _tar_read_member_bytes_zst(archive_path: Path, member: str) -> bytes:
+    _ensure_tar_exists()
+    return _run_bytes(["tar", "--zstd", "-xOf", str(archive_path), member], check=True).stdout
+
+
+def _tar_read_member_bytes_gz(archive_path: Path, member: str) -> bytes:
+    _ensure_tar_exists()
+    return _run_bytes(["tar", "-xzOf", str(archive_path), member], check=True).stdout
+
+
+def _read_manifest_from_archive(archive_path: Path) -> Manifest:
+    raw: bytes
+    manifest_filename: str
+
+    def _read_zip(names: set[str]) -> Tuple[bytes, str]:
+        with zipfile.ZipFile(archive_path, "r") as zf:
+            if MANIFEST_NAME in names:
+                return zf.read(MANIFEST_NAME), MANIFEST_NAME
+            if LEGACY_MANIFEST_NAME in names:
+                return zf.read(LEGACY_MANIFEST_NAME), LEGACY_MANIFEST_NAME
+            raise ValueError(f"Missing {MANIFEST_NAME} (or {LEGACY_MANIFEST_NAME}) at archive root")
+
+    def _read_tar(names: set[str], mode: str) -> Tuple[bytes, str]:
+        if MANIFEST_NAME in names:
+            b = _tar_read_member_bytes_zst(archive_path, MANIFEST_NAME) if mode == "zst" else _tar_read_member_bytes_gz(archive_path, MANIFEST_NAME)
+            return b, MANIFEST_NAME
+        if LEGACY_MANIFEST_NAME in names:
+            b = _tar_read_member_bytes_zst(archive_path, LEGACY_MANIFEST_NAME) if mode == "zst" else _tar_read_member_bytes_gz(archive_path, LEGACY_MANIFEST_NAME)
+            return b, LEGACY_MANIFEST_NAME
+        raise ValueError(f"Missing {MANIFEST_NAME} (or {LEGACY_MANIFEST_NAME}) at archive root")
+
     try:
-        with zipfile.ZipFile(zip_path, "r") as zf:
-            names = {PurePosixPath(i.filename).as_posix() for i in zf.infolist()}
-            if MANIFEST_NAME not in names:
-                raise ValueError(f"Missing {MANIFEST_NAME} at ZIP root")
-            raw = zf.read(MANIFEST_NAME)
-    except zipfile.BadZipFile as e:
-        raise ValueError(f"Invalid ZIP: {e}") from e
+        if _is_zip(archive_path):
+            with zipfile.ZipFile(archive_path, "r") as zf:
+                names = {PurePosixPath(i.filename).as_posix() for i in zf.infolist()}
+            raw, manifest_filename = _read_zip(names)
+        elif _is_tar_zst(archive_path):
+            names = set(_tar_list_members_zst(archive_path))
+            raw, manifest_filename = _read_tar(names, "zst")
+        elif _is_tar_gz(archive_path):
+            names = set(_tar_list_members_gz(archive_path))
+            raw, manifest_filename = _read_tar(names, "gz")
+        else:
+            raise ValueError("Unsupported archive type")
+    except (zipfile.BadZipFile, subprocess.CalledProcessError) as e:
+        raise ValueError(f"Invalid archive: {e}") from e
 
     try:
         obj = json.loads(raw.decode("utf-8-sig"))
     except Exception as e:
-        raise ValueError(f"Invalid JSON in {MANIFEST_NAME}: {e}") from e
+        raise ValueError(f"Invalid JSON in manifest: {e}") from e
 
     schema_version = str(obj.get("schema_version", "")).strip()
     if schema_version != "1":
         raise ValueError("schema_version must be '1'")
 
-    zip_type = str(obj.get("zip_type", "")).strip().lower()
-    if zip_type not in (ZIP_TYPE_REPLACEMENT, ZIP_TYPE_INCREMENTAL):
-        raise ValueError("zip_type must be 'replacement' or 'incremental'")
+    patch_type = str(obj.get("patch_type") or obj.get("zip_type") or "").strip().lower()
+    if patch_type not in (PATCH_TYPE_REPLACEMENT, PATCH_TYPE_INCREMENTAL):
+        raise ValueError("patch_type must be 'replacement' or 'incremental'")
 
     subdir = obj.get("subdir", None)
     if subdir is None:
@@ -398,17 +553,27 @@ def _read_manifest(zip_path: Path) -> Manifest:
         if subdir_s is not None:
             _validate_subdir_name(subdir_s)
 
-    patch = obj.get("patch", None)
-    if not isinstance(patch, dict):
+    patch_obj = obj.get("patch", None)
+    if not isinstance(patch_obj, dict):
         raise ValueError("patch must be an object with id/title")
-    patch_id = str(patch.get("id", "")).strip()
-    patch_title = str(patch.get("title", "")).strip()
+    patch_id = str(patch_obj.get("id", "")).strip()
+    patch_title = str(patch_obj.get("title", "")).strip()
     if not patch_id or not patch_title:
         raise ValueError("patch.id and patch.title are required")
 
     created_at = str(obj.get("created_at", "")).strip()
     if not created_at:
         raise ValueError("created_at is required")
+
+    based_on_raw = str(
+        obj.get("based_on_patch")
+        or obj.get("based_on")
+        or obj.get("built_on")
+        or obj.get("built_from")
+        or obj.get("base_archive")
+        or ""
+    ).strip()
+    based_on_patch = _basename_only(based_on_raw)
 
     notes = str(obj.get("notes", "") or "").rstrip()
 
@@ -420,22 +585,24 @@ def _read_manifest(zip_path: Path) -> Manifest:
     else:
         raise ValueError("delete_paths must be a list of strings")
 
-    if zip_type != ZIP_TYPE_INCREMENTAL and delete_paths:
-        raise ValueError("delete_paths is only allowed for zip_type='incremental'")
+    if patch_type != PATCH_TYPE_INCREMENTAL and delete_paths:
+        raise ValueError("delete_paths is only allowed for patch_type='incremental'")
 
-    mtime = zip_path.stat().st_mtime
+    mtime = archive_path.stat().st_mtime
     created_at_epoch = _parse_created_at_epoch(created_at, fallback=mtime)
 
     return Manifest(
         schema_version=schema_version,
-        zip_type=zip_type,
+        patch_type=patch_type,
         subdir=subdir_s,
         patch_id=patch_id,
         patch_title=patch_title,
         created_at=created_at,
         created_at_epoch=created_at_epoch,
+        based_on_patch=based_on_patch,
         notes=notes,
         delete_paths=delete_paths,
+        manifest_filename=manifest_filename,
     )
 
 
@@ -447,198 +614,113 @@ def _zipinfo_is_symlink(zi: zipfile.ZipInfo) -> bool:
     return stat.S_IFMT(_zipinfo_mode(zi)) == stat.S_IFLNK
 
 
-def _replacement_history_path(working_dir: Path) -> Path:
-    return working_dir / REPLACEMENT_HISTORY_NAME
-
-
-def _zip_embedded_history_member(repo_name: str, subdir: Optional[str]) -> str:
-    if subdir is None:
-        return PurePosixPath(repo_name, REPLACEMENT_HISTORY_NAME).as_posix()
-    return PurePosixPath(repo_name, subdir, REPLACEMENT_HISTORY_NAME).as_posix()
-
-
-def _parse_replacement_history_obj(obj: object) -> List[ReplacementHistoryEntry]:
-    items: list = []
-    if isinstance(obj, list):
-        items = obj
-    elif isinstance(obj, dict):
-        for key in ("replacements", "patches", "history"):
-            v = obj.get(key, None)
-            if isinstance(v, list):
-                items = v
-                break
-        if not items and "entries" in obj and isinstance(obj.get("entries"), list):
-            items = obj["entries"]
-    else:
-        return []
-
-    out: List[ReplacementHistoryEntry] = []
-    for it in items:
-        if not isinstance(it, dict):
-            continue
-        pid = str(it.get("id") or it.get("patch_id") or "").strip()
-        title = str(it.get("title") or it.get("patch_title") or "").strip()
-        created_at = str(it.get("created_at") or "").strip()
-        if not pid:
-            continue
-        if not title:
-            title = "(unknown)"
-        if not created_at:
-            created_at = _dt.datetime.now().astimezone().isoformat(timespec="seconds")
-        epoch = _parse_created_at_epoch(created_at, fallback=0.0)
-        out.append(
-            ReplacementHistoryEntry(
-                patch_id=pid,
-                patch_title=title,
-                created_at=created_at,
-                created_at_epoch=epoch,
-            )
-        )
-    return out
-
-
-def _read_replacement_history_ids_from_zip(zip_path: Path, *, repo_name: str, subdir: Optional[str]) -> Optional[set[str]]:
-    member = _zip_embedded_history_member(repo_name, subdir)
-    try:
-        with zipfile.ZipFile(zip_path, "r") as zf:
-            names = {PurePosixPath(i.filename).as_posix() for i in zf.infolist()}
-            if member not in names:
-                return None
-            raw = zf.read(member)
-        obj = json.loads(raw.decode("utf-8-sig"))
-        entries = _parse_replacement_history_obj(obj)
-        return {e.patch_id for e in entries if e.patch_id}
-    except Exception:
-        return None
-
-
-def _load_replacement_history_file(path: Path) -> List[ReplacementHistoryEntry]:
-    if not path.exists():
-        return []
-    try:
-        obj = json.loads(path.read_text(encoding="utf-8-sig"))
-        return _parse_replacement_history_obj(obj)
-    except Exception:
-        return []
-
-
-def _write_replacement_history_file(path: Path, entries: List[ReplacementHistoryEntry]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-
-    uniq: dict[str, ReplacementHistoryEntry] = {}
-    for e in entries:
-        prev = uniq.get(e.patch_id)
-        if prev is None:
-            uniq[e.patch_id] = e
-            continue
-        if (e.created_at_epoch, e.created_at, e.patch_title) > (prev.created_at_epoch, prev.created_at, prev.patch_title):
-            uniq[e.patch_id] = e
-
-    ordered = sorted(uniq.values(), key=lambda e: (e.created_at_epoch, e.created_at, e.patch_id))
-
-    payload = {
-        "schema_version": REPLACEMENT_HISTORY_SCHEMA_VERSION,
-        "updated_at": _dt.datetime.now().astimezone().isoformat(timespec="seconds"),
-        "replacements": [
-            {"id": e.patch_id, "title": e.patch_title, "created_at": e.created_at}
-            for e in ordered
-        ],
-    }
-    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-
-
-def _ensure_replacement_history_updated(
-    *,
-    working_dir: Path,
-    current: ZipPlan,
-    covered_olders: List[ZipPlan],
-) -> None:
-    """
-    Ensures the per-scope replacement history file exists and includes:
-    - current replacement patch
-    - any covered older replacement patches (safe upsert)
-    """
-    if current.manifest.zip_type != ZIP_TYPE_REPLACEMENT:
-        return
-
-    hp = _replacement_history_path(working_dir)
-    entries = _load_replacement_history_file(hp)
-
-    def add_from_plan(p: ZipPlan) -> None:
-        entries.append(
-            ReplacementHistoryEntry(
-                patch_id=p.manifest.patch_id,
-                patch_title=p.manifest.patch_title,
-                created_at=p.manifest.created_at,
-                created_at_epoch=p.manifest.created_at_epoch,
-            )
-        )
-
-    for older in covered_olders:
-        add_from_plan(older)
-    add_from_plan(current)
-
-    _write_replacement_history_file(hp, entries)
-
-
-def _validate_zip_structure_and_safety(zip_path: Path, repo_name: str, subdir: Optional[str]) -> None:
+def _validate_archive_structure_and_safety(archive_path: Path, repo_name: str, subdir: Optional[str]) -> None:
     prefix = (repo_name,) if subdir is None else (repo_name, subdir)
-    try:
-        with zipfile.ZipFile(zip_path, "r") as zf:
-            has_any = False
-            for zi in zf.infolist():
-                p = PurePosixPath(zi.filename)
 
-                if p.as_posix() == MANIFEST_NAME:
+    def _normalize_member_name(member: str) -> Optional[PurePosixPath]:
+        s = member.strip()
+        while s.startswith("./"):
+            s = s[2:]
+        if not s or s == ".":
+            return None
+        p = PurePosixPath(s)
+        if p.is_absolute():
+            console.print(f"[red]Error:[/red] Unsafe member path (absolute): {p.as_posix()}")
+            raise SystemExit(ExitCode.PATCH_UNSAFE)
+        return p
+
+    def _validate_rel(rel: PurePosixPath, original: str) -> None:
+        if any(part == ".." for part in rel.parts):
+            console.print(f"[red]Error:[/red] Unsafe member path (..): {original}")
+            raise SystemExit(ExitCode.PATCH_UNSAFE)
+        if any(re.fullmatch(r"[A-Za-z]:", part) for part in rel.parts):
+            console.print(f"[red]Error:[/red] Unsafe member path (drive): {original}")
+            raise SystemExit(ExitCode.PATCH_UNSAFE)
+
+    def _is_manifest(p: PurePosixPath) -> bool:
+        return p.as_posix() in (MANIFEST_NAME, LEGACY_MANIFEST_NAME)
+
+    has_any = False
+
+    try:
+        if _is_zip(archive_path):
+            with zipfile.ZipFile(archive_path, "r") as zf:
+                for zi in zf.infolist():
+                    p = _normalize_member_name(zi.filename)
+                    if p is None:
+                        continue
+                    if _is_manifest(p):
+                        continue
+                    if not p.parts:
+                        continue
+                    if p.parts[0] != repo_name:
+                        console.print(
+                            f"[red]Error:[/red] Root folder must be '{repo_name}/...'. Found: {p.parts[0]}/..."
+                        )
+                        raise SystemExit(ExitCode.PATCH_INVALID)
+                    if len(p.parts) >= 2 and p.parts[1] == repo_name:
+                        console.print(f"[red]Error:[/red] Unexpected nested repo folder: {repo_name}/{repo_name}/...")
+                        raise SystemExit(ExitCode.PATCH_INVALID)
+                    if subdir is not None and (len(p.parts) < 2 or p.parts[1] != subdir):
+                        console.print(
+                            f"[red]Error:[/red] Content must be under '{repo_name}/{subdir}/...'. Found: {p.as_posix()}"
+                        )
+                        raise SystemExit(ExitCode.PATCH_INVALID)
+
+                    rel = PurePosixPath(*p.parts[len(prefix) :])
+                    if not rel.parts:
+                        continue
+                    has_any = True
+                    _validate_rel(rel, zi.filename)
+
+        elif _is_tar_zst(archive_path) or _is_tar_gz(archive_path):
+            names = _tar_list_members_zst(archive_path) if _is_tar_zst(archive_path) else _tar_list_members_gz(archive_path)
+            for name in names:
+                p = _normalize_member_name(name)
+                if p is None:
+                    continue
+                if _is_manifest(p):
                     continue
                 if not p.parts:
                     continue
-
                 if p.parts[0] != repo_name:
                     console.print(
-                        f"[red]Error:[/red] ZIP root folder must be '{repo_name}/...'. Found: {p.parts[0]}/..."
+                        f"[red]Error:[/red] Root folder must be '{repo_name}/...'. Found: {p.parts[0]}/..."
                     )
-                    raise SystemExit(ExitCode.ZIP_INVALID)
-
+                    raise SystemExit(ExitCode.PATCH_INVALID)
                 if len(p.parts) >= 2 and p.parts[1] == repo_name:
-                    console.print(f"[red]Error:[/red] Unexpected nested repo folder in ZIP: {repo_name}/{repo_name}/...")
-                    raise SystemExit(ExitCode.ZIP_INVALID)
-
-                if subdir is not None:
-                    if len(p.parts) < 2 or p.parts[1] != subdir:
-                        console.print(
-                            f"[red]Error:[/red] ZIP content must be under '{repo_name}/{subdir}/...'. Found: {zi.filename}"
-                        )
-                        raise SystemExit(ExitCode.ZIP_INVALID)
+                    console.print(f"[red]Error:[/red] Unexpected nested repo folder: {repo_name}/{repo_name}/...")
+                    raise SystemExit(ExitCode.PATCH_INVALID)
+                if subdir is not None and (len(p.parts) < 2 or p.parts[1] != subdir):
+                    console.print(
+                        f"[red]Error:[/red] Content must be under '{repo_name}/{subdir}/...'. Found: {p.as_posix()}"
+                    )
+                    raise SystemExit(ExitCode.PATCH_INVALID)
 
                 rel = PurePosixPath(*p.parts[len(prefix) :])
                 if not rel.parts:
                     continue
-
                 has_any = True
+                _validate_rel(rel, name)
+        else:
+            console.print("[red]Error:[/red] Unsupported archive type.")
+            raise SystemExit(ExitCode.PATCH_INVALID)
 
-                if rel.is_absolute() or any(part == ".." for part in rel.parts):
-                    console.print(f"[red]Error:[/red] Unsafe zip member path: {zi.filename}")
-                    raise SystemExit(ExitCode.ZIP_UNSAFE)
+        if not has_any:
+            console.print("[red]Error:[/red] Archive appears empty under the expected prefix.")
+            raise SystemExit(ExitCode.PATCH_INVALID)
 
-                if any(re.fullmatch(r"[A-Za-z]:", part) for part in rel.parts):
-                    console.print(f"[red]Error:[/red] Unsafe zip member path (drive): {zi.filename}")
-                    raise SystemExit(ExitCode.ZIP_UNSAFE)
-
-            if not has_any:
-                console.print("[red]Error:[/red] ZIP appears empty under the expected prefix.")
-                raise SystemExit(ExitCode.ZIP_INVALID)
-    except zipfile.BadZipFile:
-        console.print("[red]Error:[/red] Invalid ZIP file.")
-        raise SystemExit(ExitCode.ZIP_INVALID)
+    except (zipfile.BadZipFile, subprocess.CalledProcessError):
+        console.print("[red]Error:[/red] Invalid archive file.")
+        raise SystemExit(ExitCode.PATCH_INVALID)
 
 
-def _extract_zip_preserving_metadata(zip_path: Path, *, repo_name: str, subdir: Optional[str], target_root: Path) -> None:
+def _extract_zip_preserving_metadata(archive_path: Path, *, repo_name: str, subdir: Optional[str], target_root: Path) -> None:
     prefix = (repo_name,) if subdir is None else (repo_name, subdir)
-    with zipfile.ZipFile(zip_path, "r") as zf:
+    with zipfile.ZipFile(archive_path, "r") as zf:
         for zi in zf.infolist():
             p = PurePosixPath(zi.filename)
-            if p.as_posix() == MANIFEST_NAME:
+            if p.as_posix() in (MANIFEST_NAME, LEGACY_MANIFEST_NAME):
                 continue
             if not p.parts:
                 continue
@@ -686,6 +768,45 @@ def _extract_zip_preserving_metadata(zip_path: Path, *, repo_name: str, subdir: 
                     pass
 
 
+def _extract_tar_subtree(
+    archive_path: Path,
+    *,
+    mode: str,  # "zst" | "gz"
+    repo_name: str,
+    subdir: Optional[str],
+    target_root: Path,
+) -> None:
+    _ensure_tar_exists()
+    target_root.mkdir(parents=True, exist_ok=True)
+
+    prefix_parts = (repo_name,) if subdir is None else (repo_name, subdir)
+    prefix_member = PurePosixPath(*prefix_parts).as_posix()
+    strip_n = str(len(prefix_parts))
+
+    if mode == "zst":
+        cmd = ["tar", "--zstd", "-xf", str(archive_path), "-C", str(target_root), "--strip-components", strip_n, prefix_member]
+    elif mode == "gz":
+        cmd = ["tar", "-xzf", str(archive_path), "-C", str(target_root), "--strip-components", strip_n, prefix_member]
+    else:
+        raise ValueError("Unknown tar mode")
+
+    _run(cmd, check=True, capture=True)
+
+
+def _extract_archive_preserving_metadata(archive_path: Path, *, repo_name: str, subdir: Optional[str], target_root: Path) -> None:
+    if _is_zip(archive_path):
+        _extract_zip_preserving_metadata(archive_path, repo_name=repo_name, subdir=subdir, target_root=target_root)
+        return
+    if _is_tar_zst(archive_path):
+        _extract_tar_subtree(archive_path, mode="zst", repo_name=repo_name, subdir=subdir, target_root=target_root)
+        return
+    if _is_tar_gz(archive_path):
+        _extract_tar_subtree(archive_path, mode="gz", repo_name=repo_name, subdir=subdir, target_root=target_root)
+        return
+    console.print("[red]Error:[/red] Unsupported archive type.")
+    raise SystemExit(ExitCode.PATCH_INVALID)
+
+
 def _clear_dir_except_reserved(root: Path, *, keep_names: set[str]) -> None:
     if not root.exists():
         root.mkdir(parents=True, exist_ok=True)
@@ -699,7 +820,7 @@ def _clear_dir_except_reserved(root: Path, *, keep_names: set[str]) -> None:
 
 
 def _cache_dir(repo_name: str) -> Path:
-    return Path.home() / ".cache" / repo_name
+    return Path.home() / ".cache" / TOOL_NAME / repo_name
 
 
 def _processed_file(repo_name: str) -> Path:
@@ -745,7 +866,7 @@ def _mark_processed(repo_name: str, dup_key: str) -> None:
 def _append_history(
     repo_name: str,
     *,
-    zip_path: Path,
+    archive_path: Path,
     repo_path: Path,
     working_dir: Path,
     manifest: Manifest,
@@ -762,16 +883,18 @@ def _append_history(
         "timestamp": _dt.datetime.now().astimezone().isoformat(timespec="seconds"),
         "repo": str(repo_path),
         "working_dir": str(working_dir),
-        "zip_path": str(zip_path),
+        "archive": archive_path.name,
         "dup_key": dup_key,
         "manifest": {
             "schema_version": manifest.schema_version,
-            "zip_type": manifest.zip_type,
+            "patch_type": manifest.patch_type,
             "subdir": manifest.subdir,
             "patch": {"id": manifest.patch_id, "title": manifest.patch_title},
             "created_at": manifest.created_at,
+            "based_on_patch": manifest.based_on_patch,
             "notes": manifest.notes,
             "delete_paths": manifest.delete_paths,
+            "manifest_filename": manifest.manifest_filename,
         },
         "deleted_paths": deleted_paths,
         "commit_sha": commit_sha,
@@ -880,16 +1003,13 @@ def _normalize_rel_path(s: str) -> Optional[Path]:
     p = Path(s)
     if p.is_absolute() or any(part == ".." for part in p.parts):
         console.print(f"[red]Error:[/red] Unsafe delete path: {s}")
-        raise SystemExit(ExitCode.ZIP_INVALID)
+        raise SystemExit(ExitCode.PATCH_INVALID)
     if p.parts and p.parts[0] == ".git":
         console.print(f"[red]Error:[/red] Refusing to delete inside .git: {s}")
-        raise SystemExit(ExitCode.ZIP_INVALID)
-
-    # Protect per-scope replacement history file from delete_paths.
+        raise SystemExit(ExitCode.PATCH_INVALID)
     if p.as_posix() == REPLACEMENT_HISTORY_NAME:
         console.print(f"[red]Error:[/red] Refusing to delete replacement history file: {s}")
-        raise SystemExit(ExitCode.ZIP_INVALID)
-
+        raise SystemExit(ExitCode.PATCH_INVALID)
     return p
 
 
@@ -925,8 +1045,68 @@ def _git_blob_bytes_at_head(repo: Path, git_path: str) -> Optional[bytes]:
     return cp.stdout
 
 
-def _zip_sample_files(
-    zip_path: Path,
+def _archive_list_relative_files(archive_path: Path, *, repo_name: str, subdir: Optional[str]) -> List[str]:
+    prefix = (repo_name,) if subdir is None else (repo_name, subdir)
+
+    def norm(name: str) -> Optional[PurePosixPath]:
+        s = name.strip()
+        while s.startswith("./"):
+            s = s[2:]
+        if not s:
+            return None
+        return PurePosixPath(s)
+
+    files: List[str] = []
+
+    if _is_zip(archive_path):
+        with zipfile.ZipFile(archive_path, "r") as zf:
+            for zi in zf.infolist():
+                p = norm(zi.filename)
+                if p is None:
+                    continue
+                if p.as_posix() in (MANIFEST_NAME, LEGACY_MANIFEST_NAME):
+                    continue
+                if p.parts[: len(prefix)] != prefix:
+                    continue
+                if zi.filename.endswith("/"):
+                    continue
+                rel = PurePosixPath(*p.parts[len(prefix) :])
+                if rel.parts:
+                    files.append(rel.as_posix())
+        return files
+
+    if _is_tar_zst(archive_path) or _is_tar_gz(archive_path):
+        names = _tar_list_members_zst(archive_path) if _is_tar_zst(archive_path) else _tar_list_members_gz(archive_path)
+        for name in names:
+            p = norm(name)
+            if p is None:
+                continue
+            if p.as_posix() in (MANIFEST_NAME, LEGACY_MANIFEST_NAME):
+                continue
+            if p.parts[: len(prefix)] != prefix:
+                continue
+            if name.endswith("/"):
+                continue
+            rel = PurePosixPath(*p.parts[len(prefix) :])
+            if rel.parts:
+                files.append(rel.as_posix())
+        return files
+
+    return []
+
+
+def _archive_read_member_bytes(archive_path: Path, member: str) -> bytes:
+    if _is_zip(archive_path):
+        return _zip_read_member_bytes(archive_path, member)
+    if _is_tar_zst(archive_path):
+        return _tar_read_member_bytes_zst(archive_path, member)
+    if _is_tar_gz(archive_path):
+        return _tar_read_member_bytes_gz(archive_path, member)
+    raise ValueError("Unsupported archive type")
+
+
+def _archive_sample_files(
+    archive_path: Path,
     *,
     repo_name: str,
     subdir: Optional[str],
@@ -934,104 +1114,87 @@ def _zip_sample_files(
     n: int = 3,
 ) -> List[Tuple[str, bytes]]:
     prefix = (repo_name,) if subdir is None else (repo_name, subdir)
+    rel_files = _archive_list_relative_files(archive_path, repo_name=repo_name, subdir=subdir)
+    if not rel_files:
+        return []
 
-    with zipfile.ZipFile(zip_path, "r") as zf:
-        files: List[str] = []
-        for zi in zf.infolist():
-            p = PurePosixPath(zi.filename)
-            if p.as_posix() == MANIFEST_NAME:
-                continue
-            if not p.parts:
-                continue
-            if p.parts[: len(prefix)] != prefix:
-                continue
-            if zi.filename.endswith("/"):
-                continue
-            rel = PurePosixPath(*p.parts[len(prefix) :])
-            if not rel.parts:
-                continue
-            files.append(rel.as_posix())
+    rng = random.Random(seed)
+    picks = rel_files if len(rel_files) <= n else rng.sample(rel_files, n)
 
-        if not files:
-            return []
-
-        rng = random.Random(seed)
-        picks = files if len(files) <= n else rng.sample(files, n)
-
-        out: List[Tuple[str, bytes]] = []
-        for rel_posix in picks:
-            member = PurePosixPath(*(prefix + tuple(PurePosixPath(rel_posix).parts))).as_posix()
-            out.append((rel_posix, zf.read(member)))
-        return out
+    out: List[Tuple[str, bytes]] = []
+    for rel_posix in picks:
+        member = PurePosixPath(*(prefix + tuple(PurePosixPath(rel_posix).parts))).as_posix()
+        out.append((rel_posix, _archive_read_member_bytes(archive_path, member)))
+    return out
 
 
-def _zip_matches_head(repo: Path, plan: ZipPlan, *, repo_name: str) -> bool:
+def _archive_matches_head(repo: Path, plan: PatchPlan, *, repo_name: str) -> bool:
     subdir = plan.manifest.subdir
     seed = f"match:{plan.dup_key}|{plan.path.name}"
-    samples = _zip_sample_files(plan.path, repo_name=repo_name, subdir=subdir, seed=seed, n=3)
+    samples = _archive_sample_files(plan.path, repo_name=repo_name, subdir=subdir, seed=seed, n=3)
     if not samples:
         return False
 
-    for rel_posix, zip_bytes in samples:
+    for rel_posix, arc_bytes in samples:
         git_path = rel_posix if subdir is None else f"{subdir}/{rel_posix}"
         blob = _git_blob_bytes_at_head(repo, git_path)
         if blob is None:
             return False
-        if _sha256(blob) != _sha256(zip_bytes):
+        if _sha256(blob) != _sha256(arc_bytes):
             return False
     return True
 
 
-def _duplicate_decision(repo: Path, plan: ZipPlan, *, repo_name: str) -> str:
-    zip_path = plan.path
+def _duplicate_decision(repo: Path, plan: PatchPlan, *, repo_name: str) -> str:
+    archive_path = plan.path
     subdir = plan.manifest.subdir
 
     try:
-        _validate_zip_structure_and_safety(zip_path, repo_name, subdir)
-        seed = f"{plan.dup_key}|{zip_path.name}"
-        samples = _zip_sample_files(zip_path, repo_name=repo_name, subdir=subdir, seed=seed, n=3)
+        _validate_archive_structure_and_safety(archive_path, repo_name, subdir)
+        seed = f"{plan.dup_key}|{archive_path.name}"
+        samples = _archive_sample_files(archive_path, repo_name=repo_name, subdir=subdir, seed=seed, n=3)
 
         if not samples:
-            console.print("[yellow]Already processed[/yellow] but ZIP has no comparable files under expected prefix.")
+            console.print("[yellow]Already processed[/yellow] but archive has no comparable files under expected prefix.")
             return _choice(
-                "[bold]ZIP is marked processed. Choose action:[/bold]",
+                "[bold]Archive is marked processed. Choose action:[/bold]",
                 choices=[("p", "rocess"), ("s", "kip"), ("a", "bort")],
                 default_key="s",
             )
 
         table = Table(title="Duplicate verification (3 sampled files vs git HEAD)")
         table.add_column("Result", style="cyan", no_wrap=True)
-        table.add_column("ZIP member", style="magenta")
+        table.add_column("Member", style="magenta")
         table.add_column("git path", style="magenta")
-        table.add_column("zip sha256", style="white")
+        table.add_column("archive sha256", style="white")
         table.add_column("git sha256", style="white")
 
         all_match = True
         any_missing = False
         any_diff = False
 
-        for rel_posix, zip_bytes in samples:
+        for rel_posix, arc_bytes in samples:
             git_path = rel_posix if subdir is None else f"{subdir}/{rel_posix}"
             blob = _git_blob_bytes_at_head(repo, git_path)
 
-            zsum_full = _sha256(zip_bytes)
-            zsum = zsum_full[:16] + "..."
+            asum_full = _sha256(arc_bytes)
+            asum = asum_full[:16] + "..."
 
             if blob is None:
                 all_match = False
                 any_missing = True
-                table.add_row("missing-in-git", rel_posix, git_path, zsum, "")
+                table.add_row("missing-in-git", rel_posix, git_path, asum, "")
                 continue
 
             gsum_full = _sha256(blob)
             gsum = gsum_full[:16] + "..."
 
-            if zsum_full == gsum_full:
-                table.add_row("match", rel_posix, git_path, zsum, gsum)
+            if asum_full == gsum_full:
+                table.add_row("match", rel_posix, git_path, asum, gsum)
             else:
                 all_match = False
                 any_diff = True
-                table.add_row("diff", rel_posix, git_path, zsum, gsum)
+                table.add_row("diff", rel_posix, git_path, asum, gsum)
 
         console.print(table)
 
@@ -1042,14 +1205,14 @@ def _duplicate_decision(repo: Path, plan: ZipPlan, *, repo_name: str) -> str:
             console.print("[yellow]Note:[/yellow] Some sampled files differ from git HEAD.")
 
         return _choice(
-            "[bold]ZIP is marked processed. Choose action:[/bold]",
+            "[bold]Archive is marked processed. Choose action:[/bold]",
             choices=[("p", "rocess"), ("s", "kip"), ("a", "bort")],
             default_key=default,
         )
     except Exception as e:
         console.print(f"[yellow]Already processed[/yellow] but verification failed: {e!r}")
         return _choice(
-            "[bold]ZIP is marked processed. Choose action:[/bold]",
+            "[bold]Archive is marked processed. Choose action:[/bold]",
             choices=[("p", "rocess"), ("s", "kip"), ("a", "bort")],
             default_key="s",
         )
@@ -1086,7 +1249,96 @@ def _git_commit_edit(repo: Path, initial_message: str) -> Tuple[bool, str]:
             pass
 
 
-def _build_initial_commit_message(repo_name: str, plan: ZipPlan, working_dir: Path, extra_titles: List[ZipPlan]) -> str:
+def _replacement_history_path(working_dir: Path) -> Path:
+    return working_dir / REPLACEMENT_HISTORY_NAME
+
+
+def _parse_replacement_history_obj(obj: object) -> List[ReplacementHistoryEntry]:
+    items: list = []
+    if isinstance(obj, list):
+        items = obj
+    elif isinstance(obj, dict):
+        for key in ("replacements", "patches", "history", "entries"):
+            v = obj.get(key, None)
+            if isinstance(v, list):
+                items = v
+                break
+    else:
+        return []
+
+    out: List[ReplacementHistoryEntry] = []
+    for it in items:
+        if not isinstance(it, dict):
+            continue
+        pid = str(it.get("id") or it.get("patch_id") or "").strip()
+        title = str(it.get("title") or it.get("patch_title") or "").strip() or "(unknown)"
+        created_at = str(it.get("created_at") or "").strip()
+        if not pid:
+            continue
+        if not created_at:
+            created_at = _dt.datetime.now().astimezone().isoformat(timespec="seconds")
+        epoch = _parse_created_at_epoch(created_at, fallback=0.0)
+        out.append(ReplacementHistoryEntry(patch_id=pid, patch_title=title, created_at=created_at, created_at_epoch=epoch))
+    return out
+
+
+def _load_replacement_history_file(path: Path) -> List[ReplacementHistoryEntry]:
+    if not path.exists():
+        return []
+    try:
+        obj = json.loads(path.read_text(encoding="utf-8-sig"))
+        return _parse_replacement_history_obj(obj)
+    except Exception:
+        return []
+
+
+def _write_replacement_history_file(path: Path, entries: List[ReplacementHistoryEntry]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+
+    uniq: dict[str, ReplacementHistoryEntry] = {}
+    for e in entries:
+        prev = uniq.get(e.patch_id)
+        if prev is None:
+            uniq[e.patch_id] = e
+            continue
+        if (e.created_at_epoch, e.created_at, e.patch_title) > (prev.created_at_epoch, prev.created_at, prev.patch_title):
+            uniq[e.patch_id] = e
+
+    ordered = sorted(uniq.values(), key=lambda e: (e.created_at_epoch, e.created_at, e.patch_id))
+
+    payload = {
+        "schema_version": REPLACEMENT_HISTORY_SCHEMA_VERSION,
+        "updated_at": _dt.datetime.now().astimezone().isoformat(timespec="seconds"),
+        "replacements": [{"id": e.patch_id, "title": e.patch_title, "created_at": e.created_at} for e in ordered],
+    }
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def _ensure_replacement_history_updated(*, working_dir: Path, current: PatchPlan, covered_olders: List[PatchPlan]) -> None:
+    if current.manifest.patch_type != PATCH_TYPE_REPLACEMENT:
+        return
+
+    hp = _replacement_history_path(working_dir)
+    entries = _load_replacement_history_file(hp)
+
+    def add_from_plan(p: PatchPlan) -> None:
+        entries.append(
+            ReplacementHistoryEntry(
+                patch_id=p.manifest.patch_id,
+                patch_title=p.manifest.patch_title,
+                created_at=p.manifest.created_at,
+                created_at_epoch=p.manifest.created_at_epoch,
+            )
+        )
+
+    for older in covered_olders:
+        add_from_plan(older)
+    add_from_plan(current)
+
+    _write_replacement_history_file(hp, entries)
+
+
+def _build_initial_commit_message(repo_name: str, plan: PatchPlan, working_dir: Path, extra_titles: List[PatchPlan]) -> str:
     scope = plan.scope
     m = plan.manifest
 
@@ -1103,11 +1355,12 @@ def _build_initial_commit_message(repo_name: str, plan: ZipPlan, working_dir: Pa
 
     body = (
         f"\nRepo: {repo_name}\n"
-        f"Source ZIP: {plan.path.name}\n"
-        f"zip_type: {m.zip_type}\n"
+        f"Source: {plan.path.name}\n"
+        f"patch_type: {m.patch_type}\n"
         f"subdir: {m.subdir or '(none)'}\n"
         f"created_at: {m.created_at}\n"
-        f"working_dir: {working_dir}\n"
+        f"based_on_patch: {m.based_on_patch or '(none)'}\n"
+        f"working_dir: {working_dir.name}\n"
     )
 
     if extras:
@@ -1122,9 +1375,8 @@ def _build_initial_commit_message(repo_name: str, plan: ZipPlan, working_dir: Pa
 
 
 def _print_summary(
-    repo_path: Path,
     repo_name: str,
-    plan: ZipPlan,
+    plan: PatchPlan,
     working_dir: Path,
     deleted_paths: List[str],
     change_counts: dict[str, int],
@@ -1134,16 +1386,16 @@ def _print_summary(
     table.add_column("Key", style="cyan", no_wrap=True)
     table.add_column("Value", style="white")
 
-    table.add_row("Repo", str(repo_path))
-    table.add_row("Repo Name", repo_name)
-    table.add_row("ZIP", str(plan.path))
+    table.add_row("Repo", repo_name)
+    table.add_row("Source", plan.path.name)
     table.add_row("Scope", plan.scope)
-    table.add_row("zip_type", m.zip_type)
+    table.add_row("patch_type", m.patch_type)
     table.add_row("subdir", m.subdir or "(none)")
     table.add_row("patch.id", m.patch_id)
     table.add_row("patch.title", m.patch_title)
     table.add_row("created_at", m.created_at)
-    table.add_row("Working Dir", str(working_dir))
+    table.add_row("based_on_patch", m.based_on_patch or "(none)")
+    table.add_row("Working Dir", working_dir.name)
     table.add_row("Deleted Paths", str(len(deleted_paths)) if deleted_paths else "(none)")
     if m.notes.strip():
         head = m.notes.strip().splitlines()[0]
@@ -1155,13 +1407,13 @@ def _print_summary(
     console.print(table)
 
 
-def _plan_zips(repo_name: str, zip_paths: List[Path]) -> List[RunItem]:
-    plans: List[ZipPlan] = []
+def _plan_archives(repo_name: str, archive_paths: List[Path]) -> List[RunItem]:
+    plans: List[PatchPlan] = []
 
-    for zp in zip_paths:
-        if not zp.exists():
+    for ap in archive_paths:
+        if not ap.exists():
             ch = _choice(
-                f"[bold yellow]ZIP not found:[/bold yellow] {zp}",
+                f"[bold yellow]Archive not found:[/bold yellow] {ap.name}",
                 choices=[("s", "kip"), ("a", "bort")],
                 default_key="s",
             )
@@ -1170,22 +1422,22 @@ def _plan_zips(repo_name: str, zip_paths: List[Path]) -> List[RunItem]:
             continue
 
         try:
-            manifest = _read_manifest(zp)
-            plans.append(ZipPlan(path=zp, mtime=zp.stat().st_mtime, manifest=manifest))
+            manifest = _read_manifest_from_archive(ap)
+            plans.append(PatchPlan(path=ap, mtime=ap.stat().st_mtime, manifest=manifest))
         except Exception as e:
             ch = _choice(
-                f"[bold yellow]Invalid ZIP/manifest:[/bold yellow] {zp}\n{e}",
+                f"[bold yellow]Invalid archive/manifest:[/bold yellow] {ap.name}\n{e}",
                 choices=[("s", "kip"), ("a", "bort")],
                 default_key="s",
             )
             if ch == "a":
-                raise SystemExit(ExitCode.ZIP_INVALID)
+                raise SystemExit(ExitCode.PATCH_INVALID)
             continue
 
     def scope_key(scope: str) -> Tuple[int, str]:
         return (0 if scope == SCOPE_CORE else 1, "" if scope == SCOPE_CORE else scope.lower())
 
-    grouped: dict[str, List[ZipPlan]] = {}
+    grouped: dict[str, List[PatchPlan]] = {}
     for p in plans:
         grouped.setdefault(p.scope, []).append(p)
 
@@ -1193,34 +1445,20 @@ def _plan_zips(repo_name: str, zip_paths: List[Path]) -> List[RunItem]:
 
     for scope in sorted(grouped.keys(), key=scope_key):
         ps = grouped[scope]
-        fulls = [p for p in ps if p.manifest.zip_type == ZIP_TYPE_REPLACEMENT]
-        others = [p for p in ps if p.manifest.zip_type != ZIP_TYPE_REPLACEMENT]
+        fulls = [p for p in ps if p.manifest.patch_type == PATCH_TYPE_REPLACEMENT]
+        others = [p for p in ps if p.manifest.patch_type != PATCH_TYPE_REPLACEMENT]
 
-        superseded_map: dict[Path, List[ZipPlan]] = {}
-
-        kept_fulls: List[ZipPlan] = []
+        superseded_map: dict[Path, List[PatchPlan]] = {}
 
         if len(fulls) <= 1:
-            kept_fulls = fulls
             for f in fulls:
                 superseded_map[f.path] = []
+            kept_fulls = fulls
         else:
             newest = max(fulls, key=lambda p: (p.order_epoch, p.mtime))
-            history_ids = _read_replacement_history_ids_from_zip(
-                newest.path, repo_name=repo_name, subdir=newest.manifest.subdir
-            )
-
-            if history_ids:
-                covered = [p for p in fulls if p.path != newest.path and p.manifest.patch_id in history_ids]
-                uncovered = [p for p in fulls if p.path != newest.path and p.manifest.patch_id not in history_ids]
-                superseded_map[newest.path] = sorted(covered, key=lambda p: (p.order_epoch, p.mtime))
-                kept_fulls = uncovered + [newest]
-                for u in uncovered:
-                    superseded_map[u.path] = []
-            else:
-                kept_fulls = fulls
-                for f in fulls:
-                    superseded_map[f.path] = []
+            superseded = [p for p in fulls if p.path != newest.path]
+            superseded_map[newest.path] = sorted(superseded, key=lambda p: (p.order_epoch, p.mtime))
+            kept_fulls = [newest]
 
         ordered = sorted(others + kept_fulls, key=lambda p: (p.order_epoch, p.mtime))
         for p in ordered:
@@ -1229,16 +1467,16 @@ def _plan_zips(repo_name: str, zip_paths: List[Path]) -> List[RunItem]:
     return run_items
 
 
-def _manifest_scope_matches(repo_name: str, cand_zip: Path, expected_subdir: Optional[str]) -> bool:
+def _manifest_scope_matches(repo_name: str, cand_archive: Path, expected_subdir: Optional[str]) -> bool:
     try:
-        m = _read_manifest(cand_zip)
-        _validate_zip_structure_and_safety(cand_zip, repo_name, m.subdir)
+        m = _read_manifest_from_archive(cand_archive)
+        _validate_archive_structure_and_safety(cand_archive, repo_name, m.subdir)
         return m.subdir == expected_subdir
     except Exception:
         return False
 
 
-def _collect_delete_previous_targets(repo_name: str, committed: List[ZipPlan], input_set: set[Path]) -> set[Path]:
+def _collect_delete_previous_targets(repo_name: str, committed: List[PatchPlan], input_set: set[Path]) -> set[Path]:
     latest_by_scope: dict[str, float] = {}
     scopes: dict[str, Optional[str]] = {}
     parents: set[Path] = set()
@@ -1250,7 +1488,13 @@ def _collect_delete_previous_targets(repo_name: str, committed: List[ZipPlan], i
 
     targets: set[Path] = set()
     for parent in parents:
-        for f in parent.glob("*.zip"):
+        candidates = (
+            list(parent.glob("*.zip"))
+            + list(parent.glob("*.tar.zst"))
+            + list(parent.glob("*.tar.gz"))
+            + list(parent.glob("*.tgz"))
+        )
+        for f in candidates:
             rf = f.resolve()
             if rf in input_set:
                 continue
@@ -1258,7 +1502,7 @@ def _collect_delete_previous_targets(repo_name: str, committed: List[ZipPlan], i
             for scope, newest_epoch in latest_by_scope.items():
                 expected_subdir = scopes[scope]
                 try:
-                    fm = _read_manifest(rf)
+                    fm = _read_manifest_from_archive(rf)
                 except Exception:
                     continue
                 if fm.subdir != expected_subdir:
@@ -1274,7 +1518,7 @@ def _collect_delete_previous_targets(repo_name: str, committed: List[ZipPlan], i
     return targets
 
 
-def _process_one_zip(
+def _process_one_archive(
     *,
     repo_path: Path,
     repo_name: str,
@@ -1287,60 +1531,63 @@ def _process_one_zip(
     superseded_fulls = item.superseded_fulls
 
     m = plan.manifest
-    zip_path = plan.path
+    archive_path = plan.path
     subdir = m.subdir
     working_dir = repo_path if subdir is None else (repo_path / subdir)
 
     _ensure_clean_repo(repo_path, force=force)
 
-    covered_fulls = [p for p in superseded_fulls if p.manifest.zip_type == ZIP_TYPE_REPLACEMENT]
+    extra_not_applied: List[PatchPlan] = []
+    additionally_mark: List[PatchPlan] = []
 
-    extra_not_applied: List[ZipPlan] = []
-    for older in covered_fulls:
-        if _is_duplicate(repo_name, older.dup_key):
-            continue
-        try:
-            _validate_zip_structure_and_safety(older.path, repo_name, older.manifest.subdir)
-            if _zip_matches_head(repo_path, older, repo_name=repo_name):
+    if m.patch_type == PATCH_TYPE_REPLACEMENT and superseded_fulls:
+        for older in superseded_fulls:
+            if _is_duplicate(repo_name, older.dup_key):
                 continue
-        except Exception:
-            pass
-        extra_not_applied.append(older)
+            try:
+                _validate_archive_structure_and_safety(older.path, repo_name, older.manifest.subdir)
+                if _archive_matches_head(repo_path, older, repo_name=repo_name):
+                    continue
+            except Exception:
+                pass
+            extra_not_applied.append(older)
+            additionally_mark.append(older)
 
     if _is_duplicate(repo_name, plan.dup_key):
         decision = _duplicate_decision(repo_path, plan, repo_name=repo_name)
         if decision == "a":
-            raise SystemExit(ExitCode.DUPLICATE_ZIP)
+            raise SystemExit(ExitCode.DUPLICATE_PATCH)
         if decision == "s":
-            console.print(f"[yellow]Skipping duplicate:[/yellow] {zip_path.name}")
-            return ProcessResult(finalized=False, skipped=True, auto_delete_zips=[])
+            console.print(f"[yellow]Skipping duplicate:[/yellow] {archive_path.name}")
+            return ProcessResult(finalized=False, skipped=True, auto_delete_archives=[])
 
-    _validate_zip_structure_and_safety(zip_path, repo_name, subdir)
+    _validate_archive_structure_and_safety(archive_path, repo_name, subdir)
 
     deleted_paths: List[str] = []
     touched = False
 
     try:
-        if m.zip_type == ZIP_TYPE_REPLACEMENT:
+        if m.patch_type == PATCH_TYPE_REPLACEMENT:
             keep = {REPLACEMENT_HISTORY_NAME}
             if working_dir.resolve() == repo_path.resolve():
                 keep.add(".git")
             _clear_dir_except_reserved(working_dir, keep_names=keep)
             touched = True
 
-        _extract_zip_preserving_metadata(zip_path, repo_name=repo_name, subdir=subdir, target_root=working_dir)
+        _extract_archive_preserving_metadata(archive_path, repo_name=repo_name, subdir=subdir, target_root=working_dir)
         touched = True
 
-        if m.zip_type == ZIP_TYPE_INCREMENTAL and m.delete_paths:
+        if m.patch_type == PATCH_TYPE_INCREMENTAL and m.delete_paths:
             deleted_paths = _apply_delete_paths(working_dir, m.delete_paths)
             touched = True
 
-        _ensure_replacement_history_updated(working_dir=working_dir, current=plan, covered_olders=covered_fulls)
+        if m.patch_type == PATCH_TYPE_REPLACEMENT:
+            _ensure_replacement_history_updated(working_dir=working_dir, current=plan, covered_olders=superseded_fulls)
 
         changed = _stage_and_list_changes(repo_path)
         counts = _change_counts(changed)
 
-        _print_summary(repo_path, repo_name, plan, working_dir, deleted_paths, counts)
+        _print_summary(repo_name, plan, working_dir, deleted_paths, counts)
         _render_change_counts_table(counts)
 
         if verbose:
@@ -1348,37 +1595,13 @@ def _process_one_zip(
 
         if dry_run:
             console.print("[yellow]Dry-run:[/yellow] no commit performed. Changes remain on disk and staged.")
-            return ProcessResult(finalized=False, skipped=False, auto_delete_zips=[])
-
-        auto_delete = [p.path.resolve() for p in covered_fulls]
+            return ProcessResult(finalized=False, skipped=False, auto_delete_archives=[])
 
         if not changed:
             console.print(
                 "[bold yellow]Git reports no staged changes.[/bold yellow]\n"
                 "[dim]Likely identical overwrite, ignored paths, or metadata-only changes.[/dim]"
             )
-
-            status = _run_git(
-                repo_path,
-                ["status", "--porcelain=v1", "-uall", "--ignored=matching"],
-                check=True,
-                capture=True,
-            ).stdout.splitlines()
-
-            if status:
-                table = Table(title="Worktree diagnostics (untracked + ignored)")
-                table.add_column("Code", style="cyan", no_wrap=True)
-                table.add_column("Path", style="magenta")
-                for line in status[:200]:
-                    code = line[:2]
-                    path = line[3:] if len(line) > 3 else ""
-                    table.add_row(code, path)
-                if len(status) > 200:
-                    table.add_row("..", f"(+{len(status) - 200} more)")
-                console.print(table)
-            else:
-                console.print("[dim]No untracked/ignored files either. ZIP likely matches repo content.[/dim]")
-
             action = _choice(
                 "[bold]No changes to commit. Choose action:[/bold]",
                 choices=[("m", "ark processed"), ("s", "kip (do not mark)"), ("a", "bort")],
@@ -1393,17 +1616,17 @@ def _process_one_zip(
             if action == "s":
                 if touched:
                     _revert_repo_to_head(repo_path)
-                console.print(f"[yellow]Skipped:[/yellow] {zip_path.name}")
-                return ProcessResult(finalized=False, skipped=True, auto_delete_zips=[])
+                console.print(f"[yellow]Skipped:[/yellow] {archive_path.name}")
+                return ProcessResult(finalized=False, skipped=True, auto_delete_archives=[])
 
             sha = _run_git(repo_path, ["rev-parse", "HEAD"], check=True).stdout.strip()
             _mark_processed(repo_name, plan.dup_key)
-            for older in covered_fulls:
+            for older in additionally_mark:
                 _mark_processed(repo_name, older.dup_key)
 
             _append_history(
                 repo_name,
-                zip_path=zip_path,
+                archive_path=archive_path,
                 repo_path=repo_path,
                 working_dir=working_dir,
                 manifest=m,
@@ -1413,8 +1636,12 @@ def _process_one_zip(
                 changed_files=[],
                 deleted_paths=deleted_paths,
             )
-            console.print(f"[green]Marked processed (no changes):[/green] {zip_path.name}")
-            return ProcessResult(finalized=True, skipped=False, auto_delete_zips=auto_delete)
+            console.print(f"[green]Marked processed (no changes):[/green] {archive_path.name}")
+            return ProcessResult(
+                finalized=True,
+                skipped=False,
+                auto_delete_archives=[p.path.resolve() for p in superseded_fulls],
+            )
 
         decision = _choice(
             "[bold]Commit these staged changes?[/bold]",
@@ -1432,22 +1659,22 @@ def _process_one_zip(
         if decision != "c":
             _revert_repo_to_head(repo_path)
             console.print("[yellow]Aborted:[/yellow] reverted repo to HEAD.")
-            return ProcessResult(finalized=False, skipped=False, auto_delete_zips=[])
+            return ProcessResult(finalized=False, skipped=False, auto_delete_archives=[])
 
         initial_message = _build_initial_commit_message(repo_name, plan, working_dir, extra_not_applied)
         ok, final_msg = _git_commit_edit(repo_path, initial_message)
         if not ok:
-            return ProcessResult(finalized=False, skipped=False, auto_delete_zips=[])
+            return ProcessResult(finalized=False, skipped=False, auto_delete_archives=[])
 
         sha = _run_git(repo_path, ["rev-parse", "HEAD"], check=True).stdout.strip()
 
         _mark_processed(repo_name, plan.dup_key)
-        for older in covered_fulls:
+        for older in additionally_mark:
             _mark_processed(repo_name, older.dup_key)
 
         _append_history(
             repo_name,
-            zip_path=zip_path,
+            archive_path=archive_path,
             repo_path=repo_path,
             working_dir=working_dir,
             manifest=m,
@@ -1458,8 +1685,12 @@ def _process_one_zip(
             deleted_paths=deleted_paths,
         )
 
-        console.print(f"[bold green]Commit successful:[/bold green] {sha[:8]} ({zip_path.name})")
-        return ProcessResult(finalized=True, skipped=False, auto_delete_zips=auto_delete)
+        console.print(f"[bold green]Commit successful:[/bold green] {sha[:8]} ({archive_path.name})")
+        return ProcessResult(
+            finalized=True,
+            skipped=False,
+            auto_delete_archives=[p.path.resolve() for p in superseded_fulls],
+        )
 
     except SystemExit:
         if touched:
@@ -1476,35 +1707,49 @@ def _process_one_zip(
                 pass
 
         ch = _choice(
-            f"[bold red]Error processing ZIP:[/bold red] {zip_path}\n{e!r}",
+            f"[bold red]Error processing archive:[/bold red] {archive_path.name}\n{e!r}",
             choices=[("s", "kip"), ("a", "bort")],
             default_key="s",
         )
         if ch == "a":
-            raise SystemExit(ExitCode.ZIP_INVALID)
-        return ProcessResult(finalized=False, skipped=True, auto_delete_zips=[])
+            raise SystemExit(ExitCode.PATCH_INVALID)
+        return ProcessResult(finalized=False, skipped=True, auto_delete_archives=[])
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(description="Apply ZIP(s) into a local Git repo and commit each one.")
+    p = argparse.ArgumentParser(description="Apply patch archive(s) into a local Git repo and commit each one.")
+
+    p.add_argument(
+        "-p",
+        "--patch",
+        dest="patch_inputs",
+        action="append",
+        nargs="+",
+        help="Patch inputs: .zip/.tar.zst/.tar.gz/.tgz files, dirs, or glob patterns",
+    )
     p.add_argument(
         "-z",
         "--zip",
-        dest="zip_inputs",
+        dest="patch_inputs",
         action="append",
         nargs="+",
-        help="ZIP inputs: .zip files, dirs (reads *.zip), or glob patterns",
+        help=argparse.SUPPRESS,  # legacy alias
     )
+
     p.add_argument(
         "-r",
         "--repo",
         dest="repo_path",
-        help="Path to the local git repository (optional if ZIP2GIT_REPO is set)",
+        help=f"Path to the local git repository (optional if {ENV_REPO} is set)",
     )
 
     p.add_argument("-v", "--verbose", action="store_true", help="Show detailed diff tables (filenames)")
-    p.add_argument("-Z", "--delete-source-zip", action="store_true", help="Delete committed source ZIPs (end of run)")
-    p.add_argument("-D", "--delete-previous", action="store_true", help="Delete older ZIPs in same scope (end of run)")
+
+    p.add_argument("--delete-source-patch", dest="delete_source_patch", action="store_true", help="Delete committed source patch archives (end of run)")
+    p.add_argument("-Z", "--delete-source-zip", dest="delete_source_patch", action="store_true", help=argparse.SUPPRESS)  # legacy alias
+
+    p.add_argument("-D", "--delete-previous", action="store_true", help="Delete older patch archives in same scope (end of run)")
+
     p.add_argument("-d", "--dry-run", action="store_true", help="Preview changes without committing")
     p.add_argument("-H", "--show-history", action="store_true", help="Show history for this repo")
     p.add_argument("-n", "--limit", type=int, help="Limit history entries (with -H)")
@@ -1537,27 +1782,27 @@ def _show_history(repo_name: str, *, limit: Optional[int]) -> None:
         console.print(f"[yellow]No history found for repo '{repo_name}'.[/yellow]")
         return
 
-    table = Table(title=f"zip2git History — {repo_name}")
+    table = Table(title=f"{TOOL_NAME} History — {repo_name}")
     table.add_column("Timestamp", style="cyan", no_wrap=True)
     table.add_column("Scope", style="white")
-    table.add_column("zip_type", style="white", no_wrap=True)
+    table.add_column("patch_type", style="white", no_wrap=True)
     table.add_column("patch.id", style="magenta", no_wrap=True)
     table.add_column("patch.title", style="white")
     table.add_column("Commit", style="green", no_wrap=True)
-    table.add_column("ZIP", style="magenta")
+    table.add_column("Source", style="magenta", no_wrap=True)
 
     for e in entries:
         ts = e.get("timestamp", "")
         man = e.get("manifest", {}) or {}
         subdir = man.get("subdir", None)
         scope = subdir or SCOPE_CORE
-        zt = man.get("zip_type", "")
+        pt = man.get("patch_type", "")
         patch = man.get("patch", {}) or {}
         pid = patch.get("id", "")
         ptitle = patch.get("title", "")
         sha = str(e.get("commit_sha", ""))[:8]
-        zp = Path(str(e.get("zip_path", ""))).name
-        table.add_row(ts, scope, str(zt), str(pid), str(ptitle), sha, zp)
+        src = str(e.get("archive", ""))
+        table.add_row(ts, scope, str(pt), str(pid), str(ptitle), sha, src)
 
     console.print(table)
 
@@ -1573,40 +1818,39 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return ExitCode.OK
 
     raw_inputs: List[str] = []
-    if args.zip_inputs:
-        for grp in args.zip_inputs:
+    if args.patch_inputs:
+        for grp in args.patch_inputs:
             raw_inputs.extend(grp)
 
     if not raw_inputs:
-        console.print("[red]Error:[/red] Missing required flag: -z/--zip (unless --show-history is used)")
+        console.print("[red]Error:[/red] Missing required flag: -p/--patch (unless --show-history is used)")
         return ExitCode.USAGE
 
     _ensure_clean_repo(repo_path, force=args.force)
-    _require_not_behind_upstream(repo_path)
+    _pull_if_needed(repo_path)
 
     expanded = _expand_inputs(raw_inputs)
     if not expanded:
         console.print("[yellow]No inputs found after expansion.[/yellow]")
         return ExitCode.OK
 
-    zip_files = [p for p in expanded if p.is_file() and p.suffix.lower() == ".zip"]
-    if not zip_files:
-        console.print("[yellow]No .zip files in provided inputs.[/yellow]")
+    archives = [p for p in expanded if p.is_file() and _is_supported_archive(p)]
+    if not archives:
+        console.print("[yellow]No supported patch archives in provided inputs.[/yellow]")
         return ExitCode.OK
 
-    run_items = _plan_zips(repo_name, zip_files)
+    run_items = _plan_archives(repo_name, archives)
     if not run_items:
-        console.print("[yellow]No ZIPs to process.[/yellow]")
+        console.print("[yellow]No patch archives to process.[/yellow]")
         return ExitCode.OK
 
-    committed_plans: List[ZipPlan] = []
-    committed_source_zips: set[Path] = set()
-    input_set = {p.resolve() for p in zip_files}
-
-    auto_delete_from_history: set[Path] = set()
+    committed_plans: List[PatchPlan] = []
+    committed_source_archives: set[Path] = set()
+    input_set = {p.resolve() for p in archives}
+    auto_delete_from_collapse: set[Path] = set()
 
     for item in run_items:
-        res = _process_one_zip(
+        res = _process_one_archive(
             repo_path=repo_path,
             repo_name=repo_name,
             item=item,
@@ -1616,27 +1860,27 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         )
         if res.finalized:
             committed_plans.append(item.plan)
-            committed_source_zips.add(item.plan.path.resolve())
-            auto_delete_from_history |= {p.resolve() for p in res.auto_delete_zips}
+            committed_source_archives.add(item.plan.path.resolve())
+            auto_delete_from_collapse |= {p.resolve() for p in res.auto_delete_archives}
 
     if args.dry_run:
-        console.print("[yellow]Dry-run:[/yellow] skipping post-run deletions.")
+        console.print("[yellow]Dry-run:[/yellow] skipping post-run deletions and push.")
         return ExitCode.OK
 
     deletions: set[Path] = set()
-    deletions |= auto_delete_from_history
+    deletions |= auto_delete_from_collapse
 
     if args.delete_previous and committed_plans:
         deletions |= _collect_delete_previous_targets(repo_name, committed_plans, input_set)
 
-    if args.delete_source_zip and committed_source_zips:
-        deletions |= committed_source_zips
+    if args.delete_source_patch and committed_source_archives:
+        deletions |= committed_source_archives
 
     if deletions:
         table = Table(title="Post-run deletions")
-        table.add_column("Path", style="magenta")
+        table.add_column("File", style="magenta", no_wrap=True)
         for p in sorted(deletions):
-            table.add_row(str(p))
+            table.add_row(p.name)
         console.print(table)
 
         if Confirm.ask("[bold]Proceed with these deletions?[/bold]", default=True):
@@ -1644,11 +1888,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 try:
                     if p.exists():
                         p.unlink()
-                        console.print(f"[yellow]Deleted:[/yellow] {p}")
+                        console.print(f"[yellow]Deleted:[/yellow] {p.name}")
                 except Exception as e:
-                    console.print(f"[red]Failed to delete:[/red] {p}\n  {e!r}")
+                    console.print(f"[red]Failed to delete:[/red] {p.name}\n  {e!r}")
         else:
             console.print("[yellow]Skipped deletions.[/yellow]")
+
+    if committed_plans:
+        _push_at_end(repo_path)
+    else:
+        console.print("[yellow]Note:[/yellow] No commits created; skipping git push.")
 
     return ExitCode.OK
 
