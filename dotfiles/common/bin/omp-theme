@@ -1,0 +1,434 @@
+#!/usr/bin/env python3
+"""
+omp-theme (Python)
+
+Pick an Oh My Posh theme using fzf with a real rendered prompt preview.
+
+Requirements:
+- fzf
+- (optional) oh-my-posh for prompt preview
+- (optional) git to simulate a repo so git segments show
+- (optional) bat for JSON fallback preview
+
+Environment:
+- OMP_THEMES_DIR: themes directory (default ~/.local/share/omp-themes)
+- OMP_PREVIEW_PWD_LINK: pretty symlink path for preview (default /tmp/project)
+- ZSHRC_PATH: zshrc location (default $ZDOTDIR/.zshrc or ~/.zshrc)
+
+Behavior:
+- edits ONLY existing `export OMP_THEME=...` line in zshrc (required)
+- updates an existing `oh-my-posh init zsh --config ...` line to use "$OMP_THEMES_DIR/$OMP_THEME" (if found)
+- does NOT source/reload the shell
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import shlex
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+from typing import Optional
+
+
+def die(msg: str, code: int = 1) -> None:
+    print(f"omp-theme: {msg}", file=sys.stderr)
+    raise SystemExit(code)
+
+
+def which(cmd: str) -> Optional[str]:
+    from shutil import which as _which
+
+    return _which(cmd)
+
+
+def run(
+    argv: list[str],
+    *,
+    cwd: Optional[Path] = None,
+    check: bool = True,
+    capture: bool = False,
+    quiet_stderr: bool = False,
+) -> subprocess.CompletedProcess:
+    stderr = subprocess.DEVNULL if quiet_stderr else None
+    if capture:
+        return subprocess.run(
+            argv,
+            cwd=str(cwd) if cwd else None,
+            check=check,
+            stdout=subprocess.PIPE,
+            stderr=stderr,
+            text=True,
+        )
+    return subprocess.run(argv, cwd=str(cwd) if cwd else None, check=check, stderr=stderr)
+
+
+def themes_dir() -> Path:
+    return Path(os.environ.get("OMP_THEMES_DIR", str(Path.home() / ".local/share/omp-themes"))).expanduser()
+
+
+def zshrc_path() -> Path:
+    zdotdir = os.environ.get("ZDOTDIR", str(Path.home()))
+    return Path(os.environ.get("ZSHRC_PATH", str(Path(zdotdir) / ".zshrc"))).expanduser()
+
+
+def preview_link_path() -> Path:
+    base = os.environ.get("OMP_PREVIEW_PWD_LINK")
+    if base:
+        return Path(base).expanduser()
+    tmp = Path(os.environ.get("TMPDIR", "/tmp")).expanduser()
+    return tmp / "project"
+
+
+def list_theme_basenames(dir_path: Path) -> list[str]:
+    files: list[Path] = []
+    for pat in ("*.omp.json", "*.json"):
+        files.extend(dir_path.glob(pat))
+    return sorted({p.name for p in files if p.is_file()})
+
+
+def cache_dir() -> Path:
+    return Path(os.environ.get("XDG_CACHE_HOME", str(Path.home() / ".cache"))).expanduser() / "omp-theme-preview"
+
+
+def ensure_preview_repo() -> Optional[Path]:
+    if not which("git"):
+        return None
+
+    c = cache_dir()
+    repo = c / "repo"
+    remote = c / "remote.git"
+    work = c / "work"
+    ready = c / ".ready"
+
+    c.mkdir(parents=True, exist_ok=True)
+
+    if ready.exists() and (repo / ".git").is_dir() and remote.is_dir():
+        return repo
+
+    import shutil
+
+    for p in (repo, remote, work):
+        try:
+            if p.exists():
+                shutil.rmtree(p)
+        except Exception:
+            pass
+    try:
+        if ready.exists():
+            ready.unlink()
+    except Exception:
+        pass
+
+    try:
+        run(["git", "init", "--bare", str(remote)], quiet_stderr=True)
+        run(["git", "clone", str(remote), str(repo)], quiet_stderr=True)
+
+        def repo_cmd(args: list[str]) -> None:
+            run(["git", *args], cwd=repo, quiet_stderr=True)
+
+        repo_cmd(["config", "user.name", "omp-preview"])
+        repo_cmd(["config", "user.email", "omp-preview@local"])
+        repo_cmd(["checkout", "-b", "main"])
+        (repo / "README.md").write_text("preview repo\n", encoding="utf-8")
+        repo_cmd(["add", "README.md"])
+        repo_cmd(["commit", "-m", "init", "-q"])
+        repo_cmd(["push", "-u", "origin", "main", "-q"])
+
+        run(["git", "clone", str(remote), str(work)], quiet_stderr=True)
+
+        def work_cmd(args: list[str]) -> None:
+            run(["git", *args], cwd=work, quiet_stderr=True)
+
+        work_cmd(["config", "user.name", "omp-preview"])
+        work_cmd(["config", "user.email", "omp-preview@local"])
+        work_cmd(["checkout", "main"])
+        (work / "README.md").write_text(
+            (work / "README.md").read_text(encoding="utf-8") + "remote change\n",
+            encoding="utf-8",
+        )
+        work_cmd(["commit", "-am", "remote commit", "-q"])
+        work_cmd(["push", "-q"])
+
+        (repo / "README.md").write_text(
+            (repo / "README.md").read_text(encoding="utf-8") + "local change\n",
+            encoding="utf-8",
+        )
+        repo_cmd(["commit", "-am", "local commit", "-q"])
+
+        (repo / "stashme.txt").write_text("stash me\n", encoding="utf-8")
+        try:
+            repo_cmd(["stash", "push", "-m", "preview stash", "--include-untracked", "-q"])
+        except Exception:
+            pass
+
+        (repo / "staged.txt").write_text("staged file\n", encoding="utf-8")
+        try:
+            repo_cmd(["add", "staged.txt"])
+        except Exception:
+            pass
+        (repo / "README.md").write_text(
+            (repo / "README.md").read_text(encoding="utf-8") + "unstaged change\n",
+            encoding="utf-8",
+        )
+        (repo / "untracked.txt").write_text("untracked file\n", encoding="utf-8")
+
+        ready.write_text("ok\n", encoding="utf-8")
+        return repo
+    except Exception:
+        return None
+
+
+def ensure_pretty_pwd(repo: Path) -> Path:
+    link = preview_link_path()
+    link.parent.mkdir(parents=True, exist_ok=True)
+
+    # Avoid clobbering an actual directory
+    if link.exists() and not link.is_symlink():
+        link = link.parent / "omp-project"
+
+    try:
+        if link.is_symlink() or link.exists():
+            link.unlink(missing_ok=True)
+    except Exception:
+        pass
+
+    try:
+        link.symlink_to(repo)
+        return link
+    except Exception:
+        return repo
+
+
+def _sanitize_prompt_output(text: str) -> str:
+    """
+    Oh My Posh wraps ANSI codes for zsh in `%{ ... %}`.
+    In a plain preview renderer (fzf), these markers show literally.
+    """
+    if not text:
+        return text
+
+    # zsh non-printing markers
+    text = text.replace("%{", "").replace("%}", "")
+
+    # Sometimes other wrappers sneak in (safe no-ops if absent)
+    text = text.replace("\\[", "").replace("\\]", "")  # bash/readline style if ever used
+
+    # Strip zero-width control chars except ESC (ANSI), newline, tab
+    out = []
+    for ch in text:
+        o = ord(ch)
+        if ch in ("\n", "\t") or o == 0x1B:
+            out.append(ch)
+            continue
+        if 0 <= o < 0x20:
+            continue
+        out.append(ch)
+    return "".join(out)
+
+
+def oh_my_posh_print(kind: str, config_file: Path, pwd: Path, cols: int) -> str:
+    argv = [
+        "oh-my-posh",
+        "print",
+        kind,
+        "--config",
+        str(config_file),
+        "--shell",
+        "zsh",
+        "--pwd",
+        str(pwd),
+        "--terminal-width",
+        str(cols),
+    ]
+    if kind == "preview":
+        argv.insert(3, "--force")  # after kind
+
+    try:
+        cp = run(argv, check=False, capture=True, quiet_stderr=True)
+        return _sanitize_prompt_output((cp.stdout or "").rstrip("\n"))
+    except Exception:
+        return ""
+
+
+def preview(theme_basename: str) -> None:
+    tdir = themes_dir()
+    cfg = tdir / theme_basename
+    cols = int(os.environ.get("FZF_PREVIEW_COLUMNS", "120") or "120")
+
+    if which("oh-my-posh") and cfg.is_file():
+        pwd = Path.cwd()
+        repo = ensure_preview_repo()
+        if repo:
+            pwd = ensure_pretty_pwd(repo)
+            try:
+                run(["git", "-C", str(pwd), "fetch", "-q"], check=False, quiet_stderr=True)
+            except Exception:
+                pass
+
+        out_parts: list[str] = []
+        out_parts.append("== PRIMARY ==")
+        out_parts.append(oh_my_posh_print("primary", cfg, pwd, cols) or "")
+
+        rp = oh_my_posh_print("rprompt", cfg, pwd, cols)
+        if rp.strip():
+            out_parts.append("")
+            out_parts.append("== RPROMPT ==")
+            out_parts.append(rp)
+
+        out_parts.append("")
+        out_parts.append("== SECONDARY ==")
+        out_parts.append(oh_my_posh_print("secondary", cfg, pwd, cols) or "")
+
+        out_parts.append("")
+        out_parts.append("== FULL PREVIEW (forced context) ==")
+        out_parts.append(oh_my_posh_print("preview", cfg, pwd, cols) or "")
+
+        print("\n".join(out_parts).rstrip() + "\n")
+        return
+
+    if which("bat") and cfg.is_file():
+        run(["bat", "--style=numbers", "--color=always", "--language=json", "--", str(cfg)], check=False)
+        return
+
+    if cfg.is_file():
+        print("\n".join(cfg.read_text(encoding="utf-8", errors="ignore").splitlines()[:200]))
+        return
+
+    print(f"theme not found: {cfg}")
+
+
+def edit_zshrc(selected_theme: str) -> None:
+    zrc = zshrc_path()
+    if not zrc.is_file():
+        die(f"zshrc not found: {zrc}")
+
+    original = zrc.read_text(encoding="utf-8", errors="ignore").splitlines()
+
+    export_pat = re.compile(r"^(\s*)export\s+OMP_THEME\s*=(.*)$")
+    omp_pat = re.compile(
+        r"^(.*\boh-my-posh\s+init\s+zsh\b.*\b--config\s+)(?P<val>(\"[^\"]*\"|'[^']*'|\S+))(.*)$"
+    )
+
+    changed_export = False
+    changed_init = False
+
+    new_lines: list[str] = []
+    for line in original:
+        if (not changed_export) and export_pat.match(line):
+            m = export_pat.match(line)
+            assert m
+            indent = m.group(1)
+
+            comment = ""
+            if "#" in line:
+                _, after = line.split("#", 1)
+                comment = " #" + after
+
+            new_lines.append(f'{indent}export OMP_THEME="{selected_theme}"{comment}')
+            changed_export = True
+            continue
+
+        if (not changed_init) and ("oh-my-posh init zsh" in line) and ("--config" in line):
+            m2 = omp_pat.match(line)
+            if m2:
+                prefix = m2.group(1)
+                suffix = m2.group(4)
+                new_lines.append(f'{prefix}"$OMP_THEMES_DIR/$OMP_THEME"{suffix}')
+                changed_init = True
+                continue
+
+        new_lines.append(line)
+
+    if not changed_export:
+        die(f"no 'export OMP_THEME=...' line found in {zrc} (add one once, then rerun)")
+
+    tmp_fd, tmp_path = tempfile.mkstemp(prefix=zrc.name + ".", suffix=".tmp", dir=str(zrc.parent))
+    os.close(tmp_fd)
+    tmp = Path(tmp_path)
+    tmp.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
+    tmp.replace(zrc)
+
+    print(f"OMP_THEME set to: {selected_theme}")
+    print(f"Updated: {zrc}")
+    if changed_init:
+        print('Updated oh-my-posh init to: --config "$OMP_THEMES_DIR/$OMP_THEME"')
+    else:
+        print("Note: no oh-my-posh init line updated (not found or not matching).")
+    print(f'Next: source "{zrc}"')
+
+
+def pick() -> None:
+    if not which("fzf"):
+        die("missing dependency: fzf")
+
+    tdir = themes_dir()
+    if not tdir.is_dir():
+        die(f"themes dir not found: {tdir}")
+
+    themes = list_theme_basenames(tdir)
+    if not themes:
+        die(f"no theme files found in: {tdir}")
+
+    current = os.environ.get("OMP_THEME", "").strip()
+
+    items: list[str] = []
+    if current:
+        items.append(current)
+    items.extend(themes)
+
+    # stable unique
+    seen: set[str] = set()
+    uniq: list[str] = []
+    for x in items:
+        if x and x not in seen:
+            seen.add(x)
+            uniq.append(x)
+
+    script = Path(__file__).resolve()
+    python = Path(sys.executable).resolve()
+
+    header = f"Current: {current}" if current else ""
+    preview_cmd = f"{shlex.quote(str(python))} {shlex.quote(str(script))} --preview " + "{}"
+
+    fzf_args = [
+        "fzf",
+        "--prompt=OMP theme> ",
+        "--height=90%",
+        "--layout=reverse",
+        "--border",
+        "--preview",
+        preview_cmd,
+        "--preview-window",
+        "right,60%,wrap",
+    ]
+    if header:
+        fzf_args.extend(["--header", header])
+
+    cp = subprocess.run(
+        fzf_args,
+        input="\n".join(uniq) + "\n",
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        check=False,
+    )
+    selected = (cp.stdout or "").strip()
+    if not selected:
+        return
+
+    edit_zshrc(selected)
+
+
+def main(argv: list[str]) -> None:
+    if len(argv) >= 2 and argv[1] == "--preview":
+        if len(argv) >= 3:
+            preview(argv[2])
+        return
+    pick()
+
+
+if __name__ == "__main__":
+    main(sys.argv)

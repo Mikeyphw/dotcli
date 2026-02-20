@@ -184,6 +184,29 @@ def _basename_only(s: str) -> str:
         return ""
     return raw.split("/")[-1].strip()
 
+def _patch_label_from_filename(p: Path) -> str:
+    """
+    Returns a compact patch label derived from the filename:
+      - strip known archive extensions
+      - take the substring after the last '_'
+
+    Example:
+      WildEggsHatching_20260220T110245-0300-01_verify-lmh-clones.tar.gz
+        -> verify-lmh-clones
+    """
+    name = p.name
+    lower = name.lower()
+    exts = [".tar.zst", ".tar.gz", ".tgz", ".zip"]
+    ext = ""
+    for e in exts:
+        if lower.endswith(e):
+            ext = name[-len(e):]
+            break
+    base = name[:-len(ext)] if ext else (p.stem or name)
+    idx = base.rfind("_")
+    return base[idx + 1 :].strip() if idx >= 0 else base.strip()
+
+
 
 def _merge_env(extra: Optional[dict]) -> Optional[dict]:
     if not extra:
@@ -614,28 +637,103 @@ def _zipinfo_is_symlink(zi: zipfile.ZipInfo) -> bool:
     return stat.S_IFMT(_zipinfo_mode(zi)) == stat.S_IFLNK
 
 
+def _archive_member_names(archive_path: Path) -> List[str]:
+    """
+    Returns raw member names for display/diagnostics.
+    """
+    if _is_zip(archive_path):
+        with zipfile.ZipFile(archive_path, "r") as zf:
+            return [PurePosixPath(i.filename).as_posix() for i in zf.infolist()]
+    if _is_tar_zst(archive_path):
+        return _tar_list_members_zst(archive_path)
+    if _is_tar_gz(archive_path):
+        return _tar_list_members_gz(archive_path)
+    return []
+
+
+def _archive_listing_until_first_subdir(archive_path: Path) -> List[str]:
+    """
+    Returns a stable, unique listing containing:
+      - manifest file(s) at root
+      - top-level entries
+      - "first subdir" entries (first 2 path components)
+    """
+    names = _archive_member_names(archive_path)
+
+    items: set[str] = set()
+    has_manifest = False
+    has_legacy_manifest = False
+
+    for raw in names:
+        s = (raw or "").strip()
+        while s.startswith("./"):
+            s = s[2:]
+        if not s or s == ".":
+            continue
+
+        if s == MANIFEST_NAME:
+            has_manifest = True
+            continue
+        if s == LEGACY_MANIFEST_NAME:
+            has_legacy_manifest = True
+            continue
+
+        p = PurePosixPath(s)
+        if not p.parts:
+            continue
+
+        if len(p.parts) == 1:
+            item = p.parts[0] + ("/" if s.endswith("/") else "")
+        else:
+            item = PurePosixPath(p.parts[0], p.parts[1]).as_posix()
+        items.add(item)
+
+    out: List[str] = []
+    if has_manifest:
+        out.append(MANIFEST_NAME)
+    if has_legacy_manifest:
+        out.append(LEGACY_MANIFEST_NAME)
+    out.extend(sorted(items))
+    return out
+
+
+def _print_archive_listing_until_first_subdir(archive_path: Path) -> None:
+    lines = _archive_listing_until_first_subdir(archive_path)
+    if not lines:
+        return
+    table = Table(title="Archive listing (root + first subdir)")
+    table.add_column("Path", style="magenta")
+    for ln in lines[:100]:
+        table.add_row(ln)
+    if len(lines) > 100:
+        table.add_row(f"(+{len(lines) - 100} more)")
+    console.print(table)
+
+
 def _validate_archive_structure_and_safety(archive_path: Path, repo_name: str, subdir: Optional[str]) -> None:
     prefix = (repo_name,) if subdir is None else (repo_name, subdir)
 
+    def fail(msg: str, code: int) -> None:
+        console.print(msg)
+        _print_archive_listing_until_first_subdir(archive_path)
+        raise SystemExit(code)
+
     def _normalize_member_name(member: str) -> Optional[PurePosixPath]:
-        s = member.strip()
+        s = (member or "").strip()
         while s.startswith("./"):
             s = s[2:]
         if not s or s == ".":
             return None
         p = PurePosixPath(s)
         if p.is_absolute():
-            console.print(f"[red]Error:[/red] Unsafe member path (absolute): {p.as_posix()}")
-            raise SystemExit(ExitCode.PATCH_UNSAFE)
+            fail(f"[red]Error:[/red] Unsafe member path (absolute): {p.as_posix()}", ExitCode.PATCH_UNSAFE)
         return p
 
     def _validate_rel(rel: PurePosixPath, original: str) -> None:
         if any(part == ".." for part in rel.parts):
-            console.print(f"[red]Error:[/red] Unsafe member path (..): {original}")
-            raise SystemExit(ExitCode.PATCH_UNSAFE)
+            fail(f"[red]Error:[/red] Unsafe member path (..): {original}", ExitCode.PATCH_UNSAFE)
         if any(re.fullmatch(r"[A-Za-z]:", part) for part in rel.parts):
-            console.print(f"[red]Error:[/red] Unsafe member path (drive): {original}")
-            raise SystemExit(ExitCode.PATCH_UNSAFE)
+            fail(f"[red]Error:[/red] Unsafe member path (drive): {original}", ExitCode.PATCH_UNSAFE)
 
     def _is_manifest(p: PurePosixPath) -> bool:
         return p.as_posix() in (MANIFEST_NAME, LEGACY_MANIFEST_NAME)
@@ -651,21 +749,36 @@ def _validate_archive_structure_and_safety(archive_path: Path, repo_name: str, s
                         continue
                     if _is_manifest(p):
                         continue
+
+                    is_dir = zi.is_dir() or zi.filename.endswith("/")
+
+                    # Allow explicit directory entries for the repo root and scope root.
+                    if is_dir and p.parts == (repo_name,):
+                        continue
+                    if is_dir and subdir is not None and p.parts == (repo_name, subdir):
+                        continue
+
                     if not p.parts:
                         continue
+
                     if p.parts[0] != repo_name:
-                        console.print(
-                            f"[red]Error:[/red] Root folder must be '{repo_name}/...'. Found: {p.parts[0]}/..."
+                        fail(
+                            f"[red]Error:[/red] Root folder must be '{repo_name}/...'. Found: {p.parts[0]}/...",
+                            ExitCode.PATCH_INVALID,
                         )
-                        raise SystemExit(ExitCode.PATCH_INVALID)
+
                     if len(p.parts) >= 2 and p.parts[1] == repo_name:
-                        console.print(f"[red]Error:[/red] Unexpected nested repo folder: {repo_name}/{repo_name}/...")
-                        raise SystemExit(ExitCode.PATCH_INVALID)
-                    if subdir is not None and (len(p.parts) < 2 or p.parts[1] != subdir):
-                        console.print(
-                            f"[red]Error:[/red] Content must be under '{repo_name}/{subdir}/...'. Found: {p.as_posix()}"
+                        fail(
+                            f"[red]Error:[/red] Unexpected nested repo folder: {repo_name}/{repo_name}/...",
+                            ExitCode.PATCH_INVALID,
                         )
-                        raise SystemExit(ExitCode.PATCH_INVALID)
+
+                    if subdir is not None and (len(p.parts) < 2 or p.parts[1] != subdir):
+                        found = p.parts[0] if len(p.parts) == 1 else f"{p.parts[0]}/{p.parts[1]}"
+                        fail(
+                            f"[red]Error:[/red] Content must be under '{repo_name}/{subdir}/...'. Found: {found}",
+                            ExitCode.PATCH_INVALID,
+                        )
 
                     rel = PurePosixPath(*p.parts[len(prefix) :])
                     if not rel.parts:
@@ -681,21 +794,36 @@ def _validate_archive_structure_and_safety(archive_path: Path, repo_name: str, s
                     continue
                 if _is_manifest(p):
                     continue
+
+                is_dir = str(name).endswith("/")
+
+                # Allow explicit directory entries for the repo root and scope root.
+                if is_dir and p.parts == (repo_name,):
+                    continue
+                if is_dir and subdir is not None and p.parts == (repo_name, subdir):
+                    continue
+
                 if not p.parts:
                     continue
+
                 if p.parts[0] != repo_name:
-                    console.print(
-                        f"[red]Error:[/red] Root folder must be '{repo_name}/...'. Found: {p.parts[0]}/..."
+                    fail(
+                        f"[red]Error:[/red] Root folder must be '{repo_name}/...'. Found: {p.parts[0]}/...",
+                        ExitCode.PATCH_INVALID,
                     )
-                    raise SystemExit(ExitCode.PATCH_INVALID)
+
                 if len(p.parts) >= 2 and p.parts[1] == repo_name:
-                    console.print(f"[red]Error:[/red] Unexpected nested repo folder: {repo_name}/{repo_name}/...")
-                    raise SystemExit(ExitCode.PATCH_INVALID)
-                if subdir is not None and (len(p.parts) < 2 or p.parts[1] != subdir):
-                    console.print(
-                        f"[red]Error:[/red] Content must be under '{repo_name}/{subdir}/...'. Found: {p.as_posix()}"
+                    fail(
+                        f"[red]Error:[/red] Unexpected nested repo folder: {repo_name}/{repo_name}/...",
+                        ExitCode.PATCH_INVALID,
                     )
-                    raise SystemExit(ExitCode.PATCH_INVALID)
+
+                if subdir is not None and (len(p.parts) < 2 or p.parts[1] != subdir):
+                    found = p.parts[0] if len(p.parts) == 1 else f"{p.parts[0]}/{p.parts[1]}"
+                    fail(
+                        f"[red]Error:[/red] Content must be under '{repo_name}/{subdir}/...'. Found: {found}",
+                        ExitCode.PATCH_INVALID,
+                    )
 
                 rel = PurePosixPath(*p.parts[len(prefix) :])
                 if not rel.parts:
@@ -703,16 +831,13 @@ def _validate_archive_structure_and_safety(archive_path: Path, repo_name: str, s
                 has_any = True
                 _validate_rel(rel, name)
         else:
-            console.print("[red]Error:[/red] Unsupported archive type.")
-            raise SystemExit(ExitCode.PATCH_INVALID)
+            fail("[red]Error:[/red] Unsupported archive type.", ExitCode.PATCH_INVALID)
 
         if not has_any:
-            console.print("[red]Error:[/red] Archive appears empty under the expected prefix.")
-            raise SystemExit(ExitCode.PATCH_INVALID)
+            fail("[red]Error:[/red] Archive appears empty under the expected prefix.", ExitCode.PATCH_INVALID)
 
     except (zipfile.BadZipFile, subprocess.CalledProcessError):
-        console.print("[red]Error:[/red] Invalid archive file.")
-        raise SystemExit(ExitCode.PATCH_INVALID)
+        fail("[red]Error:[/red] Invalid archive file.", ExitCode.PATCH_INVALID)
 
 
 def _extract_zip_preserving_metadata(archive_path: Path, *, repo_name: str, subdir: Optional[str], target_root: Path) -> None:
@@ -1380,6 +1505,10 @@ def _print_summary(
     working_dir: Path,
     deleted_paths: List[str],
     change_counts: dict[str, int],
+    *,
+    scope_queue: Optional[str] = None,
+    scope_skipped: Optional[str] = None,
+    next_groups: Optional[str] = None,
 ) -> None:
     m = plan.manifest
     table = Table(title="Summary")
@@ -1397,6 +1526,14 @@ def _print_summary(
     table.add_row("based_on_patch", m.based_on_patch or "(none)")
     table.add_row("Working Dir", working_dir.name)
     table.add_row("Deleted Paths", str(len(deleted_paths)) if deleted_paths else "(none)")
+
+    if scope_queue:
+        table.add_row("Queue", scope_queue)
+    if scope_skipped:
+        table.add_row("Skipped", scope_skipped)
+    if next_groups:
+        table.add_row("Next groups", next_groups)
+
     if m.notes.strip():
         head = m.notes.strip().splitlines()[0]
         table.add_row("Notes", head[:120] + ("…" if len(head) > 120 else ""))
@@ -1526,6 +1663,9 @@ def _process_one_archive(
     force: bool,
     dry_run: bool,
     verbose: bool,
+    summary_scope_queue: Optional[str] = None,
+    summary_scope_skipped: Optional[str] = None,
+    summary_next_groups: Optional[str] = None,
 ) -> ProcessResult:
     plan = item.plan
     superseded_fulls = item.superseded_fulls
@@ -1587,8 +1727,16 @@ def _process_one_archive(
         changed = _stage_and_list_changes(repo_path)
         counts = _change_counts(changed)
 
-        _print_summary(repo_name, plan, working_dir, deleted_paths, counts)
-        _render_change_counts_table(counts)
+        _print_summary(
+            repo_name,
+            plan,
+            working_dir,
+            deleted_paths,
+            counts,
+            scope_queue=summary_scope_queue,
+            scope_skipped=summary_scope_skipped,
+            next_groups=summary_next_groups,
+        )
 
         if verbose:
             _render_changes_detailed(changed)
@@ -1699,6 +1847,14 @@ def _process_one_archive(
             except Exception:
                 pass
         raise
+    except KeyboardInterrupt:
+        if touched:
+            try:
+                _revert_repo_to_head(repo_path)
+            except Exception:
+                pass
+        console.print("[yellow]Interrupted:[/yellow] reverted repo to HEAD.")
+        raise SystemExit(ExitCode.OK)
     except Exception as e:
         if touched:
             try:
@@ -1829,6 +1985,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     _ensure_clean_repo(repo_path, force=args.force)
     _pull_if_needed(repo_path)
 
+    started_dirty = _git_is_dirty(repo_path)
+
     expanded = _expand_inputs(raw_inputs)
     if not expanded:
         console.print("[yellow]No inputs found after expansion.[/yellow]")
@@ -1849,19 +2007,88 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     input_set = {p.resolve() for p in archives}
     auto_delete_from_collapse: set[Path] = set()
 
-    for item in run_items:
-        res = _process_one_archive(
-            repo_path=repo_path,
-            repo_name=repo_name,
-            item=item,
-            force=args.force,
-            dry_run=args.dry_run,
-            verbose=args.verbose,
-        )
-        if res.finalized:
-            committed_plans.append(item.plan)
-            committed_source_archives.add(item.plan.path.resolve())
-            auto_delete_from_collapse |= {p.resolve() for p in res.auto_delete_archives}
+
+    scope_items: dict[str, List[RunItem]] = {}
+    scope_order: List[str] = []
+    scope_index: dict[str, int] = {}
+    planning_skipped_by_scope: dict[str, List[str]] = {}
+    runtime_skipped_by_scope: dict[str, List[str]] = {}
+    seen_by_scope: dict[str, int] = {}
+
+    for it in run_items:
+        scope_items.setdefault(it.plan.scope, []).append(it)
+        if it.plan.scope not in scope_index:
+            scope_index[it.plan.scope] = len(scope_order)
+            scope_order.append(it.plan.scope)
+        if it.superseded_fulls:
+            planning_skipped_by_scope.setdefault(it.plan.scope, [])
+            for sp in it.superseded_fulls:
+                planning_skipped_by_scope[it.plan.scope].append(_patch_label_from_filename(sp.path))
+
+    try:
+        for item in run_items:
+            scope = item.plan.scope
+            pos = seen_by_scope.get(scope, 0)
+
+            total_in_scope = len(scope_items.get(scope, []))
+            planning_skipped = planning_skipped_by_scope.get(scope, [])
+            runtime_skipped = runtime_skipped_by_scope.get(scope, [])
+
+            show_queue = (total_in_scope + len(planning_skipped)) > 1
+            queue_labels = [_patch_label_from_filename(ri.plan.path) for ri in scope_items.get(scope, [])[pos:]]
+            if show_queue and queue_labels:
+                summary_scope_queue = "\n".join(queue_labels) if len(queue_labels) >= 5 else ", ".join(queue_labels)
+            else:
+                summary_scope_queue = None
+
+            skipped_all: List[str] = []
+            for v in planning_skipped + runtime_skipped:
+                if v and v not in skipped_all:
+                    skipped_all.append(v)
+            summary_scope_skipped = "\n".join(skipped_all) if len(skipped_all) >= 5 else (", ".join(skipped_all) if skipped_all else None)
+
+            next_parts: List[str] = []
+            for s in scope_order[scope_index[scope] :]:
+                total = len(scope_items.get(s, []))
+                seen = seen_by_scope.get(s, 0)
+                remaining = max(total - seen, 0)
+                if s == scope:
+                    remaining = max(remaining - 1, 0)  # exclude current patch
+                if remaining <= 0:
+                    continue
+                next_parts.append(f"{s} ({remaining})")
+            if len(next_parts) > 1:
+                summary_next_groups = "\n".join(next_parts) if len(next_parts) >= 5 else ", ".join(next_parts)
+            else:
+                summary_next_groups = None
+
+            res = _process_one_archive(
+                repo_path=repo_path,
+                repo_name=repo_name,
+                item=item,
+                force=args.force,
+                dry_run=args.dry_run,
+                verbose=args.verbose,
+                summary_scope_queue=summary_scope_queue,
+                summary_scope_skipped=summary_scope_skipped,
+                summary_next_groups=summary_next_groups,
+            )
+            seen_by_scope[scope] = pos + 1
+            if res.skipped:
+                runtime_skipped_by_scope.setdefault(scope, []).append(_patch_label_from_filename(item.plan.path))
+
+            if res.finalized:
+                committed_plans.append(item.plan)
+                committed_source_archives.add(item.plan.path.resolve())
+                auto_delete_from_collapse |= {p.resolve() for p in res.auto_delete_archives}
+    except KeyboardInterrupt:
+        if not started_dirty and _git_is_dirty(repo_path):
+            try:
+                _revert_repo_to_head(repo_path)
+            except Exception:
+                pass
+        console.print("[yellow]Interrupted:[/yellow] exiting without deletions/push.")
+        return ExitCode.OK
 
     if args.dry_run:
         console.print("[yellow]Dry-run:[/yellow] skipping post-run deletions and push.")
