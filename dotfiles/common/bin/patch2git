@@ -107,6 +107,14 @@ class ExitCode:
     GIT_FAILED = 20
 
 
+class FriendlyArgumentParser(argparse.ArgumentParser):
+    def error(self, message: str) -> None:  # noqa: D401
+        console.print(f"[red]Error:[/red] {message}")
+        console.print("")
+        console.print(self.format_help(), markup=False)
+        self.exit(ExitCode.USAGE)
+
+
 @dataclass(frozen=True)
 class ChangedFile:
     status: str
@@ -1950,8 +1958,19 @@ def build_parser() -> argparse.ArgumentParser:
 
     p.add_argument("-v", "--verbose", action="store_true", help="Show detailed diff tables (filenames)")
 
-    p.add_argument("--delete-source-patch", dest="delete_source_patch", action="store_true", help="Delete committed source patch archives (end of run)")
-    p.add_argument("-Z", "--delete-source-zip", dest="delete_source_patch", action="store_true", help=argparse.SUPPRESS)  # legacy alias
+    p.add_argument(
+        "-Z",
+        "--delete-source-patch",
+        dest="delete_source_patch",
+        action="store_true",
+        help="Delete committed source patch archives (end of run)",
+    )
+    p.add_argument(
+        "--delete-source-zip",
+        dest="delete_source_patch",
+        action="store_true",
+        help=argparse.SUPPRESS,
+    )  # legacy alias
 
     p.add_argument("-D", "--delete-previous", action="store_true", help="Delete older patch archives in same scope (end of run)")
 
@@ -1960,6 +1979,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("-n", "--limit", type=int, help="Limit history entries (with -H)")
     p.add_argument("-f", "--force", action="store_true", help="Run even if repo is dirty (dangerous)")
     p.add_argument(
+        "-N",
         "--no-skip-by-timestamp",
         action="store_true",
         help="Do not collapse multiple replacement patches; process all replacements in order",
@@ -2018,7 +2038,8 @@ def _show_history(repo_name: str, *, limit: Optional[int]) -> None:
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
 
     repo_path = _resolve_repo_path(args.repo_path)
     repo_name = repo_path.name
@@ -2034,6 +2055,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     if not raw_inputs:
         console.print("[red]Error:[/red] Missing required flag: -p/--patch (unless --show-history is used)")
+        console.print("")
+        console.print(parser.format_help(), markup=False)
         return ExitCode.USAGE
 
     _ensure_clean_repo(repo_path, force=args.force)
