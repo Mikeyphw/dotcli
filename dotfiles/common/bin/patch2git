@@ -207,6 +207,31 @@ def _patch_label_from_filename(p: Path) -> str:
     return base[idx + 1 :].strip() if idx >= 0 else base.strip()
 
 
+def _fmt_mtime(p: Path) -> str:
+    """
+    Formats file modification time as DD-MM HH:MM (local time).
+    """
+    try:
+        ts = p.stat().st_mtime
+        dt = _dt.datetime.fromtimestamp(ts).astimezone()
+        return dt.strftime("%d-%m %H:%M")
+    except Exception:
+        return "??-?? ??:??"
+
+
+def _fmt_epoch(epoch: float) -> str:
+    """
+    Formats an epoch timestamp as DD-MM HH:MM (local time).
+    """
+    try:
+        dt = _dt.datetime.fromtimestamp(float(epoch)).astimezone()
+        return dt.strftime("%d-%m %H:%M")
+    except Exception:
+        return "??-?? ??:??"
+
+
+
+
 
 def _merge_env(extra: Optional[dict]) -> Optional[dict]:
     if not extra:
@@ -1507,8 +1532,8 @@ def _print_summary(
     change_counts: dict[str, int],
     *,
     scope_queue: Optional[str] = None,
-    scope_skipped: Optional[str] = None,
     next_groups: Optional[str] = None,
+    skipped_plans: Optional[List[PatchPlan]] = None,
 ) -> None:
     m = plan.manifest
     table = Table(title="Summary")
@@ -1516,23 +1541,23 @@ def _print_summary(
     table.add_column("Value", style="white")
 
     table.add_row("Repo", repo_name)
-    table.add_row("Source", plan.path.name)
-    table.add_row("Scope", plan.scope)
-    table.add_row("patch_type", m.patch_type)
-    table.add_row("subdir", m.subdir or "(none)")
-    table.add_row("patch.id", m.patch_id)
-    table.add_row("patch.title", m.patch_title)
-    table.add_row("created_at", m.created_at)
-    table.add_row("based_on_patch", m.based_on_patch or "(none)")
-    table.add_row("Working Dir", working_dir.name)
-    table.add_row("Deleted Paths", str(len(deleted_paths)) if deleted_paths else "(none)")
+    table.add_row("Subdir", m.subdir or "Core")
+    table.add_row("Source", f"{plan.path.name} ({_fmt_mtime(plan.path)})")
+
+    table.add_row("Patch Type", m.patch_type)
+    table.add_row("Patch ID", m.patch_id)
+    table.add_row("Patch Title", m.patch_title)
+    table.add_row("Created At", _fmt_epoch(m.created_at_epoch))
+    if m.based_on_patch:
+        table.add_row("Based On", m.based_on_patch)
+
+    if deleted_paths:
+        table.add_row("Deleted Paths", str(len(deleted_paths)))
 
     if scope_queue:
         table.add_row("Queue", scope_queue)
-    if scope_skipped:
-        table.add_row("Skipped", scope_skipped)
     if next_groups:
-        table.add_row("Next groups", next_groups)
+        table.add_row("Next Groups", next_groups)
 
     if m.notes.strip():
         head = m.notes.strip().splitlines()[0]
@@ -1543,8 +1568,32 @@ def _print_summary(
 
     console.print(table)
 
+    skipped = [p for p in (skipped_plans or []) if p is not None]
+    if not skipped:
+        return
 
-def _plan_archives(repo_name: str, archive_paths: List[Path]) -> List[RunItem]:
+    seen: set[str] = set()
+    uniq: List[PatchPlan] = []
+    for p in skipped:
+        key = p.path.name
+        if key in seen:
+            continue
+        seen.add(key)
+        uniq.append(p)
+
+    uniq.sort(key=lambda p: (p.manifest.created_at_epoch, p.path.name))
+
+    st = Table(title="Skipped patches")
+    st.add_column("Patch", style="magenta")
+    st.add_column("Created At", style="white", no_wrap=True)
+    for p in uniq[:200]:
+        st.add_row(_patch_label_from_filename(p.path), _fmt_epoch(p.manifest.created_at_epoch))
+    if len(uniq) > 200:
+        st.add_row(f"(+{len(uniq) - 200} more)", "")
+    console.print(st)
+
+
+def _plan_archives(repo_name: str, archive_paths: List[Path], *, collapse_replacements: bool = True) -> List[RunItem]:
     plans: List[PatchPlan] = []
 
     for ap in archive_paths:
@@ -1587,7 +1636,7 @@ def _plan_archives(repo_name: str, archive_paths: List[Path]) -> List[RunItem]:
 
         superseded_map: dict[Path, List[PatchPlan]] = {}
 
-        if len(fulls) <= 1:
+        if not collapse_replacements or len(fulls) <= 1:
             for f in fulls:
                 superseded_map[f.path] = []
             kept_fulls = fulls
@@ -1664,7 +1713,7 @@ def _process_one_archive(
     dry_run: bool,
     verbose: bool,
     summary_scope_queue: Optional[str] = None,
-    summary_scope_skipped: Optional[str] = None,
+    summary_skipped_plans: Optional[List[PatchPlan]] = None,
     summary_next_groups: Optional[str] = None,
 ) -> ProcessResult:
     plan = item.plan
@@ -1734,8 +1783,8 @@ def _process_one_archive(
             deleted_paths,
             counts,
             scope_queue=summary_scope_queue,
-            scope_skipped=summary_scope_skipped,
             next_groups=summary_next_groups,
+            skipped_plans=summary_skipped_plans,
         )
 
         if verbose:
@@ -1910,6 +1959,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("-H", "--show-history", action="store_true", help="Show history for this repo")
     p.add_argument("-n", "--limit", type=int, help="Limit history entries (with -H)")
     p.add_argument("-f", "--force", action="store_true", help="Run even if repo is dirty (dangerous)")
+    p.add_argument(
+        "--no-skip-by-timestamp",
+        action="store_true",
+        help="Do not collapse multiple replacement patches; process all replacements in order",
+    )
     return p
 
 
@@ -1997,7 +2051,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         console.print("[yellow]No supported patch archives in provided inputs.[/yellow]")
         return ExitCode.OK
 
-    run_items = _plan_archives(repo_name, archives)
+    run_items = _plan_archives(repo_name, archives, collapse_replacements=not args.no_skip_by_timestamp)
     if not run_items:
         console.print("[yellow]No patch archives to process.[/yellow]")
         return ExitCode.OK
@@ -2011,8 +2065,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     scope_items: dict[str, List[RunItem]] = {}
     scope_order: List[str] = []
     scope_index: dict[str, int] = {}
-    planning_skipped_by_scope: dict[str, List[str]] = {}
-    runtime_skipped_by_scope: dict[str, List[str]] = {}
+    planning_skipped_by_scope: dict[str, List[PatchPlan]] = {}
+    runtime_skipped_by_scope: dict[str, List[PatchPlan]] = {}
     seen_by_scope: dict[str, int] = {}
 
     for it in run_items:
@@ -2023,7 +2077,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         if it.superseded_fulls:
             planning_skipped_by_scope.setdefault(it.plan.scope, [])
             for sp in it.superseded_fulls:
-                planning_skipped_by_scope[it.plan.scope].append(_patch_label_from_filename(sp.path))
+                planning_skipped_by_scope[it.plan.scope].append(sp)
 
     try:
         for item in run_items:
@@ -2035,17 +2089,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             runtime_skipped = runtime_skipped_by_scope.get(scope, [])
 
             show_queue = (total_in_scope + len(planning_skipped)) > 1
-            queue_labels = [_patch_label_from_filename(ri.plan.path) for ri in scope_items.get(scope, [])[pos:]]
-            if show_queue and queue_labels:
-                summary_scope_queue = "\n".join(queue_labels) if len(queue_labels) >= 5 else ", ".join(queue_labels)
-            else:
-                summary_scope_queue = None
+            queue_labels = [_patch_label_from_filename(ri.plan.path) for ri in scope_items.get(scope, [])[pos + 1 :]]
+            summary_scope_queue = "\n".join(queue_labels) if len(queue_labels) >= 5 else (", ".join(queue_labels) if queue_labels else None)
 
-            skipped_all: List[str] = []
-            for v in planning_skipped + runtime_skipped:
-                if v and v not in skipped_all:
-                    skipped_all.append(v)
-            summary_scope_skipped = "\n".join(skipped_all) if len(skipped_all) >= 5 else (", ".join(skipped_all) if skipped_all else None)
+            summary_skipped_plans: List[PatchPlan] = []
+            for p in planning_skipped + runtime_skipped:
+                if p is None:
+                    continue
+                summary_skipped_plans.append(p)
 
             next_parts: List[str] = []
             for s in scope_order[scope_index[scope] :]:
@@ -2070,12 +2121,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 dry_run=args.dry_run,
                 verbose=args.verbose,
                 summary_scope_queue=summary_scope_queue,
-                summary_scope_skipped=summary_scope_skipped,
+                summary_skipped_plans=summary_skipped_plans,
                 summary_next_groups=summary_next_groups,
             )
             seen_by_scope[scope] = pos + 1
             if res.skipped:
-                runtime_skipped_by_scope.setdefault(scope, []).append(_patch_label_from_filename(item.plan.path))
+                runtime_skipped_by_scope.setdefault(scope, []).append(item.plan)
 
             if res.finalized:
                 committed_plans.append(item.plan)
