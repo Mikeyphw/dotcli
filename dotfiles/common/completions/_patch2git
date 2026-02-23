@@ -1,49 +1,149 @@
-# File: completions/_patch2git
-#compdef patch2git
+# ~/.completions/common/_patch2git
+#compdef patch2git tar2git zip2git
 
-# zsh completion for patch2git with fzf multi-select support for -p/--patch.
+# Completion for patch2git / tar2git / zip2git
 # Env toggles:
 #   PATCH2GIT_FZF=1 (default) | 0
 #   PATCH2GIT_FZF_MAXDEPTH=6 (default)
+#   PATCH2GIT_COMPLETION_SELFTEST=1 to run help drift check once per session
+
+_patch2git__cmd() {
+  # Command being completed (alias name included)
+  print -r -- "${words[1]:t}"
+}
+
+_patch2git__patterns() {
+  # Emits glob patterns (one per line) based on command
+  local cmd="$(_patch2git__cmd)"
+  case "$cmd" in
+    zip2git) print -r -- '*.zip' ;;
+    tar2git) print -r -- '*.tar.zst' '*.tar.gz' '*.tgz' ;;
+    *)       print -r -- '*.zip' '*.tar.zst' '*.tar.gz' '*.tgz' ;;
+  esac
+}
+
+_patch2git__find_expr() {
+  # Emits a find(1) expression fragment based on command
+  local cmd="$(_patch2git__cmd)"
+  case "$cmd" in
+    zip2git) print -r -- "-name '*.zip'" ;;
+    tar2git) print -r -- "\( -name '*.tar.zst' -o -name '*.tar.gz' -o -name '*.tgz' \)" ;;
+    *)       print -r -- "\( -name '*.zip' -o -name '*.tar.zst' -o -name '*.tar.gz' -o -name '*.tgz' \)" ;;
+  esac
+}
 
 _patch2git_archives() {
+  emulate -L zsh
+  setopt localoptions
+
   local use_fzf="${PATCH2GIT_FZF:-1}"
   local maxdepth="${PATCH2GIT_FZF_MAXDEPTH:-6}"
-  local -a candidates
-  local selected
+  local -a candidates globs
+  local selected cmd expr
 
-  candidates=("${(@f)$(command find . -maxdepth ${maxdepth} -type f \( \
-      -name '*.zip' -o -name '*.tar.zst' -o -name '*.tar.gz' -o -name '*.tgz' \
-    \) 2>/dev/null | sed 's|^\./||' | LC_ALL=C sort)}")
+  cmd="$(_patch2git__cmd)"
+  expr="$(_patch2git__find_expr)"
+  globs=("${(@f)$(_patch2git__patterns)}")
+
+  candidates=("${(@f)$(command find . -maxdepth "$maxdepth" -type f ${=expr} \
+    2>/dev/null | sed 's|^\./||' | LC_ALL=C sort)}")
 
   if (( ${#candidates} == 0 )); then
-    _files -g '*.zip' -g '*.tar.zst' -g '*.tar.gz' -g '*.tgz'
-    return
+    _files "${(@)globs/#/-g }"
+    return 0
   fi
 
   if (( use_fzf )) && (( $+commands[fzf] )); then
-    selected=$(printf '%s\n' "${candidates[@]}" | fzf --multi --prompt='patch2git patches> ' --height=45% --reverse) || return 1
-    [[ -n "$selected" ]] && compadd -- ${(f)selected}
-    return
+    selected="$(printf '%s\n' "${candidates[@]}" | fzf --multi --prompt="${cmd} patches> " --height=45% --reverse)" || return 1
+    [[ -n "$selected" ]] && compadd -Q -- ${(f)selected}
+    return 0
   fi
 
-  compadd -- "${candidates[@]}"
+  compadd -Q -- "${candidates[@]}"
+}
+
+_patch2git__selftest_once() {
+  emulate -L zsh
+  setopt localoptions
+
+  (( ${+_PATCH2GIT_COMPLETION_SELFTEST_DONE} )) && return 0
+  typeset -g _PATCH2GIT_COMPLETION_SELFTEST_DONE=1
+
+  [[ "${PATCH2GIT_COMPLETION_SELFTEST:-0}" == 1 ]] || return 0
+  (( $+commands[patch2git] )) || return 0
+
+  local help
+  help="$(patch2git --help 2>/dev/null)" || return 0
+
+  local -A seen_long seen_short
+  local tok
+
+  for tok in ${(M)${(f)help}##*}; do :; done # no-op; keep shellcheck calm
+
+  # Long opts
+  for tok in ${(u)${(M)${(s: :)help}##--[A-Za-z0-9][A-Za-z0-9-]#}}; do
+    seen_long[$tok]=1
+  done
+  # Short opts (-x), ignore things like "-" and "--"
+  for tok in ${(u)${(M)${(s: :)help}##-[A-Za-z]}}; do
+    seen_short[$tok]=1
+  done
+
+  local -a expected_long expected_short missing extra
+  expected_long=(
+    --patch --zip --repo --verbose
+    --delete-source-patch --delete-source-zip
+    --delete-previous --dry-run --show-history --limit
+    --force --no-skip-by-timestamp --push-mode
+  )
+  expected_short=(-p -z -r -v -Z -D -d -H -n -f -N -P)
+
+  missing=()
+  for tok in "${expected_long[@]}"; do
+    (( ${+seen_long[$tok]} )) || missing+=("$tok")
+  done
+  for tok in "${expected_short[@]}"; do
+    (( ${+seen_short[$tok]} )) || missing+=("$tok")
+  done
+
+  # New options in help that completion doesn't know about
+  extra=()
+  for tok in ${(k)seen_long}; do
+    (( ${expected_long[(I)$tok]} )) || extra+=("$tok")
+  done
+  for tok in ${(k)seen_short}; do
+    (( ${expected_short[(I)$tok]} )) || extra+=("$tok")
+  done
+
+  if (( ${#missing} || ${#extra} )); then
+    print -u2 -- "[patch2git completion] WARNING: completion/help drift detected."
+    (( ${#missing} )) && print -u2 -- "[patch2git completion] Missing in --help: ${missing[*]}"
+    (( ${#extra} )) && print -u2 -- "[patch2git completion] New in --help (not in completion): ${(j: :)extra[1,15]}${#extra>15?'+':''}"
+  fi
 }
 
 _patch2git() {
+  emulate -L zsh
+  setopt localoptions
+
+  _patch2git__selftest_once
+
   _arguments -s -S \
     '(-p --patch -z --zip)'{-p,--patch}'[Patch archive(s), dir(s), or glob(s)]:archive-or-path:_patch2git_archives' \
     '(-p --patch -z --zip)'{-z,--zip}'[Legacy alias for --patch]:archive-or-path:_patch2git_archives' \
     '(-r --repo)'{-r,--repo}'[Path to git repo]:repo:_directories' \
     '(-v --verbose)'{-v,--verbose}'[Show detailed diff tables]' \
-    '(--delete-source-patch -Z --delete-source-zip)'--delete-source-patch'[Delete committed source patch archives (end of run)]' \
-    '(--delete-source-patch -Z --delete-source-zip)'{-Z,--delete-source-zip}'[Legacy alias for --delete-source-patch]' \
+    '(-Z --delete-source-patch --delete-source-zip)'{-Z,--delete-source-patch}'[Delete committed source patch archives (end of run)]' \
+    '(-Z --delete-source-patch --delete-source-zip)--delete-source-zip[Legacy alias for --delete-source-patch]' \
     '(-D --delete-previous)'{-D,--delete-previous}'[Delete older patch archives in same scope (end of run)]' \
     '(-d --dry-run)'{-d,--dry-run}'[Preview changes without committing]' \
     '(-H --show-history)'{-H,--show-history}'[Show history for this repo]' \
     '(-n --limit)'{-n,--limit}'[Limit history entries (with -H)]:limit:(1 5 10 20 50 100)' \
     '(-f --force)'{-f,--force}'[Run even if repo is dirty]' \
+    '(-N --no-skip-by-timestamp)'{-N,--no-skip-by-timestamp}'[Do not collapse multiple replacement patches; process all replacements in order]' \
+    '(-P --push-mode)'{-P,--push-mode}'[Push strategy]:push-mode:(end\:"push once at end (default)" each\:"push after each commit" none\:"never push" ask\:"ask to push at end")' \
     '*::args:_files'
 }
 
-compdef _patch2git patch2git
+# Explicit mapping (nice when aliases exist and/or COMPLETE_ALIASES is off)
+compdef _patch2git patch2git tar2git zip2git

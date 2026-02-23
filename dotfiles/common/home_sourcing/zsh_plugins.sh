@@ -1,6 +1,5 @@
 # ~/.zsh_plugins
 # Assumes zinit is already installed & sourced before this file.
-# IMPORTANT: completion providers load synchronously here (NO wait), before compinit in ~/.zshrc.
 
 # ┌────────────────────────────────────────────┐
 # │               Host-specific                │
@@ -11,8 +10,9 @@ if [[ "${HOSTNAME:-}" == "mike_550XDA" ]]; then
 fi
 
 # ┌────────────────────────────────────────────┐
-# │           Completions (NO wait)            │
+# │      Completions (MUST load immediately)   │
 # └────────────────────────────────────────────┘
+# No `wait` here; these must exist before compinit runs in ~/.zshrc.
 zinit ice lucid light-mode blockf
 zinit light zsh-users/zsh-completions
 

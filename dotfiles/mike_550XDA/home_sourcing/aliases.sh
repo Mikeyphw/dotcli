@@ -3,6 +3,9 @@
 
 have() { command -v "$1" >/dev/null 2>&1; }
 
+alias tar2git='patch2git '
+alias zip2git='patch2git ' 
+
 alias_if_have() {
   local name="$1"; shift
   local bin="${1%% *}"

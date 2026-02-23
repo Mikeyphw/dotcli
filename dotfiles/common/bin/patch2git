@@ -77,7 +77,25 @@ from rich.console import Console
 from rich.prompt import Confirm, Prompt
 from rich.table import Table
 
-console = Console()
+IS_TERMUX = bool(os.environ.get("TERMUX__HOME"))
+console = Console(soft_wrap=IS_TERMUX)
+
+def _add_value_column(table: Table, header: str = "Value") -> None:
+    """
+    Adds a value column that folds in narrow terminals (Termux).
+    """
+    if IS_TERMUX:
+        table.add_column(header, style="white", overflow="fold")
+    else:
+        table.add_column(header, style="white")
+
+
+def _new_table(title: str) -> Table:
+    """
+    Creates a table with Termux-friendly wrapping.
+    """
+    return Table(title=title, show_lines=IS_TERMUX)
+
 
 MICRO_EDITOR = "micro"
 SCOPE_CORE = "Core"
@@ -89,6 +107,7 @@ PATCH_TYPE_REPLACEMENT = "replacement"
 PATCH_TYPE_INCREMENTAL = "incremental"
 
 REPLACEMENT_HISTORY_NAME = ".patch2git_replacements_history.json"
+LEGACY_REPLACEMENT_HISTORY_NAME = ".zip2git_replacements_history.json"
 REPLACEMENT_HISTORY_SCHEMA_VERSION = "1"
 
 TOOL_NAME = "patch2git"
@@ -167,6 +186,7 @@ class ProcessResult:
     finalized: bool
     skipped: bool
     auto_delete_archives: List[Path]
+    commit_created: bool
 
 
 @dataclass(frozen=True)
@@ -734,8 +754,8 @@ def _print_archive_listing_until_first_subdir(archive_path: Path) -> None:
     lines = _archive_listing_until_first_subdir(archive_path)
     if not lines:
         return
-    table = Table(title="Archive listing (root + first subdir)")
-    table.add_column("Path", style="magenta")
+    table = _new_table("Archive listing (root + first subdir)")
+    table.add_column("Path", style="magenta", overflow="fold" if IS_TERMUX else "ellipsis")
     for ln in lines[:100]:
         table.add_row(ln)
     if len(lines) > 100:
@@ -989,7 +1009,14 @@ def _history_file(repo_name: str) -> Path:
     return _cache_dir(repo_name) / "history.jsonl"
 
 
-def _is_duplicate(repo_name: str, dup_key: str) -> bool:
+def _is_duplicate(
+    repo_name: str,
+    dup_key: str,
+    *,
+    repo_path: Optional[Path] = None,
+    subdir: Optional[str] = None,
+    patch_id: Optional[str] = None,
+) -> bool:
     pf = _processed_file(repo_name)
     if pf.exists():
         existing = {ln.strip() for ln in pf.read_text(encoding="utf-8").splitlines() if ln.strip()}
@@ -1005,6 +1032,10 @@ def _is_duplicate(repo_name: str, dup_key: str) -> bool:
                 continue
             if obj.get("dup_key") == dup_key:
                 return True
+
+    if repo_path is not None and patch_id:
+        return _history_has_patch_id(repo_path=repo_path, subdir=subdir, patch_id=patch_id)
+
     return False
 
 
@@ -1147,7 +1178,7 @@ def _render_changes_detailed(changed: List[ChangedFile]) -> None:
         items = buckets[k]
         table = Table(title=f"{_group_label(k)} ({k}) — {len(items)}")
         table.add_column("Status", style="cyan", no_wrap=True)
-        table.add_column("Path", style="magenta")
+        table.add_column("Path", style="magenta", overflow="fold" if IS_TERMUX else "ellipsis")
         table.add_column("Path 2", style="magenta")
         for cf in items:
             table.add_row(cf.status, cf.path, cf.path2 or "")
@@ -1320,10 +1351,10 @@ def _duplicate_decision(repo: Path, plan: PatchPlan, *, repo_name: str) -> str:
                 default_key="s",
             )
 
-        table = Table(title="Duplicate verification (3 sampled files vs git HEAD)")
+        table = _new_table("Duplicate verification (3 sampled files vs git HEAD)")
         table.add_column("Result", style="cyan", no_wrap=True)
-        table.add_column("Member", style="magenta")
-        table.add_column("git path", style="magenta")
+        table.add_column("Member", style="magenta", overflow="fold" if IS_TERMUX else "ellipsis")
+        table.add_column("git path", style="magenta", overflow="fold" if IS_TERMUX else "ellipsis")
         table.add_column("archive sha256", style="white")
         table.add_column("git sha256", style="white")
 
@@ -1450,6 +1481,24 @@ def _load_replacement_history_file(path: Path) -> List[ReplacementHistoryEntry]:
         return []
 
 
+def _history_has_patch_id(*, repo_path: Path, subdir: Optional[str], patch_id: str) -> bool:
+    """
+    Fallback "already applied" check using the repo-committed replacement history file.
+    """
+    if not patch_id:
+        return False
+    working_dir = repo_path if subdir is None else (repo_path / subdir)
+    for name in (REPLACEMENT_HISTORY_NAME, LEGACY_REPLACEMENT_HISTORY_NAME):
+        hp = working_dir / name
+        if not hp.exists():
+            continue
+        for e in _load_replacement_history_file(hp):
+            if e.patch_id == patch_id:
+                return True
+    return False
+
+
+
 def _write_replacement_history_file(path: Path, entries: List[ReplacementHistoryEntry]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -1544,9 +1593,9 @@ def _print_summary(
     skipped_plans: Optional[List[PatchPlan]] = None,
 ) -> None:
     m = plan.manifest
-    table = Table(title="Summary")
+    table = _new_table("Summary")
     table.add_column("Key", style="cyan", no_wrap=True)
-    table.add_column("Value", style="white")
+    _add_value_column(table, "Value")
 
     table.add_row("Repo", repo_name)
     table.add_row("Subdir", m.subdir or "Core")
@@ -1739,7 +1788,13 @@ def _process_one_archive(
 
     if m.patch_type == PATCH_TYPE_REPLACEMENT and superseded_fulls:
         for older in superseded_fulls:
-            if _is_duplicate(repo_name, older.dup_key):
+            if _is_duplicate(
+                repo_name,
+                older.dup_key,
+                repo_path=repo_path,
+                subdir=older.manifest.subdir,
+                patch_id=older.manifest.patch_id,
+            ):
                 continue
             try:
                 _validate_archive_structure_and_safety(older.path, repo_name, older.manifest.subdir)
@@ -1750,13 +1805,19 @@ def _process_one_archive(
             extra_not_applied.append(older)
             additionally_mark.append(older)
 
-    if _is_duplicate(repo_name, plan.dup_key):
+    if _is_duplicate(
+        repo_name,
+        plan.dup_key,
+        repo_path=repo_path,
+        subdir=plan.manifest.subdir,
+        patch_id=plan.manifest.patch_id,
+    ):
         decision = _duplicate_decision(repo_path, plan, repo_name=repo_name)
         if decision == "a":
             raise SystemExit(ExitCode.DUPLICATE_PATCH)
         if decision == "s":
             console.print(f"[yellow]Skipping duplicate:[/yellow] {archive_path.name}")
-            return ProcessResult(finalized=False, skipped=True, auto_delete_archives=[])
+            return ProcessResult(finalized=False, skipped=True, auto_delete_archives=[], commit_created=False)
 
     _validate_archive_structure_and_safety(archive_path, repo_name, subdir)
 
@@ -1800,7 +1861,7 @@ def _process_one_archive(
 
         if dry_run:
             console.print("[yellow]Dry-run:[/yellow] no commit performed. Changes remain on disk and staged.")
-            return ProcessResult(finalized=False, skipped=False, auto_delete_archives=[])
+            return ProcessResult(finalized=False, skipped=False, auto_delete_archives=[], commit_created=False)
 
         if not changed:
             console.print(
@@ -1822,7 +1883,7 @@ def _process_one_archive(
                 if touched:
                     _revert_repo_to_head(repo_path)
                 console.print(f"[yellow]Skipped:[/yellow] {archive_path.name}")
-                return ProcessResult(finalized=False, skipped=True, auto_delete_archives=[])
+                return ProcessResult(finalized=False, skipped=True, auto_delete_archives=[], commit_created=False)
 
             sha = _run_git(repo_path, ["rev-parse", "HEAD"], check=True).stdout.strip()
             _mark_processed(repo_name, plan.dup_key)
@@ -1846,6 +1907,7 @@ def _process_one_archive(
                 finalized=True,
                 skipped=False,
                 auto_delete_archives=[p.path.resolve() for p in superseded_fulls],
+                commit_created=False,
             )
 
         decision = _choice(
@@ -1864,12 +1926,12 @@ def _process_one_archive(
         if decision != "c":
             _revert_repo_to_head(repo_path)
             console.print("[yellow]Aborted:[/yellow] reverted repo to HEAD.")
-            return ProcessResult(finalized=False, skipped=False, auto_delete_archives=[])
+            return ProcessResult(finalized=False, skipped=False, auto_delete_archives=[], commit_created=False)
 
         initial_message = _build_initial_commit_message(repo_name, plan, working_dir, extra_not_applied)
         ok, final_msg = _git_commit_edit(repo_path, initial_message)
         if not ok:
-            return ProcessResult(finalized=False, skipped=False, auto_delete_archives=[])
+            return ProcessResult(finalized=False, skipped=False, auto_delete_archives=[], commit_created=False)
 
         sha = _run_git(repo_path, ["rev-parse", "HEAD"], check=True).stdout.strip()
 
@@ -1895,6 +1957,7 @@ def _process_one_archive(
             finalized=True,
             skipped=False,
             auto_delete_archives=[p.path.resolve() for p in superseded_fulls],
+            commit_created=True,
         )
 
     except SystemExit:
@@ -1926,7 +1989,7 @@ def _process_one_archive(
         )
         if ch == "a":
             raise SystemExit(ExitCode.PATCH_INVALID)
-        return ProcessResult(finalized=False, skipped=True, auto_delete_archives=[])
+        return ProcessResult(finalized=False, skipped=True, auto_delete_archives=[], commit_created=False)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -1984,6 +2047,13 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Do not collapse multiple replacement patches; process all replacements in order",
     )
+    p.add_argument(
+        "-P",
+        "--push-mode",
+        choices=["each", "end", "none", "ask"],
+        default="end",
+        help="Push strategy: each=after each commit; end=after run; none=never; ask=prompt at end",
+    )
     return p
 
 
@@ -2012,12 +2082,12 @@ def _show_history(repo_name: str, *, limit: Optional[int]) -> None:
         console.print(f"[yellow]No history found for repo '{repo_name}'.[/yellow]")
         return
 
-    table = Table(title=f"{TOOL_NAME} History — {repo_name}")
+    table = _new_table(f"{TOOL_NAME} History — {repo_name}")
     table.add_column("Timestamp", style="cyan", no_wrap=True)
     table.add_column("Scope", style="white")
     table.add_column("patch_type", style="white", no_wrap=True)
     table.add_column("patch.id", style="magenta", no_wrap=True)
-    table.add_column("patch.title", style="white")
+    table.add_column("patch.title", style="white", overflow="fold" if IS_TERMUX else "ellipsis")
     table.add_column("Commit", style="green", no_wrap=True)
     table.add_column("Source", style="magenta", no_wrap=True)
 
@@ -2083,6 +2153,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     committed_source_archives: set[Path] = set()
     input_set = {p.resolve() for p in archives}
     auto_delete_from_collapse: set[Path] = set()
+    commits_created = False
 
 
     scope_items: dict[str, List[RunItem]] = {}
@@ -2151,6 +2222,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             if res.skipped:
                 runtime_skipped_by_scope.setdefault(scope, []).append(item.plan)
 
+            if res.commit_created:
+                commits_created = True
+                if args.push_mode == "each":
+                    _push_at_end(repo_path)
+
             if res.finalized:
                 committed_plans.append(item.plan)
                 committed_source_archives.add(item.plan.path.resolve())
@@ -2178,8 +2254,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         deletions |= committed_source_archives
 
     if deletions:
-        table = Table(title="Post-run deletions")
-        table.add_column("File", style="magenta", no_wrap=True)
+        table = _new_table("Post-run deletions")
+        table.add_column("File", style="magenta", overflow="fold" if IS_TERMUX else "ellipsis", no_wrap=not IS_TERMUX)
         for p in sorted(deletions):
             table.add_row(p.name)
         console.print(table)
