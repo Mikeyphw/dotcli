@@ -1,0 +1,295 @@
+#compdef smapi_log_scout smapi_log_scout.py
+
+# Zsh completion for tools/smapi_log_scout.py
+# - Optional fzf support via:
+#   zstyle ':completion:*:smapi_log_scout:*' use-fzf yes
+# - Optional fzf options:
+#   zstyle ':completion:*:smapi_log_scout:*' fzf-opts '--height=40% --layout=reverse --border'
+#
+# Tip: if you run it as `python3 tools/smapi_log_scout.py ...`, completion will still work
+# for `smapi_log_scout.py` but best UX is a small wrapper named `smapi_log_scout`.
+
+_smapi_log_scout__use_fzf() {
+  zstyle -t ":completion:*:smapi_log_scout:*" use-fzf || return 1
+  (( $+commands[fzf] )) || return 1
+  return 0
+}
+
+_smapi_log_scout__fzf_opts() {
+  local opts
+  zstyle -s ":completion:*:smapi_log_scout:*" fzf-opts opts || opts="--height=40% --layout=reverse --border"
+  print -r -- "$opts"
+}
+
+_smapi_log_scout__csv_append_unique() {
+  local existing="$1"
+  shift
+  local -a parts add out
+  parts=(${(s:,:)existing})
+  add=("$@")
+  local -A seen
+  local x
+  for x in $parts; do
+    [[ -n "$x" ]] && seen["$x"]=1
+  done
+  out=()
+  for x in $parts; do
+    [[ -n "$x" ]] && out+=("$x")
+  done
+  for x in $add; do
+    [[ -n "$x" ]] || continue
+    if [[ -z "${seen[$x]}" ]]; then
+      out+=("$x")
+      seen["$x"]=1
+    fi
+  done
+  print -r -- "${(j:,:)out}"
+}
+
+_smapi_log_scout__pick_list() {
+  # usage: _pick_list "<current_value>" <multi 0|1> <items...>
+  local cur="$1"; shift
+  local multi="$1"; shift
+  local -a items; items=("$@")
+
+  if _smapi_log_scout__use_fzf; then
+    local -a chosen
+    local fzf_opts; fzf_opts="$(_smapi_log_scout__fzf_opts)"
+    if [[ "$multi" == "1" ]]; then
+      chosen=("${(@f)$(print -l -- $items | fzf --multi ${(z)fzf_opts})}")
+      (( ${#chosen} )) || return 1
+      local merged; merged="$(_smapi_log_scout__csv_append_unique "$cur" "${chosen[@]}")"
+      compadd -Q -- "$merged"
+      return 0
+    else
+      local one; one="$(print -l -- $items | fzf ${(z)fzf_opts})"
+      [[ -n "$one" ]] || return 1
+      compadd -Q -- "$one"
+      return 0
+    fi
+  fi
+
+  # fallback: normal completion
+  compadd -Q -- $items
+  return 0
+}
+
+_smapi_log_scout__default_log() {
+  local p="${SMAPI_LOG_SCOUT_LOG:-$HOME/.config/StardewValley/ErrorLogs/SMAPI-latest.txt}"
+  print -r -- "$p"
+}
+
+_smapi_log_scout__opt_value() {
+  # usage: _opt_value --log
+  local opt="$1"
+  local -a w; w=("${words[@]}")
+  local i
+  for i in {1..${#w}}; do
+    if [[ "${w[$i]}" == "$opt" ]]; then
+      print -r -- "${w[$((i+1))]}"
+      return 0
+    fi
+    if [[ "${w[$i]}" == ${opt}=* ]]; then
+      print -r -- "${w[$i]#*=}"
+      return 0
+    fi
+  done
+  return 1
+}
+
+_smapi_log_scout__log_for_completion() {
+  local v
+  v="$(_smapi_log_scout__opt_value --log 2>/dev/null)" || true
+  if [[ -n "$v" ]]; then
+    print -r -- "${~v}"
+  else
+    print -r -- "$(_smapi_log_scout__default_log)"
+  fi
+}
+
+_smapi_log_scout__sources_from_log() {
+  local log; log="$(_smapi_log_scout__log_for_completion)"
+  [[ -r "$log" ]] || return 1
+  # Extract unique sources: [HH:MM:SS LEVEL SOURCE] ...
+  command awk '
+    match($0, /^\[[0-9]{2}:[0-9]{2}:[0-9]{2} (TRACE|DEBUG|INFO|WARN|ERROR|ALERT) ([^]]+)\]/, a) {
+      print a[2]
+    }' -- "$log" 2>/dev/null | command sort -u
+}
+
+_smapi_log_scout__scoped_from_log() {
+  local log; log="$(_smapi_log_scout__log_for_completion)"
+  [[ -r "$log" ]] || return 1
+  # Extract scoped tag/category tokens in message body like: [WE][content][error]
+  command grep -oE '\[[^]]+\]\[[^]]+\]\[[^]]+\]' -- "$log" 2>/dev/null \
+    | command sed -E 's/^\[([^]]+)\]\[([^]]+)\]\[([^]]+)\]$/\1\t\2\t\3/' \
+    | command sort -u
+}
+
+_smapi_log_scout__complete_levels() {
+  local cur="${words[CURRENT]}"
+  local -a items
+  items=(trace debug info warn error alert)
+  _smapi_log_scout__pick_list "$cur" 1 $items
+}
+
+_smapi_log_scout__complete_notify() {
+  local cur="${words[CURRENT]}"
+  local -a items
+  items=(none bell notify-send osascript powershell 'cmd:echo {title} {body}')
+  _smapi_log_scout__pick_list "$cur" 0 $items
+}
+
+_smapi_log_scout__complete_session() {
+  local cur="${words[CURRENT]}"
+  local -a items
+  items=(all last last2 last3 last4 1 2 3)
+  _smapi_log_scout__pick_list "$cur" 0 $items
+}
+
+_smapi_log_scout__complete_mention_mode() {
+  compadd -Q -- loose strict
+}
+
+_smapi_log_scout__complete_cluster_by() {
+  compadd -Q -- exception message
+}
+
+_smapi_log_scout__complete_occurrence() {
+  compadd -Q -- all first latest
+}
+
+_smapi_log_scout__complete_top() {
+  local cur="${words[CURRENT]}"
+  local -a items
+  items=(sources exceptions scoped messages game)
+  _smapi_log_scout__pick_list "$cur" 1 $items
+}
+
+_smapi_log_scout__complete_sources() {
+  local cur="${words[CURRENT]}"
+  local -a base mined items
+  base=(SMAPI game)
+  mined=("${(@f)$(_smapi_log_scout__sources_from_log 2>/dev/null)}")
+  items=($base $mined)
+  items=("${(@u)items}")
+  _smapi_log_scout__pick_list "$cur" 1 $items
+}
+
+_smapi_log_scout__complete_tags() {
+  local cur="${words[CURRENT]}"
+  local -a base mined items
+  base=(WE NestCore)
+  mined=()
+  local -a rows; rows=("${(@f)$(_smapi_log_scout__scoped_from_log 2>/dev/null)}")
+  local r
+  for r in $rows; do
+    # each row is "tag<TAB>category<TAB>token" but tabs become spaces in array;
+    # safest: take first word as tag
+    mined+=("${r%% *}")
+  done
+  items=($base $mined)
+  items=("${(@u)items}")
+  _smapi_log_scout__pick_list "$cur" 1 $items
+}
+
+_smapi_log_scout__complete_categories() {
+  local cur="${words[CURRENT]}"
+  local -a base mined items
+  base=(General Progression Spawning AnimalNotes DesertTomb Content Verify Commands SaveData Integrations)
+  mined=()
+  local -a rows; rows=("${(@f)$(_smapi_log_scout__scoped_from_log 2>/dev/null)}")
+  local r
+  for r in $rows; do
+    # tag category token
+    local rest="${r#* }"
+    [[ "$rest" != "$r" ]] && mined+=("${rest%% *}")
+  done
+  items=($base $mined)
+  items=("${(@u)items}")
+  _smapi_log_scout__pick_list "$cur" 1 $items
+}
+
+_smapi_log_scout() {
+  local curcontext="$curcontext" state line
+  typeset -A opt_args
+
+  _arguments -C -s -S \
+    '--config=[TOML config file]:config:_files -g "*.toml"' \
+    '--log=[Primary log path]:log:_files' \
+    '*--extra-log=[Additional log file]:log:_files' \
+    '--with-crash[Also include SMAPI-crash.txt if it exists]' \
+    '--session=[Session selector: all|last|N|last2...]:session:->session' \
+    '--since=[Only include entries at/after HH:MM:SS]:time:' \
+    '--until=[Only include entries at/before HH:MM:SS]:time:' \
+    '--level=[Include only these levels (comma)]:levels:->levels' \
+    '--exclude-level=[Exclude these levels (comma)]:levels:->levels' \
+    '--source=[Include only these sources (comma)]:sources:->sources' \
+    '--exclude-source=[Exclude these sources (comma)]:sources:->sources' \
+    '--tag=[Include only scoped tags (comma)]:tags:->tags' \
+    '--category=[Include only scoped categories (comma)]:categories:->categories' \
+    '--regex=[Regex that must match]:regex:' \
+    '--not-regex=[Regex that must NOT match]:regex:' \
+    '--grep=[Substring filter (case-insensitive)]:text:' \
+    '--mention-mode=[Token mention matching mode]:mode:->mention' \
+    '*--my-id=[Add a UniqueId to treat as yours]:uniqueid:' \
+    '*--my-name=[Add a display name to treat as yours]:name:' \
+    '*--my-prefix=[Treat loaded mod UniqueId with this prefix as yours]:prefix:' \
+    '--read-last-bytes=[Only parse last N bytes of each file]:bytes:' \
+    '--plain[Pipe-friendly output]' \
+    '--no-index[Hide entry index numbers]' \
+    '--max=[Max entries to print (0=unlimited)]:count:' \
+    '--summary[Summary only]' \
+    '--context=[Include N entries before/after each match]:count:' \
+    '--dedupe=[Rolling dedupe window (by signature)]:count:' \
+    '--cluster[Cluster by signature]' \
+    '--cluster-by=[Cluster basis]:basis:->cluster_by' \
+    '--occurrence=[When clustering, representative]:which:->occurrence' \
+    '*--top=[Dashboards: sources|exceptions|scoped|messages|game]:top:->top' \
+    '--export-html=[Export filtered entries to HTML]:html:_files -g "*.html"' \
+    '--notify=[Notify mode]:notify:->notify' \
+    '--follow[Tail logs and print matches]' \
+    '--live[Tail logs with live dashboard]' \
+    '--interactive[Enable interactive keys in --live]' \
+    '--window=[Live dashboard window size]:count:' \
+    '--from-start[With --follow/--live, start at beginning]' \
+    '--no-watch-mods[Disable dynamic mod discovery while streaming]' \
+    '--catalog=[ScopedLogCatalog.cs path (optional)]:file:_files -g "*.cs"' \
+    '(-h --help)'{-h,--help}'[Show help]' \
+    && return 0
+
+  case $state in
+    levels)
+      _smapi_log_scout__complete_levels
+      ;;
+    sources)
+      _smapi_log_scout__complete_sources
+      ;;
+    tags)
+      _smapi_log_scout__complete_tags
+      ;;
+    categories)
+      _smapi_log_scout__complete_categories
+      ;;
+    session)
+      _smapi_log_scout__complete_session
+      ;;
+    mention)
+      _smapi_log_scout__complete_mention_mode
+      ;;
+    cluster_by)
+      _smapi_log_scout__complete_cluster_by
+      ;;
+    occurrence)
+      _smapi_log_scout__complete_occurrence
+      ;;
+    top)
+      _smapi_log_scout__complete_top
+      ;;
+    notify)
+      _smapi_log_scout__complete_notify
+      ;;
+  esac
+}
+
+compdef _smapi_log_scout smapi_log_scout smapi_log_scout.py

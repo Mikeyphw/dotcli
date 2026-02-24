@@ -1,57 +1,27 @@
 #!/usr/bin/env python3
-# zip_folder.py
+# archive_tool.py
 # Usage:
-#   Archive: python zip_folder.py /path/to/folder
-#   Restore: python zip_folder.py --restore /path/to/archive.zip /path/to/repo
+#   python archive_tool.py /path/to/folder [-o DIR] [-n NAME] [-t zip|tar|gz|xz]
 
 import os
 import sys
 import zipfile
+import tarfile
 import argparse
-import shutil
-import tempfile
 
 def should_exclude(path: str) -> bool:
-    # Directory/folder patterns to exclude
     exclude_patterns = [
-        "/.history/",
-        "/.git/",
-        "/__pycache__/",
-        # .NET project folders
-        "/bin/",
-        "/obj/",
-        "/Debug/",
-        "/Release/",
-        "/x64/",
-        "/x86/",
-        "/bld/",
-        "/Log/",
-        "/Logs/",
-        "/artifacts/",
-        "/CodeCoverage/",
-        "/TestResults/",
-        "/TestResult*/",
-        "/BuildLog.*",
+        "/.history/", "/.git/", "/__pycache__/",
+        "/bin/", "/obj/", "/Debug/", "/Release/",
+        "/x64/", "/x86/", "/bld/", "/Log/", "/Logs/",
+        "/artifacts/", "/CodeCoverage/", "/TestResults/",
+        "/TestResult*/", "/BuildLog.*",
     ]
-    # File suffix patterns to exclude
-    exclude_suffixes = (
-        ".pyc",
-        ".pyo",
-        ".pyd",
-        # .NET project files
-        ".nupkg",
-        ".snupkg",
-        ".binlog",
-    )
-    # Partial path patterns to exclude (contains)
+    exclude_suffixes = (".pyc", ".pyo", ".pyd", ".nupkg", ".snupkg", ".binlog")
     exclude_partials = [
-        "project.lock.json",
-        "project.fragment.lock.json",
-        "ScaffoldingReadMe.txt",
-        "~$",
-        ".VisualState.xml",
-        "TestResult.xml",
-        "nunit-",
+        "project.lock.json", "project.fragment.lock.json",
+        "ScaffoldingReadMe.txt", "~$", ".VisualState.xml",
+        "TestResult.xml", "nunit-",
     ]
     for pat in exclude_patterns:
         if pat in path:
@@ -74,94 +44,57 @@ def zip_folder(input_folder: str, output_zip: str):
                 rel_path = os.path.relpath(file_path, os.path.dirname(input_folder))
                 zf.write(file_path, rel_path)
 
-def find_pyproject(base: str) -> str | None:
-    for root, dirs, files in os.walk(base):
-        if "pyproject.toml" in files:
-            return root
-    return None
-
-def restore_repo(archive: str, repo_dir: str):
-    if not os.path.isdir(repo_dir):
-        print(f"Error: Repo dir '{repo_dir}' does not exist.")
-        sys.exit(1)
-
-    # Extract archive to temp
-    with tempfile.TemporaryDirectory() as tmpdir:
-        with zipfile.ZipFile(archive, "r") as zf:
-            zf.extractall(tmpdir)
-
-        arc_root = find_pyproject(tmpdir) or tmpdir
-        repo_root = find_pyproject(repo_dir) or repo_dir
-
-        # Confirm pyproject.toml presence
-        arc_py = os.path.join(arc_root, "pyproject.toml")
-        repo_py = os.path.join(repo_root, "pyproject.toml")
-
-        if not os.path.exists(arc_py):
-            print("Warning: Archive has no pyproject.toml detected.")
-        if not os.path.exists(repo_py):
-            print("Warning: Repo has no pyproject.toml detected.")
-
-        # If both exist, confirm with user
-        if os.path.exists(arc_py) and os.path.exists(repo_py):
-            print(f"Archive pyproject.toml at: {arc_py}")
-            print(f"Repo pyproject.toml at: {repo_py}")
-            confirm = input("Proceed with restore (y/N)? ").strip().lower()
-            if confirm != "y":
-                print("Restore aborted.")
-                return
-
-        # Clean repo dir except .git
-        for item in os.listdir(repo_dir):
-            if item == ".git":
-                continue
-            path = os.path.join(repo_dir, item)
-            if os.path.isdir(path):
-                shutil.rmtree(path)
-            else:
-                os.remove(path)
-
-        # Copy contents
-        for item in os.listdir(arc_root):
-            src = os.path.join(arc_root, item)
-            dst = os.path.join(repo_root, item)
-            if os.path.isdir(src):
-                shutil.copytree(src, dst, dirs_exist_ok=True)
-            else:
-                shutil.copy2(src, dst)
-
-    print(f"Repo restored from {archive} into {repo_dir}")
+def tar_folder(input_folder: str, output_tar: str, mode: str):
+    with tarfile.open(output_tar, mode) as tf:
+        for root, dirs, files in os.walk(input_folder):
+            dirs[:] = [d for d in dirs if not should_exclude(os.path.join(root, d))]
+            for file in files:
+                file_path = os.path.join(root, file)
+                if should_exclude(file_path):
+                    continue
+                rel_path = os.path.relpath(file_path, os.path.dirname(input_folder))
+                tf.add(file_path, arcname=rel_path)
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("input", help="Folder (for archive) or archive (for restore)")
-    parser.add_argument("output", nargs="?", help="Repo dir (for restore)")
-    parser.add_argument("--restore", action="store_true", help="Restore repo from archive")
+    parser.add_argument("input", help="Folder to archive")
+    parser.add_argument("-o", "--outdir", help="Output directory for archive")
+    parser.add_argument("-n", "--name", help="Output archive name (without extension)")
+    parser.add_argument("-t", "--type", choices=["zip", "tar", "gz", "xz"], default="zip", help="Archive type")
     args = parser.parse_args()
 
-    if args.restore:
-        if not args.output:
-            print("Error: Must specify repo dir when using --restore")
-            sys.exit(1)
-        restore_repo(args.input, args.output)
+    input_folder = args.input
+    if not os.path.isdir(input_folder):
+        print(f"Error: Input folder '{input_folder}' does not exist.")
+        sys.exit(1)
+
+    # Determine output directory
+    if args.outdir:
+        base_dir = args.outdir
+    elif "TERMUX__HOME" in os.environ:
+        base_dir = os.path.join(os.environ["TERMUX__HOME"], "Projects")
     else:
-        input_folder = args.input
-        if not os.path.isdir(input_folder):
-            print(f"Error: Input folder '{input_folder}' does not exist.")
-            sys.exit(1)
+        base_dir = os.path.join(os.environ.get("HOME", ""), "Projects")
 
-        if os.path.exists("/sdcard"):
-            base_dir = "/sdcard/Projects"
-        else:
-            base_dir = os.path.join(os.environ.get("HOME", ""), "Projects")
+    os.makedirs(base_dir, exist_ok=True)
 
-        os.makedirs(base_dir, exist_ok=True)
+    # Determine archive name and extension
+    folder_name = args.name or os.path.basename(input_folder.rstrip("/"))
+    ext_map = {"zip": ".zip", "tar": ".tar", "gz": ".tar.gz", "xz": ".tar.xz"}
+    ext = ext_map[args.type]
+    output_archive = os.path.join(base_dir, f"{folder_name}{ext}")
 
-        folder_name = os.path.basename(input_folder.rstrip("/"))
-        output_zip = os.path.join(base_dir, f"{folder_name}.zip")
+    # Create archive
+    if args.type == "zip":
+        zip_folder(input_folder, output_archive)
+    elif args.type == "tar":
+        tar_folder(input_folder, output_archive, "w")
+    elif args.type == "gz":
+        tar_folder(input_folder, output_archive, "w:gz")
+    elif args.type == "xz":
+        tar_folder(input_folder, output_archive, "w:xz")
 
-        zip_folder(input_folder, output_zip)
-        print(f"Archive created: {output_zip}")
+    print(f"Archive created: {output_archive}")
 
 if __name__ == "__main__":
     main()

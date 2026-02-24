@@ -1,6 +1,8 @@
 # home_sourcing/aliases.sh
 # Zsh aliases + small helpers (lazy definitions).
 
+alias smapi_log_scout='/home/mike/Documents/Projects/Mike_SVMods/tools/smapi_log_scout'
+
 have() { command -v "$1" >/dev/null 2>&1; }
 
 alias tar2git='patch2git '
