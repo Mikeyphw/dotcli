@@ -1,0 +1,144 @@
+# File: completions/_diff2git
+#compdef diff2git
+#
+# zsh completion for diff2git (patch-only) with fzf multi-select support for -p/--patch.
+#
+# Env toggles:
+#   DIFF2GIT_FZF=1 (default) | 0
+#   DIFF2GIT_FZF_MAXDEPTH=6 (default)
+#   DIFF2GIT_FZF_PREVIEW=1 (default) | 0
+#
+# Preview behavior (DIFF2GIT_FZF_PREVIEW=1):
+# - Parses and previews likely target paths from the selected .patch.
+# - Shows inferred filename parts per rule: $scope_$timestamp_$name.patch
+# - If inside a git repo, best-effort checks if patch is "already applied" by trying:
+#     git apply --reverse --check -p0..-p3 <patch>
+#   (Still heuristic: completion doesn't try --directory candidates.)
+# - If parsing yields nothing, falls back to showing the first 120 lines.
+
+_diff2git__patch_candidates() {
+  local maxdepth="${DIFF2GIT_FZF_MAXDEPTH:-6}"
+  command find . -maxdepth ${maxdepth} -type f -name '*.patch' 2>/dev/null \
+    | sed 's|^\./||' | LC_ALL=C sort
+}
+
+_diff2git__fzf_preview_cmd='
+f="{}"
+
+# ---- filename parsing: $scope_$timestamp_$name.patch ----
+bn="${f##*/}"
+stem="${bn%.patch}"
+scope="${stem%%_*}"
+rest="${stem#*_}"
+ts="${rest%%_*}"
+name="${rest#*_}"
+
+echo "Parsed filename:"
+printf "  scope     : %s\n" "${scope:-?}"
+printf "  timestamp : %s\n" "${ts:-?}"
+if [ "$name" = "$rest" ]; then
+  echo "  name      : (missing; expected 3 segments)"
+else
+  printf "  name      : %s\n" "${name:-?}"
+fi
+echo ""
+
+# ---- target path preview (best-effort) ----
+targets="$(awk "
+  /^diff --git /{
+    a=\\$3; b=\\$4;
+    sub(/^a\\//,\\\"\\\",a); sub(/^b\\//,\\\"\\\",b);
+    if(a!=\\\"/dev/null\\\") print a;
+    if(b!=\\\"/dev/null\\\") print b;
+    next
+  }
+  /^(---|\\+\\+\\+) /{
+    p=substr(\\$0,5);
+    sub(/\\t.*/,\\\"\\\",p);
+    sub(/  .*/,\\\"\\\",p);
+    sub(/^a\\//,\\\"\\\",p); sub(/^b\\//,\\\"\\\",p);
+    if(p!=\\\"/dev/null\\\") print p;
+  }
+" "$f" 2>/dev/null | sed "/^$/d" | LC_ALL=C sort -u)"
+
+cnt="$(printf "%s\n" "$targets" | sed "/^$/d" | wc -l | tr -d " ")"
+if [ "${cnt:-0}" -gt 0 ]; then
+  printf "Will patch (%s):\n" "$cnt"
+  printf "%s\n" "$targets" | sed -n "1,200p"
+  [ "$cnt" -gt 200 ] && printf "\n(+%s more)\n" "$((cnt-200))"
+else
+  echo "No targets parsed."
+fi
+
+echo ""
+echo "Applied check (heuristic):"
+
+# ---- heuristic reverse-check -p0..-p3 ----
+if command -v git >/dev/null 2>&1 && git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  ok=""
+  for p in 0 1 2 3; do
+    if git apply --reverse --check "-p${p}" "$f" >/dev/null 2>&1; then
+      ok="$p"
+      break
+    fi
+  done
+  if [ -n "$ok" ]; then
+    echo "✅ looks already applied (git apply --reverse --check -p${ok})"
+  else
+    echo "❌ not already applied (or needs different -p/dir)"
+  fi
+else
+  echo "(not in a git repo)"
+fi
+
+# ---- fallback content preview ----
+if [ "${cnt:-0}" -eq 0 ]; then
+  echo ""
+  echo "Patch head:"
+  sed -n "1,120p" "$f" 2>/dev/null
+fi
+'
+
+_diff2git__fzf_pick_patches() {
+  local -a candidates
+  local selected
+  local preview="${DIFF2GIT_FZF_PREVIEW:-1}"
+
+  candidates=("${(@f)$(_diff2git__patch_candidates)}")
+  (( ${#candidates} == 0 )) && return 1
+
+  if (( preview )) && (( $+commands[fzf] )); then
+    selected=$(printf '%s\n' "${candidates[@]}" | fzf --multi --prompt='diff2git patches> ' --height=55% --reverse \
+      --preview="${_diff2git__fzf_preview_cmd}" --preview-window='right:60%:wrap') || return 1
+  else
+    selected=$(printf '%s\n' "${candidates[@]}" | fzf --multi --prompt='diff2git patches> ' --height=55% --reverse) || return 1
+  fi
+
+  [[ -n "$selected" ]] && compadd -- ${(f)selected}
+}
+
+_diff2git_patches() {
+  local use_fzf="${DIFF2GIT_FZF:-1}"
+  if (( use_fzf )) && (( $+commands[fzf] )); then
+    _diff2git__fzf_pick_patches && return
+  fi
+  _files -g '*.patch'
+}
+
+_diff2git_repos() {
+  _directories
+}
+
+_diff2git() {
+  _arguments -s -S \
+    '(-p --patch)'{-p,--patch}'[Diff patch file(s), dir(s), or glob(s)]:patch:_diff2git_patches' \
+    '(-r --repo)'{-r,--repo}'[Path to git repo (or DIFF2GIT_REPO env)]:repo:_diff2git_repos' \
+    '(-v --verbose)'{-v,--verbose}'[Show detailed diff tables (filenames)]' \
+    '(-d --dry-run)'{-d,--dry-run}'[Preview changes without committing]' \
+    '(-f --force)'{-f,--force}'[Run even if repo is dirty (dangerous)]' \
+    '(-Z --delete-source-patch)'{-Z,--delete-source-patch}'[Delete committed source .patch files (end of run)]' \
+    '(-P --push-mode)'{-P,--push-mode}'[Push strategy]:push-mode:((end\:"push once at end (default)" each\:"push after each commit" none\:"never push" ask\:"ask to push at end"))' \
+    '*::args:_files'
+}
+
+compdef _diff2git diff2git

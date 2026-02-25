@@ -1,0 +1,1179 @@
+#!/usr/bin/env python3
+"""
+diff2git-patch: apply one or more .patch files to a local Git repo and commit them.
+
+Inputs (-p/--patch)
+- one or more .patch files
+- a directory (non-recursive: reads *.patch)
+- a glob pattern (expanded by this tool too)
+
+Repo
+- -r/--repo is optional if PATCH2GIT_REPO env var is set (legacy ZIP2GIT_REPO also accepted).
+- Repo path must point to an existing directory containing a git repo.
+
+Behavior (.patch)
+- Uses repo root as the base, with heuristics to try likely subdirectories under Mike_SVMods.
+- For each patch:
+  - Probe apply params by dry-run:
+    - Try: `git apply --check` across -p0..-p12 and candidate --directory values.
+    - Fallback: `patch --dry-run --batch` across -p0..-p12 and candidate -d values.
+  - Show a "Will patch (N)" table (best-effort) and prompt to apply.
+  - Detect "already applied" (reverse-check) and skip re-applying.
+  - Stage, show summary, then prompt to commit via editor.
+
+Git behavior
+- At start: if upstream exists and HEAD is behind, auto `git pull --ff-only` (only if repo is clean).
+- Push strategy: -P/--push-mode {each,end,none,ask} (default: end).
+
+Console output
+- Avoid printing full filesystem paths; show basenames where this tool prints paths.
+- Compact mode is automatic on Termux (if $TERMUX__HOME is set): wrap instead of ellipsis.
+
+Post-run deletions
+- -Z/--delete-source-patch: delete committed source .patch files (end of run).
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as _dt
+import glob
+import json
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
+from typing import Iterable, List, Optional, Sequence, Tuple
+
+from rich.console import Console
+from rich.prompt import Confirm, Prompt
+from rich.table import Table
+
+IS_TERMUX = bool(os.environ.get("TERMUX__HOME"))
+console = Console(soft_wrap=IS_TERMUX)
+
+MICRO_EDITOR = "micro"
+TOOL_NAME = "diff2git"
+
+ENV_REPO = "DIFF2GIT_REPO"
+ENV_REPO_LEGACY_LIST = ["PATCH2GIT_REPO", "ZIP2GIT_REPO"]
+
+PATCH_DEFAULT_COMMIT_TITLE = "Patch Example Commit Tilte"
+DIFF_HISTORY_NAME = ".diff2git_diffs_history.json"
+DIFF_HISTORY_SCHEMA_VERSION = "1"
+
+
+class ExitCode:
+    OK = 0
+    USAGE = 2
+    NOT_A_REPO = 3
+    DIRTY_REPO = 4
+    GIT_FAILED = 20
+
+
+class FriendlyArgumentParser(argparse.ArgumentParser):
+    def error(self, message: str) -> None:  # noqa: D401
+        console.print(f"[red]Error:[/red] {message}")
+        console.print("")
+        console.print(self.format_help(), markup=False)
+        self.exit(ExitCode.USAGE)
+
+
+@dataclass(frozen=True)
+class ChangedFile:
+    status: str
+    path: str
+    path2: Optional[str] = None
+
+
+@dataclass(frozen=True)
+class PatchPlan:
+    path: Path
+    mtime: float
+    subdir: Optional[str]
+    patch_id: str
+    patch_title: str
+    created_at_epoch: float
+
+
+def _new_table(title: str) -> Table:
+    return Table(title=title, show_lines=IS_TERMUX)
+
+
+def _add_value_column(table: Table, header: str = "Value") -> None:
+    if IS_TERMUX:
+        table.add_column(header, style="white", overflow="fold")
+    else:
+        table.add_column(header, style="white")
+
+
+def _merge_env(extra: Optional[dict]) -> Optional[dict]:
+    if not extra:
+        return None
+    env = os.environ.copy()
+    env.update({k: str(v) for k, v in extra.items()})
+    return env
+
+
+def _run(
+    cmd: Sequence[str],
+    *,
+    check: bool = True,
+    cwd: Optional[Path] = None,
+    capture: bool = True,
+    env: Optional[dict] = None,
+) -> subprocess.CompletedProcess:
+    try:
+        return subprocess.run(
+            list(cmd),
+            cwd=str(cwd) if cwd else None,
+            text=True,
+            capture_output=capture,
+            check=check,
+            env=_merge_env(env),
+        )
+    except subprocess.CalledProcessError as e:
+        stdout = (e.stdout or "").strip()
+        stderr = (e.stderr or "").strip()
+        if stdout:
+            console.print(f"[red]stdout:[/red]\n{stdout}")
+        if stderr:
+            console.print(f"[red]stderr:[/red]\n{stderr}")
+        raise
+
+
+def _run_bytes(
+    cmd: Sequence[str],
+    *,
+    check: bool = True,
+    cwd: Optional[Path] = None,
+    env: Optional[dict] = None,
+) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        list(cmd),
+        cwd=str(cwd) if cwd else None,
+        text=False,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        check=check,
+        env=_merge_env(env),
+    )
+
+
+def _run_git(
+    repo: Path,
+    args: Sequence[str],
+    *,
+    check: bool = True,
+    capture: bool = True,
+    env: Optional[dict] = None,
+) -> subprocess.CompletedProcess:
+    return _run(["git", "-C", str(repo), *args], check=check, capture=capture, env=env)
+
+
+def _choice(prompt: str, *, choices: List[Tuple[str, str]], default_key: str) -> str:
+    keys = [k for k, _ in choices]
+    label = " / ".join([f"({k.upper()}){v}" for k, v in choices])
+    return Prompt.ask(f"{prompt}\n[dim]{label}[/dim]", choices=keys, default=default_key)
+
+
+def _is_git_repo(repo: Path) -> bool:
+    return (repo / ".git").is_dir()
+
+
+def _ensure_micro_exists() -> None:
+    if shutil.which(MICRO_EDITOR):
+        return
+    console.print(f"[red]Error:[/red] Editor '{MICRO_EDITOR}' not found in PATH.")
+    raise SystemExit(ExitCode.USAGE)
+
+
+def _ensure_patch_exists() -> None:
+    if shutil.which("patch"):
+        return
+    console.print("[red]Error:[/red] 'patch' not found in PATH (required for .patch fallback)." )
+    raise SystemExit(ExitCode.USAGE)
+
+
+def _git_is_dirty(repo: Path) -> bool:
+    return bool(_run_git(repo, ["status", "--porcelain"], check=True).stdout.strip())
+
+
+def _ensure_clean_repo(repo: Path, force: bool) -> None:
+    if force:
+        return
+    if not _git_is_dirty(repo):
+        return
+    console.print(
+        "[red]Error:[/red] Repo has uncommitted changes.\n"
+        "Commit/stash first, or re-run with --force (dangerous)."
+    )
+    raise SystemExit(ExitCode.DIRTY_REPO)
+
+
+def _revert_repo_to_head(repo: Path) -> None:
+    console.print("[yellow]Reverting changes:[/yellow] git reset --hard && git clean -fdx")
+    _run_git(repo, ["reset", "--hard"], check=True)
+    _run_git(repo, ["clean", "-fdx"], check=True)
+
+
+def _git_has_upstream(repo: Path) -> bool:
+    try:
+        _run_git(repo, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"], check=True)
+        return True
+    except subprocess.CalledProcessError:
+        return False
+
+
+def _pull_if_needed(repo: Path) -> None:
+    if not _git_has_upstream(repo):
+        return
+    if _git_is_dirty(repo):
+        console.print("[red]Error:[/red] Repo is dirty; refusing to auto-pull.")
+        raise SystemExit(ExitCode.DIRTY_REPO)
+
+    _run_git(repo, ["fetch", "--prune"], check=True, capture=True)
+    behind = int(_run_git(repo, ["rev-list", "--count", "HEAD..@{u}"], check=True).stdout.strip() or "0")
+    ahead = int(_run_git(repo, ["rev-list", "--count", "@{u}..HEAD"], check=True).stdout.strip() or "0")
+    if behind <= 0:
+        return
+
+    console.print(f"[yellow]Upstream behind detected:[/yellow] behind={behind}, ahead={ahead} -> pulling (ff-only)")
+    try:
+        _run_git(repo, ["pull", "--ff-only"], check=True, capture=True)
+    except subprocess.CalledProcessError:
+        console.print("[red]Error:[/red] Auto-pull failed (ff-only).")
+        raise SystemExit(ExitCode.GIT_FAILED)
+
+
+def _push(repo: Path) -> None:
+    if not _git_has_upstream(repo):
+        console.print("[yellow]Note:[/yellow] No upstream configured; skipping git push.")
+        return
+    console.print("[yellow]Pushing:[/yellow] git push")
+    try:
+        _run_git(repo, ["push"], check=True, capture=True)
+    except subprocess.CalledProcessError:
+        console.print("[red]Error:[/red] git push failed.")
+        raise SystemExit(ExitCode.GIT_FAILED)
+
+
+def _resolve_repo_path(arg_repo: Optional[str]) -> Path:
+    raw = arg_repo or os.environ.get(ENV_REPO, "")
+    if not raw.strip():
+        for k in ENV_REPO_LEGACY_LIST:
+            raw = os.environ.get(k, "")
+            if raw.strip():
+                break
+    if not raw.strip():
+        console.print(
+            "[red]Error:[/red] Repo path missing.\n"
+            f"Provide -r/--repo or set {ENV_REPO} to your repo directory."
+        )
+        raise SystemExit(ExitCode.USAGE)
+
+    p = Path(raw).expanduser().resolve()
+    if not p.exists():
+        console.print(f"[red]Error:[/red] Repo path does not exist: {p.name}")
+        raise SystemExit(ExitCode.USAGE)
+    if not p.is_dir():
+        console.print(f"[red]Error:[/red] Repo path is not a directory: {p.name}")
+        raise SystemExit(ExitCode.USAGE)
+    if not _is_git_repo(p):
+        console.print(f"[red]Error:[/red] Not a git repo (missing .git): {p.name}")
+        raise SystemExit(ExitCode.NOT_A_REPO)
+    return p
+
+
+def _expand_inputs(raw_inputs: List[str]) -> List[Path]:
+    out: List[Path] = []
+    seen: set[Path] = set()
+
+    def add(p: Path) -> None:
+        rp = p.resolve()
+        if rp in seen:
+            return
+        seen.add(rp)
+        out.append(rp)
+
+    for raw in raw_inputs:
+        s = str(raw).strip()
+        if not s:
+            continue
+        s = os.path.expanduser(s)
+
+        is_glob = any(ch in s for ch in ["*", "?", "["])
+        candidates = glob.glob(s, recursive=True) if is_glob else [s]
+
+        if not candidates:
+            ch = _choice(
+                f"[bold yellow]No matches for input:[/bold yellow] {Path(raw).name}",
+                choices=[("s", "kip"), ("a", "bort")],
+                default_key="s",
+            )
+            if ch == "a":
+                raise SystemExit(ExitCode.USAGE)
+            continue
+
+        for c in candidates:
+            p = Path(c).expanduser()
+            if not p.exists():
+                ch = _choice(
+                    f"[bold yellow]Path does not exist:[/bold yellow] {p.name}",
+                    choices=[("s", "kip"), ("a", "bort")],
+                    default_key="s",
+                )
+                if ch == "a":
+                    raise SystemExit(ExitCode.USAGE)
+                continue
+
+            if p.is_dir():
+                for f in sorted(p.glob("*.patch")):
+                    add(f)
+                continue
+
+            add(p)
+
+    return out
+
+
+def _fmt_mtime(p: Path) -> str:
+    try:
+        dt = _dt.datetime.fromtimestamp(p.stat().st_mtime).astimezone()
+        return dt.strftime("%d-%m %H:%M")
+    except Exception:
+        return "??-?? ??:??"
+
+
+def _fmt_epoch(epoch: float) -> str:
+    try:
+        dt = _dt.datetime.fromtimestamp(float(epoch)).astimezone()
+        return dt.strftime("%d-%m %H:%M")
+    except Exception:
+        return "??-?? ??:??"
+
+
+def _split_patch_filename(p: Path) -> Tuple[str, str, str]:
+    """
+    Parses filename rule (STRICT):
+
+      $scope_$timestamp_$brief_patch_name.patch
+
+    Returns: (scope_token, patch_id, patch_name)
+
+    Requirements:
+      - Must contain at least two '_' separators (3 parts total).
+      - scope_token, patch_id, and patch_name must be non-empty.
+    """
+    name = p.name
+    if name.lower().endswith(".patch"):
+        name = name[:-6]
+
+    parts = name.split("_", 2)
+    if len(parts) != 3:
+        raise ValueError("Filename must match: $scope_$timestamp_$brief_patch_name.patch")
+
+    scope_token, patch_id, patch_name = (x.strip() for x in parts)
+    if not scope_token or not patch_id or not patch_name:
+        raise ValueError("Filename must match: $scope_$timestamp_$brief_patch_name.patch (no empty segments)")
+
+    return scope_token, patch_id, patch_name
+
+
+
+
+
+
+def _title_from_text(s: str) -> str:
+    """
+    Converts freeform text into a human-ish Title Case string.
+    Handles snake_case, kebab-case, dots, and CamelCase/PascalCase.
+    """
+    raw = (s or "").strip()
+    if not raw:
+        return PATCH_DEFAULT_COMMIT_TITLE
+
+    t = raw.replace(".", " ").replace("_", " ").replace("-", " ").strip()
+    if not t:
+        return PATCH_DEFAULT_COMMIT_TITLE
+
+    t = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\\1 \\2", t)
+    t = re.sub(r"([a-z0-9])([A-Z])", r"\\1 \\2", t)
+    t = re.sub(r"(\\d)([A-Za-z])", r"\\1 \\2", t)
+    t = re.sub(r"([A-Za-z])(\\d)", r"\\1 \\2", t)
+
+    words = [w for w in re.split(r"\\s+", t) if w]
+    if not words:
+        return PATCH_DEFAULT_COMMIT_TITLE
+
+    def cap(w: str) -> str:
+        if w.isupper() and len(w) <= 6:
+            return w
+        return w[:1].upper() + w[1:].lower() if w else w
+
+    title = " ".join(cap(w) for w in words).strip()
+    return title or PATCH_DEFAULT_COMMIT_TITLE
+
+
+def _build_patch_title(*, subdir: Optional[str], patch_name: str, fallback_stem: str) -> str:
+    """
+    Builds the Patch Title for summary/commit messages.
+
+    Rules:
+      - Titleize patch_name (part after first '_') when present; else titleize fallback_stem.
+      - If subdir is known (canonical repo case), prefix it unless already present.
+    """
+    core = _title_from_text(patch_name) if patch_name else _title_from_text(fallback_stem)
+    if not subdir:
+        return core
+    if core.lower().startswith(subdir.lower()):
+        return core
+    return f"{subdir} {core}".strip()
+
+
+
+
+def _title_from_patch_filename(p: Path) -> str:
+    _scope_tok, _patch_id, patch_name = _split_patch_filename(p)
+    if patch_name:
+        return _title_from_text(patch_name)
+    stem = p.name[:-6] if p.name.lower().endswith(".patch") else p.stem
+    return _title_from_text(stem)
+
+
+
+
+def _infer_subdir_from_patch_filename(repo_path: Path, patch_file: Path) -> Optional[str]:
+    scope_tok, _patch_id, _patch_name = _split_patch_filename(patch_file)
+    token = scope_tok.strip()
+    if not token:
+        return None
+    if token.lower() == "core":
+        return None
+
+    ms = repo_path / "Mike_SVMods"
+    if not ms.is_dir():
+        return None
+
+    mapping: dict[str, str] = {}
+    try:
+        for d in ms.iterdir():
+            if d.is_dir() and not d.name.startswith("."):
+                mapping[d.name.lower()] = d.name
+    except OSError:
+        return None
+
+    return mapping.get(token.lower())
+
+
+
+
+def _diff_history_path(repo_path: Path, subdir: Optional[str]) -> Path:
+    """
+    Repo-tracked patch history file path per scope.
+      - Core: Mike_SVMods/.diff2git_diffs_history.json
+      - Subdir: Mike_SVMods/<Subdir>/.diff2git_diffs_history.json
+    """
+    base = repo_path / "Mike_SVMods"
+    return (base / DIFF_HISTORY_NAME) if not subdir else (base / subdir / DIFF_HISTORY_NAME)
+
+
+def _load_diff_history(path: Path) -> dict:
+    if not path.exists():
+        return {"schema_version": DIFF_HISTORY_SCHEMA_VERSION, "diffs": []}
+    try:
+        obj = json.loads(path.read_text(encoding="utf-8-sig"))
+        if not isinstance(obj, dict):
+            return {"schema_version": DIFF_HISTORY_SCHEMA_VERSION, "diffs": []}
+        # accept legacy key name
+        if "diffs" not in obj and isinstance(obj.get("patches"), list):
+            obj["diffs"] = obj.get("patches", [])
+        if not isinstance(obj.get("diffs"), list):
+            obj["diffs"] = []
+        return obj
+    except Exception:
+        return {"schema_version": DIFF_HISTORY_SCHEMA_VERSION, "diffs": []}
+
+
+
+
+def _write_diff_history(path: Path, obj: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(obj, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+
+
+def _update_diff_history(repo_path: Path, plan: PatchPlan, *, apply_method: str, p_level: int, directory: str) -> None:
+    """
+    Upserts the current patch into the repo-tracked history file for its scope.
+    """
+    hp = _diff_history_path(repo_path, plan.subdir)
+
+    now_iso = _dt.datetime.now().astimezone().isoformat(timespec="seconds")
+    created_iso = _dt.datetime.fromtimestamp(plan.created_at_epoch).astimezone().isoformat(timespec="seconds")
+
+    obj = _load_diff_history(hp)
+    diffs = obj.get("diffs", [])
+    if not isinstance(diffs, list):
+        diffs = []
+
+    entry = {
+        "id": plan.patch_id,
+        "file": plan.path.name,
+        "title": plan.patch_title or PATCH_DEFAULT_COMMIT_TITLE,
+        "title_with_id": f"{(plan.patch_title or PATCH_DEFAULT_COMMIT_TITLE)} [{plan.patch_id}]",
+        "created_at": created_iso,
+        "applied_at": now_iso,
+        "apply": {"method": apply_method, "p": p_level, "dir": directory or ""},
+    }
+
+    by_id: dict[str, dict] = {}
+    for it in diffs:
+        if isinstance(it, dict) and str(it.get("id", "")).strip():
+            by_id[str(it["id"]).strip()] = it
+
+    by_id[plan.patch_id] = entry
+    ordered = sorted(by_id.values(), key=lambda d: (str(d.get("created_at", "")), str(d.get("id", ""))))
+
+    obj["schema_version"] = DIFF_HISTORY_SCHEMA_VERSION
+    obj["updated_at"] = now_iso
+    obj["diffs"] = ordered
+
+    _write_diff_history(hp, obj)
+
+
+
+def _read_diff_patch_paths(patch_file: Path, *, max_lines: int = 4000) -> List[str]:
+    paths: List[str] = []
+
+    def clean(tok: str) -> str:
+        s = (tok or "").strip()
+        if not s or s == "/dev/null":
+            return ""
+        if "\t" in s:
+            s = s.split("\t", 1)[0].strip()
+        if "  " in s and not s.startswith(("/", "./")):
+            s = s.split(None, 1)[0].strip()
+        if s.startswith(("a/", "b/")):
+            s = s[2:]
+        while s.startswith("./"):
+            s = s[2:]
+        return s
+
+    try:
+        with open(patch_file, "r", encoding="utf-8", errors="replace") as f:
+            for i, line in enumerate(f):
+                if i >= max_lines:
+                    break
+                line = line.rstrip("\n")
+                if line.startswith("diff --git "):
+                    parts = line.split()
+                    if len(parts) >= 4:
+                        a = clean(parts[2])
+                        b = clean(parts[3])
+                        if a:
+                            paths.append(a)
+                        if b:
+                            paths.append(b)
+                elif line.startswith(("+++ ", "--- ")):
+                    p = clean(line[4:])
+                    if p:
+                        paths.append(p)
+    except OSError:
+        return []
+
+    seen: set[str] = set()
+    out: List[str] = []
+    for p in paths:
+        if p in seen:
+            continue
+        seen.add(p)
+        out.append(p)
+    return out
+
+
+def _candidate_patch_directories(repo: Path, patch_file: Path) -> List[str]:
+    candidates: List[str] = [""]
+
+    ms = repo / "Mike_SVMods"
+    subdirs: List[str] = []
+    if ms.is_dir():
+        candidates.append("Mike_SVMods")
+        try:
+            for d in sorted(ms.iterdir()):
+                if d.is_dir() and not d.name.startswith("."):
+                    subdirs.append(d.name)
+                    candidates.append(f"Mike_SVMods/{d.name}")
+        except OSError:
+            pass
+
+    paths = _read_diff_patch_paths(patch_file, max_lines=1200)
+    first_components: List[str] = []
+    for p in paths[:200]:
+        parts = PurePosixPath(p.replace("\\", "/")).parts
+        if parts:
+            first_components.append(parts[0])
+
+    if first_components and subdirs:
+        preferred: List[str] = []
+        for sd in subdirs:
+            if sd in first_components or any(fc.lower() == sd.lower() for fc in first_components):
+                preferred.append(f"Mike_SVMods/{sd}")
+        if preferred:
+            base = ["", "Mike_SVMods"]
+            rest = [c for c in candidates if c not in base and c not in preferred]
+            candidates = base + preferred + rest
+
+    seen: set[str] = set()
+    out: List[str] = []
+    for c in candidates:
+        if c in seen:
+            continue
+        seen.add(c)
+        out.append(c)
+        if len(out) >= 80:
+            break
+    return out
+
+
+def _detect_git_apply_params(repo: Path, patch_file: Path, *, max_p: int = 12) -> Optional[Tuple[int, str]]:
+    dirs = _candidate_patch_directories(repo, patch_file)
+    for directory in dirs:
+        for p in range(0, max_p + 1):
+            args = ["apply", "--check", f"-p{p}"]
+            if directory:
+                args.append(f"--directory={directory}")
+            args.append(str(patch_file))
+            cp = _run_git(repo, args, check=False, capture=True)
+            if cp.returncode == 0:
+                return p, directory
+    return None
+
+
+def _detect_patch_cmd_params(repo: Path, patch_file: Path, *, max_p: int = 12) -> Optional[Tuple[int, str]]:
+    _ensure_patch_exists()
+    dirs = _candidate_patch_directories(repo, patch_file)
+    for directory in dirs:
+        for p in range(0, max_p + 1):
+            cmd = ["patch", "--dry-run", "--batch", f"-p{p}", "-i", str(patch_file)]
+            if directory:
+                cmd[1:1] = ["-d", directory]
+            cp = _run(cmd, cwd=repo, check=False, capture=True)
+            if cp.returncode == 0:
+                return p, directory
+    return None
+
+
+def _list_patch_targets(repo: Path, patch_file: Path, *, method: str, p_level: int, directory: str) -> List[str]:
+    files: List[str] = []
+
+    if method == "git":
+        args = ["apply", "--stat", f"-p{p_level}"]
+        if directory:
+            args.append(f"--directory={directory}")
+        args.append(str(patch_file))
+        cp = _run_git(repo, args, check=False, capture=True)
+        if cp.returncode == 0:
+            for line in (cp.stdout or "").splitlines():
+                if "|" not in line:
+                    continue
+                left = line.split("|", 1)[0].strip()
+                if left and not left.startswith(("(", " ")):
+                    files.append(left)
+    else:
+        _ensure_patch_exists()
+        cmd = ["patch", "--dry-run", "--batch", f"-p{p_level}", "-i", str(patch_file)]
+        if directory:
+            cmd[1:1] = ["-d", directory]
+        cp = _run(cmd, cwd=repo, check=False, capture=True)
+
+        rx = re.compile(r"^(?:patching|checking) file (.+)$")
+        for line in (cp.stdout or "").splitlines():
+            m = rx.match(line.strip())
+            if m:
+                files.append(m.group(1).strip())
+        for line in (cp.stderr or "").splitlines():
+            m = rx.match(line.strip())
+            if m:
+                files.append(m.group(1).strip())
+        if not files:
+            files = _read_diff_patch_paths(patch_file, max_lines=1200)
+
+    seen: set[str] = set()
+    out: List[str] = []
+    for f in files:
+        if not f or f in seen:
+            continue
+        seen.add(f)
+        out.append(f)
+    return out
+
+
+def _patch_already_applied(repo: Path, patch_file: Path, *, method: str, p_level: int, directory: str) -> bool:
+    if method == "git":
+        args = ["apply", "--reverse", "--check", f"-p{p_level}"]
+        if directory:
+            args.append(f"--directory={directory}")
+        args.append(str(patch_file))
+        cp = _run_git(repo, args, check=False, capture=True)
+        return cp.returncode == 0
+
+    _ensure_patch_exists()
+    cmd = ["patch", "--dry-run", "-R", "--batch", f"-p{p_level}", "-i", str(patch_file)]
+    if directory:
+        cmd[1:1] = ["-d", directory]
+    cp = _run(cmd, cwd=repo, check=False, capture=True)
+    return cp.returncode == 0
+
+
+def _apply_patch_interactive(repo: Path, patch_file: Path) -> Tuple[bool, bool, str, int, str]:
+    found = _detect_git_apply_params(repo, patch_file)
+    method = "git"
+    if found is None:
+        found = _detect_patch_cmd_params(repo, patch_file)
+        method = "patch"
+
+    if found is None:
+        console.print(f"[red]Error:[/red] Unable to apply (dry-run failed): {patch_file.name}")
+
+        paths = _read_diff_patch_paths(patch_file, max_lines=800)
+        if paths:
+            table = _new_table("Patch paths (sample)")
+            table.add_column("Path", style="magenta", overflow="fold" if IS_TERMUX else "ellipsis")
+            for p in paths[:15]:
+                table.add_row(p)
+            if len(paths) > 15:
+                table.add_row(f"(+{len(paths) - 15} more)")
+            console.print(table)
+
+        cp = _run_git(repo, ["apply", "--check", "-p0", str(patch_file)], check=False, capture=True)
+        if (cp.stderr or "").strip():
+            console.print(f"[red]git apply --check stderr:[/red]\n{cp.stderr.strip()}")
+
+        return False, False, "", -1, ""
+
+    p_level, directory = found
+    targets = _list_patch_targets(repo, patch_file, method=method, p_level=p_level, directory=directory)
+    if targets:
+        table = _new_table(f"Will patch ({len(targets)})")
+        table.add_column("File", style="magenta", overflow="fold" if IS_TERMUX else "ellipsis")
+        for t in targets[:40]:
+            table.add_row(t)
+        if len(targets) > 40:
+            table.add_row(f"(+{len(targets) - 40} more)")
+        console.print(table)
+
+    if _patch_already_applied(repo, patch_file, method=method, p_level=p_level, directory=directory):
+        console.print("[yellow]Note:[/yellow] Patch appears to be already applied (reverse-check OK)." )
+        return False, True, method, p_level, directory
+
+    dir_note = f", dir={directory}" if directory else ""
+    ch = _choice(
+        f"[bold]Patch dry-run OK[/bold] (method={method}, -p{p_level}{dir_note}). Apply now?",
+        choices=[("a", "pply"), ("s", "kip"), ("b", "abort")],
+        default_key="a",
+    )
+    if ch == "b":
+        raise SystemExit(ExitCode.OK)
+    if ch == "s":
+        return False, False, method, p_level, directory
+
+    if method == "git":
+        args = ["apply", f"-p{p_level}"]
+        if directory:
+            args.append(f"--directory={directory}")
+        args.append(str(patch_file))
+        _run_git(repo, args, check=True, capture=True)
+    else:
+        _ensure_patch_exists()
+        cmd = ["patch", "--batch", f"-p{p_level}", "-i", str(patch_file)]
+        if directory:
+            cmd[1:1] = ["-d", directory]
+        _run(cmd, cwd=repo, check=True, capture=True)
+
+    return True, False, method, p_level, directory
+
+
+def _parse_name_status(lines: Iterable[str]) -> List[ChangedFile]:
+    out: List[ChangedFile] = []
+    for raw in lines:
+        line = raw.strip("\n")
+        if not line:
+            continue
+        parts = line.split("\t")
+        status = parts[0]
+        if status.startswith(("R", "C")):
+            if len(parts) >= 3:
+                out.append(ChangedFile(status=status, path=parts[1], path2=parts[2]))
+            elif len(parts) == 2:
+                out.append(ChangedFile(status=status, path=parts[1]))
+        else:
+            if len(parts) >= 2:
+                out.append(ChangedFile(status=status, path=parts[1]))
+            else:
+                out.append(ChangedFile(status=status, path=""))
+    return out
+
+
+def _stage_and_list_changes(repo: Path) -> List[ChangedFile]:
+    _run_git(repo, ["add", "-A"], check=True)
+    res = _run_git(repo, ["diff", "--name-status", "--cached"], check=True)
+    return _parse_name_status(res.stdout.splitlines())
+
+
+def _group_key(status: str) -> str:
+    return (status or "?")[0]
+
+
+def _group_label(key: str) -> str:
+    return {
+        "A": "Added",
+        "M": "Modified",
+        "D": "Deleted",
+        "R": "Renamed",
+        "C": "Copied",
+        "T": "Type changed",
+        "U": "Unmerged",
+    }.get(key, f"Other ({key})")
+
+
+def _change_counts(changed: List[ChangedFile]) -> dict[str, int]:
+    buckets: dict[str, int] = {}
+    for cf in changed:
+        k = _group_key(cf.status)
+        buckets[k] = buckets.get(k, 0) + 1
+    return buckets
+
+
+def _render_changes_detailed(changed: List[ChangedFile]) -> None:
+    if not changed:
+        console.print("[yellow]No staged changes.[/yellow]")
+        return
+
+    buckets: dict[str, List[ChangedFile]] = {}
+    for cf in changed:
+        buckets.setdefault(_group_key(cf.status), []).append(cf)
+
+    order = ["A", "M", "D", "R", "C", "T", "U"]
+    keys = [k for k in order if k in buckets] + sorted(k for k in buckets if k not in order)
+
+    for k in keys:
+        items = buckets[k]
+        table = _new_table(f"{_group_label(k)} ({k}) — {len(items)}")
+        table.add_column("Status", style="cyan", no_wrap=True)
+        table.add_column("Path", style="magenta", overflow="fold" if IS_TERMUX else "ellipsis")
+        table.add_column("Path 2", style="magenta", overflow="fold" if IS_TERMUX else "ellipsis")
+        for cf in items:
+            table.add_row(cf.status, cf.path, cf.path2 or "")
+        console.print(table)
+
+
+def _print_summary(repo_name: str, plan: PatchPlan, changed: List[ChangedFile]) -> None:
+    counts = _change_counts(changed)
+    table = _new_table("Summary")
+    table.add_column("Key", style="cyan", no_wrap=True)
+    _add_value_column(table, "Value")
+
+    subdir = plan.subdir or "Core"
+    table.add_row("Repo", repo_name)
+    table.add_row("Subdir", subdir)
+    table.add_row("Source", f"{plan.path.name} ({_fmt_mtime(plan.path)})")
+    table.add_row("Patch Type", "incremental")
+    table.add_row("Patch ID", plan.patch_id)
+    table.add_row("Patch Title", f"{plan.patch_title} [{plan.patch_id}]")
+    table.add_row("Created At", _fmt_epoch(plan.created_at_epoch))
+
+    counts_str = ", ".join(f"{_group_label(k)}={v}" for k, v in sorted(counts.items()))
+    table.add_row("Changes", counts_str or "(none)")
+
+    console.print(table)
+
+
+def _git_commit_edit(repo: Path, initial_message: str) -> Tuple[bool, str]:
+    _ensure_micro_exists()
+
+    with tempfile.NamedTemporaryFile("w", delete=False, encoding="utf-8") as tf:
+        tf.write(initial_message)
+        tf.flush()
+        msg_path = tf.name
+
+    try:
+        try:
+            env = {"GIT_EDITOR": MICRO_EDITOR, "EDITOR": MICRO_EDITOR, "VISUAL": MICRO_EDITOR}
+            _run_git(
+                repo,
+                ["-c", f"core.editor={MICRO_EDITOR}", "commit", "--edit", "-F", msg_path],
+                check=True,
+                capture=False,
+                env=env,
+            )
+        except subprocess.CalledProcessError:
+            console.print("[yellow]Commit aborted or failed; staged changes remain.[/yellow]")
+            return False, ""
+
+        commit_msg = _run_git(repo, ["log", "-1", "--pretty=%B"], check=True).stdout
+        return True, commit_msg
+    finally:
+        try:
+            os.unlink(msg_path)
+        except OSError:
+            pass
+
+
+def _build_initial_commit_message(repo_name: str, plan: PatchPlan) -> str:
+    scope = plan.subdir or "Core"
+    subject = f"{scope}: {plan.patch_title} [{plan.patch_id}]"
+    body = f"\nRepo: {repo_name}\nSource: {plan.path.name}\n"
+    return subject + "\n" + body
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = FriendlyArgumentParser(
+        description="Apply one or more .patch files into a local Git repo and commit each one.",
+        formatter_class=lambda prog: argparse.RawTextHelpFormatter(prog, max_help_position=28),
+    )
+    p.add_argument(
+        "-p",
+        "--patch",
+        dest="patch_inputs",
+        action="append",
+        nargs="+",
+        help="Patch inputs: .patch files, dirs (reads *.patch), or glob patterns",
+    )
+    p.add_argument(
+        "-r",
+        "--repo",
+        dest="repo_path",
+        help=f"Path to the local git repository (optional if {ENV_REPO} is set)",
+    )
+    p.add_argument("-v", "--verbose", action="store_true", help="Show detailed diff tables (filenames)")
+    p.add_argument("-d", "--dry-run", action="store_true", help="Preview changes without committing")
+    p.add_argument("-f", "--force", action="store_true", help="Run even if repo is dirty (dangerous)")
+    p.add_argument(
+        "-Z",
+        "--delete-source-patch",
+        dest="delete_source_patch",
+        action="store_true",
+        help="Delete committed source .patch files (end of run)",
+    )
+    p.add_argument(
+        "-P",
+        "--push-mode",
+        choices=["each", "end", "none", "ask"],
+        default="end",
+        help="Push strategy: each=after each commit; end=after run; none=never; ask=prompt at end",
+    )
+    return p
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+
+    repo_path = _resolve_repo_path(args.repo_path)
+    repo_name = repo_path.name
+
+    raw_inputs: List[str] = []
+    if args.patch_inputs:
+        for grp in args.patch_inputs:
+            raw_inputs.extend(grp)
+
+    if not raw_inputs:
+        console.print("[red]Error:[/red] Missing required flag: -p/--patch")
+        console.print("")
+        console.print(parser.format_help(), markup=False)
+        return ExitCode.USAGE
+
+    _ensure_clean_repo(repo_path, force=args.force)
+    _pull_if_needed(repo_path)
+
+    started_dirty = _git_is_dirty(repo_path)
+    expanded = _expand_inputs(raw_inputs)
+    patch_files = [p for p in expanded if p.is_file() and p.suffix.lower() == ".patch"]
+    if not patch_files:
+        console.print("[yellow]No .patch files in provided inputs.[/yellow]")
+        return ExitCode.OK
+
+    plans: List[PatchPlan] = []
+    for p in patch_files:
+        try:
+            scope_tok, patch_id, patch_name = _split_patch_filename(p)
+        except ValueError as e:
+            ch = _choice(
+                f"[bold yellow]Invalid diff filename:[/bold yellow] {p.name}\n{e}",
+                choices=[("s", "kip"), ("a", "bort")],
+                default_key="s",
+            )
+            if ch == "a":
+                raise SystemExit(ExitCode.USAGE)
+            continue
+
+        mtime = p.stat().st_mtime
+        subdir = _infer_subdir_from_patch_filename(repo_path, p)
+        stem = p.name[:-6] if p.name.lower().endswith(".patch") else p.stem
+        patch_title = _build_patch_title(subdir=subdir, patch_name=patch_name, fallback_stem=stem)
+
+        plans.append(
+            PatchPlan(
+                path=p,
+                mtime=mtime,
+                subdir=subdir,
+                patch_id=patch_id,
+                patch_title=patch_title,
+                created_at_epoch=mtime,
+            )
+        )
+
+
+    plans.sort(key=lambda x: (x.created_at_epoch, x.path.name.lower()))
+
+    commits_created = False
+    committed_sources: List[Path] = []
+
+    try:
+        for plan in plans:
+            _ensure_clean_repo(repo_path, force=args.force)
+
+            touched = False
+            try:
+                applied, already, method, p_level, directory = _apply_patch_interactive(repo_path, plan.path)
+                if (applied or already) and (not args.dry_run):
+                    _update_diff_history(repo_path, plan, apply_method=method or "", p_level=p_level, directory=directory)
+                if applied:
+                    touched = True
+
+                changed = _stage_and_list_changes(repo_path)
+                _print_summary(repo_name, plan, changed)
+
+                if args.verbose:
+                    _render_changes_detailed(changed)
+
+                if args.dry_run:
+                    console.print("[yellow]Dry-run:[/yellow] no commit performed. Changes remain on disk and staged.")
+                    continue
+
+                if not changed:
+                    console.print("[yellow]No staged changes.[/yellow]")
+                    continue
+
+                decision = _choice(
+                    "[bold]Commit these staged changes?[/bold]",
+                    choices=[("c", "ommit"), ("d", "iff"), ("a", "bort")],
+                    default_key="a",
+                )
+                if decision == "d":
+                    _render_changes_detailed(changed)
+                    decision = _choice(
+                        "[bold]Commit these staged changes?[/bold]",
+                        choices=[("c", "ommit"), ("a", "bort")],
+                        default_key="a",
+                    )
+
+                if decision != "c":
+                    _revert_repo_to_head(repo_path)
+                    console.print("[yellow]Aborted:[/yellow] reverted repo to HEAD.")
+                    continue
+
+                initial_message = _build_initial_commit_message(repo_name, plan)
+                ok, _final_msg = _git_commit_edit(repo_path, initial_message)
+                if not ok:
+                    continue
+
+                sha = _run_git(repo_path, ["rev-parse", "HEAD"], check=True).stdout.strip()
+                console.print(f"[bold green]Commit successful:[/bold green] {sha[:8]} ({plan.path.name})")
+                commits_created = True
+                committed_sources.append(plan.path.resolve())
+
+                if args.push_mode == "each":
+                    _push(repo_path)
+
+            except KeyboardInterrupt:
+                if touched:
+                    try:
+                        _revert_repo_to_head(repo_path)
+                    except Exception:
+                        pass
+                console.print("[yellow]Interrupted:[/yellow] reverted repo to HEAD.")
+                raise SystemExit(ExitCode.OK)
+            except SystemExit:
+                if touched:
+                    try:
+                        _revert_repo_to_head(repo_path)
+                    except Exception:
+                        pass
+                raise
+            except Exception as e:
+                if touched:
+                    try:
+                        _revert_repo_to_head(repo_path)
+                    except Exception:
+                        pass
+                ch = _choice(
+                    f"[bold red]Error processing patch:[/bold red] {plan.path.name}\n{e!r}",
+                    choices=[("s", "kip"), ("a", "bort")],
+                    default_key="s",
+                )
+                if ch == "a":
+                    raise SystemExit(ExitCode.USAGE)
+
+    except KeyboardInterrupt:
+        if not started_dirty and _git_is_dirty(repo_path):
+            try:
+                _revert_repo_to_head(repo_path)
+            except Exception:
+                pass
+        console.print("[yellow]Interrupted:[/yellow] exiting without deletions/push.")
+        return ExitCode.OK
+
+    if args.dry_run:
+        console.print("[yellow]Dry-run:[/yellow] skipping post-run deletions and push.")
+        return ExitCode.OK
+
+    if args.delete_source_patch and committed_sources:
+        table = _new_table("Post-run deletions")
+        table.add_column("File", style="magenta", overflow="fold" if IS_TERMUX else "ellipsis")
+        for p in committed_sources:
+            table.add_row(p.name)
+        console.print(table)
+
+        if Confirm.ask("[bold]Proceed with these deletions?[/bold]", default=True):
+            for p in committed_sources:
+                try:
+                    if p.exists():
+                        p.unlink()
+                        console.print(f"[yellow]Deleted:[/yellow] {p.name}")
+                except Exception as e:
+                    console.print(f"[red]Failed to delete:[/red] {p.name}\n  {e!r}")
+        else:
+            console.print("[yellow]Skipped deletions.[/yellow]")
+
+    if args.push_mode == "none":
+        console.print("[yellow]Note:[/yellow] Push mode is 'none'; skipping git push.")
+        return ExitCode.OK
+
+    if args.push_mode == "end":
+        if commits_created:
+            _push(repo_path)
+        else:
+            console.print("[yellow]Note:[/yellow] No commits created; skipping git push.")
+        return ExitCode.OK
+
+    if args.push_mode == "ask":
+        if not commits_created:
+            console.print("[yellow]Note:[/yellow] No commits created; skipping git push.")
+            return ExitCode.OK
+        if Confirm.ask("[bold]Push now?[/bold]", default=True):
+            _push(repo_path)
+        else:
+            console.print("[yellow]Skipped push.[/yellow]")
+        return ExitCode.OK
+
+    if not commits_created:
+        console.print("[yellow]Note:[/yellow] No commits created; skipping git push.")
+    return ExitCode.OK
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
