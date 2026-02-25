@@ -1,6 +1,0 @@
-{
-    "Alt-/": "lua:comment.comment",
-    "Alt-d": "command:copycharbelow",
-    "Alt-u": "command:copycharabove",
-    "CtrlUnderscore": "lua:comment.comment",
-}
