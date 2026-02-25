@@ -1,26 +1,93 @@
 #compdef diff2git
 #
-# zsh completion for diff2git (patch-only) with fzf multi-select support for -p/--patch.
+# zsh completion for diff2git with fzf multi-select support for -p/--patch.
 #
 # Env toggles:
 #   DIFF2GIT_FZF=1 (default) | 0
 #   DIFF2GIT_FZF_MAXDEPTH=6 (default)
 #   DIFF2GIT_FZF_PREVIEW=1 (default) | 0
+#   DIFF2GIT_FZF_CACHE_TTL=2 (seconds, default)
 
-# 1. Generate list of patch files
-_diff2git__patch_candidates() {
-  local maxdepth="${DIFF2GIT_FZF_MAXDEPTH:-6}"
-  # Use find to locate patches, sorted alphabetically
-  command find . -maxdepth "${maxdepth}" -type f -name '*.patch' 2>/dev/null \
-    | sed 's|^\./||' | LC_ALL=C sort
+typeset -g _DIFF2GIT_PREVIEW_HELPER_VERSION=2
+typeset -g _DIFF2GIT_PREVIEW_HELPER_PATH=""
+
+typeset -g _DIFF2GIT_CACHE_PWD=""
+typeset -g _DIFF2GIT_CACHE_MAXDEPTH=""
+typeset -g _DIFF2GIT_CACHE_TS=0
+typeset -ga _DIFF2GIT_CACHE_PATCH_FILES=()
+
+_diff2git__cache_dir() {
+  emulate -L zsh
+  print -r -- "${XDG_CACHE_HOME:-$HOME/.cache}/zsh/diff2git"
 }
 
-# 2. FZF Preview Command
-# This is a large block of shell script passed to fzf --preview
-_diff2git__fzf_preview_cmd='
-f="{}"
+_diff2git__ensure_preview_helper() {
+  emulate -L zsh
 
-# ---- filename parsing: $scope_$timestamp_$name.patch ----
+  local cache_dir helper
+  cache_dir="$(_diff2git__cache_dir)"
+  helper="${cache_dir}/fzf-preview.sh"
+
+  if [[ -x "$helper" ]] && command grep -q "DIFF2GIT_PREVIEW_HELPER_VERSION=${_DIFF2GIT_PREVIEW_HELPER_VERSION}" "$helper" 2>/dev/null; then
+    _DIFF2GIT_PREVIEW_HELPER_PATH="$helper"
+    return 0
+  fi
+
+  command mkdir -p -- "$cache_dir" 2>/dev/null || return 1
+
+  command cat >| "$helper" <<'SH'
+#!/bin/sh
+DIFF2GIT_PREVIEW_HELPER_VERSION=2
+
+sel="$1"
+[ -n "$sel" ] || exit 0
+
+_timeout() {
+  if command -v timeout >/dev/null 2>&1; then timeout 1s "$@"; return $?; fi
+  if command -v gtimeout >/dev/null 2>&1; then gtimeout 1s "$@"; return $?; fi
+  "$@"
+}
+
+_list_patches() {
+  base="$1"
+  depth="${2:-1}"
+
+  if command -v fd >/dev/null 2>&1; then
+    # fd defaults to sorted output; include hidden, ignore git dir itself
+    fd -t f -e patch -d "$depth" --hidden --no-ignore --exclude .git . "$base" 2>/dev/null
+    return 0
+  fi
+
+  find "$base" -maxdepth "$depth" -type f -name '*.patch' 2>/dev/null
+}
+
+_is_glob=0
+case "$sel" in
+  *\**|*\?*|*\[*|*\]*) _is_glob=1 ;;
+esac
+
+if [ -d "$sel" ]; then
+  echo "Directory:"
+  printf "  %s\n\n" "$sel"
+  echo "Patches inside (depth 3):"
+  _list_patches "$sel" 3 | sed 's|^\./||' | head -n 200
+  exit 0
+fi
+
+if [ "$_is_glob" -eq 1 ]; then
+  base=$(dirname -- "$sel")
+  [ -d "$base" ] || base="."
+  echo "Glob:"
+  printf "  %s\n\n" "$sel"
+  echo "Matches (depth 1):"
+  _list_patches "$base" 1 | sed 's|^\./||' | head -n 200
+  exit 0
+fi
+
+# File preview
+[ -f "$sel" ] || exit 0
+
+f="$sel"
 bn="${f##*/}"
 stem="${bn%.patch}"
 scope="${stem%%_*}"
@@ -28,7 +95,6 @@ rest="${stem#*_}"
 ts="${rest%%_*}"
 name="${rest#*_}"
 
-# Handle missing segments
 [ "$name" = "$rest" ] && name="(missing)"
 [ -z "$scope" ] && scope="?"
 [ -z "$ts" ] && ts="?"
@@ -39,32 +105,32 @@ printf "  %-12s: %s\n" "timestamp" "$ts"
 printf "  %-12s: %s\n" "name" "$name"
 echo ""
 
-# ---- target path preview (best-effort) ----
-# Extract file paths from diff headers
-targets=$(awk '
-  /^diff --git/ {
-    # a/file b/file
-    a=$3; b=$4;
-    sub(/^a\//, "", a); sub(/^b\//, "", b);
-    if(a != "/dev/null") print a;
-    if(b != "/dev/null") print b;
-    next
-  }
-  /^(---|+++) / {
-    # --- a/file (or +++ b/file)
-    p = substr($0, 5);
-    sub(/\t.*/, "", p);   # remove hunk info
-    sub(/  .*/, "", p);   # remove trailing spaces
-    sub(/^a\//, "", p); sub(/^b\//, "", p);
-    if(p != "/dev/null") print p;
-  }
-' "$f" 2>/dev/null | LC_ALL=C sort -u)
+targets=$(
+  awk '
+    /^diff --git/ {
+      a=$3; b=$4;
+      sub(/^a\//, "", a); sub(/^b\//, "", b);
+      if(a != "/dev/null") print a;
+      if(b != "/dev/null") print b;
+      next
+    }
+    /^(---|\+\+\+) / {
+      p = substr($0, 5);
+      sub(/\t.*/, "", p);
+      sub(/  .*/, "", p);
+      sub(/^a\//, "", p); sub(/^b\//, "", p);
+      if(p != "/dev/null") print p;
+    }
+  ' "$f" 2>/dev/null | LC_ALL=C sort -u
+)
 
-cnt=$(echo "$targets" | grep -c . 2>/dev/null || echo 0)
+cnt=$(
+  printf '%s\n' "$targets" | awk 'NF{c++} END{print c+0}'
+)
 
 if [ "$cnt" -gt 0 ]; then
   printf "Will patch (%s targets):\n" "$cnt"
-  echo "$targets" | head -n 200
+  printf '%s\n' "$targets" | head -n 200
   [ "$cnt" -gt 200 ] && printf "\n(+%s more)\n" "$((cnt-200))"
 else
   echo "No targets parsed."
@@ -73,12 +139,10 @@ fi
 echo ""
 echo "Applied check (heuristic):"
 
-# ---- heuristic reverse-check -p0..-p3 (with timeout) ----
 if command -v git >/dev/null 2>&1 && git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   ok=""
   for p in 0 1 2 3; do
-    # Use timeout to prevent UI freeze on large patches
-    if timeout 1s git apply --reverse --check "-p${p}" "$f" >/dev/null 2>&1; then
+    if _timeout git apply --reverse --check "-p${p}" "$f" >/dev/null 2>&1; then
       ok="$p"
       break
     fi
@@ -92,87 +156,168 @@ else
   echo "(not in a git repo or no git installed)"
 fi
 
-# ---- fallback content preview ----
 if [ "$cnt" -eq 0 ]; then
   echo ""
   echo "Patch head:"
   sed -n "1,120p" "$f" 2>/dev/null
 fi
-'
+SH
 
-# 3. The FZF Picker Function
+  command chmod 755 -- "$helper" 2>/dev/null || return 1
+  _DIFF2GIT_PREVIEW_HELPER_PATH="$helper"
+  return 0
+}
+
+_diff2git__patch_files_fd() {
+  emulate -L zsh
+  local maxdepth="${DIFF2GIT_FZF_MAXDEPTH:-6}"
+
+  command fd -t f -e patch -d "$maxdepth" \
+    --strip-cwd-prefix \
+    --hidden --no-ignore --exclude .git \
+    . 2>/dev/null | LC_ALL=C command sort
+}
+
+_diff2git__patch_files_find() {
+  emulate -L zsh
+  local maxdepth="${DIFF2GIT_FZF_MAXDEPTH:-6}"
+
+  command find . -maxdepth "$maxdepth" -type f -name '*.patch' 2>/dev/null \
+    | command sed 's|^\./||' | LC_ALL=C command sort
+}
+
+_diff2git__patch_files() {
+  emulate -L zsh
+
+  local maxdepth="${DIFF2GIT_FZF_MAXDEPTH:-6}"
+  local ttl="${DIFF2GIT_FZF_CACHE_TTL:-2}"
+  local now="${EPOCHSECONDS:-0}"
+
+  if [[ "$PWD" == "$_DIFF2GIT_CACHE_PWD" ]] \
+    && [[ "$maxdepth" == "$_DIFF2GIT_CACHE_MAXDEPTH" ]] \
+    && (( now - _DIFF2GIT_CACHE_TS <= ttl )) \
+    && (( ${#_DIFF2GIT_CACHE_PATCH_FILES} > 0 )); then
+    print -rl -- "${_DIFF2GIT_CACHE_PATCH_FILES[@]}"
+    return 0
+  fi
+
+  local -a files
+  if (( $+commands[fd] )); then
+    files=("${(@f)$(_diff2git__patch_files_fd)}")
+  else
+    files=("${(@f)$(_diff2git__patch_files_find)}")
+  fi
+
+  _DIFF2GIT_CACHE_PWD="$PWD"
+  _DIFF2GIT_CACHE_MAXDEPTH="$maxdepth"
+  _DIFF2GIT_CACHE_TS="$now"
+  _DIFF2GIT_CACHE_PATCH_FILES=("${files[@]}")
+
+  print -rl -- "${files[@]}"
+}
+
+_diff2git__patch_candidates() {
+  emulate -L zsh
+  local -a files dirs globs all
+  local f d has_root=0
+
+  files=("${(@f)$(_diff2git__patch_files)}")
+  (( ${#files} == 0 )) && return 1
+
+  for f in "${files[@]}"; do
+    [[ "$f" == */* ]] || has_root=1
+    d="${f:h}"
+    [[ -n "$d" && "$d" != "." ]] && dirs+=("$d")
+  done
+
+  dirs=("${(ou)dirs[@]}")
+  if (( has_root )); then
+    globs+=("*.patch")
+  fi
+  for d in "${dirs[@]}"; do
+    globs+=("${d}/*.patch")
+  done
+
+  all=("${files[@]}" "${dirs[@]}" "${globs[@]}")
+  all=("${(ou)all[@]}")
+
+  print -rl -- "${all[@]}"
+}
+
 _diff2git__fzf_pick_patches() {
-  local -a candidates
-  local selected
-  local preview="${DIFF2GIT_FZF_PREVIEW:-1}"
+  emulate -L zsh
 
-  # Get candidates
+  local preview="${DIFF2GIT_FZF_PREVIEW:-1}"
+  local -a candidates results quoted
+  local selected use_preview=0
+
   candidates=("${(@f)$(_diff2git__patch_candidates)}")
   (( ${#candidates} == 0 )) && return 1
 
-  # Determine if we can use preview
-  local use_preview=0
   if (( preview )) && (( $+commands[fzf] )); then
-    use_preview=1
+    if _diff2git__ensure_preview_helper; then
+      use_preview=1
+    fi
   fi
 
-  # Run FZF
   if (( use_preview )); then
-    # With Preview
-    selected=$(printf '%s\n' "${candidates[@]}" | \
-      fzf --multi \
-      --prompt='diff2git patches> ' \
-      --height=55% \
-      --reverse \
-      --preview="${_diff2git__fzf_preview_cmd}" \
-      --preview-window='right:60%:wrap' \
-      --bind='ctrl-a:select-all' \
-      --header='Press CTRL-A to select all' \
-    ) || return 1
+    selected="$(
+      printf '%s\n' "${candidates[@]}" | fzf --multi \
+        --prompt='diff2git patches> ' \
+        --height=55% \
+        --reverse \
+        --preview="${_DIFF2GIT_PREVIEW_HELPER_PATH} \"{}\"" \
+        --preview-window='right:60%:wrap' \
+        --bind='ctrl-a:select-all' \
+        --header='CTRL-A select all'
+    )" || return 1
   else
-    # Without Preview (basic)
-    selected=$(printf '%s\n' "${candidates[@]}" | \
-      fzf --multi \
-      --prompt='diff2git patches> ' \
-      --height=55% \
-      --reverse \
-    ) || return 1
+    selected="$(
+      printf '%s\n' "${candidates[@]}" | fzf --multi \
+        --prompt='diff2git patches> ' \
+        --height=55% \
+        --reverse
+    )" || return 1
   fi
 
-  # Return results to zsh completion
-  # -f splits on newlines, -a appends to the completion array
-  if [[ -n "$selected" ]]; then
-    local -a results
-    results=(${(f)selected})
-    # -f: treat arguments as files (handles spaces/special chars correctly)
-    # -a: add to list instead of replace current word
-    compadd -f -a results
-    return 0
-  fi
-  return 1
+  [[ -n "$selected" ]] || return 1
+  results=(${(f)selected})
+
+  # Quote *each* token, then insert ALL tokens (not one grouped arg).
+  quoted=()
+  local x
+  for x in "${results[@]}"; do
+    quoted+=("${(qq)x}")
+  done
+
+  compstate[insert]=all
+  compadd -Q -U -- "${quoted[@]}"
+  return 0
 }
 
-# 4. Wrapper for Patch Completion
 _diff2git_patches() {
+  emulate -L zsh
   local use_fzf="${DIFF2GIT_FZF:-1}"
-  
-  # If FZF is enabled and available, use it. Otherwise fallback to glob.
+
   if (( use_fzf )) && (( $+commands[fzf] )); then
     _diff2git__fzf_pick_patches
-  else
-    _files -g '*.patch'
+    return $?
   fi
-}
 
-# 5. Wrapper for Repo Completion (just directories for now)
-_diff2git_repos() {
+  # Fallback: complete files, dirs, and globs too.
+  compadd -Q -U -- "${(@f)$(_diff2git__patch_candidates)}"
+  _files -g '*.patch'
   _directories
 }
 
-# 6. Main Completion Definition
+_diff2git_repos() {
+  emulate -L zsh
+  _directories
+}
+
 _diff2git() {
   _arguments -s -S \
-    '(-p --patch)'{-p,--patch}'[Diff patch file(s), dir(s), or glob(s)]:patch files:_diff2git_patches' \
+    '(-p --patch)'{-p,--patch}'[Diff patch file(s), dir(s), or glob(s)]:patch args:_diff2git_patches' \
     '(-r --repo)'{-r,--repo}'[Path to git repo (or DIFF2GIT_REPO env)]:repo:_diff2git_repos' \
     '(-v --verbose)'{-v,--verbose}'[Show detailed diff tables (filenames)]' \
     '(-d --dry-run)'{-d,--dry-run}'[Preview changes without committing]' \
@@ -182,5 +327,4 @@ _diff2git() {
     '*::args:_files'
 }
 
-# Register the completion
-compdef _diff2git diff2git
+(( $+functions[compdef] )) && compdef _diff2git diff2git

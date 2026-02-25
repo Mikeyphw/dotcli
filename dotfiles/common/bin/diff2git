@@ -454,7 +454,7 @@ def _infer_subdir_from_patch_filename(repo_path: Path, patch_file: Path) -> Opti
     if token.lower() == "core":
         return None
 
-    ms = repo_path / "Mike_SVMods"
+    ms = repo_path
     if not ms.is_dir():
         return None
 
@@ -477,7 +477,7 @@ def _diff_history_path(repo_path: Path, subdir: Optional[str]) -> Path:
       - Core: Mike_SVMods/.diff2git_diffs_history.json
       - Subdir: Mike_SVMods/<Subdir>/.diff2git_diffs_history.json
     """
-    base = repo_path / "Mike_SVMods"
+    base = repo_path
     return (base / DIFF_HISTORY_NAME) if not subdir else (base / subdir / DIFF_HISTORY_NAME)
 
 
@@ -594,20 +594,53 @@ def _read_diff_patch_paths(patch_file: Path, *, max_lines: int = 4000) -> List[s
     return out
 
 
+def _preferred_p_levels(patch_file: Path, max_p: int) -> List[int]:
+    """
+    Picks a preferred -p search order.
+
+    If the patch looks git-style (paths prefixed with a/ or b/), prefer -p1..max then -p0 last.
+    Otherwise prefer -p0..max.
+    """
+    git_style = False
+    try:
+        with open(patch_file, "r", encoding="utf-8", errors="replace") as f:
+            for i, line in enumerate(f):
+                if i > 250:
+                    break
+                if line.startswith("diff --git a/") or line.startswith("--- a/") or line.startswith("+++ b/"):
+                    git_style = True
+                    break
+    except OSError:
+        git_style = False
+
+    if git_style:
+        return list(range(1, max_p + 1)) + [0]
+    return list(range(0, max_p + 1))
+
+
+
 def _candidate_patch_directories(repo: Path, patch_file: Path) -> List[str]:
+    """
+    Candidate base directories for applying a diff (relative to repo root).
+
+    Heuristics:
+      - repo root
+      - each immediate subdir under repo root (excluding .git and dotfolders)
+      - if patch paths have a stable first component, prefer matching subdirs.
+    """
     candidates: List[str] = [""]
 
-    ms = repo / "Mike_SVMods"
     subdirs: List[str] = []
-    if ms.is_dir():
-        candidates.append("Mike_SVMods")
-        try:
-            for d in sorted(ms.iterdir()):
-                if d.is_dir() and not d.name.startswith("."):
-                    subdirs.append(d.name)
-                    candidates.append(f"Mike_SVMods/{d.name}")
-        except OSError:
-            pass
+    try:
+        for d in sorted(repo.iterdir()):
+            if not d.is_dir():
+                continue
+            if d.name == ".git" or d.name.startswith("."):
+                continue
+            subdirs.append(d.name)
+            candidates.append(d.name)
+    except OSError:
+        pass
 
     paths = _read_diff_patch_paths(patch_file, max_lines=1200)
     first_components: List[str] = []
@@ -620,9 +653,9 @@ def _candidate_patch_directories(repo: Path, patch_file: Path) -> List[str]:
         preferred: List[str] = []
         for sd in subdirs:
             if sd in first_components or any(fc.lower() == sd.lower() for fc in first_components):
-                preferred.append(f"Mike_SVMods/{sd}")
+                preferred.append(sd)
         if preferred:
-            base = ["", "Mike_SVMods"]
+            base = [""]
             rest = [c for c in candidates if c not in base and c not in preferred]
             candidates = base + preferred + rest
 
@@ -636,6 +669,8 @@ def _candidate_patch_directories(repo: Path, patch_file: Path) -> List[str]:
         if len(out) >= 80:
             break
     return out
+
+
 
 
 def _detect_git_apply_params(repo: Path, patch_file: Path, *, max_p: int = 12) -> Optional[Tuple[int, str]]:
@@ -681,6 +716,7 @@ def _list_patch_targets(repo: Path, patch_file: Path, *, method: str, p_level: i
                     continue
                 left = line.split("|", 1)[0].strip()
                 if left and not left.startswith(("(", " ")):
+                    left = left[2:] if left.startswith(("a/", "b/")) else left
                     files.append(left)
     else:
         _ensure_patch_exists()
@@ -693,11 +729,15 @@ def _list_patch_targets(repo: Path, patch_file: Path, *, method: str, p_level: i
         for line in (cp.stdout or "").splitlines():
             m = rx.match(line.strip())
             if m:
-                files.append(m.group(1).strip())
+                fpath = m.group(1).strip()
+                fpath = fpath[2:] if fpath.startswith(("a/", "b/")) else fpath
+                files.append(fpath)
         for line in (cp.stderr or "").splitlines():
             m = rx.match(line.strip())
             if m:
-                files.append(m.group(1).strip())
+                fpath = m.group(1).strip()
+                fpath = fpath[2:] if fpath.startswith(("a/", "b/")) else fpath
+                files.append(fpath)
         if not files:
             files = _read_diff_patch_paths(patch_file, max_lines=1200)
 
@@ -728,7 +768,7 @@ def _patch_already_applied(repo: Path, patch_file: Path, *, method: str, p_level
     return cp.returncode == 0
 
 
-def _apply_patch_interactive(repo: Path, patch_file: Path) -> Tuple[bool, bool, str, int, str]:
+def _apply_patch_interactive(repo: Path, patch_file: Path) -> Tuple[bool, bool, str, int, str, List[str]]:
     found = _detect_git_apply_params(repo, patch_file)
     method = "git"
     if found is None:
@@ -752,22 +792,16 @@ def _apply_patch_interactive(repo: Path, patch_file: Path) -> Tuple[bool, bool, 
         if (cp.stderr or "").strip():
             console.print(f"[red]git apply --check stderr:[/red]\n{cp.stderr.strip()}")
 
-        return False, False, "", -1, ""
+        return False, False, "", -1, "", []
 
     p_level, directory = found
     targets = _list_patch_targets(repo, patch_file, method=method, p_level=p_level, directory=directory)
     if targets:
-        table = _new_table(f"Will patch ({len(targets)})")
-        table.add_column("File", style="magenta", overflow="fold" if IS_TERMUX else "ellipsis")
-        for t in targets[:40]:
-            table.add_row(t)
-        if len(targets) > 40:
-            table.add_row(f"(+{len(targets) - 40} more)")
-        console.print(table)
+        console.print(f"[dim]Will patch:[/dim] {len(targets)} file(s)")
 
     if _patch_already_applied(repo, patch_file, method=method, p_level=p_level, directory=directory):
         console.print("[yellow]Note:[/yellow] Patch appears to be already applied (reverse-check OK)." )
-        return False, True, method, p_level, directory
+        return False, True, method, p_level, directory, targets
 
     dir_note = f", dir={directory}" if directory else ""
     ch = _choice(
@@ -778,7 +812,7 @@ def _apply_patch_interactive(repo: Path, patch_file: Path) -> Tuple[bool, bool, 
     if ch == "b":
         raise SystemExit(ExitCode.OK)
     if ch == "s":
-        return False, False, method, p_level, directory
+        return False, False, method, p_level, directory, targets
 
     if method == "git":
         args = ["apply", f"-p{p_level}"]
@@ -793,7 +827,7 @@ def _apply_patch_interactive(repo: Path, patch_file: Path) -> Tuple[bool, bool, 
             cmd[1:1] = ["-d", directory]
         _run(cmd, cwd=repo, check=True, capture=True)
 
-    return True, False, method, p_level, directory
+    return True, False, method, p_level, directory, targets
 
 
 def _parse_name_status(lines: Iterable[str]) -> List[ChangedFile]:
@@ -870,7 +904,7 @@ def _render_changes_detailed(changed: List[ChangedFile]) -> None:
         console.print(table)
 
 
-def _print_summary(repo_name: str, plan: PatchPlan, changed: List[ChangedFile]) -> None:
+def _print_summary(repo_name: str, plan: PatchPlan, changed: List[ChangedFile], *, targets: Optional[List[str]] = None) -> None:
     counts = _change_counts(changed)
     table = _new_table("Summary")
     table.add_column("Key", style="cyan", no_wrap=True)
@@ -880,6 +914,11 @@ def _print_summary(repo_name: str, plan: PatchPlan, changed: List[ChangedFile]) 
     table.add_row("Repo", repo_name)
     table.add_row("Subdir", subdir)
     table.add_row("Source", f"{plan.path.name} ({_fmt_mtime(plan.path)})")
+    if targets:
+        show = targets[:20]
+        more = len(targets) - len(show)
+        val = "\n".join(show) + (f"\n(+{more} more)" if more > 0 else "")
+        table.add_row("Will Patch", val)
     table.add_row("Patch Type", "incremental")
     table.add_row("Patch ID", plan.patch_id)
     table.add_row("Patch Title", f"{plan.patch_title} [{plan.patch_id}]")
@@ -1038,14 +1077,17 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
             touched = False
             try:
-                applied, already, method, p_level, directory = _apply_patch_interactive(repo_path, plan.path)
+                applied, already, method, p_level, directory, targets = _apply_patch_interactive(repo_path, plan.path)
+                if (not applied) and (not already) and (p_level < 0):
+                    console.print(f"[yellow]Skipped:[/yellow] {plan.path.name}")
+                    continue
                 if (applied or already) and (not args.dry_run):
                     _update_diff_history(repo_path, plan, apply_method=method or "", p_level=p_level, directory=directory)
                 if applied:
                     touched = True
 
                 changed = _stage_and_list_changes(repo_path)
-                _print_summary(repo_name, plan, changed)
+                _print_summary(repo_name, plan, changed, targets=targets)
 
                 if args.verbose:
                     _render_changes_detailed(changed)
