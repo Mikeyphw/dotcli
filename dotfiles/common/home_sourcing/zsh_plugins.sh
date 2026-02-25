@@ -1,5 +1,10 @@
+# =========================
+# file: ~/.zsh_plugins
+# =========================
 # ~/.zsh_plugins
 # Assumes zinit is already installed & sourced before this file.
+# NOTE: This file is sourced BEFORE compinit. Keep any plugin that ships `_foo` completion files
+# in the Completions section (no `wait`) so compinit can index them.
 
 # ┌────────────────────────────────────────────┐
 # │               Host-specific                │
