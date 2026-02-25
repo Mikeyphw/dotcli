@@ -79,7 +79,10 @@ def main():
     os.makedirs(base_dir, exist_ok=True)
 
     # Determine archive name and extension
-    folder_name = args.name or os.path.basename(input_folder.rstrip("/"))
+    folder_name = args.name or os.path.basename(os.path.normpath(input_folder))
+    if folder_name in ("", "."):
+        folder_name = os.path.basename(os.getcwd())
+
     ext_map = {"zip": ".zip", "tar": ".tar", "gz": ".tar.gz", "xz": ".tar.xz"}
     ext = ext_map[args.type]
     output_archive = os.path.join(base_dir, f"{folder_name}{ext}")
