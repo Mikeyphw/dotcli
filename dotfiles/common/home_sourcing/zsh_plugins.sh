@@ -21,13 +21,13 @@ fi
 zinit ice lucid light-mode blockf
 zinit light zsh-users/zsh-completions
 
-zinit ice lucid light-mode nocd depth=1 blockf \
-  atinit='ZSH_BASH_COMPLETIONS_FALLBACK_LAZYLOAD_DISABLE=true'
-zinit light 3v1n0/zsh-bash-completions-fallback
+#zinit ice lucid light-mode nocd depth=1 blockf \
+#  atinit='ZSH_BASH_COMPLETIONS_FALLBACK_LAZYLOAD_DISABLE=true'
+#zinit light 3v1n0/zsh-bash-completions-fallback
 
 completion_plugins_extra=(
   MenkeTechnologies/zsh-cargo-completion
-  z-shell/zsh-fancy-completions
+#  z-shell/zsh-fancy-completions
 )
 for repo in "${completion_plugins_extra[@]}"; do
   zinit ice lucid light-mode blockf
@@ -46,11 +46,11 @@ zinit wait"1" lucid for \
 # ┌────────────────────────────────────────────┐
 # │                   FZF                      │
 # └────────────────────────────────────────────┘
-fzf_plugins=(
-  Aloxaf/fzf-tab
-)
-zinit wait"1" lucid light-mode for "${fzf_plugins[@]}"
-unset fzf_plugins
+#fzf_plugins=(
+#  Aloxaf/fzf-tab
+#)
+#zinit wait"1" lucid light-mode for "${fzf_plugins[@]}"
+#unset fzf_plugins
 
 # ┌────────────────────────────────────────────┐
 # │       Navigation & Productivity Tools      │

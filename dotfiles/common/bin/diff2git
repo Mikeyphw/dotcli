@@ -44,11 +44,13 @@ import re
 import shutil
 import subprocess
 import tempfile
+import tarfile
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Iterable, List, Optional, Sequence, Tuple
 
 from rich.console import Console
+from rich.markup import escape
 from rich.prompt import Confirm, Prompt
 from rich.table import Table
 
@@ -62,6 +64,7 @@ ENV_REPO = "DIFF2GIT_REPO"
 ENV_REPO_LEGACY_LIST = ["PATCH2GIT_REPO", "ZIP2GIT_REPO"]
 
 PATCH_DEFAULT_COMMIT_TITLE = "Patch Example Commit Tilte"
+DOTNET_DEFAULT_BUILD_MODE = "Debug"
 DIFF_HISTORY_NAME = ".diff2git_diffs_history.json"
 DIFF_HISTORY_SCHEMA_VERSION = "1"
 
@@ -139,9 +142,11 @@ def _run(
         stdout = (e.stdout or "").strip()
         stderr = (e.stderr or "").strip()
         if stdout:
-            console.print(f"[red]stdout:[/red]\n{stdout}")
+            console.print("[red]stdout:[/red]")
+            console.print(stdout, markup=False)
         if stderr:
-            console.print(f"[red]stderr:[/red]\n{stderr}")
+            console.print("[red]stderr:[/red]")
+            console.print(stderr, markup=False)
         raise
 
 
@@ -177,7 +182,9 @@ def _run_git(
 def _choice(prompt: str, *, choices: List[Tuple[str, str]], default_key: str) -> str:
     keys = [k for k, _ in choices]
     label = " / ".join([f"({k.upper()}){v}" for k, v in choices])
-    return Prompt.ask(f"{prompt}\n[dim]{label}[/dim]", choices=keys, default=default_key)
+    console.print(prompt)
+    return Prompt.ask(f"[dim]{label}[/dim]", choices=keys, default=default_key)
+
 
 
 def _is_git_repo(repo: Path) -> bool:
@@ -198,6 +205,104 @@ def _ensure_patch_exists() -> None:
     raise SystemExit(ExitCode.USAGE)
 
 
+def _ensure_dotnet_exists() -> None:
+    if shutil.which("dotnet"):
+        return
+    console.print("[red]Error:[/red] 'dotnet' not found in PATH (required for build checks).")
+    raise SystemExit(ExitCode.USAGE)
+
+
+def _has_csproj(scope_dir: Path) -> bool:
+    try:
+        return any(scope_dir.glob("*.csproj"))
+    except OSError:
+        return False
+
+
+def _snapshot_worktree(repo_path: Path) -> Path:
+    """
+    Creates a filesystem snapshot of the repo worktree (excluding .git) and returns snapshot dir.
+    """
+    snap_dir = Path(tempfile.mkdtemp(prefix="diff2git-snap-"))
+    for item in repo_path.iterdir():
+        if item.name == ".git":
+            continue
+        dest = snap_dir / item.name
+        if item.is_dir() and not item.is_symlink():
+            shutil.copytree(item, dest, symlinks=True)
+        else:
+            shutil.copy2(item, dest, follow_symlinks=False)
+    return snap_dir
+
+
+def _restore_worktree(repo_path: Path, snap_dir: Path) -> None:
+    """
+    Restores repo worktree from a snapshot dir (excluding .git).
+    """
+    for item in repo_path.iterdir():
+        if item.name == ".git":
+            continue
+        if item.is_dir() and not item.is_symlink():
+            shutil.rmtree(item)
+        else:
+            item.unlink(missing_ok=True)
+
+    for item in snap_dir.iterdir():
+        dest = repo_path / item.name
+        if item.is_dir() and not item.is_symlink():
+            shutil.copytree(item, dest, symlinks=True)
+        else:
+            shutil.copy2(item, dest, follow_symlinks=False)
+
+
+def _dotnet_build(scope_dir: Path, mode: str) -> bool:
+    """
+    Runs: dotnet build -c <mode> in scope_dir.
+    Returns True on success. Prints stdout/stderr on failure.
+    """
+    _ensure_dotnet_exists()
+    cmd = ["dotnet", "build", "-c", mode]
+    cp = _run(cmd, cwd=scope_dir, check=False, capture=True)
+    if cp.returncode == 0:
+        return True
+
+    stdout = (cp.stdout or "").strip()
+    stderr = (cp.stderr or "").strip()
+
+    console.print(f"[red]Build failed:[/red] dotnet build -c {mode} (cwd={scope_dir.name})")
+    if stdout:
+        console.print("[red]stdout:[/red]")
+        console.print(stdout, markup=False)
+    if stderr:
+        console.print("[red]stderr:[/red]")
+        console.print(stderr, markup=False)
+    return False
+
+
+def _create_repo_backup_tar(repo_path: Path) -> Path:
+    """
+    Creates a tar.gz backup of the entire repo directory (including .git).
+    """
+    tmp_dir = Path(tempfile.mkdtemp(prefix="diff2git-repo-backup-"))
+    tar_path = tmp_dir / f"{repo_path.name}.tar.gz"
+    with tarfile.open(tar_path, "w:gz") as tf:
+        tf.add(repo_path, arcname=repo_path.name)
+    return tar_path
+
+
+def _restore_repo_backup_tar(repo_path: Path, tar_path: Path) -> None:
+    """
+    Deletes repo directory and restores from a tar.gz created by _create_repo_backup_tar.
+    """
+    parent = repo_path.parent
+    if repo_path.exists():
+        shutil.rmtree(repo_path)
+    with tarfile.open(tar_path, "r:gz") as tf:
+        tf.extractall(path=parent)
+
+
+
+
 def _git_is_dirty(repo: Path) -> bool:
     return bool(_run_git(repo, ["status", "--porcelain"], check=True).stdout.strip())
 
@@ -211,6 +316,13 @@ def _ensure_clean_repo(repo: Path, force: bool) -> None:
         "[red]Error:[/red] Repo has uncommitted changes.\n"
         "Commit/stash first, or re-run with --force (dangerous)."
     )
+    try:
+        status = _run_git(repo, ["status"], check=False, capture=True).stdout or ""
+        if status.strip():
+            console.print("[yellow]git status:[/yellow]")
+            console.print(status.rstrip(), markup=False)
+    except Exception:
+        pass
     raise SystemExit(ExitCode.DIRTY_REPO)
 
 
@@ -830,6 +942,51 @@ def _apply_patch_interactive(repo: Path, patch_file: Path) -> Tuple[bool, bool, 
     return True, False, method, p_level, directory, targets
 
 
+def _probe_patch_dry_run(repo: Path, patch_file: Path) -> Tuple[bool, str, int, str, List[str], str]:
+    """
+    Runs dry-run detection and returns:
+      (ok, method, p_level, directory, targets, error_message)
+    """
+    found = _detect_git_apply_params(repo, patch_file)
+    method = "git"
+    if found is None:
+        found = _detect_patch_cmd_params(repo, patch_file)
+        method = "patch"
+
+    if found is None:
+        cp = _run_git(repo, ["apply", "--check", "-p0", str(patch_file)], check=False, capture=True)
+        extra = (cp.stderr or "").strip()
+        msg = f"Unable to apply (dry-run failed): {patch_file.name}"
+        if extra:
+            msg += f"\n{extra}"
+        return False, "", -1, "", [], msg
+
+    p_level, directory = found
+    targets = _list_patch_targets(repo, patch_file, method=method, p_level=p_level, directory=directory)
+    if _patch_already_applied(repo, patch_file, method=method, p_level=p_level, directory=directory):
+        return False, method, p_level, directory, targets, "already-applied"
+
+    return True, method, p_level, directory, targets, ""
+
+
+def _prompt_pre_apply_action() -> str:
+    return _choice(
+        "[bold]Commit this patch?[/bold]",
+        choices=[("c", "ommit"), ("d", "iff (patch head)"), ("s", "kip"), ("a", "bort")],
+        default_key="s",
+    )
+
+
+def _print_patch_head(patch_file: Path, n: int = 200) -> None:
+    try:
+        text = patch_file.read_text(encoding="utf-8", errors="replace")
+    except Exception as e:
+        console.print(f"[red]Failed to read patch:[/red] {escape(repr(e))}")
+        return
+    console.print("\n".join(text.splitlines()[:n]), markup=False)
+
+
+
 def _parse_name_status(lines: Iterable[str]) -> List[ChangedFile]:
     out: List[ChangedFile] = []
     for raw in lines:
@@ -904,8 +1061,15 @@ def _render_changes_detailed(changed: List[ChangedFile]) -> None:
         console.print(table)
 
 
-def _print_summary(repo_name: str, plan: PatchPlan, changed: List[ChangedFile], *, targets: Optional[List[str]] = None) -> None:
-    counts = _change_counts(changed)
+def _print_summary(
+    repo_name: str,
+    plan: PatchPlan,
+    *,
+    targets: List[str],
+    will_build: bool,
+    build_mode: str,
+    scope_dir_name: str,
+) -> None:
     table = _new_table("Summary")
     table.add_column("Key", style="cyan", no_wrap=True)
     _add_value_column(table, "Value")
@@ -914,18 +1078,22 @@ def _print_summary(repo_name: str, plan: PatchPlan, changed: List[ChangedFile], 
     table.add_row("Repo", repo_name)
     table.add_row("Subdir", subdir)
     table.add_row("Source", f"{plan.path.name} ({_fmt_mtime(plan.path)})")
+
     if targets:
         show = targets[:20]
         more = len(targets) - len(show)
         val = "\n".join(show) + (f"\n(+{more} more)" if more > 0 else "")
         table.add_row("Will Patch", val)
+    else:
+        table.add_row("Will Patch", "(none)")
+
+    if will_build:
+        table.add_row("Will Build", f"dotnet build -c {build_mode} ({scope_dir_name})")
+
     table.add_row("Patch Type", "incremental")
     table.add_row("Patch ID", plan.patch_id)
     table.add_row("Patch Title", f"{plan.patch_title} [{plan.patch_id}]")
     table.add_row("Created At", _fmt_epoch(plan.created_at_epoch))
-
-    counts_str = ", ".join(f"{_group_label(k)}={v}" for k, v in sorted(counts.items()))
-    table.add_row("Changes", counts_str or "(none)")
 
     console.print(table)
 
@@ -943,13 +1111,13 @@ def _git_commit_edit(repo: Path, initial_message: str) -> Tuple[bool, str]:
             env = {"GIT_EDITOR": MICRO_EDITOR, "EDITOR": MICRO_EDITOR, "VISUAL": MICRO_EDITOR}
             _run_git(
                 repo,
-                ["-c", f"core.editor={MICRO_EDITOR}", "commit", "--edit", "-F", msg_path],
+                ["-c", f"core.editor={MICRO_EDITOR}", "commit", "--quiet", "--edit", "-F", msg_path],
                 check=True,
                 capture=False,
                 env=env,
             )
         except subprocess.CalledProcessError:
-            console.print("[yellow]Commit aborted or failed; staged changes remain.[/yellow]")
+            console.print("[red]Commit failed.[/red]")
             return False, ""
 
         commit_msg = _run_git(repo, ["log", "-1", "--pretty=%B"], check=True).stdout
@@ -998,6 +1166,19 @@ def build_parser() -> argparse.ArgumentParser:
         help="Delete committed source .patch files (end of run)",
     )
     p.add_argument(
+        "-m",
+        "--build-mode",
+        default=DOTNET_DEFAULT_BUILD_MODE,
+        help="Dotnet build configuration (runs when a *.csproj exists in the scope dir)",
+    )
+    p.add_argument(
+        "-B",
+        "--skip-build",
+        action="store_true",
+        help="Skip dotnet build even if a *.csproj exists in the scope dir",
+    )
+
+    p.add_argument(
         "-P",
         "--push-mode",
         choices=["each", "end", "none", "ask"],
@@ -1027,195 +1208,256 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     _ensure_clean_repo(repo_path, force=args.force)
     _pull_if_needed(repo_path)
+    backup_tar = _create_repo_backup_tar(repo_path)
 
     started_dirty = _git_is_dirty(repo_path)
-    expanded = _expand_inputs(raw_inputs)
-    patch_files = [p for p in expanded if p.is_file() and p.suffix.lower() == ".patch"]
-    if not patch_files:
-        console.print("[yellow]No .patch files in provided inputs.[/yellow]")
-        return ExitCode.OK
-
-    plans: List[PatchPlan] = []
-    for p in patch_files:
-        try:
-            scope_tok, patch_id, patch_name = _split_patch_filename(p)
-        except ValueError as e:
-            ch = _choice(
-                f"[bold yellow]Invalid diff filename:[/bold yellow] {p.name}\n{e}",
-                choices=[("s", "kip"), ("a", "bort")],
-                default_key="s",
-            )
-            if ch == "a":
-                raise SystemExit(ExitCode.USAGE)
-            continue
-
-        mtime = p.stat().st_mtime
-        subdir = _infer_subdir_from_patch_filename(repo_path, p)
-        stem = p.name[:-6] if p.name.lower().endswith(".patch") else p.stem
-        patch_title = _build_patch_title(subdir=subdir, patch_name=patch_name, fallback_stem=stem)
-
-        plans.append(
-            PatchPlan(
-                path=p,
-                mtime=mtime,
-                subdir=subdir,
-                patch_id=patch_id,
-                patch_title=patch_title,
-                created_at_epoch=mtime,
-            )
-        )
-
-
-    plans.sort(key=lambda x: (x.created_at_epoch, x.path.name.lower()))
-
-    commits_created = False
-    committed_sources: List[Path] = []
-
     try:
-        for plan in plans:
-            _ensure_clean_repo(repo_path, force=args.force)
+        expanded = _expand_inputs(raw_inputs)
+        patch_files = [p for p in expanded if p.is_file() and p.suffix.lower() == ".patch"]
+        if not patch_files:
+            console.print("[yellow]No .patch files in provided inputs.[/yellow]")
+            return ExitCode.OK
 
-            touched = False
+        plans: List[PatchPlan] = []
+        for p in patch_files:
             try:
-                applied, already, method, p_level, directory, targets = _apply_patch_interactive(repo_path, plan.path)
-                if (not applied) and (not already) and (p_level < 0):
-                    console.print(f"[yellow]Skipped:[/yellow] {plan.path.name}")
-                    continue
-                if (applied or already) and (not args.dry_run):
-                    _update_diff_history(repo_path, plan, apply_method=method or "", p_level=p_level, directory=directory)
-                if applied:
-                    touched = True
-
-                changed = _stage_and_list_changes(repo_path)
-                _print_summary(repo_name, plan, changed, targets=targets)
-
-                if args.verbose:
-                    _render_changes_detailed(changed)
-
-                if args.dry_run:
-                    console.print("[yellow]Dry-run:[/yellow] no commit performed. Changes remain on disk and staged.")
-                    continue
-
-                if not changed:
-                    console.print("[yellow]No staged changes.[/yellow]")
-                    continue
-
-                decision = _choice(
-                    "[bold]Commit these staged changes?[/bold]",
-                    choices=[("c", "ommit"), ("d", "iff"), ("a", "bort")],
-                    default_key="a",
-                )
-                if decision == "d":
-                    _render_changes_detailed(changed)
-                    decision = _choice(
-                        "[bold]Commit these staged changes?[/bold]",
-                        choices=[("c", "ommit"), ("a", "bort")],
-                        default_key="a",
-                    )
-
-                if decision != "c":
-                    _revert_repo_to_head(repo_path)
-                    console.print("[yellow]Aborted:[/yellow] reverted repo to HEAD.")
-                    continue
-
-                initial_message = _build_initial_commit_message(repo_name, plan)
-                ok, _final_msg = _git_commit_edit(repo_path, initial_message)
-                if not ok:
-                    continue
-
-                sha = _run_git(repo_path, ["rev-parse", "HEAD"], check=True).stdout.strip()
-                console.print(f"[bold green]Commit successful:[/bold green] {sha[:8]} ({plan.path.name})")
-                commits_created = True
-                committed_sources.append(plan.path.resolve())
-
-                if args.push_mode == "each":
-                    _push(repo_path)
-
-            except KeyboardInterrupt:
-                if touched:
-                    try:
-                        _revert_repo_to_head(repo_path)
-                    except Exception:
-                        pass
-                console.print("[yellow]Interrupted:[/yellow] reverted repo to HEAD.")
-                raise SystemExit(ExitCode.OK)
-            except SystemExit:
-                if touched:
-                    try:
-                        _revert_repo_to_head(repo_path)
-                    except Exception:
-                        pass
-                raise
-            except Exception as e:
-                if touched:
-                    try:
-                        _revert_repo_to_head(repo_path)
-                    except Exception:
-                        pass
+                scope_tok, patch_id, patch_name = _split_patch_filename(p)
+            except ValueError as e:
                 ch = _choice(
-                    f"[bold red]Error processing patch:[/bold red] {plan.path.name}\n{e!r}",
+                    f"[bold yellow]Invalid diff filename:[/bold yellow] {p.name}\n{e}",
                     choices=[("s", "kip"), ("a", "bort")],
                     default_key="s",
                 )
                 if ch == "a":
                     raise SystemExit(ExitCode.USAGE)
+                continue
 
-    except KeyboardInterrupt:
-        if not started_dirty and _git_is_dirty(repo_path):
-            try:
-                _revert_repo_to_head(repo_path)
-            except Exception:
-                pass
-        console.print("[yellow]Interrupted:[/yellow] exiting without deletions/push.")
-        return ExitCode.OK
+            mtime = p.stat().st_mtime
+            subdir = _infer_subdir_from_patch_filename(repo_path, p)
+            stem = p.name[:-6] if p.name.lower().endswith(".patch") else p.stem
+            patch_title = _build_patch_title(subdir=subdir, patch_name=patch_name, fallback_stem=stem)
 
-    if args.dry_run:
-        console.print("[yellow]Dry-run:[/yellow] skipping post-run deletions and push.")
-        return ExitCode.OK
+            plans.append(
+                PatchPlan(
+                    path=p,
+                    mtime=mtime,
+                    subdir=subdir,
+                    patch_id=patch_id,
+                    patch_title=patch_title,
+                    created_at_epoch=mtime,
+                )
+            )
 
-    if args.delete_source_patch and committed_sources:
-        table = _new_table("Post-run deletions")
-        table.add_column("File", style="magenta", overflow="fold" if IS_TERMUX else "ellipsis")
-        for p in committed_sources:
-            table.add_row(p.name)
-        console.print(table)
 
-        if Confirm.ask("[bold]Proceed with these deletions?[/bold]", default=True):
-            for p in committed_sources:
+        plans.sort(key=lambda x: (x.created_at_epoch, x.path.name.lower()))
+
+        commits_created = False
+        committed_sources: List[Path] = []
+
+        try:
+            for plan in plans:
+                _ensure_clean_repo(repo_path, force=args.force)
+
+                touched = False
                 try:
-                    if p.exists():
-                        p.unlink()
-                        console.print(f"[yellow]Deleted:[/yellow] {p.name}")
+                    scope_dir = repo_path if not plan.subdir else (repo_path / plan.subdir)
+                    run_build = (not args.skip_build) and _has_csproj(scope_dir)
+
+                    ok, method, p_level, directory, targets, err = _probe_patch_dry_run(repo_path, plan.path)
+                    if (not ok) and err == "already-applied":
+                        console.print(f"[yellow]Already applied:[/yellow] {plan.path.name}")
+                        continue
+                    if not ok:
+                        console.print(f"[red]Error:[/red] {err}", markup=False)
+                        console.print(f"[yellow]Skipped:[/yellow] {plan.path.name}")
+                        continue
+
+                    _print_summary(
+                        repo_name,
+                        plan,
+                        targets=targets,
+                        will_build=run_build and (not args.dry_run),
+                        build_mode=args.build_mode,
+                        scope_dir_name=scope_dir.name,
+                    )
+
+                    while True:
+                        decision = _prompt_pre_apply_action()
+                        if decision == "a":
+                            raise SystemExit(ExitCode.OK)
+                        if decision == "s":
+                            console.print(f"[yellow]Skipped:[/yellow] {plan.path.name}")
+                            break
+                        if decision == "d":
+                            console.print("[yellow]Patch head:[/yellow]")
+                            _print_patch_head(plan.path, n=220)
+                            continue
+
+                        # decision == "c"
+                        snap_dir: Optional[Path] = None
+                        if not args.dry_run:
+                            snap_dir = _snapshot_worktree(repo_path)
+
+                        try:
+                            if method == "git":
+                                args2 = ["apply", f"-p{p_level}"]
+                                if directory:
+                                    args2.append(f"--directory={directory}")
+                                args2.append(str(plan.path))
+                                _run_git(repo_path, args2, check=True, capture=True)
+                            else:
+                                _ensure_patch_exists()
+                                cmd2 = ["patch", "--batch", f"-p{p_level}", "-i", str(plan.path)]
+                                if directory:
+                                    cmd2[1:1] = ["-d", directory]
+                                _run(cmd2, cwd=repo_path, check=True, capture=True)
+
+                            if run_build and (not args.dry_run):
+                                ok_build = _dotnet_build(scope_dir, args.build_mode)
+                                if not ok_build:
+                                    if snap_dir is not None:
+                                        _restore_worktree(repo_path, snap_dir)
+                                    console.print(f"[yellow]Skipped:[/yellow] {plan.path.name} (build failed)")
+                                    break
+                                console.print(f"[green]Build OK:[/green] dotnet build -c {args.build_mode} ({scope_dir.name})")
+
+                            if not args.dry_run:
+                                _update_diff_history(repo_path, plan, apply_method=method or "", p_level=p_level, directory=directory)
+
+                            changed = _stage_and_list_changes(repo_path)
+                            if args.verbose:
+                                _render_changes_detailed(changed)
+
+                            if args.dry_run:
+                                console.print("[yellow]Dry-run:[/yellow] no commit performed.")
+                                _revert_repo_to_head(repo_path)
+                                break
+
+                            if not changed:
+                                console.print("[yellow]No staged changes.[/yellow]")
+                                _revert_repo_to_head(repo_path)
+                                break
+
+                            initial_message = _build_initial_commit_message(repo_name, plan)
+                            ok_commit, _final_msg = _git_commit_edit(repo_path, initial_message)
+                            if not ok_commit:
+                                _revert_repo_to_head(repo_path)
+                                break
+
+                            sha = _run_git(repo_path, ["rev-parse", "HEAD"], check=True).stdout.strip()
+                            console.print(f"[bold green]Commit successful:[/bold green] {sha[:8]}")
+                            commits_created = True
+                            committed_sources.append(plan.path.resolve())
+
+                            if args.push_mode == "each":
+                                _push(repo_path)
+                        except Exception as e:
+                            console.print(f"[red]Error:[/red] {escape(repr(e))}")
+                            _revert_repo_to_head(repo_path)
+                            if snap_dir is not None:
+                                try:
+                                    _restore_worktree(repo_path, snap_dir)
+                                except Exception:
+                                    pass
+                        finally:
+                            if snap_dir is not None:
+                                shutil.rmtree(snap_dir, ignore_errors=True)
+
+                        break
+                except KeyboardInterrupt:
+                    if touched:
+                        try:
+                            _revert_repo_to_head(repo_path)
+                        except Exception:
+                            pass
+                    console.print("[yellow]Interrupted:[/yellow] reverted repo to HEAD.")
+                    raise SystemExit(ExitCode.OK)
+                except SystemExit:
+                    if touched:
+                        try:
+                            _revert_repo_to_head(repo_path)
+                        except Exception:
+                            pass
+                    raise
                 except Exception as e:
-                    console.print(f"[red]Failed to delete:[/red] {p.name}\n  {e!r}")
-        else:
-            console.print("[yellow]Skipped deletions.[/yellow]")
+                    if touched:
+                        try:
+                            _revert_repo_to_head(repo_path)
+                        except Exception:
+                            pass
+                    ch = _choice(
+                        f"[bold red]Error processing patch:[/bold red] {plan.path.name}\n{escape(repr(e))}",
+                        choices=[("s", "kip"), ("a", "bort")],
+                        default_key="s",
+                    )
+                    if ch == "a":
+                        raise SystemExit(ExitCode.USAGE)
 
-    if args.push_mode == "none":
-        console.print("[yellow]Note:[/yellow] Push mode is 'none'; skipping git push.")
-        return ExitCode.OK
+        except KeyboardInterrupt:
+            if not started_dirty and _git_is_dirty(repo_path):
+                try:
+                    _revert_repo_to_head(repo_path)
+                except Exception:
+                    pass
+            console.print("[yellow]Interrupted:[/yellow] exiting without deletions/push.")
+            return ExitCode.OK
 
-    if args.push_mode == "end":
-        if commits_created:
-            _push(repo_path)
-        else:
-            console.print("[yellow]Note:[/yellow] No commits created; skipping git push.")
-        return ExitCode.OK
+        if args.dry_run:
+            console.print("[yellow]Dry-run:[/yellow] skipping post-run deletions and push.")
+            return ExitCode.OK
 
-    if args.push_mode == "ask":
+        if args.delete_source_patch and committed_sources:
+            table = _new_table("Post-run deletions")
+            table.add_column("File", style="magenta", overflow="fold" if IS_TERMUX else "ellipsis")
+            for p in committed_sources:
+                table.add_row(p.name)
+            console.print(table)
+
+            if Confirm.ask("[bold]Proceed with these deletions?[/bold]", default=True):
+                for p in committed_sources:
+                    try:
+                        if p.exists():
+                            p.unlink()
+                            console.print(f"[yellow]Deleted:[/yellow] {p.name}")
+                    except Exception as e:
+                        console.print(f"[red]Failed to delete:[/red] {p.name}\n  {e!r}")
+            else:
+                console.print("[yellow]Skipped deletions.[/yellow]")
+
+        if args.push_mode == "none":
+            console.print("[yellow]Note:[/yellow] Push mode is 'none'; skipping git push.")
+            return ExitCode.OK
+
+        if args.push_mode == "end":
+            if commits_created:
+                _push(repo_path)
+            else:
+                console.print("[yellow]Note:[/yellow] No commits created; skipping git push.")
+            return ExitCode.OK
+
+        if args.push_mode == "ask":
+            if not commits_created:
+                console.print("[yellow]Note:[/yellow] No commits created; skipping git push.")
+                return ExitCode.OK
+            if Confirm.ask("[bold]Push now?[/bold]", default=True):
+                _push(repo_path)
+            else:
+                console.print("[yellow]Skipped push.[/yellow]")
+            return ExitCode.OK
+
         if not commits_created:
             console.print("[yellow]Note:[/yellow] No commits created; skipping git push.")
-            return ExitCode.OK
-        if Confirm.ask("[bold]Push now?[/bold]", default=True):
-            _push(repo_path)
-        else:
-            console.print("[yellow]Skipped push.[/yellow]")
         return ExitCode.OK
 
-    if not commits_created:
-        console.print("[yellow]Note:[/yellow] No commits created; skipping git push.")
-    return ExitCode.OK
 
-
+    except KeyboardInterrupt:
+        console.print('[yellow]Interrupted.[/yellow] Restoring repo backup...')
+        _restore_repo_backup_tar(repo_path, backup_tar)
+        return ExitCode.OK
+    except Exception as e:
+        console.print(f'[red]Fatal:[/red] {escape(repr(e))}')
+        console.print('[yellow]Restoring repo backup...[/yellow]')
+        _restore_repo_backup_tar(repo_path, backup_tar)
+        return ExitCode.GIT_FAILED
 if __name__ == "__main__":
     raise SystemExit(main())
