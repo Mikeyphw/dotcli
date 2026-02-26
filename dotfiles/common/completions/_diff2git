@@ -1,27 +1,35 @@
 # File: completions/_diff2git
-#compdef diff2git
+#compdef diff2git diff2git-legacy
 #
-# zsh completion for diff2git (patch-only) with:
-# - fzf multi-select for -p/--patch
-# - smart base dir: if you type ../<TAB> or ~/Docs/<TAB>, fzf searches that dir
-# - zoxide support (via `zoxide query`) for -r/--repo selection
+# Full zsh completion for diff2git (TAR PACKAGE MODE) with:
+# - fzf multi-select
+# - fd-based discovery (fallback to find)
+# - bat preview (fallback to sed/head)
+# - smart base-dir: "../<TAB>" uses "..", "~/Docs/<TAB>" uses "~/Docs/"
+# - repo completion via zoxide (zoxide query), with fallback to scanning
 #
 # Env toggles:
 #   DIFF2GIT_FZF=1 (default) | 0
 #   DIFF2GIT_FZF_MAXDEPTH=6 (default)
 #   DIFF2GIT_FZF_PREVIEW=1 (default) | 0
+#   DIFF2GIT_FZF_REPO_SCAN_MAXDEPTH=5 (default)
+#
+# Notes:
+# - This completion is for the TAR PACKAGE mode: completes *.tar, *.tar.gz, *.tgz, *.tar.zst for -a/--archive.
+# - Also supports diff2git-legacy which uses the same -a/--archive.
+
+_diff2git__have() { (( $+commands[$1] )); }
 
 _diff2git__resolve_base_and_query() {
   # Outputs: base_raw base_abs query
   local raw="${PREFIX}"
 
-  # If user typed nothing for this arg, search from "."
   if [[ -z "$raw" ]]; then
-    print -r -- ". . ''"
+    print -r -- ". ${PWD:A} ''"
     return 0
   fi
 
-  # If ends with '/', treat as directory base (no query)
+  # treat trailing slash as explicit directory base
   if [[ "$raw" == */ ]]; then
     local base_raw="$raw"
     local base_abs="${~base_raw:A}"
@@ -29,7 +37,7 @@ _diff2git__resolve_base_and_query() {
     return 0
   fi
 
-  # If contains '/', split into dirname (base) and tail (query)
+  # split dir/query if user typed a path
   if [[ "$raw" == */* ]]; then
     local base_raw="${raw:h}/"
     local query="${raw:t}"
@@ -38,16 +46,39 @@ _diff2git__resolve_base_and_query() {
     return 0
   fi
 
-  # Otherwise: base "." and query is the raw token
   print -r -- ". ${PWD:A} $raw"
 }
 
-_diff2git__patch_candidates_tsv() {
+_diff2git__archive_patterns() {
+  # tar-ish + zst
+  print -r -- '*.tar' '*.tar.gz' '*.tgz' '*.tar.zst'
+}
+
+_diff2git__fd_list_abs() {
+  local base_abs="$1"
+  local maxdepth="$2"
+  shift 2
+
+  # Use fd if available; else fallback to find.
+  if _diff2git__have fd; then
+    # fd supports --extension; but for multi-extensions we use --glob.
+    # Avoid hidden by default; include only files.
+    fd --type f --max-depth "$maxdepth" --hidden --follow \
+      --glob '*.tar' --glob '*.tar.gz' --glob '*.tgz' --glob '*.tar.zst' \
+      . "$base_abs" 2>/dev/null
+    return $?
+  fi
+
+  command find "$base_abs" -maxdepth "$maxdepth" -type f \( \
+      -name '*.tar' -o -name '*.tar.gz' -o -name '*.tgz' -o -name '*.tar.zst' \
+    \) 2>/dev/null
+}
+
+_diff2git__archives_tsv() {
   # Args: base_raw base_abs maxdepth
   local base_raw="$1"
   local base_abs="$2"
   local maxdepth="$3"
-
   [[ -d "$base_abs" ]] || return 1
 
   local insert_prefix=""
@@ -55,7 +86,7 @@ _diff2git__patch_candidates_tsv() {
     insert_prefix="$base_raw"
   fi
 
-  command find "$base_abs" -maxdepth "$maxdepth" -type f -name '*.patch' 2>/dev/null | while IFS= read -r abs; do
+  _diff2git__fd_list_abs "$base_abs" "$maxdepth" | while IFS= read -r abs; do
     local rel="${abs#${base_abs%/}/}"
     [[ "$rel" == "$abs" ]] && rel="${abs:t}"
     local ins="${insert_prefix}${rel}"
@@ -63,135 +94,129 @@ _diff2git__patch_candidates_tsv() {
   done | LC_ALL=C sort
 }
 
-_diff2git__fzf_preview_cmd='
-# fzf fields: {1}=insert-path, {2}=abs-path
+_diff2git__preview_manifest_from_tar() {
+  # bash/zsh snippet used by fzf preview; fields: {1}=insert {2}=abs
+  # - Show diff2git.json (required) if present, else list top entries
+  # - Use bat if present.
+  cat <<'EOF'
 ins="{1}"
 f="{2}"
 
-bn="${ins##*/}"
-stem="${bn%.patch}"
-scope="${stem%%_*}"
-rest="${stem#*_}"
-ts="${rest%%_*}"
-name="${rest#*_}"
-
-echo "Parsed filename:"
-printf "  scope     : %s\n" "${scope:-?}"
-printf "  timestamp : %s\n" "${ts:-?}"
-if [ "$name" = "$rest" ]; then
-  echo "  name      : (missing; expected 3 segments)"
-else
-  printf "  name      : %s\n" "${name:-?}"
-fi
+echo "Package: $ins"
 echo ""
 
-targets="$(awk "
-  /^diff --git /{
-    a=\\$3; b=\\$4;
-    sub(/^a\\//,\\\"\\\",a); sub(/^b\\//,\\\"\\\",b);
-    if(a!=\\\"/dev/null\\\") print a;
-    if(b!=\\\"/dev/null\\\") print b;
-    next
-  }
-  /^(---|\\+\\+\\+) /{
-    p=substr(\\$0,5);
-    sub(/\\t.*/,\\\"\\\",p);
-    sub(/  .*/,\\\"\\\",p);
-    sub(/^a\\//,\\\"\\\",p); sub(/^b\\//,\\\"\\\",p);
-    if(p!=\\\"/dev/null\\\") print p;
-  }
-" "$f" 2>/dev/null | sed "/^$/d" | LC_ALL=C sort -u)"
-
-cnt="$(printf "%s\n" "$targets" | sed "/^$/d" | wc -l | tr -d " ")"
-if [ "${cnt:-0}" -gt 0 ]; then
-  printf "Will patch (%s):\n" "$cnt"
-  printf "%s\n" "$targets" | sed -n "1,200p"
-  [ "$cnt" -gt 200 ] && printf "\n(+%s more)\n" "$((cnt-200))"
-else
-  echo "No targets parsed."
-fi
-
-echo ""
-echo "Applied check (heuristic):"
-if command -v git >/dev/null 2>&1 && git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-  ok=""
-  for p in 0 1 2 3; do
-    if git apply --reverse --check "-p${p}" "$f" >/dev/null 2>&1; then
-      ok="$p"
-      break
+# show manifest if possible
+if command -v tar >/dev/null 2>&1; then
+  manpath="$(tar -tf "$f" 2>/dev/null | awk -F/ 'tolower($NF)=="diff2git.json"{print $0; exit}')"
+  if [ -n "$manpath" ]; then
+    echo "diff2git.json:"
+    echo "-------------"
+    if command -v tar >/dev/null 2>&1; then
+      if command -v bat >/dev/null 2>&1; then
+        tar -xOf "$f" "$manpath" 2>/dev/null | bat --style=plain --language=json --color=always 2>/dev/null \
+          || tar -xOf "$f" "$manpath" 2>/dev/null | sed -n '1,200p'
+      else
+        tar -xOf "$f" "$manpath" 2>/dev/null | sed -n '1,200p'
+      fi
     fi
-  done
-  if [ -n "$ok" ]; then
-    echo "✅ looks already applied (git apply --reverse --check -p${ok})"
+    echo ""
+    echo "apply_order (best-effort):"
+    if command -v python >/dev/null 2>&1; then
+      tar -xOf "$f" "$manpath" 2>/dev/null | python - <<'PY'
+import json,sys
+try:
+  obj=json.load(sys.stdin)
+  ao=obj.get("apply_order") or []
+  if isinstance(ao,list):
+    for x in ao[:50]:
+      if isinstance(x,str): print(" -",x)
+except Exception:
+  pass
+PY
+    fi
   else
-    echo "❌ not already applied (or needs different -p/dir)"
+    echo "No diff2git.json found."
   fi
-else
-  echo "(not in a git repo)"
-fi
 
-if [ "${cnt:-0}" -eq 0 ]; then
   echo ""
-  echo "Patch head:"
-  sed -n "1,120p" "$f" 2>/dev/null
+  echo "Archive listing (root-ish):"
+  tar -tf "$f" 2>/dev/null | sed -n '1,120p'
+else
+  echo "tar not found"
 fi
-'
+EOF
+}
 
-_diff2git__fzf_pick_patches() {
+_diff2git__fzf_pick_archives() {
   local base_raw="$1"
   local base_abs="$2"
   local query="$3"
-  local use_preview="${DIFF2GIT_FZF_PREVIEW:-1}"
   local maxdepth="${DIFF2GIT_FZF_MAXDEPTH:-6}"
+  local use_preview="${DIFF2GIT_FZF_PREVIEW:-1}"
 
-  local -a candidates
-  candidates=("${(@f)$(_diff2git__patch_candidates_tsv "$base_raw" "$base_abs" "$maxdepth")}")
+  local -a rows
+  rows=("${(@f)$(_diff2git__archives_tsv "$base_raw" "$base_abs" "$maxdepth")}")
 
-  if (( ${#candidates} == 0 )); then
-    _files -g '*.patch'
+  if (( ${#rows} == 0 )); then
+    # fallback normal file completion
+    _files -g '*.tar' -g '*.tar.gz' -g '*.tgz' -g '*.tar.zst'
     return
   fi
 
-  local fzf_args=(--multi --height=55% --reverse --prompt='diff2git patches> ' --delimiter=$'\t' --with-nth=1)
+  local -a fzf_args
+  fzf_args=(--multi --height=55% --reverse --prompt='diff2git archives> ' --delimiter=$'\t' --with-nth=1)
   [[ -n "$query" ]] && fzf_args+=(--query="$query")
 
-  if (( use_preview )) && (( $+commands[fzf] )); then
-    fzf_args+=(--preview="${_diff2git__fzf_preview_cmd}" --preview-window='right:60%:wrap')
+  if (( use_preview )) && _diff2git__have fzf; then
+    local preview_cmd="$(_diff2git__preview_manifest_from_tar)"
+    fzf_args+=(--preview="$preview_cmd" --preview-window='right:60%:wrap')
   fi
 
   local selected
-  selected="$(printf '%s\n' "${candidates[@]}" | fzf "${fzf_args[@]}")" || return 1
+  selected="$(printf '%s\n' "${rows[@]}" | fzf "${fzf_args[@]}")" || return 1
   [[ -z "$selected" ]] && return 0
 
-  # Return only field 1 (insert-path)
+  # compadd insert paths (field 1)
   compadd -- ${(f)"$(printf '%s\n' "$selected" | awk -F $'\t' '{print $1}')"}
 }
 
-_diff2git_patches() {
+_diff2git_archives() {
   local use_fzf="${DIFF2GIT_FZF:-1}"
-  if ! (( use_fzf )) || ! (( $+commands[fzf] )); then
-    _files -g '*.patch'
+  if ! (( use_fzf )) || ! _diff2git__have fzf; then
+    _files -g '*.tar' -g '*.tar.gz' -g '*.tgz' -g '*.tar.zst'
     return
   fi
 
   local base_raw base_abs query
   read -r base_raw base_abs query <<< "$(_diff2git__resolve_base_and_query)"
-  _diff2git__fzf_pick_patches "$base_raw" "$base_abs" "$query"
+  _diff2git__fzf_pick_archives "$base_raw" "$base_abs" "$query"
 }
 
-# --- repo completion with zoxide ('z') support ---
+# ---------- repo completion (zoxide + fzf) ----------
 _diff2git__repo_candidates() {
-  # Uses zoxide database if available, filtered to dirs containing .git
-  if (( $+commands[zoxide] )); then
+  local maxd="${DIFF2GIT_FZF_REPO_SCAN_MAXDEPTH:-5}"
+  local -a out
+
+  if _diff2git__have zoxide; then
     zoxide query -l 2>/dev/null | while IFS= read -r d; do
       [[ -d "$d/.git" ]] && print -r -- "$d"
     done
+    return 0
   fi
+
+  # fallback: scan a few common places
+  local roots=("$HOME" "$HOME/dev" "$HOME/src" "$HOME/projects")
+  for r in "${roots[@]}"; do
+    [[ -d "$r" ]] || continue
+    command find "$r" -maxdepth "$maxd" -type d -name '.git' 2>/dev/null | while IFS= read -r g; do
+      print -r -- "${g:h}"
+    done
+  done | LC_ALL=C sort -u
 }
 
 _diff2git_repos() {
   local use_fzf="${DIFF2GIT_FZF:-1}"
-  if ! (( use_fzf )) || ! (( $+commands[fzf] )); then
+  if ! (( use_fzf )) || ! _diff2git__have fzf; then
     _directories
     return
   fi
@@ -206,20 +231,45 @@ _diff2git_repos() {
   fi
 
   local selected
-  selected="$(printf '%s\n' "${candidates[@]}" | fzf --height=55% --reverse --prompt='diff2git repos (zoxide)> ' --query="$query")" || return 1
+  selected="$(printf '%s\n' "${candidates[@]}" | fzf --height=55% --reverse --prompt='diff2git repos> ' --query="$query")" || return 1
   [[ -n "$selected" ]] && compadd -- "${selected}"
 }
 
+# ---------- main completion ----------
 _diff2git() {
   _arguments -s -S \
-    '(-p --patch)'{-p,--patch}'[Diff .patch file(s), dir(s), or glob(s)]:patch:_diff2git_patches' \
+    '1:noun:(package)' \
+    '2:verb:(plan apply)' \
     '(-r --repo)'{-r,--repo}'[Path to git repo (or DIFF2GIT_REPO env)]:repo:_diff2git_repos' \
-    '(-v --verbose)'{-v,--verbose}'[Show detailed diff tables (filenames)]' \
-    '(-d --dry-run)'{-d,--dry-run}'[Preview changes without committing]' \
-    '(-f --force)'{-f,--force}'[Run even if repo is dirty (dangerous)]' \
-    '(-Z --delete-source-patch)'{-Z,--delete-source-patch}'[Delete committed source .patch files (end of run)]' \
-    '(-P --push-mode)'{-P,--push-mode}'[Push strategy]:push-mode:((end\:"push once at end (default)" each\:"push after each commit" none\:"never push" ask\:"ask to push at end"))' \
+    '(-a --archive)'{-a,--archive}'[Package tar(s) (dirs/globs supported)]:archive:_diff2git_archives' \
+    '(-m --build-mode)'{-m,--build-mode}'[Dotnet build configuration]:mode:(Debug Release Dev)' \
+    '(-S --skip-checks)'{-S,--skip-checks}'[Skip checks]' \
+    '(-B --skip-build)'{-B,--skip-build}'[Skip dotnet build (csharp profile)]' \
+    '(-y --yes)'{-y,--yes}'[Non-interactive apply+commit]' \
+    '(-i --interactive)'{-i,--interactive}'[Interactive confirmations]' \
+    '(-f --force)'{-f,--force}'[Run even if repo is dirty]' \
+    '(-Z --delete-source-archive)'{-Z,--delete-source-archive}'[Delete committed package tar(s) at end]' \
+    '(-P --push-mode)'{-P,--push-mode}'[Push strategy]:push-mode:((end\:"push once at end (default)" each\:"push after each commit" none\:"never push" ask\:"ask to push"))' \
+    '(--no-backup)'--no-backup'[Disable full-repo tar.gz backup/restore safety]' \
+    '*::args:_files'
+}
+
+# legacy wrapper (single-command flags): diff2git-legacy -a ... -r ...
+_diff2git_legacy() {
+  _arguments -s -S \
+    '(-r --repo)'{-r,--repo}'[Path to git repo (or DIFF2GIT_REPO env)]:repo:_diff2git_repos' \
+    '(-a --archive)'{-a,--archive}'[Package tar(s) (dirs/globs supported)]:archive:_diff2git_archives' \
+    '(-m --build-mode)'{-m,--build-mode}'[Dotnet build configuration]:mode:(Debug Release Dev)' \
+    '(-S --skip-checks)'{-S,--skip-checks}'[Skip checks]' \
+    '(-B --skip-build)'{-B,--skip-build}'[Skip dotnet build]' \
+    '(-y --yes)'{-y,--yes}'[Non-interactive apply+commit]' \
+    '(-i --interactive)'{-i,--interactive}'[Interactive confirmations]' \
+    '(-f --force)'{-f,--force}'[Run even if repo is dirty]' \
+    '(-Z --delete-source-archive)'{-Z,--delete-source-archive}'[Delete committed package tar(s) at end]' \
+    '(-P --push-mode)'{-P,--push-mode}'[Push strategy]:push-mode:((end\:"push once at end (default)" each\:"push after each commit" none\:"never push" ask\:"ask to push"))' \
+    '(--no-backup)'--no-backup'[Disable full-repo tar.gz backup/restore safety]' \
     '*::args:_files'
 }
 
 compdef _diff2git diff2git
+compdef _diff2git_legacy diff2git-legacy
