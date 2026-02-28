@@ -1,445 +1,297 @@
-#compdef diff2git
+#compdef diff2git diff2git-legacy
+#
+# Zsh completion for diff2git / diff2git-legacy
+#
+# Requires in PATH for best UX:
+#   fzf fd bat rg
+#
+# Install:
+#   1) mkdir -p ~/.zsh/completions
+#   2) cp completions/_diff2git ~/.zsh/completions/_diff2git
+#   3) ensure: fpath=(~/.zsh/completions $fpath)
+#   4) autoload -Uz compinit && compinit
+#
+# Optional UX:
+#   zstyle ':completion:diff2git:*' use-fzf yes
+#   zstyle ':completion:diff2git:*' fzf-multi yes
+#   zstyle ':completion:diff2git:*' fzf-threshold 25
+#   zstyle ':completion:diff2git:*' scan-depth 4
+#   zstyle ':completion:diff2git:*' max-candidates 400
+#   zstyle ':completion:diff2git:*' repo-roots ~/src ~/dev
+#   zstyle ':completion:diff2git:*' archive-roots ~/Downloads ~/Desktop .
 
-# ---------- helper functions ----------
+_diff2git() {
+  emulate -L zsh
+  setopt local_options no_aliases extended_glob
+
+  # Prefer tool-driven completion.
+  if _diff2git__from_tool; then
+    return 0
+  fi
+
+  # Fallback: minimal static completion.
+  _diff2git__fallback
+}
+
 _diff2git__have() { (( $+commands[$1] )); }
 
-_diff2git__expand_vars_in_path() {
-  setopt localoptions extendedglob noglob
-  local s="$1"
+_diff2git__use_fzf() {
+  zstyle -T ':completion:diff2git:*' use-fzf && _diff2git__have fzf
+}
 
-  if [[ "$s" == "~" ]]; then
-    s="$HOME"
-  elif [[ "$s" == "~/"* ]]; then
-    s="$HOME/${s#~/}"
+_diff2git__style_int() {
+  local ctx="$1" key="$2" def="$3" out
+  if zstyle -s "$ctx" "$key" out; then
+    print -r -- "${out}"
+  else
+    print -r -- "${def}"
   fi
+}
 
-  local pre name post val
-  while [[ "$s" == (#b)(*)\$\{([A-Za-z_][A-Za-z0-9_]#)\}(*) ]]; do
-    pre="${match[1]}"; name="${match[2]}"; post="${match[3]}"
-    val="${(P)name}"
-    s="${pre}${val}${post}"
+_diff2git__style_arr() {
+  local ctx="$1" key="$2"
+  local -a out
+  if zstyle -a "$ctx" "$key" out; then
+    print -r -- "${out[@]}"
+  fi
+}
+
+_diff2git__fzf_threshold() {
+  _diff2git__style_int ':completion:diff2git:*' fzf-threshold 25
+}
+
+_diff2git__scan_depth() {
+  _diff2git__style_int ':completion:diff2git:*' scan-depth 4
+}
+
+_diff2git__max_candidates() {
+  _diff2git__style_int ':completion:diff2git:*' max-candidates 400
+}
+
+_diff2git__repo_roots() {
+  local -a roots
+  roots=($(_diff2git__style_arr ':completion:diff2git:*' repo-roots))
+  (( ${#roots} )) || roots=("$PWD")
+  print -r -- "${roots[@]}"
+}
+
+_diff2git__archive_roots() {
+  local -a roots
+  roots=($(_diff2git__style_arr ':completion:diff2git:*' archive-roots))
+  (( ${#roots} )) || roots=("$PWD")
+  print -r -- "${roots[@]}"
+}
+
+_diff2git__git_root_here() {
+  local root
+  root="$(command git rev-parse --show-toplevel 2>/dev/null)" || return 1
+  [[ -n "$root" ]] && print -r -- "$root"
+}
+
+_diff2git__fd_git_repos() {
+  _diff2git__have fd || return 0
+  local depth max
+  depth="$(_diff2git__scan_depth)"
+  max="$(_diff2git__max_candidates)"
+  local -a roots; roots=($(_diff2git__repo_roots))
+  local -a repos
+  local r
+  for r in "${roots[@]}"; do
+    [[ -d "$r" ]] || continue
+    repos+=("${(@f)$(command fd --color=never --type d --max-depth "$depth" --hidden --follow '^\.git$' "$r" 2>/dev/null | head -n "$max" | sed 's#/\.git$##')}")
   done
+  (( ${#repos} )) && print -r -- "${(u)repos[@]}"
+}
 
-  while [[ "$s" == (#b)(*)\$([A-Za-z_][A-Za-z0-9_]#)(*) ]]; do
-    pre="${match[1]}"; name="${match[2]}"; post="${match[3]}"
-    val="${(P)name}"
-    s="${pre}${val}${post}"
+_diff2git__fd_archives() {
+  _diff2git__have fd || return 0
+  local depth max
+  depth="$(_diff2git__scan_depth)"
+  max="$(_diff2git__max_candidates)"
+  local -a roots; roots=($(_diff2git__archive_roots))
+  local -a files
+  local r
+  for r in "${roots[@]}"; do
+    [[ -d "$r" ]] || continue
+    files+=("${(@f)$(command fd --color=never --type f --max-depth "$depth" \
+      --exclude .git --exclude node_modules --exclude .venv \
+      --regex '\.(tar|tgz|tar\.gz|tar\.zst)$' "$r" 2>/dev/null | head -n "$max")}")
   done
-
-  print -r -- "$s"
+  (( ${#files} )) && print -r -- "${(u)files[@]}"
 }
 
-_diff2git__literal_path_to_abs() {
-  setopt localoptions noglob
-  local raw="$1"
-  local expanded="$(_diff2git__expand_vars_in_path "$raw")"
-  [[ -n "$expanded" ]] || return 1
-  print -r -- "${expanded:A}"
+_diff2git__fzf_pick() {
+  local prompt="$1" multi="$2" preview_cmd="$3"
+  local -a fzf_args
+  fzf_args=(--height=40% --reverse --prompt="${prompt}> " --border)
+  [[ -n "$preview_cmd" ]] && fzf_args+=(--preview "$preview_cmd" --preview-window=right,60%)
+  [[ "$multi" == "yes" ]] && fzf_args+=(--multi)
+  local picked
+  picked="$(fzf "${fzf_args[@]}")" || return 1
+  print -r -- "$picked"
 }
 
-_diff2git__resolve_base_and_query() {
-  setopt localoptions noglob
-  local raw="${PREFIX}"
-  local base_raw base_abs query
-
-  if [[ -z "$raw" ]]; then
-    base_raw="."
-    base_abs="${PWD:A}"
-    query=""
-    print -r -- "${base_raw}"$'\t'"${base_abs}"$'\t'"${query}"
-    return 0
-  fi
-
-  if [[ "$raw" == */ ]]; then
-    base_raw="$raw"
-    base_abs="$(_diff2git__literal_path_to_abs "$base_raw")" || base_abs="${PWD:A}"
-    query=""
-    print -r -- "${base_raw}"$'\t'"${base_abs}"$'\t'"${query}"
-    return 0
-  fi
-
-  if [[ "$raw" == */* ]]; then
-    base_raw="${raw:h}/"
-    query="${raw:t}"
-    base_abs="$(_diff2git__literal_path_to_abs "$base_raw")" || base_abs="${PWD:A}"
-    print -r -- "${base_raw}"$'\t'"${base_abs}"$'\t'"${query}"
-    return 0
-  fi
-
-  base_raw="."
-  base_abs="${PWD:A}"
-  query="$raw"
-  print -r -- "${base_raw}"$'\t'"${base_abs}"$'\t'"${query}"
-}
-
-_diff2git__stat_size_epoch() {
-  setopt localoptions noglob
-  local f="$1"
-
-  if zmodload -F zsh/stat b:zstat 2>/dev/null; then
-    local -A st
-    zstat -H st -- "$f" 2>/dev/null || { print -r -- "?"$'\t'; return 0; }
-    print -r -- "${st[size]}"$'\t'"${st[mtime]}"
-    return 0
-  fi
-
-  local size="" epoch=""
-  if _diff2git__have stat; then
-    if stat --version >/dev/null 2>&1; then
-      size="$(stat -c '%s' -- "$f" 2>/dev/null)"
-      epoch="$(stat -c '%Y' -- "$f" 2>/dev/null)"
+_diff2git__archive_preview_cmd() {
+  local preview='
+f="$1"
+if command -v tar >/dev/null 2>&1; then
+  echo "== diff2git.json =="
+  if tar -xOf "$f" diff2git.json 2>/dev/null | head -n 200 >/dev/null 2>&1; then
+    if command -v bat >/dev/null 2>&1; then
+      tar -xOf "$f" diff2git.json 2>/dev/null | bat -l json --style=plain --paging=never | head -n 200
     else
-      size="$(stat -f '%z' -- "$f" 2>/dev/null)"
-      epoch="$(stat -f '%m' -- "$f" 2>/dev/null)"
+      tar -xOf "$f" diff2git.json 2>/dev/null | sed -n "1,200p"
     fi
+  else
+    echo "(manifest not readable via tar)"
   fi
-
-  [[ -n "$size" && -n "$epoch" ]] || { size="?"; epoch=""; }
-  print -r -- "${size}"$'\t'"${epoch}"
+  echo
+  echo "== patches =="
+  tar -tf "$f" 2>/dev/null | (command -v rg >/dev/null 2>&1 && rg "\.patch$" || grep -E "\.patch$") | head -n 200
+else
+  echo "(tar not found)"
+fi
+'
+  print -r -- "bash -lc ${(qqq)preview} -- {}"
 }
 
-_diff2git__human_size() {
-  setopt localoptions noglob
-  local bytes="$1"
-  [[ "$bytes" == <-> ]] || { print -r -- "?"; return 0; }
-
-  local -a u=(B KiB MiB GiB TiB PiB)
-  local i=1
-  local v=$bytes
-  local rem=0
-
-  while (( v >= 1024 && i < ${#u} )); do
-    rem=$(( v % 1024 ))
-    v=$(( v / 1024 ))
-    (( i++ ))
-  done
-
-  if (( i == 1 )); then
-    print -r -- "${bytes}${u[i]}"
-    return 0
-  fi
-
-  local tenths=$(( (rem * 10 + 512) / 1024 ))
-  if (( tenths == 10 )); then
-    v=$(( v + 1 ))
-    tenths=0
-  fi
-  print -r -- "${v}.${tenths}${u[i]}"
+_diff2git__repo_preview_cmd() {
+  local preview='
+r="$1"
+if command -v git >/dev/null 2>&1 && [[ -d "$r" ]]; then
+  echo "== repo =="
+  echo "$r"
+  echo
+  git -C "$r" status -sb 2>/dev/null | head -n 120
+else
+  echo "$r"
+fi
+'
+  print -r -- "bash -lc ${(qqq)preview} -- {}"
 }
 
-_diff2git__fmt_epoch() {
-  setopt localoptions noglob
-  local epoch="$1"
-  local out=""
+_diff2git__complete_repo() {
+  local -a repos
+  local git_here="$(_diff2git__git_root_here 2>/dev/null)"
+  [[ -n "$git_here" ]] && repos+=("$git_here")
+  repos+=("${(@f)$(_diff2git__fd_git_repos)}")
+  repos=("${(u)repos[@]}")
 
-  if [[ "$epoch" == <-> ]]; then
-    if zmodload -F zsh/datetime b:strftime 2>/dev/null; then
-      strftime -s out '%Y-%m-%d %H:%M' "$epoch"
-      print -r -- "$out"
+  (( ${#repos} )) || { _files -/; return 0; }
+
+  if _diff2git__use_fzf; then
+    local threshold; threshold="$(_diff2git__fzf_threshold)"
+    if (( ${#repos} >= threshold )); then
+      local picked
+      picked="$(_diff2git__fzf_pick "repo" "no" "$(_diff2git__repo_preview_cmd)")" || return 1
+      compadd -Q -- "${(@f)picked}"
       return 0
     fi
-    if _diff2git__have date; then
-      out="$(date -d "@$epoch" '+%Y-%m-%d %H:%M' 2>/dev/null)" && { print -r -- "$out"; return 0; }
-      out="$(date -r "$epoch" '+%Y-%m-%d %H:%M' 2>/dev/null)" && { print -r -- "$out"; return 0; }
+  fi
+
+  compadd -Q -- "${repos[@]}"
+}
+
+_diff2git__complete_archives() {
+  local -a files; files=("${(@f)$(_diff2git__fd_archives)}")
+  files=("${(u)files[@]}")
+
+  if (( ! ${#files} )); then
+    _files -g '*.tar' -g '*.tgz' -g '*.tar.gz' -g '*.tar.zst'
+    return 0
+  fi
+
+  if _diff2git__use_fzf; then
+    local threshold; threshold="$(_diff2git__fzf_threshold)"
+    if (( ${#files} >= threshold )); then
+      local multi="no"
+      zstyle -T ':completion:diff2git:*' fzf-multi && multi="yes"
+      local picked
+      picked="$(_diff2git__fzf_pick "archive" "$multi" "$(_diff2git__archive_preview_cmd)")" || return 1
+      local -a picked_arr; picked_arr=("${(@f)picked}")
+      (( ${#picked_arr} > 1 )) && compstate[insert]=all
+      compadd -Q -- "${picked_arr[@]}"
+      return 0
     fi
   fi
 
-  print -r -- "?"
+  compadd -Q -- "${files[@]}"
 }
 
-_diff2git__fd_list_abs() {
-  local base_abs="$1"
-  local maxdepth="$2"
-  shift 2
+_diff2git__from_tool() {
+  local cmd="$service"
+  _diff2git__have "$cmd" || return 1
 
-  if _diff2git__have fd; then
-    fd --type f --max-depth "$maxdepth" --hidden --follow \
-      --glob '*.tar' --glob '*.tar.gz' --glob '*.tgz' --glob '*.tar.zst' \
-      . "$base_abs" 2>/dev/null
+  local -a lines
+  lines=("${(@f)$( "$cmd" __complete --cword "$CURRENT" -- "${words[@]}" 2>/dev/null )}")
+  (( ${#lines} )) || return 1
+
+  local -a vals descs
+  local -a directives
+  local line val desc
+
+  for line in "${lines[@]}"; do
+    if [[ "$line" == $'@directive\t'* ]]; then
+      directives+=("${line#@directive	}")
+      continue
+    fi
+    val="${line%%$'\t'*}"
+    if [[ "$line" == *$'\t'* ]]; then
+      desc="${line#*$'\t'}"
+    else
+      desc=""
+    fi
+    [[ -n "$val" ]] || continue
+    vals+=("$val")
+    descs+=("$desc")
+  done
+
+  local d
+  local has_filenames=0 has_multi=0 has_nospace=0
+  for d in "${directives[@]}"; do
+    [[ "$d" == "filenames" ]] && has_filenames=1
+    [[ "$d" == "multi" ]] && has_multi=1
+    [[ "$d" == "nospace" ]] && has_nospace=1
+  done
+  (( has_nospace )) && compstate[nospace]=1
+
+  if (( has_filenames )); then
+    if (( has_multi )); then
+      _diff2git__complete_archives
+      return $?
+    fi
+    _diff2git__complete_repo
     return $?
   fi
 
-  command find "$base_abs" -maxdepth "$maxdepth" -type f \( \
-      -name '*.tar' -o -name '*.tar.gz' -o -name '*.tgz' -o -name '*.tar.zst' \
-    \) 2>/dev/null
-}
+  (( ${#vals} )) || return 1
 
-_diff2git__shortest_unique_suffixes() {
-  setopt localoptions noglob
-  local in_name="$1" out_name="$2"
-  typeset -n in="$in_name" out="$out_name"
-
-  local -A cnt
-  local p
-  for p in "${in[@]}"; do
-    local -a parts
-    parts=("${(s:/:)p}")
-    local suffix=""
-    local i
-    for (( i=${#parts}; i>=1; --i )); do
-      suffix="${parts[i]}${suffix:+/$suffix}"
-      (( cnt[$suffix]++ ))
-    done
-  done
-
-  out=()
-  for p in "${in[@]}"; do
-    local -a parts
-    parts=("${(s:/:)p}")
-    local suffix=""
-    local i
-    local picked=""
-    for (( i=${#parts}; i>=1; --i )); do
-      suffix="${parts[i]}${suffix:+/$suffix}"
-      if (( cnt[$suffix] == 1 )); then
-        picked="$suffix"
-        break
-      fi
-    done
-    out+=("${picked:-$p}")
-  done
-}
-
-_diff2git__archives_tsv() {
-  setopt localoptions noglob
-  local base_raw="$1" base_abs="$2" maxdepth="$3"
-  [[ -d "$base_abs" ]] || return 1
-
-  local insert_prefix=""
-  if [[ "$base_raw" != "." && "$base_raw" != "./" ]]; then
-    insert_prefix="$base_raw"
+  # If many candidates, optionally fzf-select one (non-multi).
+  if _diff2git__use_fzf; then
+    local threshold; threshold="$(_diff2git__fzf_threshold)"
+    if (( ${#vals} >= threshold )); then
+      local picked
+      picked="$(printf '%s\n' "${vals[@]}" | _diff2git__fzf_pick "diff2git" "no" "")" || return 1
+      compadd -Q -- "${(@f)picked}"
+      return 0
+    fi
   fi
 
-  local -a ins_list abs_list size_list mtime_list display_list
-  local abs rel ins size_epoch size_bytes epoch size_h mtime
-
-  while IFS= read -r abs; do
-    rel="${abs#${base_abs%/}/}"
-    [[ "$rel" == "$abs" ]] && rel="${abs:t}"
-    ins="${insert_prefix}${rel}"
-
-    size_epoch="$(_diff2git__stat_size_epoch "$abs")"
-    size_bytes="${size_epoch%%$'\t'*}"
-    epoch="${size_epoch#*$'\t'}"
-    size_h="$(_diff2git__human_size "$size_bytes")"
-    mtime="$(_diff2git__fmt_epoch "$epoch")"
-
-    ins_list+=("$ins")
-    abs_list+=("$abs")
-    size_list+=("$size_h")
-    mtime_list+=("$mtime")
-  done < <(_diff2git__fd_list_abs "$base_abs" "$maxdepth")
-
-  (( ${#ins_list} )) || return 0
-
-  _diff2git__shortest_unique_suffixes ins_list display_list
-
-  local i
-  for (( i=1; i<=${#ins_list}; i++ )); do
-    # Columns: display, size, mtime, abs
-    print -r -- "${display_list[i]}"$'\t'"${size_list[i]}"$'\t'"${mtime_list[i]}"$'\t'"${abs_list[i]}"
-  done | LC_ALL=C sort
-}
-
-_diff2git__preview_manifest_from_tar() {
-  cat <<'EOF'
-ins="{1}"
-f="{4}"
-echo "Package: $ins"
-echo ""
-if command -v tar >/dev/null 2>&1 || command -v bsdtar >/dev/null 2>&1; then
-  tar_list() {
-    if command -v tar >/dev/null 2>&1; then
-      tar -tf "$f" 2>/dev/null && return 0
-      case "$f" in
-        *.tar.zst)
-          tar --zstd -tf "$f" 2>/dev/null && return 0
-          tar -I zstd -tf "$f" 2>/dev/null && return 0
-          ;;
-        *.tar.gz|*.tgz)
-          tar -tzf "$f" 2>/dev/null && return 0
-          ;;
-      esac
-    fi
-    command -v bsdtar >/dev/null 2>&1 && bsdtar -tf "$f" 2>/dev/null && return 0
-    return 1
-  }
-
-  tar_cat() {
-    path="$1"
-    if command -v tar >/dev/null 2>&1; then
-      tar -xOf "$f" "$path" 2>/dev/null && return 0
-      case "$f" in
-        *.tar.zst)
-          tar --zstd -xOf "$f" "$path" 2>/dev/null && return 0
-          tar -I zstd -xOf "$f" "$path" 2>/dev/null && return 0
-          ;;
-        *.tar.gz|*.tgz)
-          tar -xOzf "$f" "$path" 2>/dev/null && return 0
-          ;;
-      esac
-    fi
-    command -v bsdtar >/dev/null 2>&1 && bsdtar -xOf "$f" "$path" 2>/dev/null && return 0
-    return 1
-  }
-
-  manpath="$(tar_list | awk -F/ 'tolower($NF)=="diff2git.json"{print $0; exit}')"
-  if [ -n "$manpath" ]; then
-    echo "diff2git.json:"
-    echo "-------------"
-    if command -v bat >/dev/null 2>&1; then
-      tar_cat "$manpath" | bat --style=plain --language=json --color=always 2>/dev/null \
-        || tar_cat "$manpath" | sed -n '1,200p'
-    else
-      tar_cat "$manpath" | sed -n '1,200p'
-    fi
-    echo ""
-    echo "apply_order (best-effort):"
-    if command -v python >/dev/null 2>&1; then
-      tar_cat "$manpath" | python - <<'PY'
-import json,sys
-try:
-  obj=json.load(sys.stdin)
-  ao=obj.get("apply_order") or []
-  if isinstance(ao,list):
-    for x in ao[:50]:
-      if isinstance(x,str): print(" -",x)
-except Exception:
-  pass
-PY
-    fi
+  if (( ${#descs} == ${#vals} )); then
+    compadd -Q -d descs -- "${vals[@]}"
   else
-    echo "No diff2git.json found."
+    compadd -Q -- "${vals[@]}"
   fi
-
-  echo ""
-  echo "Archive listing (root-ish):"
-  tar_list | sed -n '1,120p'
-else
-  echo "tar/bsdtar not found"
-fi
-EOF
+  return 0
 }
 
-_diff2git__fzf_pick_archives() {
-  setopt localoptions noglob
-  local base_raw="$1" base_abs="$2" query="$3"
-  local maxdepth="${DIFF2GIT_FZF_MAXDEPTH:-6}"
-  local use_preview="${DIFF2GIT_FZF_PREVIEW:-1}"
-
-  local -a rows
-  rows=("${(@f)$(_diff2git__archives_tsv "$base_raw" "$base_abs" "$maxdepth")}")
-
-  if (( ${#rows} == 0 )); then
-    _files -g '*.tar' -g '*.tar.gz' -g '*.tgz' -g '*.tar.zst'
-    return
-  fi
-
-  local -a fzf_args
-  fzf_args=(
-    --multi
-    --height=55%
-    --reverse
-    --prompt='diff2git archives> '
-    --delimiter=$'\t'
-    --with-nth=1,2,3
-    --nth=1
-  )
-  [[ -n "$query" ]] && fzf_args+=(--query="$query")
-
-  if (( use_preview )) && _diff2git__have fzf; then
-    local preview_cmd="$(_diff2git__preview_manifest_from_tar)"
-    fzf_args+=(--preview="$preview_cmd" --preview-window='right:60%:wrap')
-  fi
-
-  local selected
-  selected="$(printf '%s\n' "${rows[@]}" | fzf "${fzf_args[@]}")" || return 1
-  [[ -z "$selected" ]] && return 0
-
-  local -a abspaths
-  local line c1 c2 c3 c4
-  while IFS= read -r line; do
-    [[ -z "$line" ]] && continue
-    IFS=$'\t' read -r c1 c2 c3 c4 <<< "$line"
-    [[ -n "$c4" ]] && abspaths+=("$c4")
-  done <<< "$selected"
-
-  (( ${#abspaths} )) && compadd -- "${abspaths[@]}"
-  zle reset-prompt 2>/dev/null || zle -R 2>/dev/null
+_diff2git__fallback() {
+  # Only for when tool-driven completion isn't available.
+  local state
+  _arguments -C \
+    '1:noun:(package history)' \
+    '2:verb:(plan apply show)' \
+    '*::args:->args'
 }
 
-_diff2git_archives() {
-  local use_fzf="${DIFF2GIT_FZF:-1}"
-  if ! (( use_fzf )) || ! _diff2git__have fzf; then
-    _files -g '*.tar' -g '*.tar.gz' -g '*.tgz' -g '*.tar.zst'
-    return
-  fi
-
-  local base_raw base_abs query
-  IFS=$'\t' read -r base_raw base_abs query <<< "$(_diff2git__resolve_base_and_query)"
-  _diff2git__fzf_pick_archives "$base_raw" "$base_abs" "$query"
-}
-
-# ---------- repo completion ----------
-_diff2git__repo_candidates() {
-  local maxd="${DIFF2GIT_FZF_REPO_SCAN_MAXDEPTH:-5}"
-
-  if _diff2git__have zoxide; then
-    zoxide query -l 2>/dev/null | while IFS= read -r d; do
-      [[ -d "$d/.git" ]] && print -r -- "$d"
-    done
-    return 0
-  fi
-
-  local roots=("$HOME" "$HOME/dev" "$HOME/src" "$HOME/projects")
-  for r in "${roots[@]}"; do
-    [[ -d "$r" ]] || continue
-    command find "$r" -maxdepth "$maxd" -type d -name '.git' 2>/dev/null | while IFS= read -r g; do
-      print -r -- "${g:h}"
-    done
-  done | LC_ALL=C sort -u
-}
-
-_diff2git_repos() {
-  local use_fzf="${DIFF2GIT_FZF:-1}"
-  if ! (( use_fzf )) || ! _diff2git__have fzf; then
-    _directories
-    return
-  fi
-
-  local query="${PREFIX}"
-  local -a candidates
-  candidates=("${(@f)$(_diff2git__repo_candidates | LC_ALL=C sort -u)}")
-
-  if (( ${#candidates} == 0 )); then
-    _directories
-    return
-  fi
-
-  local selected
-  selected="$(printf '%s\n' "${candidates[@]}" | fzf --height=55% --reverse --prompt='diff2git repos> ' --query="$query")" || return 1
-  [[ -n "$selected" ]] && compadd -- "${selected}"
-  zle reset-prompt 2>/dev/null || zle -R 2>/dev/null
-}
-
-# ---------- main completion ----------
-_diff2git() {
-  _arguments -s -S \
-    '1:noun:(package)' \
-    '2:verb:(plan apply)' \
-    '(-r --repo)'{-r,--repo}'[Path to git repo (or DIFF2GIT_REPO env)]:repo:_diff2git_repos' \
-    '(-a --archive)'{-a,--archive}'[Package tar(s) (dirs/globs supported)]:archive:_diff2git_archives' \
-    '(-m --build-mode)'{-m,--build-mode}'[Dotnet build configuration]:mode:(Debug Release Dev)' \
-    '(-S --skip-checks)'{-S,--skip-checks}'[Skip checks]' \
-    '(-B --skip-build)'{-B,--skip-build}'[Skip dotnet build (csharp profile)]' \
-    '(-y --yes)'{-y,--yes}'[Non-interactive apply+commit]' \
-    '(-i --interactive)'{-i,--interactive}'[Interactive confirmations]' \
-    '(-f --force)'{-f,--force}'[Run even if repo is dirty]' \
-    '(-Z --delete-source-archive)'{-Z,--delete-source-archive}'[Delete committed package tar(s) at end]' \
-    '(-P --push-mode)'{-P,--push-mode}'[Push strategy]:push-mode:((end\:"push once at end (default)" each\:"push after each commit" none\:"never push" ask\:"ask to push"))' \
-    '(--no-backup)'--no-backup'[Disable full-repo tar.gz backup/restore safety]' \
-    '*::args:_files'
-}
-
-# ---------- register completion ----------
-compdef _diff2git diff2git
+compdef _diff2git diff2git diff2git-legacy
