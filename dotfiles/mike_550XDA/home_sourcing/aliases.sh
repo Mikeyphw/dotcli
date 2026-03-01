@@ -2,8 +2,6 @@
 # Zsh aliases + small helpers (lazy definitions).
 
 alias smapi_log_scout='/home/mike/Documents/Projects/Mike_SVMods/tools/smapi_log_scout'
-alias svdiff_build="diff2git package apply -P ask -B Dev -Z -r /home/mike/Documents/Projects/Mike_SVMods "
-alias svdiff_no_build="diff2git package apply -P ask -Z -r /home/mike/Documents/Projects/Mike_SVMods "
 
 have() { command -v "$1" >/dev/null 2>&1; }
 

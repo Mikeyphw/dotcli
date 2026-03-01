@@ -2,21 +2,15 @@
 #
 # Zsh completion for diff2git / diff2git-legacy
 #
-# Requires in PATH for best UX:
-#   fzf fd bat rg
+# Prefers tool-driven completion via:
+#   diff2git __complete --cword "$CURRENT" -- "${words[@]}"
 #
-# Install:
-#   1) mkdir -p ~/.zsh/completions
-#   2) cp completions/_diff2git ~/.zsh/completions/_diff2git
-#   3) ensure: fpath=(~/.zsh/completions $fpath)
-#   4) autoload -Uz compinit && compinit
+# Falls back to a heuristic completion if __complete isn't available.
 #
 # Optional UX:
 #   zstyle ':completion:diff2git:*' use-fzf yes
 #   zstyle ':completion:diff2git:*' fzf-multi yes
 #   zstyle ':completion:diff2git:*' fzf-threshold 25
-#   zstyle ':completion:diff2git:*' scan-depth 4
-#   zstyle ':completion:diff2git:*' max-candidates 400
 #   zstyle ':completion:diff2git:*' repo-roots ~/src ~/dev
 #   zstyle ':completion:diff2git:*' archive-roots ~/Downloads ~/Desktop .
 
@@ -24,13 +18,11 @@ _diff2git() {
   emulate -L zsh
   setopt local_options no_aliases extended_glob
 
-  # Prefer tool-driven completion.
-  if _diff2git__from_tool; then
-    return 0
-  fi
+  local svc="$service"
 
-  # Fallback: minimal static completion.
-  _diff2git__fallback
+  if ! _diff2git__tool_complete "$svc"; then
+    _diff2git__fallback "$svc"
+  fi
 }
 
 _diff2git__have() { (( $+commands[$1] )); }
@@ -39,259 +31,218 @@ _diff2git__use_fzf() {
   zstyle -T ':completion:diff2git:*' use-fzf && _diff2git__have fzf
 }
 
-_diff2git__style_int() {
-  local ctx="$1" key="$2" def="$3" out
-  if zstyle -s "$ctx" "$key" out; then
-    print -r -- "${out}"
-  else
-    print -r -- "${def}"
-  fi
-}
-
-_diff2git__style_arr() {
-  local ctx="$1" key="$2"
-  local -a out
-  if zstyle -a "$ctx" "$key" out; then
-    print -r -- "${out[@]}"
-  fi
-}
-
 _diff2git__fzf_threshold() {
-  _diff2git__style_int ':completion:diff2git:*' fzf-threshold 25
-}
-
-_diff2git__scan_depth() {
-  _diff2git__style_int ':completion:diff2git:*' scan-depth 4
-}
-
-_diff2git__max_candidates() {
-  _diff2git__style_int ':completion:diff2git:*' max-candidates 400
+  local out
+  if zstyle -s ':completion:diff2git:*' fzf-threshold out; then
+    print -r -- "$out"
+  else
+    print -r -- 25
+  fi
 }
 
 _diff2git__repo_roots() {
-  local -a roots
-  roots=($(_diff2git__style_arr ':completion:diff2git:*' repo-roots))
-  (( ${#roots} )) || roots=("$PWD")
-  print -r -- "${roots[@]}"
+  local -a out
+  if zstyle -a ':completion:diff2git:*' repo-roots out; then
+    print -r -- "${out[@]}"
+  else
+    print -r -- "$PWD"
+  fi
 }
 
 _diff2git__archive_roots() {
-  local -a roots
-  roots=($(_diff2git__style_arr ':completion:diff2git:*' archive-roots))
-  (( ${#roots} )) || roots=("$PWD")
-  print -r -- "${roots[@]}"
-}
-
-_diff2git__git_root_here() {
-  local root
-  root="$(command git rev-parse --show-toplevel 2>/dev/null)" || return 1
-  [[ -n "$root" ]] && print -r -- "$root"
-}
-
-_diff2git__fd_git_repos() {
-  _diff2git__have fd || return 0
-  local depth max
-  depth="$(_diff2git__scan_depth)"
-  max="$(_diff2git__max_candidates)"
-  local -a roots; roots=($(_diff2git__repo_roots))
-  local -a repos
-  local r
-  for r in "${roots[@]}"; do
-    [[ -d "$r" ]] || continue
-    repos+=("${(@f)$(command fd --color=never --type d --max-depth "$depth" --hidden --follow '^\.git$' "$r" 2>/dev/null | head -n "$max" | sed 's#/\.git$##')}")
-  done
-  (( ${#repos} )) && print -r -- "${(u)repos[@]}"
+  local -a out
+  if zstyle -a ':completion:diff2git:*' archive-roots out; then
+    print -r -- "${out[@]}"
+  else
+    print -r -- "$PWD"
+  fi
 }
 
 _diff2git__fd_archives() {
-  _diff2git__have fd || return 0
-  local depth max
-  depth="$(_diff2git__scan_depth)"
-  max="$(_diff2git__max_candidates)"
+  _diff2git__have fd || return 1
   local -a roots; roots=($(_diff2git__archive_roots))
   local -a files
   local r
   for r in "${roots[@]}"; do
     [[ -d "$r" ]] || continue
-    files+=("${(@f)$(command fd --color=never --type f --max-depth "$depth" \
+    files+=("${(@f)$(command fd --color=never --type f --max-depth 5 \
       --exclude .git --exclude node_modules --exclude .venv \
-      --regex '\.(tar|tgz|tar\.gz|tar\.zst)$' "$r" 2>/dev/null | head -n "$max")}")
+      --regex '\.(tar|tgz|tar\.gz|tar\.zst)$' "$r" 2>/dev/null)}")
   done
-  (( ${#files} )) && print -r -- "${(u)files[@]}"
+  print -r -- "${(u)files[@]}"
 }
 
-_diff2git__fzf_pick() {
-  local prompt="$1" multi="$2" preview_cmd="$3"
-  local -a fzf_args
-  fzf_args=(--height=40% --reverse --prompt="${prompt}> " --border)
-  [[ -n "$preview_cmd" ]] && fzf_args+=(--preview "$preview_cmd" --preview-window=right,60%)
+_diff2git__fzf_pick_files() {
+  local prompt="$1" multi="$2"
+  local -a fzf_args; fzf_args=(--height=40% --reverse --border --prompt="${prompt}> ")
   [[ "$multi" == "yes" ]] && fzf_args+=(--multi)
+
   local picked
   picked="$(fzf "${fzf_args[@]}")" || return 1
   print -r -- "$picked"
 }
 
-_diff2git__archive_preview_cmd() {
-  local preview='
-f="$1"
-if command -v tar >/dev/null 2>&1; then
-  echo "== diff2git.json =="
-  if tar -xOf "$f" diff2git.json 2>/dev/null | head -n 200 >/dev/null 2>&1; then
-    if command -v bat >/dev/null 2>&1; then
-      tar -xOf "$f" diff2git.json 2>/dev/null | bat -l json --style=plain --paging=never | head -n 200
-    else
-      tar -xOf "$f" diff2git.json 2>/dev/null | sed -n "1,200p"
-    fi
-  else
-    echo "(manifest not readable via tar)"
-  fi
-  echo
-  echo "== patches =="
-  tar -tf "$f" 2>/dev/null | (command -v rg >/dev/null 2>&1 && rg "\.patch$" || grep -E "\.patch$") | head -n 200
-else
-  echo "(tar not found)"
-fi
-'
-  print -r -- "bash -lc ${(qqq)preview} -- {}"
-}
-
-_diff2git__repo_preview_cmd() {
-  local preview='
-r="$1"
-if command -v git >/dev/null 2>&1 && [[ -d "$r" ]]; then
-  echo "== repo =="
-  echo "$r"
-  echo
-  git -C "$r" status -sb 2>/dev/null | head -n 120
-else
-  echo "$r"
-fi
-'
-  print -r -- "bash -lc ${(qqq)preview} -- {}"
-}
-
-_diff2git__complete_repo() {
-  local -a repos
-  local git_here="$(_diff2git__git_root_here 2>/dev/null)"
-  [[ -n "$git_here" ]] && repos+=("$git_here")
-  repos+=("${(@f)$(_diff2git__fd_git_repos)}")
-  repos=("${(u)repos[@]}")
-
-  (( ${#repos} )) || { _files -/; return 0; }
-
-  if _diff2git__use_fzf; then
-    local threshold; threshold="$(_diff2git__fzf_threshold)"
-    if (( ${#repos} >= threshold )); then
-      local picked
-      picked="$(_diff2git__fzf_pick "repo" "no" "$(_diff2git__repo_preview_cmd)")" || return 1
-      compadd -Q -- "${(@f)picked}"
-      return 0
-    fi
-  fi
-
-  compadd -Q -- "${repos[@]}"
-}
-
-_diff2git__complete_archives() {
-  local -a files; files=("${(@f)$(_diff2git__fd_archives)}")
-  files=("${(u)files[@]}")
-
-  if (( ! ${#files} )); then
-    _files -g '*.tar' -g '*.tgz' -g '*.tar.gz' -g '*.tar.zst'
-    return 0
-  fi
-
-  if _diff2git__use_fzf; then
-    local threshold; threshold="$(_diff2git__fzf_threshold)"
+_diff2git__complete_files_archive() {
+  # Always preserve normal path completion.
+  # If user enabled fzf and current word is empty, allow fzf pick as a convenience.
+  if _diff2git__use_fzf && [[ -z "${words[$CURRENT]}" ]]; then
+    local threshold="$(_diff2git__fzf_threshold)"
+    local -a files; files=("${(@f)$(_diff2git__fd_archives)}")
     if (( ${#files} >= threshold )); then
       local multi="no"
       zstyle -T ':completion:diff2git:*' fzf-multi && multi="yes"
-      local picked
-      picked="$(_diff2git__fzf_pick "archive" "$multi" "$(_diff2git__archive_preview_cmd)")" || return 1
-      local -a picked_arr; picked_arr=("${(@f)picked}")
-      (( ${#picked_arr} > 1 )) && compstate[insert]=all
-      compadd -Q -- "${picked_arr[@]}"
-      return 0
+      local picked; picked="$(print -r -- "${files[@]}" | _diff2git__fzf_pick_files "archive" "$multi")" || true
+      if [[ -n "$picked" ]]; then
+        local -a picked_arr; picked_arr=("${(@f)picked}")
+        (( ${#picked_arr} > 1 )) && compstate[insert]=all
+        compadd -Q -- "${picked_arr[@]}"
+        return 0
+      fi
     fi
   fi
 
-  compadd -Q -- "${files[@]}"
+  _files -g '*.tar' -g '*.tgz' -g '*.tar.gz' -g '*.tar.zst'
 }
 
-_diff2git__from_tool() {
-  local cmd="$service"
+_diff2git__complete_files_repo() {
+  _files -/
+}
+
+_diff2git__tool_complete() {
+  local cmd="$1"
   _diff2git__have "$cmd" || return 1
 
-  local -a lines
-  lines=("${(@f)$( "$cmd" __complete --cword "$CURRENT" -- "${words[@]}" 2>/dev/null )}")
-  (( ${#lines} )) || return 1
+  local -a raw
+  raw=("${(@f)$(command "$cmd" __complete --cword "$CURRENT" -- "${words[@]}" 2>/dev/null)}") || return 1
+  (( ${#raw} )) || return 1
 
-  local -a vals descs
-  local -a directives
+  local -a directives values descs
   local line val desc
-
-  for line in "${lines[@]}"; do
+  for line in "${raw[@]}"; do
     if [[ "$line" == $'@directive\t'* ]]; then
-      directives+=("${line#@directive	}")
+      directives+=("${line#*$'\t'}")
       continue
     fi
-    val="${line%%$'\t'*}"
     if [[ "$line" == *$'\t'* ]]; then
+      val="${line%%$'\t'*}"
       desc="${line#*$'\t'}"
+      values+=("$val")
+      descs+=("$desc")
     else
-      desc=""
+      values+=("$line")
+      descs+=("")
     fi
-    [[ -n "$val" ]] || continue
-    vals+=("$val")
-    descs+=("$desc")
   done
+
+  local has_filenames=0
+  local is_archive=0
+  local is_repo=0
 
   local d
-  local has_filenames=0 has_multi=0 has_nospace=0
   for d in "${directives[@]}"; do
     [[ "$d" == "filenames" ]] && has_filenames=1
-    [[ "$d" == "multi" ]] && has_multi=1
-    [[ "$d" == "nospace" ]] && has_nospace=1
+    [[ "$d" == "archive" ]] && is_archive=1
+    [[ "$d" == "repo" ]] && is_repo=1
   done
-  (( has_nospace )) && compstate[nospace]=1
 
   if (( has_filenames )); then
-    if (( has_multi )); then
-      _diff2git__complete_archives
-      return $?
-    fi
-    _diff2git__complete_repo
-    return $?
-  fi
-
-  (( ${#vals} )) || return 1
-
-  # If many candidates, optionally fzf-select one (non-multi).
-  if _diff2git__use_fzf; then
-    local threshold; threshold="$(_diff2git__fzf_threshold)"
-    if (( ${#vals} >= threshold )); then
-      local picked
-      picked="$(printf '%s\n' "${vals[@]}" | _diff2git__fzf_pick "diff2git" "no" "")" || return 1
-      compadd -Q -- "${(@f)picked}"
+    if (( is_archive )); then
+      _diff2git__complete_files_archive
       return 0
     fi
+    if (( is_repo )); then
+      _diff2git__complete_files_repo
+      return 0
+    fi
+    _files
+    return 0
   fi
 
-  if (( ${#descs} == ${#vals} )); then
-    compadd -Q -d descs -- "${vals[@]}"
-  else
-    compadd -Q -- "${vals[@]}"
+  if (( ${#values} )); then
+    # Show descriptions if present.
+    local -a dtmp
+    dtmp=()
+    local i
+    for (( i=1; i<=${#values}; i++ )); do
+      dtmp+=("${descs[i]:-${values[i]}}")
+    done
+    compadd -Q -d dtmp -- "${values[@]}"
   fi
+
   return 0
 }
 
 _diff2git__fallback() {
-  # Only for when tool-driven completion isn't available.
+  local cmd="$1"
+  if [[ "$cmd" == "diff2git-legacy" ]]; then
+    _diff2git__fallback_legacy
+  else
+    _diff2git__fallback_diff2git
+  fi
+}
+
+_diff2git__fallback_diff2git() {
   local state
+  typeset -A opt_args
+
   _arguments -C \
     '1:noun:(package history)' \
-    '2:verb:(plan apply show)' \
+    '2:verb:->verb' \
     '*::args:->args'
+
+  case "$state" in
+    verb)
+      case "${words[2]}" in
+        package) _values 'verb' plan apply ;;
+        history) _values 'verb' show ;;
+      esac
+      ;;
+    args)
+      case "${words[2]}:${words[3]}" in
+        package:plan)
+          _arguments -s -S \
+            '(-r --repo)'{-r,--repo}'[Git repository path]:repo:_diff2git__complete_files_repo' \
+            '(-a --archive)'{-a,--archive}'[Package tar(s)]:archive:_diff2git__complete_files_archive' \
+            '(-B --build-mode)'{-B,--build-mode}'[Build mode]:build-mode:(Release Debug)' \
+            '(-S --skip-checks)'{-S,--skip-checks}'[Skip pre-build checks]'
+          ;;
+        package:apply)
+          _arguments -s -S \
+            '(-r --repo)'{-r,--repo}'[Git repository path]:repo:_diff2git__complete_files_repo' \
+            '(-a --archive)'{-a,--archive}'[Package tar(s)]:archive:_diff2git__complete_files_archive' \
+            '(-y --yes)'{-y,--yes}'[Non-interactive]' \
+            '(-i --interactive)'{-i,--interactive}'[Interactive]' \
+            '(-f --force)'{-f,--force}'[Force apply on dirty repo]' \
+            '(-Z --delete-source-archive)'{-Z,--delete-source-archive}'[Delete archive after commit]' \
+            '(-P --push-mode)'{-P,--push-mode}'[Push mode]:push-mode:(each end none ask)' \
+            '(-B --build-mode)'{-B,--build-mode}'[Build mode]:build-mode:(Release Debug)' \
+            '(-S --skip-checks)'{-S,--skip-checks}'[Skip checks]' \
+            '--skip-build[Skip build]' \
+            '--no-backup[Disable backup]'
+          ;;
+        history:show)
+          _arguments -s -S \
+            '(-r --repo)'{-r,--repo}'[Git repository path]:repo:_diff2git__complete_files_repo' \
+            '(-s --subdir)'{-s,--subdir}'[Subdirectory]:subdir:_files -/'
+          ;;
+      esac
+      ;;
+  esac
+}
+
+_diff2git__fallback_legacy() {
+  _arguments -s -S \
+    '(-r --repo)'{-r,--repo}'[Git repository path]:repo:_diff2git__complete_files_repo' \
+    '(-a --archive)'{-a,--archive}'[Package tar(s)]:archive:_diff2git__complete_files_archive' \
+    '(-y --yes)'{-y,--yes}'[Non-interactive]' \
+    '(-i --interactive)'{-i,--interactive}'[Interactive]' \
+    '(-f --force)'{-f,--force}'[Force apply on dirty repo]' \
+    '(-Z --delete-source-archive)'{-Z,--delete-source-archive}'[Delete archive after commit]' \
+    '(-P --push-mode)'{-P,--push-mode}'[Push mode]:push-mode:(each end none ask)' \
+    '(-m --build-mode)'{-m,--build-mode}'[Build mode]:build-mode:(Release Debug)' \
+    '(-S --skip-checks)'{-S,--skip-checks}'[Skip checks]' \
+    '(-B --skip-build)'{-B,--skip-build}'[Skip build]' \
+    '--no-backup[Disable backup]'
 }
 
 compdef _diff2git diff2git diff2git-legacy
