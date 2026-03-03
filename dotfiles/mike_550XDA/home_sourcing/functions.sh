@@ -1,69 +1,26 @@
 # home_sourcing/functions.sh
 # Larger helpers.
-
-sv-zip2git() {
-  if [ $# -eq 0 ]; then
-    echo "Usage: sv-zip2git [flags] <zipfile1> [zipfile2 ...] [-D <dirpath>]"
+mkcd() {
+  # Ensure at least one argument (the directory name)
+  if [[ $# -lt 1 ]]; then
+    echo "Usage: mcd [mkdir options] <directory>"
     return 1
   fi
 
-  PROJECT_DIR="$HOME/Mike_SVMods"
+  # Extract the last argument as the directory name
+  local dir="${@: -1}"
 
-  local flags=()
-  local zips=()
-  local test_zips=()
-  local dir_path=""
+  # Run mkdir with all arguments
+  mkdir "$@"
 
-  # Separate flags, directory, and zip files
-  while [[ $# -gt 0 ]]; do
-    case "$1" in
-      -D)
-        shift
-        dir_path="$1"
-        ;;
-      -*)
-        flags+=("$1")
-        ;;
-      *)
-        # Only accept .zip files starting with Mike_SVMods
-        if [[ "$1" == Mike_SVMods*.zip ]]; then
-          if [[ "$1" == Mike_SVMods_subdir_Tests*.zip ]]; then
-            test_zips+=("-z" "$1")
-          else
-            zips+=("-z" "$1")
-          fi
-        fi
-        ;;
-    esac
-    shift
-  done
-
-  # If directory flag is provided, add its zips
-  if [[ -n "$dir_path" && -d "$dir_path" ]]; then
-    for file in "$dir_path"/*.zip; do
-      [[ -e "$file" ]] || continue
-      base=$(basename "$file")
-      if [[ "$base" == Mike_SVMods*.zip ]]; then
-        if [[ "$base" == Mike_SVMods_subdir_Tests*.zip ]]; then
-          test_zips+=("-z" "$file")
-        else
-          zips+=("-z" "$file")
-        fi
-      fi
-    done
+  # If mkdir succeeded, change into the directory
+  if [[ $? -eq 0 ]]; then
+    if command -v z >/dev/null 2>&1; then
+      z "$dir"
+    else
+      cd "$dir" || return
+    fi
   fi
-
-  # Run zip2git for main zips
-  if [[ ${#zips[@]} -gt 0 ]]; then
-    zip2git -D -t full "${flags[@]}" "${zips[@]}" -r "$PROJECT_DIR" || return 1
-  fi
-
-  # Run zip2git for test zips separately
-  if [[ ${#test_zips[@]} -gt 0 ]]; then
-    zip2git -D -t patch "${flags[@]}" "${test_zips[@]}" -r "$PROJECT_DIR" || return 1
-  fi
-
-  cd "$PROJECT_DIR" && git push
 }
 
 ya() {
