@@ -1,0 +1,9 @@
+#compdef zip_code
+
+_zip_code() {
+  local completions
+  completions=("${(@f)$(zip_code --complete $words)}")
+  compadd -- $completions
+}
+
+compdef _zip_code zip_code

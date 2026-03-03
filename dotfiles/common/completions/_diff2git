@@ -58,6 +58,157 @@ _diff2git__archive_roots() {
   fi
 }
 
+
+_diff2git__cache_dir() {
+  local base="${XDG_CACHE_HOME:-$HOME/.cache}"
+  local dir="$base/diff2git/zsh-completion"
+  mkdir -p "$dir" 2>/dev/null || true
+  print -r -- "$dir"
+}
+
+_diff2git__archive_cache_file() {
+  print -r -- "$(_diff2git__cache_dir)/archive_labels.tsv"
+}
+
+_diff2git__archive_stat() {
+  zmodload -F zsh/stat b:zstat 2>/dev/null || return 1
+  local -a st
+  zstat -A st +mtime +size -- "$1" 2>/dev/null || return 1
+  print -r -- "${st[1]}\t${st[2]}"
+}
+
+_diff2git__archive_label_compute() {
+  local f="$1"
+  if ! _diff2git__have tar; then
+    print -r -- "${f:t}"
+    return 0
+  fi
+  if _diff2git__have python3; then
+    command tar -xOf "$f" diff2git.json 2>/dev/null | python3 - "$f" <<'PY'
+import json, os, sys
+path = sys.argv[1] if len(sys.argv) > 1 else ""
+try:
+    data = json.load(sys.stdin)
+except Exception:
+    print(os.path.basename(path) or path)
+    raise SystemExit(0)
+
+schema = str(data.get("schema_version", "")).strip()
+label = ""
+
+def norm_patch(p):
+    if isinstance(p, str):
+        name = os.path.basename(p)
+        pid = os.path.splitext(name)[0]
+        title = pid
+        return pid, title
+    if isinstance(p, dict):
+        pf = p.get("patch_file") or ""
+        name = os.path.basename(pf)
+        pid = p.get("patch_id") or os.path.splitext(name)[0]
+        title = p.get("patch_title") or name or pid
+        return pid, title
+    return "", ""
+
+if schema == "1":
+    pid = data.get("patch_id") or ""
+    title = data.get("patch_title") or ""
+    order = data.get("apply_order") or []
+    count = len(order) if isinstance(order, list) else 0
+    label = f"{count} patches" if count else "patches"
+    if pid:
+        label += f" | {pid}"
+    if title:
+        label += f" — {title}"
+else:
+    order = data.get("ordered_patches") or []
+    count = len(order) if isinstance(order, list) else 0
+    label = f"{count} patches" if count else "patches"
+    if isinstance(order, list) and order:
+        pid, title = norm_patch(order[0])
+        if pid:
+            label += f" | {pid}"
+        if title:
+            label += f" — {title}"
+
+print(label or (os.path.basename(path) or path))
+PY
+    return 0
+  fi
+
+  print -r -- "${f:t}"
+}
+
+_diff2git__archive_label() {
+  local f="$1"
+  local st mtime size
+  st="$(_diff2git__archive_stat "$f" 2>/dev/null)" || { print -r -- "${f:t}"; return 0; }
+  mtime="${st%%$'\t'*}"
+  size="${st#*$'\t'}"
+
+  local cache="$(_diff2git__archive_cache_file)"
+  if [[ -r "$cache" ]]; then
+    local cmtime csize cpath clabel
+    while IFS=$'\t' read -r cmtime csize cpath clabel; do
+      if [[ "$cpath" == "$f" && "$cmtime" == "$mtime" && "$csize" == "$size" ]]; then
+        print -r -- "$clabel"
+        return 0
+      fi
+    done < "$cache"
+  fi
+
+  local label="$(_diff2git__archive_label_compute "$f")"
+  local tmp="${cache}.tmp.$$"
+  : > "$tmp" 2>/dev/null || true
+  if [[ -r "$cache" ]]; then
+    local cmtime csize cpath clabel
+    while IFS=$'\t' read -r cmtime csize cpath clabel; do
+      [[ "$cpath" == "$f" ]] && continue
+      print -r -- "${cmtime}\t${csize}\t${cpath}\t${clabel}" >> "$tmp"
+    done < "$cache"
+  fi
+  print -r -- "${mtime}\t${size}\t${f}\t${label}" >> "$tmp"
+  mv -f "$tmp" "$cache" 2>/dev/null || cp -f "$tmp" "$cache" 2>/dev/null || true
+  rm -f "$tmp" 2>/dev/null || true
+
+  print -r -- "$label"
+}
+
+_diff2git__archive_items() {
+  local -a files; files=("${(@f)$(_diff2git__fd_archives 2>/dev/null)}")
+  local f
+  for f in "${files[@]}"; do
+    local label="$(_diff2git__archive_label "$f")"
+    print -r -- "${f}\t${label}"
+  done
+}
+
+_diff2git__archive_preview_cmd() {
+  local preview='
+f="$1"
+if ! command -v tar >/dev/null 2>&1; then
+  echo "(tar not found)"
+  exit 0
+fi
+
+echo "== diff2git.json =="
+if tar -xOf "$f" diff2git.json 2>/dev/null | head -n 5 >/dev/null 2>&1; then
+  if command -v bat >/dev/null 2>&1; then
+    tar -xOf "$f" diff2git.json 2>/dev/null | bat -l json --style=plain --paging=never | head -n 220
+  else
+    tar -xOf "$f" diff2git.json 2>/dev/null | sed -n "1,220p"
+  fi
+else
+  echo "(manifest not readable)"
+fi
+
+echo
+echo "== patches in tar =="
+tar -tf "$f" 2>/dev/null | (command -v rg >/dev/null 2>&1 && rg "\.patch$" || grep -E "\.patch$") | head -n 220
+'
+  print -r -- "bash -lc ${(qqq)preview} -- {1}"
+}
+
 _diff2git__fd_archives() {
   _diff2git__have fd || return 1
   local -a roots; roots=($(_diff2git__archive_roots))
@@ -84,18 +235,31 @@ _diff2git__fzf_pick_files() {
 
 _diff2git__complete_files_archive() {
   # Always preserve normal path completion.
-  # If user enabled fzf and current word is empty, allow fzf pick as a convenience.
+  # If user enabled fzf and current word is empty, allow an fzf picker with patch-aware labels.
   if _diff2git__use_fzf && [[ -z "${words[$CURRENT]}" ]]; then
     local threshold="$(_diff2git__fzf_threshold)"
     local -a files; files=("${(@f)$(_diff2git__fd_archives)}")
     if (( ${#files} >= threshold )); then
       local multi="no"
       zstyle -T ':completion:diff2git:*' fzf-multi && multi="yes"
-      local picked; picked="$(print -r -- "${files[@]}" | _diff2git__fzf_pick_files "archive" "$multi")" || true
+
+      local -a fzf_args
+      fzf_args=(--height=40% --reverse --border --prompt="archive> " --delimiter=$'\t' --with-nth=2.. --preview "$(_diff2git__archive_preview_cmd)" --preview-window=right,60%)
+
+      [[ "$multi" == "yes" ]] && fzf_args+=(--multi)
+
+      local picked
+      picked="$(print -r -- "$(_diff2git__archive_items)" | fzf "${fzf_args[@]}")" || true
+
       if [[ -n "$picked" ]]; then
-        local -a picked_arr; picked_arr=("${(@f)picked}")
-        (( ${#picked_arr} > 1 )) && compstate[insert]=all
-        compadd -Q -- "${picked_arr[@]}"
+        local -a picked_lines picked_paths
+        picked_lines=("${(@f)picked}")
+        local line
+        for line in "${picked_lines[@]}"; do
+          picked_paths+=("${line%%$'\t'*}")
+        done
+        (( ${#picked_paths} > 1 )) && compstate[insert]=all
+        compadd -Q -- "${picked_paths[@]}"
         return 0
       fi
     fi
@@ -103,6 +267,7 @@ _diff2git__complete_files_archive() {
 
   _files -g '*.tar' -g '*.tgz' -g '*.tar.gz' -g '*.tar.zst'
 }
+
 
 _diff2git__complete_files_repo() {
   _files -/
@@ -186,7 +351,7 @@ _diff2git__fallback_diff2git() {
   typeset -A opt_args
 
   _arguments -C \
-    '1:noun:(package history)' \
+    '1:noun:(package tui history)' \
     '2:verb:->verb' \
     '*::args:->args'
 
@@ -194,6 +359,7 @@ _diff2git__fallback_diff2git() {
     verb)
       case "${words[2]}" in
         package) _values 'verb' plan apply ;;
+        tui) _values 'verb' -- ;;
         history) _values 'verb' show ;;
       esac
       ;;
@@ -218,7 +384,28 @@ _diff2git__fallback_diff2git() {
             '(-B --build-mode)'{-B,--build-mode}'[Build mode]:build-mode:(Release Debug)' \
             '(-S --skip-checks)'{-S,--skip-checks}'[Skip checks]' \
             '--skip-build[Skip build]' \
-            '--no-backup[Disable backup]'
+            '--3way[Allow git apply 3-way fallback]' \
+            '--no-backup[Disable backup]' \
+            '--skip-git-ops[Skip pull/status/commit/push git operations]' \
+            '--build-fail[Build failure behavior]:build-fail:(ask keep restore)'
+          ;;
+        tui:*)
+          _arguments -s -S \
+            '(-r --repo)'{-r,--repo}'[Git repository path]:repo:_diff2git__complete_files_repo' \
+            '(-a --archive)'{-a,--archive}'[Package tar(s)]:archive:_diff2git__complete_files_archive' \
+            '(-f --force)'{-f,--force}'[Force apply on dirty repo]' \
+            '(-Z --delete-source-archive)'{-Z,--delete-source-archive}'[Delete archive after commit]' \
+            '(-P --push-mode)'{-P,--push-mode}'[Push mode]:push-mode:(each end none ask)' \
+            '(-B --build-mode)'{-B,--build-mode}'[Build mode]:build-mode:(Release Debug)' \
+            '(-S --skip-checks)'{-S,--skip-checks}'[Skip checks]' \
+            '--skip-build[Skip build]' \
+            '--3way[Allow git apply 3-way fallback]' \
+            '--no-backup[Disable backup]' \
+            '--skip-git-ops[Skip pull/status/commit/push git operations]' \
+            '--autofix-safe[Use safe patch auto-repair mode]' \
+            '--autofix-agressive[Use aggressive patch auto-repair mode]' \
+            '--plan-only[Only run plan for selected units/patches]' \
+            '--build-fail[Build failure behavior]:build-fail:(ask keep restore)'
           ;;
         history:show)
           _arguments -s -S \
@@ -242,7 +429,9 @@ _diff2git__fallback_legacy() {
     '(-m --build-mode)'{-m,--build-mode}'[Build mode]:build-mode:(Release Debug)' \
     '(-S --skip-checks)'{-S,--skip-checks}'[Skip checks]' \
     '(-B --skip-build)'{-B,--skip-build}'[Skip build]' \
-    '--no-backup[Disable backup]'
+    '--3way[Allow git apply 3-way fallback]' \
+    '--no-backup[Disable backup]' \
+    '--build-fail[Build failure behavior]:build-fail:(ask keep restore)'
 }
 
 compdef _diff2git diff2git diff2git-legacy

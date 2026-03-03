@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
-# archive_tool.py
+# zip_code.py
 # Usage:
-#   python archive_tool.py /path/to/folder [-o DIR] [-n NAME] [-t zip|tar|gz|xz]
+#   zip_code /path/to/folder [-o DIR] [-n NAME] [-t zip|tar|gz|xz] [-s]
+#   zip_code --complete [CURRENT_WORDS...]
 
 import os
 import sys
 import zipfile
 import tarfile
 import argparse
+import datetime
+import re
+import subprocess
 
 def should_exclude(path: str) -> bool:
     exclude_patterns = [
@@ -55,12 +59,49 @@ def tar_folder(input_folder: str, output_tar: str, mode: str):
                 rel_path = os.path.relpath(file_path, os.path.dirname(input_folder))
                 tf.add(file_path, arcname=rel_path)
 
+def cleanup_old_archives(base_dir: str, base_name: str, ext: str, current_file: str):
+    pattern = re.compile(rf"^{re.escape(base_name)}_\d{{4}}-\d{{2}}-\d{{2}}T\d{{2}}-\d{{2}}-\d{{2}}[+-]\d{{4}}{re.escape(ext)}$")
+    for f in os.listdir(base_dir):
+        full_path = os.path.join(base_dir, f)
+        if f == os.path.basename(current_file):
+            continue
+        if pattern.match(f):
+            try:
+                os.remove(full_path)
+                print(f"Removed old archive: {full_path}")
+            except Exception as e:
+                print(f"Warning: could not remove {full_path}: {e}")
+
+def provide_completions(words):
+    # If no words yet, suggest directories from zoxide or HOME
+    if len(words) <= 1:
+        try:
+            dirs = subprocess.check_output(["zoxide", "query", "-l"], text=True).splitlines()
+        except Exception:
+            home = os.environ.get("HOME", "")
+            dirs = [os.path.join(home, d) for d in os.listdir(home) if os.path.isdir(os.path.join(home, d))]
+        for d in dirs:
+            print(d)
+    else:
+        # Suggest flags and types
+        for opt in ["-o", "--outdir", "-n", "--name", "-t", "--type", "-s", "--sufix-timestamp"]:
+            print(opt)
+        if "-t" in words or "--type" in words:
+            for t in ["zip", "tar", "gz", "xz"]:
+                print(t)
+
 def main():
+    if "--complete" in sys.argv:
+        provide_completions(sys.argv)
+        sys.exit(0)
+
     parser = argparse.ArgumentParser()
     parser.add_argument("input", help="Folder to archive")
     parser.add_argument("-o", "--outdir", help="Output directory for archive")
     parser.add_argument("-n", "--name", help="Output archive name (without extension)")
     parser.add_argument("-t", "--type", choices=["zip", "tar", "gz", "xz"], default="zip", help="Archive type")
+    parser.add_argument("-s", "--sufix-timestamp", action="store_true",
+                        help="Append ISO timestamp with timezone to archive name and remove older archives")
     args = parser.parse_args()
 
     input_folder = args.input
@@ -85,6 +126,12 @@ def main():
 
     ext_map = {"zip": ".zip", "tar": ".tar", "gz": ".tar.gz", "xz": ".tar.xz"}
     ext = ext_map[args.type]
+
+    if args.sufix_timestamp:
+        now = datetime.datetime.now().astimezone()
+        timestamp = now.strftime("%Y-%m-%dT%H-%M-%S%z")
+        folder_name = f"{folder_name}_{timestamp}"
+
     output_archive = os.path.join(base_dir, f"{folder_name}{ext}")
 
     # Create archive
@@ -98,6 +145,13 @@ def main():
         tar_folder(input_folder, output_archive, "w:xz")
 
     print(f"Archive created: {output_archive}")
+
+    # Cleanup old archives if timestamp was used
+    if args.sufix_timestamp:
+        base_name = args.name or os.path.basename(os.path.normpath(input_folder))
+        if base_name in ("", "."):
+            base_name = os.path.basename(os.getcwd())
+        cleanup_old_archives(base_dir, base_name, ext, output_archive)
 
 if __name__ == "__main__":
     main()
