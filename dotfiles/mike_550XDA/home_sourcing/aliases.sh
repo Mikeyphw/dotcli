@@ -4,6 +4,7 @@
 alias smapi_log_scout='/home/mike/Documents/Projects/Mike_SVMods/tools/smapi_log_scout'
 alias dev_dtbuild='dotnet build -c Dev '
 alias dtbuild='dotnet build '
+alias stardrop='/media/mike/HomeII/mike/Downloads/Stardrop-linux-x64/Stardrop/Internal'
 have() { command -v "$1" >/dev/null 2>&1; }
 
 alias tar2git='patch2git '
