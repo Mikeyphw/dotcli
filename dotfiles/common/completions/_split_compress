@@ -1,0 +1,22 @@
+
+#compdef split_compress
+
+_split_compress() {
+  local -a opts
+  opts=(
+    "-h[Show help message]"
+    "-l[Limit per archive in MB (default: 1024 MB)]"
+    "-o[Output folder for archives]"
+    "-y[Skip confirmation prompt]"
+    "-d[Skip deletion prompt]"
+    "-n[Send notification after completion]"
+    "-p[Show progress dialog (Unix only)]"
+    "-w[Number of parallel workers]"
+    "--completion[Generate Zsh completion script with fzf support]"
+  )
+  _arguments $opts \
+    '1:folder:_files -/'
+}
+
+compdef _split_compress split_compress
+

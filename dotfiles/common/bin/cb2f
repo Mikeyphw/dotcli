@@ -1,0 +1,578 @@
+#!/usr/bin/env python3
+
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+from typing import Iterable, Literal
+
+from rich.console import Console
+from rich.prompt import Prompt
+
+LanguageMode = Literal["auto", "bash", "python"]
+Decision = Literal["keep", "edit", "discard"]
+
+console = Console()
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Create a file from clipboard content using an atomic write, "
+            "optional executable mode, bat preview, editor review, and confirmation."
+        )
+    )
+    parser.add_argument("path", nargs="?", help="Output file path")
+    parser.add_argument(
+        "-x",
+        "--executable",
+        action="store_true",
+        help="Mark the file executable and insert a shebang when missing",
+    )
+    parser.add_argument(
+        "-f",
+        "--force",
+        action="store_true",
+        help="Overwrite the file if it already exists",
+    )
+    parser.add_argument(
+        "-q",
+        "--no-preview",
+        action="store_true",
+        help="Skip bat preview and confirmation prompt",
+    )
+    parser.add_argument(
+        "--language",
+        choices=("auto", "bash", "python"),
+        default="auto",
+        help="Override shebang detection and bat syntax detection",
+    )
+    parser.add_argument(
+        "--_complete-zsh-paths",
+        metavar="QUERY",
+        help=argparse.SUPPRESS,
+    )
+    parser.add_argument(
+        "--_print-zsh-completion",
+        action="store_true",
+        help=argparse.SUPPRESS,
+    )
+    return parser.parse_args()
+
+
+def shell_quote(value: str) -> str:
+    return "'" + value.replace("'", "'\"'\"'") + "'"
+
+
+def print_zsh_completion(program_name: str) -> None:
+    script_path = Path(__file__).resolve()
+    command_name = program_name or script_path.stem
+
+    completion = f"""#compdef {command_name}
+
+_{command_name.replace("-", "_")}_complete_path() {{
+  local script_path={shell_quote(str(script_path))}
+  local query="${{PREFIX}}${{SUFFIX}}"
+  local -a candidates
+
+  if [[ -n "${{commands[fzf]:-}}" && -o interactive ]]; then
+    local selected preview_cmd
+    preview_cmd='
+target="{{}}"
+if [[ -z "$target" ]]; then
+  exit 0
+fi
+
+if [[ -d "$target" ]]; then
+  if command -v eza >/dev/null 2>&1; then
+    eza --all --long --group-directories-first --color=always "$target" 2>/dev/null
+  elif command -v tree >/dev/null 2>&1; then
+    tree -a -C -L 2 "$target" 2>/dev/null
+  else
+    ls -la -- "$target" 2>/dev/null
+  fi
+else
+  if command -v bat >/dev/null 2>&1; then
+    bat --color=always --style=numbers,changes --line-range=:300 --paging=never -- "$target" 2>/dev/null
+  else
+    sed -n "1,300p" -- "$target" 2>/dev/null
+  fi
+fi
+'
+    selected="$(
+      "$script_path" --_complete-zsh-paths "$query" |
+        FZF_DEFAULT_OPTS="${{FZF_DEFAULT_OPTS:-}} --height=80% --layout=reverse --border --multi=0 --preview-window=right,60%,border-left,wrap" \
+        fzf \
+          --prompt='target path > ' \
+          --query="$query" \
+          --preview "$preview_cmd"
+    )"
+    [[ -n "$selected" ]] && compadd -- "$selected" && return 0
+  fi
+
+  candidates=("${{(@f)$("$script_path" --_complete-zsh-paths "$query")}}")
+  [[ ${{#candidates[@]}} -gt 0 ]] && compadd -- "${{candidates[@]}}" && return 0
+
+  _files
+}}
+
+_{command_name.replace("-", "_")}() {{
+  _arguments -C -s -S \\
+    '(-x --executable)'{{-x,--executable}}'[mark file executable and insert shebang when missing]' \\
+    '(-f --force)'{{-f,--force}}'[overwrite target if it already exists]' \\
+    '(-q --no-preview)'{{-q,--no-preview}}'[skip bat preview and confirmation]' \\
+    '--language=[override shebang and bat syntax detection]:language:(auto bash python)' \\
+    '1:output path:_{command_name.replace("-", "_")}_complete_path'
+}}
+
+_{command_name.replace("-", "_")} "$@"
+"""
+    print(completion, end="")
+
+
+def run_command(command: list[str]) -> str | None:
+    try:
+        result = subprocess.run(
+            command,
+            check=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        return result.stdout
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        return None
+
+
+def get_clipboard_content() -> str:
+    if sys.platform == "darwin":
+        content = run_command(["pbpaste"])
+        if content is not None:
+            return content
+
+    elif sys.platform.startswith("linux"):
+        for command in (
+            ["wl-paste", "--no-newline"],
+            ["xclip", "-selection", "clipboard", "-out"],
+            ["xsel", "--clipboard", "--output"],
+        ):
+            content = run_command(command)
+            if content is not None:
+                return content
+
+    elif os.name == "nt":
+        content = run_command(
+            ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"]
+        )
+        if content is not None:
+            return content
+
+    raise RuntimeError(
+        "Unable to read clipboard content. Install a clipboard tool for your platform."
+    )
+
+
+def ensure_parent_directory(path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+
+
+def same_filesystem(path_a: Path, path_b: Path) -> bool:
+    return os.stat(path_a).st_dev == os.stat(path_b).st_dev
+
+
+def choose_temp_dir(target_path: Path) -> Path:
+    target_dir = target_path.parent.resolve()
+    env_tmpdir = os.environ.get("TMPDIR")
+    preferred_tmp = Path(env_tmpdir) if env_tmpdir else Path("/tmp")
+
+    if preferred_tmp.exists() and preferred_tmp.is_dir():
+        try:
+            preferred_tmp = preferred_tmp.resolve()
+            if same_filesystem(preferred_tmp, target_dir):
+                return preferred_tmp
+        except OSError:
+            pass
+
+    return target_dir
+
+
+def has_shebang(content: str) -> bool:
+    return content.startswith("#!")
+
+
+def language_to_shebang(language: LanguageMode) -> str | None:
+    if language == "python":
+        return "#!/usr/bin/env python3"
+    if language == "bash":
+        return "#!/usr/bin/env bash"
+    return None
+
+
+def detect_language(target_path: Path, content: str) -> LanguageMode:
+    suffix = target_path.suffix.lower()
+    lower = content.lower()
+    stripped = content.lstrip()
+
+    if suffix == ".py":
+        return "python"
+    if suffix in {".sh", ".bash"}:
+        return "bash"
+
+    python_markers = [
+        r"^\s*import\s+\w+",
+        r"^\s*from\s+\w+\s+import\s+",
+        r"^\s*def\s+\w+\s*\(",
+        r"^\s*class\s+\w+",
+        r"^\s*if\s+__name__\s*==\s*['\"]__main__['\"]\s*:",
+        r"^\s*print\s*\(",
+    ]
+    bash_markers = [
+        r"^\s*set\s+-[a-zA-Z]+",
+        r"^\s*(if|then|elif|else|fi|for|while|do|done|case|esac)\b",
+        r"^\s*\w+\s*\(\)\s*\{",
+        r"^\s*export\s+\w+=",
+        r"^\s*echo\b",
+        r"^\s*printf\b",
+    ]
+
+    python_score = sum(
+        1 for pattern in python_markers if re.search(pattern, content, re.MULTILINE)
+    )
+    bash_score = sum(
+        1 for pattern in bash_markers if re.search(pattern, content, re.MULTILINE)
+    )
+
+    if "python" in lower or "import " in lower or re.search(r"\bdef\b|\bclass\b", stripped):
+        python_score += 1
+    if "bash" in lower or "shell" in lower or "$(" in content or "${" in content:
+        bash_score += 1
+
+    first_line = content.splitlines()[0] if content.splitlines() else ""
+    if first_line.startswith(("import ", "from ", "def ", "class ")):
+        python_score += 2
+    if first_line.startswith(("echo ", "export ", "set -")):
+        bash_score += 2
+
+    if python_score > bash_score and python_score > 0:
+        return "python"
+    if bash_score > python_score and bash_score > 0:
+        return "bash"
+    return "auto"
+
+
+def resolve_language(
+    target_path: Path,
+    content: str,
+    language: LanguageMode,
+) -> LanguageMode:
+    if language != "auto":
+        return language
+    return detect_language(target_path, content)
+
+
+def maybe_add_shebang(
+    target_path: Path,
+    content: str,
+    executable: bool,
+    language: LanguageMode,
+) -> str:
+    if not executable or has_shebang(content):
+        return content
+
+    resolved_language = resolve_language(target_path, content, language)
+    shebang = language_to_shebang(resolved_language)
+    if shebang is None:
+        return content
+
+    return f"{shebang}\n{content}"
+
+
+def make_executable(path: Path) -> None:
+    current_mode = path.stat().st_mode
+    new_mode = current_mode | stat.S_IXUSR
+
+    if current_mode & stat.S_IRGRP:
+        new_mode |= stat.S_IXGRP
+    if current_mode & stat.S_IROTH:
+        new_mode |= stat.S_IXOTH
+
+    os.chmod(path, new_mode)
+
+
+def fsync_directory(path: Path) -> None:
+    try:
+        dir_fd = os.open(str(path), os.O_DIRECTORY)
+    except (AttributeError, OSError):
+        return
+
+    try:
+        os.fsync(dir_fd)
+    except OSError:
+        pass
+    finally:
+        os.close(dir_fd)
+
+
+def write_temp_file(target_path: Path, content: str, executable: bool) -> Path:
+    ensure_parent_directory(target_path)
+    temp_dir = choose_temp_dir(target_path)
+
+    with tempfile.NamedTemporaryFile(
+        mode="w",
+        encoding="utf-8",
+        dir=temp_dir,
+        prefix=f".{target_path.name}.",
+        suffix=".tmp",
+        delete=False,
+    ) as tmp:
+        tmp.write(content)
+        tmp.flush()
+        os.fsync(tmp.fileno())
+        temp_path = Path(tmp.name)
+
+    if executable:
+        make_executable(temp_path)
+
+    return temp_path
+
+
+def finalize_atomic_move(temp_path: Path, target_path: Path) -> None:
+    os.replace(temp_path, target_path)
+    fsync_directory(target_path.parent)
+
+
+def preview_with_bat(
+    temp_path: Path,
+    target_path: Path,
+    language: LanguageMode,
+) -> None:
+    bat_path = shutil.which("bat")
+    if bat_path is None:
+        raise RuntimeError("bat is not installed or not found in PATH.")
+
+    content = temp_path.read_text(encoding="utf-8", errors="replace")
+    cmd = [bat_path, "--paging=auto", "--file-name", target_path.name]
+    resolved_language = resolve_language(target_path, content, language)
+    if resolved_language != "auto":
+        cmd.extend(["--language", resolved_language])
+    cmd.append("-")
+
+    with temp_path.open("r", encoding="utf-8", errors="replace") as handle:
+        subprocess.run(cmd, stdin=handle, check=True)
+
+
+def editor_candidates() -> list[list[str]]:
+    candidates: list[list[str]] = []
+
+    for env_name in ("VISUAL", "EDITOR"):
+        value = os.environ.get(env_name, "").strip()
+        if value:
+            candidates.append([value])
+
+    for editor in ("micro", "nano", "vim", "vi"):
+        editor_path = shutil.which(editor)
+        if editor_path:
+            candidates.append([editor_path])
+
+    deduped: list[list[str]] = []
+    seen: set[tuple[str, ...]] = set()
+    for candidate in candidates:
+        key = tuple(candidate)
+        if key not in seen:
+            seen.add(key)
+            deduped.append(candidate)
+
+    return deduped
+
+
+def edit_file_in_editor(path: Path) -> None:
+    candidates = editor_candidates()
+    if not candidates:
+        raise RuntimeError(
+            "No editor found. Set $VISUAL or $EDITOR, or install micro, nano, vim, or vi."
+        )
+
+    for candidate in candidates:
+        try:
+            subprocess.run(candidate + [str(path)], check=True)
+            return
+        except FileNotFoundError:
+            continue
+        except subprocess.CalledProcessError as exc:
+            raise RuntimeError(
+                f"Editor exited with status {exc.returncode}: {' '.join(candidate)}"
+            ) from exc
+
+    raise RuntimeError("Unable to launch any editor.")
+
+
+def prompt_file_action(target_path: Path) -> Decision:
+    choice = Prompt.ask(
+        f"Action for [bold]{target_path}[/bold]",
+        choices=["k", "e", "d"],
+        default="k",
+        show_choices=True,
+        console=console,
+    )
+    mapping: dict[str, Decision] = {
+        "k": "keep",
+        "e": "edit",
+        "d": "discard",
+    }
+    return mapping[choice]
+
+
+def cleanup_temp_file(path: Path | None) -> None:
+    if path is None:
+        return
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def iter_completion_candidates(root: Path) -> Iterable[str]:
+    stack = [root]
+    seen: set[Path] = set()
+
+    while stack:
+        current = stack.pop()
+        if current in seen:
+            continue
+        seen.add(current)
+
+        try:
+            children = sorted(
+                current.iterdir(),
+                key=lambda p: (not p.is_dir(), p.name.lower()),
+            )
+        except (OSError, PermissionError):
+            continue
+
+        for child in children:
+            name = child.name
+            if name == ".git":
+                continue
+
+            try:
+                rel = child.relative_to(root)
+            except ValueError:
+                rel = child
+
+            rel_text = str(rel)
+            if not rel_text:
+                continue
+
+            yield rel_text
+
+            if child.is_dir():
+                stack.append(child)
+
+
+def completion_matches(candidate: str, query: str) -> bool:
+    if not query:
+        return True
+
+    normalized_query = query.strip()
+    if not normalized_query:
+        return True
+
+    return candidate.startswith(normalized_query)
+
+
+def print_zsh_path_candidates(query: str) -> int:
+    root = Path.cwd()
+    normalized_query = os.path.expanduser(query or "")
+
+    for candidate in iter_completion_candidates(root):
+        if completion_matches(candidate, normalized_query):
+            print(candidate)
+
+    return 0
+
+
+def main() -> int:
+    args = parse_args()
+
+    if args._print_zsh_completion:
+        print_zsh_completion(Path(sys.argv[0]).name)
+        return 0
+
+    if args._complete_zsh_paths is not None:
+        return print_zsh_path_candidates(args._complete_zsh_paths)
+
+    if not args.path:
+        print("Error: missing output path.", file=sys.stderr)
+        return 2
+
+    target_path = Path(args.path).expanduser().resolve()
+
+    if target_path.exists() and not args.force:
+        print(
+            f"Error: target file already exists: {target_path}\n"
+            "Use -f/--force to overwrite.",
+            file=sys.stderr,
+        )
+        return 1
+
+    try:
+        clipboard_content = get_clipboard_content()
+    except RuntimeError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+    if clipboard_content == "":
+        print("Error: clipboard is empty.", file=sys.stderr)
+        return 1
+
+    content = maybe_add_shebang(
+        target_path=target_path,
+        content=clipboard_content,
+        executable=args.executable,
+        language=args.language,
+    )
+
+    temp_path: Path | None = None
+
+    try:
+        temp_path = write_temp_file(target_path, content, args.executable)
+
+        if args.no_preview:
+            finalize_atomic_move(temp_path, target_path)
+            temp_path = None
+            print(f"Wrote: {target_path}")
+            return 0
+
+        while True:
+            preview_with_bat(temp_path, target_path, args.language)
+            decision = prompt_file_action(target_path)
+
+            if decision == "keep":
+                finalize_atomic_move(temp_path, target_path)
+                temp_path = None
+                print(f"Wrote: {target_path}")
+                return 0
+
+            if decision == "discard":
+                cleanup_temp_file(temp_path)
+                temp_path = None
+                print("Discarded temporary file.")
+                return 0
+
+            edit_file_in_editor(temp_path)
+
+    except Exception as exc:
+        cleanup_temp_file(temp_path)
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,54 @@
+#compdef cb2f
+
+_cb2f_complete_path() {
+  local script_path='/home/mike/.local/share/dotcli/dotfiles/common/bin/cb2f'
+  local query="${PREFIX}${SUFFIX}"
+  local -a candidates
+
+  if [[ -n "${commands[fzf]:-}" && -o interactive ]]; then
+    local selected preview_cmd
+    preview_cmd='
+target="{}"
+if [[ -z "$target" ]]; then
+  exit 0
+fi
+
+if [[ -d "$target" ]]; then
+  if command -v eza >/dev/null 2>&1; then
+    eza --all --long --group-directories-first --color=always "$target" 2>/dev/null
+  elif command -v tree >/dev/null 2>&1; then
+    tree -a -C -L 2 "$target" 2>/dev/null
+  else
+    ls -la -- "$target" 2>/dev/null
+  fi
+else
+  if command -v bat >/dev/null 2>&1; then
+    bat --color=always --style=numbers,changes --line-range=:300 --paging=never -- "$target" 2>/dev/null
+  else
+    sed -n "1,300p" -- "$target" 2>/dev/null
+  fi
+fi
+'
+    selected="$(
+      "$script_path" --_complete-zsh-paths "$query" |
+        FZF_DEFAULT_OPTS="${FZF_DEFAULT_OPTS:-} --height=80% --layout=reverse --border --multi=0 --preview-window=right,60%,border-left,wrap"         fzf           --prompt='target path > '           --query="$query"           --preview "$preview_cmd"
+    )"
+    [[ -n "$selected" ]] && compadd -- "$selected" && return 0
+  fi
+
+  candidates=("${(@f)$("$script_path" --_complete-zsh-paths "$query")}")
+  [[ ${#candidates[@]} -gt 0 ]] && compadd -- "${candidates[@]}" && return 0
+
+  _files
+}
+
+_cb2f() {
+  _arguments -C -s -S \
+    '(-x --executable)'{-x,--executable}'[mark file executable and insert shebang when missing]' \
+    '(-f --force)'{-f,--force}'[overwrite target if it already exists]' \
+    '(-q --no-preview)'{-q,--no-preview}'[skip bat preview and confirmation]' \
+    '--language=[override shebang and bat syntax detection]:language:(auto bash python)' \
+    '1:output path:_cb2f_complete_path'
+}
+
+_cb2f "$@"
