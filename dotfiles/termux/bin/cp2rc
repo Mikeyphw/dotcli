@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+import argparse
+import os
+import subprocess
+import sys
+import logging
+from logging.handlers import RotatingFileHandler
+
+# Exit code mapping
+EXIT_CODES = {
+    0: "Success",
+    1: "Invalid input (not a file/dir or does not exist)",
+    2: "rclone not installed or not in PATH",
+    3: "rclone execution failed (generic error)",
+    4: "Unexpected Python error",
+    5: "rclone remote not found",
+}
+
+LOG_DIR = "/sdcard/.logs"
+LOG_FILE = os.path.join(LOG_DIR, "rclone_cli.log")
+
+def setup_logger():
+    os.makedirs(LOG_DIR, exist_ok=True)
+    logger = logging.getLogger("rclone_cli")
+    logger.setLevel(logging.DEBUG)
+
+    handler = RotatingFileHandler(LOG_FILE, maxBytes=2*1024*1024, backupCount=5)
+    formatter = logging.Formatter("%(asctime)s [%(levelname)s] %(message)s")
+    handler.setFormatter(formatter)
+
+    logger.addHandler(handler)
+    return logger
+
+logger = setup_logger()
+
+def run_rclone(input_path, remote_path):
+    if not os.path.exists(input_path):
+        logger.error(f"Invalid input path: {input_path}")
+        sys.exit(1)
+
+    if os.path.isdir(input_path):
+        cmd = ["rclone", "sync", input_path, remote_path]
+    elif os.path.isfile(input_path):
+        cmd = ["rclone", "copy", input_path, remote_path]
+    else:
+        logger.error(f"Input is neither file nor directory: {input_path}")
+        sys.exit(1)
+
+    logger.info(f"Running command: {' '.join(cmd)}")
+
+    try:
+        result = subprocess.run(cmd, check=True, capture_output=True, text=True)
+        logger.info(f"rclone succeeded with exit code {result.returncode}")
+        sys.exit(result.returncode)
+    except FileNotFoundError:
+        logger.error("rclone not installed or not in PATH")
+        sys.exit(2)
+    except subprocess.CalledProcessError as e:
+        if "not found" in e.stderr.lower() and "remote" in e.stderr.lower():
+            logger.error("rclone remote not found")
+            sys.exit(5)
+        else:
+            logger.error(f"rclone failed: {e.stderr.strip()}")
+            sys.exit(3)
+    except Exception as e:
+        logger.exception(f"Unexpected error: {e}")
+        sys.exit(4)
+
+def explain_code(code):
+    try:
+        code = int(code)
+    except ValueError:
+        print("Invalid code", file=sys.stderr)
+        sys.exit(1)
+
+    reason = EXIT_CODES.get(code, "Unknown exit code")
+    print(reason)
+
+def main():
+    parser = argparse.ArgumentParser(description="CLI wrapper for rclone with error codes and logging.")
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    # Subcommand: transfer
+    transfer_parser = subparsers.add_parser("transfer", help="Copy file or sync directory to remote")
+    transfer_parser.add_argument("-i", "--input", required=True, help="Input file or directory")
+    transfer_parser.add_argument("-r", "--remote", required=True, help="Remote path (e.g., remote:bucket/path)")
+
+    # Subcommand: explain
+    explain_parser = subparsers.add_parser("explain", help="Explain an exit code")
+    explain_parser.add_argument("code", help="Exit code to explain")
+
+    args = parser.parse_args()
+
+    if args.command == "transfer":
+        run_rclone(args.input, args.remote)
+    elif args.command == "explain":
+        explain_code(args.code)
+
+if __name__ == "__main__":
+    main()
