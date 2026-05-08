@@ -114,8 +114,8 @@ def _norm_csv_arg(val: Optional[str]) -> list[str]:
     if not val:
         return []
     items: list[str] = []
-    for chunk in re.split(r"[,
-]+", val):
+    for chunk in re.split(r"[
+,]+", val):
         c = chunk.strip()
         if c:
             items.append(c)
