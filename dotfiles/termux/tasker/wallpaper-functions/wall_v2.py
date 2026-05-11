@@ -1,23 +1,26 @@
 #!/data/data/com.termux/files/usr/bin/env python3
-"""Tasker/Termux helper for Reddit wallpaper rotation.
+"""Unified wallpaper backend for Tasker/Termux.
 
-Features:
-- Gallery support (best-resolution image per gallery item).
-- No-repeat bag (persisted shuffled list of URLs).
-- Fetch listings: hot or top (t=day|week|month|year|all), limit up to 100.
+Primary source support:
+- Reddit
+
+Recommended Tasker contract:
+- Write selected image to:  /storage/emulated/0/.tmp/chosen.jpg
+- Write selected metadata to /storage/emulated/0/.tmp/chosen.json
 
 Commands:
-  - fetch --subs <sub1,sub2,...>
-      [--listing hot|top] [--t day|week|month|year|all] [--limit 1..100]
-      [--flair <text>] [--include <kw1,kw2,...>] [--exclude <kw1,kw2,...>] [--append]
-  - pick
+  fetch --subs <csv> [--listing hot|top] [--t day|week|month|year|all]
+        [--limit 1..100] [--flair <text>] [--include <csv>] [--exclude <csv>] [--append]
+  pick [--retries N]
+  exclude --url <url>
+  reset-bag
+  stats
+  prune [--max-age-days N]
 
-Files:
-  - DB JSON:       ~/.cache/reddit-wallpaper/reddit_wallpapers.json
-  - Bag JSON:      ~/.cache/reddit-wallpaper/reddit_wallpapers_bag.json
-  - Exclusions:    ~/.cache/reddit-wallpaper/excluded.txt (comma-separated percent-encoded URLs)
-  - Output image:  /storage/emulated/0/.tmp/chosen.jpg
-  - Output meta:   /storage/emulated/0/.tmp/chosen.json
+Design:
+- reddit_wallpapers.json stores the current deduped Reddit DB
+- reddit_wallpapers_bag.json stores the shuffled no-repeat bag
+- excluded.txt stores permanent exclusions as percent-encoded URLs
 """
 
 from __future__ import annotations
@@ -27,6 +30,7 @@ import html as _html
 import json
 import os
 import random
+import filetype
 import re
 import sys
 import time
@@ -35,7 +39,6 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional
-
 
 TERMUX_HOME = Path(os.environ.get("HOME", "/data/data/com.termux/files/home"))
 STATE_DIR = TERMUX_HOME / ".cache" / "reddit-wallpaper"
@@ -47,7 +50,8 @@ TMP_DIR = Path(EXTERNAL) / ".tmp"
 CHOSEN_JPG = TMP_DIR / "chosen.jpg"
 CHOSEN_JSON = TMP_DIR / "chosen.json"
 
-USER_AGENT = "termux-tasker-wallpaper/1.2 (gallery+bag+top)"
+USER_AGENT = "termux-tasker-wallpaper/2.0 (reddit+tasker)"
+VALID_IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".webp")
 
 
 @dataclass(frozen=True)
@@ -57,11 +61,11 @@ class RedditImage:
     subreddit: str
     post_url: str
     created_utc: int
-    kind: str  # single | gallery
+    kind: str
 
 
 def _die(msg: str, code: int = 1) -> None:
-    print(msg, file=sys.stderr)
+    print(f"ERR|{msg}", file=sys.stderr)
     raise SystemExit(code)
 
 
@@ -86,9 +90,7 @@ def _read_json_list(p: Path) -> list[Any]:
             return []
         data = json.loads(raw)
         return data if isinstance(data, list) else []
-    except FileNotFoundError:
-        return []
-    except json.JSONDecodeError:
+    except (FileNotFoundError, json.JSONDecodeError):
         return []
 
 
@@ -100,9 +102,8 @@ def _read_excluded_urls() -> set[str]:
     raw = _read_text(EXCLUDED_TXT).strip()
     if not raw:
         return set()
-    parts = [x for x in raw.split(",") if x]
     out: set[str] = set()
-    for enc in parts:
+    for enc in [x for x in raw.split(",") if x]:
         try:
             out.add(urllib.parse.unquote(enc))
         except Exception:
@@ -110,12 +111,16 @@ def _read_excluded_urls() -> set[str]:
     return out
 
 
+def _write_excluded_urls(urls: set[str]) -> None:
+    encoded = ",".join(sorted(urllib.parse.quote(u, safe="") for u in urls if u))
+    _write_text_atomic(EXCLUDED_TXT, encoded)
+
+
 def _norm_csv_arg(val: Optional[str]) -> list[str]:
     if not val:
         return []
     items: list[str] = []
-    for chunk in re.split(r"[
-,]+", val):
+    for chunk in re.split(r"[\r\n,]+", val):
         c = chunk.strip()
         if c:
             items.append(c)
@@ -137,7 +142,7 @@ def _clean_url(url: str) -> str:
 
 def _is_image_url(url: str) -> bool:
     u = url.lower().split("?")[0].split("#")[0]
-    return u.endswith((".jpg", ".jpeg", ".png", ".webp"))
+    return u.endswith(VALID_IMAGE_EXTS)
 
 
 def _http_get_json(url: str, timeout_s: int = 20) -> dict[str, Any]:
@@ -156,7 +161,6 @@ def _pick_best_from_media_metadata(media_meta: dict[str, Any]) -> list[str]:
     for _, m in (media_meta or {}).items():
         if not isinstance(m, dict) or m.get("e") != "Image":
             continue
-
         best_url = ""
         best_area = -1
 
@@ -165,7 +169,7 @@ def _pick_best_from_media_metadata(media_meta: dict[str, Any]) -> list[str]:
             u = _clean_url(s.get("u", ""))
             x = int(s.get("x") or 0)
             y = int(s.get("y") or 0)
-            if u and _is_image_url(u):
+            if u and _is_image_url(u) and x > 0 and y > 0:
                 area = x * y
                 if area > best_area:
                     best_area = area
@@ -178,7 +182,7 @@ def _pick_best_from_media_metadata(media_meta: dict[str, Any]) -> list[str]:
             u = _clean_url(p.get("u", ""))
             x = int(p.get("x") or 0)
             y = int(p.get("y") or 0)
-            if u and _is_image_url(u):
+            if u and _is_image_url(u) and x > 0 and y > 0:
                 area = x * y
                 if area > best_area:
                     best_area = area
@@ -186,7 +190,6 @@ def _pick_best_from_media_metadata(media_meta: dict[str, Any]) -> list[str]:
 
         if best_url:
             urls.append(best_url)
-
     return urls
 
 
@@ -217,17 +220,14 @@ def _build_listing_url(sub: str, listing: str, t: str, limit: int) -> str:
     listing = listing.lower()
     if listing not in {"hot", "top"}:
         _die("fetch: --listing must be hot|top")
-
     limit = max(1, min(100, int(limit)))
     base = f"https://www.reddit.com/r/{urllib.parse.quote(sub)}/{listing}.json"
-
     qs = {"limit": str(limit)}
     if listing == "top":
         t = t.lower()
         if t not in {"day", "week", "month", "year", "all"}:
             _die("fetch: --t must be day|week|month|year|all")
         qs["t"] = t
-
     return f"{base}?{urllib.parse.urlencode(qs)}"
 
 
@@ -274,7 +274,6 @@ def _fetch_subreddit_images(
                 continue
             if not u.startswith(("http://", "https://")) or not _is_image_url(u):
                 continue
-
             out.append(
                 RedditImage(
                     url=u,
@@ -285,7 +284,6 @@ def _fetch_subreddit_images(
                     kind=kind,
                 )
             )
-
     return out
 
 
@@ -294,7 +292,6 @@ def _load_db() -> list[dict[str, Any]]:
 
 
 def _save_db(items: list[dict[str, Any]]) -> None:
-    DB_JSON.parent.mkdir(parents=True, exist_ok=True)
     _write_json_atomic(DB_JSON, items)
 
 
@@ -312,6 +309,7 @@ def cmd_fetch(args: argparse.Namespace) -> None:
     excludes = _norm_csv_arg(args.exclude)
 
     collected: list[RedditImage] = []
+    warnings: list[str] = []
     for sub in subs:
         try:
             collected.extend(
@@ -327,12 +325,13 @@ def cmd_fetch(args: argparse.Namespace) -> None:
                 )
             )
         except Exception as e:
-            print(f"WARN: failed r/{sub}: {e}", file=sys.stderr)
+            warnings.append(f"r/{sub}: {e}")
 
     now = int(time.time())
     fresh: dict[str, dict[str, Any]] = {}
     for it in collected:
         fresh[it.url] = {
+            "source": "reddit",
             "url": it.url,
             "title": it.title,
             "subreddit": it.subreddit,
@@ -358,17 +357,31 @@ def cmd_fetch(args: argparse.Namespace) -> None:
     bag = [u for u in _read_json_list(BAG_JSON) if isinstance(u, str) and u in db_urls and u not in excluded_urls]
     _write_json_atomic(BAG_JSON, bag)
 
-    print(len(merged))
-
+    print(f"OK|fetch|count={len(merged)}|warnings={len(warnings)}")
+    for msg in warnings:
+        print(f"WARN|fetch|{msg}", file=sys.stderr)
 
 def _download_file(url: str, dest: Path, timeout_s: int = 35) -> None:
     dest.parent.mkdir(parents=True, exist_ok=True)
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT}, method="GET")
     with urllib.request.urlopen(req, timeout=timeout_s) as resp:
         data = resp.read()
+    if len(data) < 1024:
+        raise ValueError("download too small")
+
     tmp = dest.with_suffix(dest.suffix + ".tmp")
     tmp.write_bytes(data)
-    tmp.replace(dest)
+
+    ext = filetype.guess(tmp)
+    if ext:
+        kind = ext.extension
+        if kind not in {"jpeg","jpg", "png", "webp"}:
+            tmp.unlink(missing_ok=True)
+            raise ValueError(f"downloaded file is not a supported image: {kind}")
+        tmp.replace(dest)
+    else:
+        tmp.unlink(missing_ok=True)
+        raise ValueError("could not determine file type")
 
 
 def _build_candidates(db: list[dict[str, Any]], excluded_urls: set[str]) -> list[dict[str, Any]]:
@@ -381,47 +394,102 @@ def _build_candidates(db: list[dict[str, Any]], excluded_urls: set[str]) -> list
     return out
 
 
-def _bag_pick_url(candidates: list[dict[str, Any]], excluded_urls: set[str]) -> str:
+def _ensure_bag(candidates: list[dict[str, Any]], excluded_urls: set[str]) -> list[str]:
     cand_set = {str(it.get("url") or "").strip() for it in candidates if str(it.get("url") or "").strip()}
     cand_set = {u for u in cand_set if u not in excluded_urls}
     if not cand_set:
         _die("pick: no candidates; run fetch first")
-
     bag = [u for u in _read_json_list(BAG_JSON) if isinstance(u, str) and u in cand_set]
     if not bag:
         bag = list(cand_set)
         random.shuffle(bag)
-
-    chosen = bag.pop(0)
-    _write_json_atomic(BAG_JSON, bag)
-    return chosen
+        _write_json_atomic(BAG_JSON, bag)
+    return bag
 
 
-def cmd_pick(_: argparse.Namespace) -> None:
+def cmd_pick(args: argparse.Namespace) -> None:
+    retries = max(1, int(args.retries or 5))
     excluded_urls = _read_excluded_urls()
     db = _load_db()
     candidates = _build_candidates(db, excluded_urls)
+    bag = _ensure_bag(candidates, excluded_urls)
+    attempts = 0
+    last_err = "unknown"
 
-    chosen_url = _bag_pick_url(candidates, excluded_urls)
-    chosen = next((it for it in candidates if str(it.get("url") or "").strip() == chosen_url), {})
+    while bag and attempts < retries:
+        chosen_url = bag.pop(0)
+        _write_json_atomic(BAG_JSON, bag)
+        chosen = next((it for it in candidates if str(it.get("url") or "").strip() == chosen_url), {})
+        attempts += 1
+        try:
+            _download_file(chosen_url, CHOSEN_JPG)
+            meta = {
+                "source": "reddit",
+                "title": str(chosen.get("title") or "").strip(),
+                "url": chosen_url,
+                "subreddit": str(chosen.get("subreddit") or "").strip(),
+                "post_url": str(chosen.get("post_url") or "").strip(),
+                "kind": str(chosen.get("kind") or "").strip(),
+                "created_utc": int(chosen.get("created_utc") or 0),
+                "fetched_at": int(chosen.get("fetched_at") or 0),
+                "listing": str(chosen.get("source_listing") or ""),
+                "listing_period": str(chosen.get("source_t") or ""),
+            }
+            TMP_DIR.mkdir(parents=True, exist_ok=True)
+            _write_json_atomic(CHOSEN_JSON, meta)
+            print(f"OK|pick|url={chosen_url}")
+            return
+        except Exception as e:
+            last_err = str(e)
+            print(f"WARN|pick|url={chosen_url}|{e}", file=sys.stderr)
 
-    _download_file(chosen_url, CHOSEN_JPG)
+    _die(f"pick failed after {attempts} attempts: {last_err}")
 
-    meta = {
-        "title": str(chosen.get("title") or "").strip(),
-        "url": chosen_url,
-        "subreddit": str(chosen.get("subreddit") or "").strip(),
-        "post_url": str(chosen.get("post_url") or "").strip(),
-        "kind": str(chosen.get("kind") or "").strip(),
-    }
-    TMP_DIR.mkdir(parents=True, exist_ok=True)
-    _write_json_atomic(CHOSEN_JSON, meta)
 
-    print(chosen_url)
+def cmd_exclude(args: argparse.Namespace) -> None:
+    url = str(args.url or "").strip()
+    if not url:
+        _die("exclude: --url is required")
+    excluded = _read_excluded_urls()
+    excluded.add(url)
+    _write_excluded_urls(excluded)
+
+    bag = [u for u in _read_json_list(BAG_JSON) if isinstance(u, str) and u != url]
+    _write_json_atomic(BAG_JSON, bag)
+    print(f"OK|exclude|url={url}")
+
+
+def cmd_reset_bag(_: argparse.Namespace) -> None:
+    _write_json_atomic(BAG_JSON, [])
+    print("OK|reset-bag")
+
+
+def cmd_stats(_: argparse.Namespace) -> None:
+    db = _load_db()
+    bag = _read_json_list(BAG_JSON)
+    excluded = _read_excluded_urls()
+    print(
+        "OK|stats|"
+        f"db={len(db)}|"
+        f"bag={len([x for x in bag if isinstance(x, str)])}|"
+        f"excluded={len(excluded)}"
+    )
+
+
+def cmd_prune(args: argparse.Namespace) -> None:
+    max_age_days = max(1, int(args.max_age_days or 60))
+    cutoff = int(time.time()) - (max_age_days * 86400)
+    db = _load_db()
+    kept = [x for x in db if int(x.get("created_utc") or x.get("fetched_at") or 0) >= cutoff]
+    _save_db(kept)
+    kept_urls = {str(x.get("url") or "") for x in kept}
+    bag = [u for u in _read_json_list(BAG_JSON) if isinstance(u, str) and u in kept_urls]
+    _write_json_atomic(BAG_JSON, bag)
+    print(f"OK|prune|kept={len(kept)}|removed={len(db)-len(kept)}")
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="wall.py")
+    p = argparse.ArgumentParser(prog="wall_v2.py")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     pf = sub.add_parser("fetch")
@@ -436,7 +504,22 @@ def build_parser() -> argparse.ArgumentParser:
     pf.set_defaults(fn=cmd_fetch)
 
     pp = sub.add_parser("pick")
+    pp.add_argument("--retries", default=5, type=int)
     pp.set_defaults(fn=cmd_pick)
+
+    pe = sub.add_parser("exclude")
+    pe.add_argument("--url", required=True)
+    pe.set_defaults(fn=cmd_exclude)
+
+    pr = sub.add_parser("reset-bag")
+    pr.set_defaults(fn=cmd_reset_bag)
+
+    ps = sub.add_parser("stats")
+    ps.set_defaults(fn=cmd_stats)
+
+    ppn = sub.add_parser("prune")
+    ppn.add_argument("--max-age-days", default=60, type=int)
+    ppn.set_defaults(fn=cmd_prune)
 
     return p
 
