@@ -48,6 +48,14 @@ alias_if_have copy termux-clipboard-set
 alias_if_have xcv termux-clipboard-get
 alias_if_have termuxx11 ~/.local/bin/launch-termux-x11.sh
 
+alias sypython="/usr/bin/python3"
+alias sypython3="/usr/bin/python3"
+alias sypip="/usr/bin/python3 -m pip"alias sypip3="/usr/bin/python3 -m pip"
+alias ssypython="su -c /usr/bin/python3"
+alias ssypython3="su -c /usr/bin/python3"
+alias ssypip="su -c /usr/bin/python3 -m pip"
+alias ssypip3="su -c /usr/bin/python3 -m pip"
+
 # ─── Privilege helpers (only if they exist) ───────────────────────
 alias_if_have td tudo-wrapper
 alias_if_have sd sudo-wrapper
