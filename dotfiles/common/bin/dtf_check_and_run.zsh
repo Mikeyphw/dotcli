@@ -1,6 +1,9 @@
 #!/usr/bin/env zsh
 set -euo pipefail
 
+# Legacy transition helper. The supported steady-state workflow is manual
+# `dotcli rsync` / `dotcli git`, not login-triggered syncing.
+
 # ─── Config ─────────────────────────────────────────────────────────
 DOTFILES="$HOME/.dotfiles"
 LOGFILE="$HOME/dotsync.log"

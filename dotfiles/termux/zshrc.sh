@@ -1,3 +1,5 @@
+# Legacy transition-only host zshrc snapshot. Keep new shell behavior in
+# dotclirc.yaml, zsh_plugins.yaml, and sourced fragments instead.
 # ─── Environment Variables ──────────────────────────────────────────
 export DOTFILES="$HOME/.dotfiles"
 export HOSTFOLDER=termux
@@ -34,11 +36,9 @@ if [[ ! -f "$ZINIT_HOME/zinit.zsh" ]]; then
   git clone https://github.com/zdharma-continuum/zinit "$ZINIT_HOME" || echo "Zinit clone failed"
 fi
 
-source "$ZINIT_HOME/zinit.zsh"
 autoload -Uz _zinit
 (( ${+_comps} )) && _comps[zinit]=_zinit
 
-[[ -f "$HOME/.zsh_plugins" ]] && source "$HOME/.zsh_plugins"
 smartcache eval oh-my-posh init zsh --config "/data/data/com.termux/files/home/.config/oh-my-posh/themes/multiverse-neon.omp.json" > /dev/null 2>&1
 
 # ─── Zinit Plugin Loading ───────────────────────────────────────────
@@ -94,3 +94,7 @@ source "$HOME/.asdf/asdf.sh"
 
 autoload -Uz compinit
 compinit
+
+# >>> dotcli zsh >>>
+[[ -r "$HOME/.config/dotcli/generated/zsh/zshrc" ]] && source "$HOME/.config/dotcli/generated/zsh/zshrc"
+# <<< dotcli zsh <<<

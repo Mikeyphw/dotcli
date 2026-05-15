@@ -8,8 +8,8 @@ special mapping rules, and automatic sourcing.sh generation.
 
 import argparse
 import fnmatch
+import re
 import json
-import json5
 import os
 import shutil
 import subprocess
@@ -24,9 +24,13 @@ from .paths import (
     COMPLETIONS_SPECIFIC_DIR,
     state_file,
     config_file,
+    legacy_config_files,
     common_dir,
     host_dir,
-    hosts_json,
+    hosts_file,
+    legacy_hosts_files,
+    dotignore_file,
+    legacy_dotignore_files,
     sourcing_dir,
     sourcing_file,
     backup_dir,
@@ -34,6 +38,18 @@ from .paths import (
 )
 from rich.console import Console
 from typing import Dict, Any, Optional, cast
+from .config_io import (
+    dump_yaml,
+    dump_yaml_to_stream,
+    load_json,
+    load_validated_yaml_with_legacy_migration,
+)
+from .config_validation import (
+    format_config_error,
+    validate_dotclirc_config,
+    validate_dotignore_config,
+    validate_hosts_config,
+)
 
 
 def get_host():
@@ -43,92 +59,270 @@ def get_host():
     return normalized
 
 
+
+def _entry_for_host(entry: dict[str, Any], host: str) -> bool:
+    only_hosts = set(entry.get("only_hosts", []) or [])
+    exclude_hosts = set(entry.get("exclude_hosts", []) or entry.get("ignore_hosts", []) or [])
+    if only_hosts and host not in only_hosts:
+        return False
+    if host in exclude_hosts:
+        return False
+    return True
+
+
+def _normalize_home_sourcing_target(rel_path: Path) -> str:
+    if len(rel_path.parts) != 2:
+        raise ValueError(f"home_sourcing only supports direct child files automatically: {rel_path}")
+    name = rel_path.name
+    if name.startswith("."):
+        return name
+    if name.endswith(".sh") or name.endswith(".zsh") or name.endswith(".bash"):
+        return f".{Path(name).stem}"
+    raise ValueError(
+        f"home_sourcing file {rel_path} must either start with '.' or use a shell-style extension "
+        "(.sh/.zsh/.bash), otherwise add an explicit target in dotclirc.yaml"
+    )
+
+
+def _sourcing_logical_name(rel_path: str) -> str:
+    return Path(rel_path).name
+
+
+def _infer_order(entry: dict[str, Any], rel_path: str) -> int:
+    order = entry.get("order")
+    if isinstance(order, int):
+        return order
+    match = re.match(r"^(\d+)[-_]", Path(rel_path).name)
+    if match:
+        return int(match.group(1))
+    if "exports" in Path(rel_path).name:
+        return 10
+    return 50
+
+def _infer_phase(rel_path: str, category: str | None = None) -> str:
+    name = Path(rel_path).name
+    lowered = name.lower()
+    if category == "sourcing" and ("export" in lowered or "path" in lowered or "env" in lowered):
+        return "pre_zinit"
+    if "completion" in lowered:
+        return "post_completion"
+    return "post_zinit"
+
+
+
+def _source_has_shebang(path: Path) -> bool:
+    if not path.is_file():
+        return False
+    try:
+        with path.open("rb") as handle:
+            return handle.read(2) == b"#!"
+    except OSError:
+        return False
+
+
+def _source_is_probably_binary(path: Path) -> bool:
+    if not path.is_file():
+        return False
+    try:
+        with path.open("rb") as handle:
+            chunk = handle.read(4096)
+    except OSError:
+        return False
+    if not chunk:
+        return False
+    return b"\x00" in chunk
+
+
+def infer_executable_from_source(path: Path) -> bool:
+    return path.is_file() and os.access(path, os.X_OK) and (_source_has_shebang(path) or _source_is_probably_binary(path))
+
+
+def _make_entry(target: str | None, file_type: str, category: str | None = None, source: Path | None = None, include_ignore_hosts: bool = False) -> dict[str, Any]:
+    entry: dict[str, Any] = {"target": target, "type": file_type}
+    if category:
+        entry["category"] = category
+    if include_ignore_hosts:
+        entry["ignore_hosts"] = []
+    if source is not None and infer_executable_from_source(source):
+        entry["executable"] = True
+    if category == "sourcing":
+        entry["sourced"] = True
+        if source is not None:
+            entry["phase"] = _infer_phase(str(source))
+    elif category == "home_sourcing" and source is not None:
+        entry["phase"] = _infer_phase(str(source), category)
+    return entry
+
+
+
+def _load_hosts_config() -> Dict[str, Any]:
+    """Load hosts config, auto-migrating legacy JSON/JSON5 files when needed."""
+    try:
+        data = load_validated_yaml_with_legacy_migration(hosts_file(), legacy_hosts_files(), validate_hosts_config)
+    except (FileNotFoundError, RuntimeError, TypeError, ValueError, json.JSONDecodeError) as exc:
+        raise ValueError(format_config_error(exc, hosts_file())) from exc
+    return cast(Dict[str, Any], data)
+
+
+def _load_ignore_config(dotfiles_dir: Path) -> Dict[str, Any]:
+    """Load ignore config, auto-migrating legacy JSON/JSON5 files when needed."""
+    ignore_path = dotignore_file()
+    if ignore_path.parent != dotfiles_dir:
+        ignore_path = dotfiles_dir / ignore_path.name
+        legacy_paths = [dotfiles_dir / path.name for path in legacy_dotignore_files()]
+    else:
+        legacy_paths = legacy_dotignore_files()
+
+    try:
+        data = load_validated_yaml_with_legacy_migration(ignore_path, legacy_paths, validate_dotignore_config)
+    except (FileNotFoundError, RuntimeError, TypeError, ValueError, json.JSONDecodeError) as exc:
+        raise ValueError(format_config_error(exc, ignore_path)) from exc
+    return cast(Dict[str, Any], data)
+
+
+def _load_dotclirc_config() -> Dict[str, Any]:
+    """Load dotclirc config, auto-migrating legacy JSON/JSON5 files when needed."""
+    config_path = config_file()
+    try:
+        data = load_validated_yaml_with_legacy_migration(config_path, legacy_config_files(), validate_dotclirc_config)
+    except (FileNotFoundError, RuntimeError, TypeError, ValueError, json.JSONDecodeError) as exc:
+        raise ValueError(format_config_error(exc, config_path)) from exc
+    return cast(Dict[str, Any], data)
+
 def get_hosts():
-    """Get list of hosts from hosts.json, fallback to current host."""
-    hosts_json_path = hosts_json()
-    if hosts_json_path.exists():
-        try:
-            with open(hosts_json_path, "r") as f:
-                data = json5.load(f)
-                enabled_hosts = [host for host, metadata in data.items() if metadata.get("enabled", True)]
-                return enabled_hosts
-        except json.JSONDecodeError:
-            pass
-    return [get_host()]
+    """Get list of hosts from hosts.yaml, falling back to the current host."""
+    try:
+        data = _load_hosts_config()
+    except ValueError as exc:
+        print(f"Warning: {exc}", file=sys.stderr)
+        return [get_host()]
 
-
-def load_ignore_patterns(dotfiles_dir: Path, host: str) -> tuple[list[str], list[str]]:
-    """Load ignore patterns from .dotignore.json file at the root of $DOTFILES.
-    
-    Returns:
-        tuple: (mapping_patterns, sourcing_patterns)
-    """
-    ignore_file = dotfiles_dir / ".dotignore.json"
-    mapping_patterns = []
-    sourcing_patterns = []
-    if ignore_file.exists():
-        try:
-            with open(ignore_file, "r") as f:
-                data = json5.load(f)
-            # Get common patterns
-            common = data.get("common", {})
-            mapping_patterns.extend(common.get("mapping", []))
-            sourcing_patterns.extend(common.get("sourcing", []))
-            # Get host-specific patterns
-            host_data = data.get("hosts", {}).get(host, {})
-            mapping_patterns.extend(host_data.get("mapping", []))
-            sourcing_patterns.extend(host_data.get("sourcing", []))
-        except json.JSONDecodeError:
-            pass
-    return mapping_patterns, sourcing_patterns
+    enabled_hosts = [
+        host
+        for host, metadata in data.items()
+        if isinstance(metadata, dict) and metadata.get("enabled", True)
+    ]
+    return enabled_hosts or [get_host()]
 
 
 
 
+def _normalize_ignore_patterns(patterns: list[str]) -> list[str]:
+    """Normalize and de-duplicate ignore patterns."""
+    normalized: list[str] = []
+    seen: set[str] = set()
+    for pattern in patterns:
+        if not isinstance(pattern, str):
+            continue
+        cleaned = pattern.replace(os.sep, "/").strip()
+        if not cleaned or cleaned in seen:
+            continue
+        seen.add(cleaned)
+        normalized.append(cleaned)
+    return normalized
 
-def should_ignore(rel_path: str, ignore_patterns: list[str]) -> bool:
+
+def _compile_ignore_patterns(patterns: list[str]) -> list[re.Pattern[str]]:
+    """Compile fnmatch patterns once for repeated matching."""
+    compiled: list[re.Pattern[str]] = []
+    for pattern in _normalize_ignore_patterns(patterns):
+        compiled.append(re.compile(fnmatch.translate(pattern)))
+    return compiled
+
+
+def _path_and_parent_variants(rel_path: str) -> list[str]:
+    variants: list[str] = []
+    parts = Path(rel_path.replace(os.sep, "/")).parts
+    for i in range(len(parts)):
+        variants.append("/".join(parts[: i + 1]))
+    return variants
+
+
+def load_ignore_patterns(dotfiles_dir: Path, host: str) -> tuple[list[re.Pattern[str]], list[re.Pattern[str]]]:
+    """Load ignore patterns from .dotignore.yaml at the root of $DOTFILES."""
+    mapping_patterns: list[str] = []
+    sourcing_patterns: list[str] = []
+
+    try:
+        data = _load_ignore_config(dotfiles_dir)
+    except ValueError as exc:
+        print(f"Warning: {exc}", file=sys.stderr)
+        return _compile_ignore_patterns(mapping_patterns), _compile_ignore_patterns(sourcing_patterns)
+
+    common = data.get("common", {})
+    if not isinstance(common, dict):
+        raise ValueError("Expected 'common' in .dotignore.yaml to be a mapping")
+    mapping_patterns.extend(common.get("mapping", []))
+    sourcing_patterns.extend(common.get("sourcing", []))
+
+    hosts = data.get("hosts", {})
+    if not isinstance(hosts, dict):
+        raise ValueError("Expected 'hosts' in .dotignore.yaml to be a mapping")
+    host_data = hosts.get(host, {})
+    if host_data and not isinstance(host_data, dict):
+        raise ValueError(f"Expected host entry for '{host}' in .dotignore.yaml to be a mapping")
+    mapping_patterns.extend(host_data.get("mapping", []))
+    sourcing_patterns.extend(host_data.get("sourcing", []))
+
+    return _compile_ignore_patterns(mapping_patterns), _compile_ignore_patterns(sourcing_patterns)
+
+
+
+
+
+
+
+def should_ignore(rel_path: str, ignore_patterns: list[Any]) -> bool:
     """Check if a relative path matches any ignore pattern."""
+    normalized = rel_path.replace(os.sep, "/")
+    variants = _path_and_parent_variants(normalized)
     for pattern in ignore_patterns:
-        if fnmatch.fnmatch(rel_path, pattern):
+        if hasattr(pattern, "fullmatch"):
+            if any(pattern.fullmatch(candidate) for candidate in variants):
+                return True
+            continue
+        compiled = re.compile(fnmatch.translate(str(pattern)))
+        if any(compiled.fullmatch(candidate) for candidate in variants):
             return True
-        # Also check if any parent directory matches
-        parts = Path(rel_path).parts
-        for i in range(len(parts)):
-            parent_path = "/".join(parts[:i+1])
-            if fnmatch.fnmatch(parent_path, pattern):
-                return True
-        # Check if the pattern matches any subdirectory recursively
-        if pattern.endswith("/*"):
-            base_pattern = pattern[:-2]
-            if rel_path.startswith(base_pattern + "/"):
-                return True
     return False
 
 
+
+def _get_path_mtime(path: Path) -> float:
+    if not path.exists():
+        return 0.0
+    return path.stat().st_mtime
+
+
+def _tracked_input_paths() -> dict[str, Path]:
+    paths: dict[str, Path] = {
+        "__hosts_config__": hosts_file(),
+        "__ignore_config__": dotignore_file(),
+        "__generated_config__": config_file(),
+    }
+    for index, legacy in enumerate(legacy_hosts_files(), start=1):
+        paths[f"__legacy_hosts_{index}__"] = legacy
+    for index, legacy in enumerate(legacy_dotignore_files(), start=1):
+        paths[f"__legacy_ignore_{index}__"] = legacy
+    for index, legacy in enumerate(legacy_config_files(), start=1):
+        paths[f"__legacy_config_{index}__"] = legacy
+    return paths
+
+
 def should_build_for_hosts(args, dotfiles_dir, hosts, state_file):
-    """Check if build should run based on conditions for any host."""
+    """Check if build should run based on directory and config input changes."""
     if args.update:
         return True
 
-    # Check if required files are missing
     config_file_path = config_file()
-    if (
-        not config_file_path.exists()
-        or not state_file.exists()
-    ):
-        return True
-
-    # Check timestamps
-    if not state_file.exists():
+    if not config_file_path.exists() or not state_file.exists():
         return True
 
     try:
-        with open(state_file, "r") as f:
-            state = json5.load(f)
-    except (json.JSONDecodeError, FileNotFoundError):
+        state = load_json(state_file)
+    except (json.JSONDecodeError, FileNotFoundError, TypeError):
         return True
 
-    # Check common directory
     common_dir_path = common_dir()
     if common_dir_path.exists():
         common_mtime = state.get("common", 0)
@@ -136,7 +330,6 @@ def should_build_for_hosts(args, dotfiles_dir, hosts, state_file):
         if current_mtime > common_mtime:
             return True
 
-    # Check host-specific directories for any host
     for host in hosts:
         host_dir_path = host_dir(host)
         if host_dir_path.exists():
@@ -144,6 +337,11 @@ def should_build_for_hosts(args, dotfiles_dir, hosts, state_file):
             current_mtime = get_dir_mtime(host_dir_path)
             if current_mtime > host_mtime:
                 return True
+
+    for key, path in _tracked_input_paths().items():
+        current_mtime = _get_path_mtime(path)
+        if current_mtime > state.get(key, 0):
+            return True
 
     return False
 
@@ -156,32 +354,43 @@ def get_dir_mtime(directory):
         (f.stat().st_mtime for f in directory.rglob("*") if f.is_file()), default=0
     )
 def scan_directory(path: Path, rel_path: Path, scope_name: str, dest_dict: Dict[str, Dict[str, Any]], ignore_patterns: list[str]) -> None:
-    """
-    Directory mapping rules:
-    - If directory has .symlink_content → map *files in immediate subdirectory only, NO recursion*
-    - If directory does NOT → map the directory itself only, NO recursion
-    - Special: Skip certain directories like 'sourcing' that are handled specially
-    """
-    # Special: Skip 'sourcing' directories as they are handled specially
+    """Convention-based directory mapping with explicit special handling."""
     if rel_path.name == "sourcing":
+        for fp in sorted(path.rglob("*")):
+            if not fp.is_file():
+                continue
+            inner_rel = fp.relative_to(path.parent)
+            rel_str = str(inner_rel)
+            if should_ignore(rel_str, ignore_patterns):
+                continue
+            dest_dict[rel_str] = _make_entry(
+                apply_mapping_rules(inner_rel, scope_name, is_file=True),
+                "file",
+                category="sourcing",
+                source=fp,
+                include_ignore_hosts=scope_name == "common",
+            )
         return
 
-    # Special: Handle 'home_sourcing' directories - map files recursively
     if rel_path.name == "home_sourcing":
-        for fp in path.rglob("*"):
-            if fp.is_file():
-                inner_rel = fp.relative_to(path.parent)
-                filename_no_ext = fp.stem
-                target = f".{filename_no_ext}"
-                entry = {"target": target, "type": "file"}
-                if scope_name == "common":
-                    entry["ignore_hosts"] = []
-                dest_dict[str(inner_rel)] = entry
-        return  # Do not map the directory itself
+        for fp in sorted(path.iterdir()):
+            if not fp.is_file():
+                continue
+            inner_rel = fp.relative_to(path.parent)
+            rel_str = str(inner_rel)
+            if should_ignore(rel_str, ignore_patterns):
+                continue
+            target = _normalize_home_sourcing_target(inner_rel)
+            dest_dict[rel_str] = _make_entry(
+                target,
+                "file",
+                category="home_sourcing",
+                source=fp,
+                include_ignore_hosts=scope_name == "common",
+            )
+        return
 
     marker = path / ".symlink_content"
-
-    # Case 1: folder has .symlink_content
     if marker.exists():
         for item in path.iterdir():
             if item.name == ".symlink_content":
@@ -192,46 +401,41 @@ def scan_directory(path: Path, rel_path: Path, scope_name: str, dest_dict: Dict[
                 continue
             if item.is_file():
                 target = apply_mapping_rules(inner_rel, scope_name, is_file=True)
-                dest_dict[str(inner_rel)] = {"target": target, "type": "file"}
+                dest_dict[rel_str] = _make_entry(target, "file", source=item)
             elif item.is_dir():
                 target = apply_mapping_rules(inner_rel, scope_name, is_file=False)
-                dest_dict[str(inner_rel)] = {"target": target, "type": "dir"}
+                dest_dict[rel_str] = _make_entry(target, "dir")
         return
 
-    # Case 2: folder does NOT have .symlink_content → map directory ONLY
     target = apply_mapping_rules(rel_path, scope_name, is_file=False)
-    if target is not None or (target is None and str(rel_path) not in ["sourcing", "bin", "completions", "home_sourcing"]):
-        entry = {"target": target, "type": "dir"}
-        if scope_name == "common":
-            entry["ignore_hosts"] = []
-        dest_dict[str(rel_path)] = entry
+    if target is not None or (target is None and str(rel_path) not in ["sourcing", "bin", "completions", "home_sourcing", "config"]):
+        dest_dict[str(rel_path)] = _make_entry(target, "dir", include_ignore_hosts=scope_name == "common")
 
-    # DO NOT recurse
-    return
+
 def scan_file(path: Path, rel_path: Path, scope_name: str, dest_dict: Dict[str, Dict[str, Any]]) -> None:
     """File mapping rules."""
     parts = rel_path.parts
-
-    # Skip sourcing files unless mapping rules apply
     if "sourcing" in parts:
         return
-
-    # Skip because handled by directory logic
     if (path.parent / ".symlink_content").exists():
         return
 
-    # Handle home_sourcing special case
+    category = None
     if "home_sourcing" in parts:
-        filename_no_ext = path.stem
-        target = f".{filename_no_ext}"
+        target = _normalize_home_sourcing_target(rel_path)
+        category = "home_sourcing"
     else:
         target = apply_mapping_rules(rel_path, scope_name, is_file=True)
 
     if target is not None:
-        entry = {"target": target, "type": "file"}
-        if scope_name == "common":
-            entry["ignore_hosts"] = []
-        dest_dict[str(rel_path)] = entry
+        dest_dict[str(rel_path)] = _make_entry(
+            target,
+            "file",
+            category=category,
+            source=path,
+            include_ignore_hosts=scope_name == "common",
+        )
+
 
 def scan_files(dotfiles_dir, host) -> Dict[str, Any]:
     """Scan directories and return structured mappings."""
@@ -262,99 +466,108 @@ def scan_files(dotfiles_dir, host) -> Dict[str, Any]:
     return mappings
 
 def apply_mapping_rules(rel_path: Path, scope: str, is_file: bool = True) -> Optional[str]:
-    """Apply special mapping rules to determine target path under $HOME."""
+    """Apply convention-based mapping rules to determine target path under $HOME."""
     parts = list(rel_path.parts)
     filename = rel_path.name
 
-    # Rule for home_sourcing
     if "home_sourcing" in parts[:-1]:
-        stem = Path(filename).stem
-        target = f".{stem}"
-        return str(target)
+        return _normalize_home_sourcing_target(rel_path)
 
-    # Rule A: Directories named "sourcing" - ignore directories, only map files
-    if "sourcing" in parts[:-1]:  # if sourcing is in parent directories
-        if scope == "common":
-            target = Path(COMMON_ENV_DIR) / filename
-        else:
-            target = Path(filename)
-        return str(target)
+    if "config" in parts[:-1] or (parts and parts[0] == "config"):
+        relative = rel_path.parts[1:] if parts and parts[0] == "config" else parts[parts.index("config") + 1 :]
+        return str(Path(".config").joinpath(*relative)) if relative else ".config"
 
-    # Rule B: Directories named "bin"
+    if "sourcing" in parts[:-1]:
+        return str(Path(COMMON_ENV_DIR) / filename) if scope == "common" else str(Path(filename))
+
     if "bin" in parts[:-1]:
-        target = Path(".local/bin") / ("common" if scope == "common" else "specific") / filename
-        return str(target)
+        return str(Path(".local/bin") / ("common" if scope == "common" else "specific") / filename)
 
-    # Rule C: Directories named "completions"
     if "completions" in parts[:-1]:
-        target = Path(".completions") / ("common" if scope == "common" else "specific") / filename
-        return str(target)
+        return str(Path(".completions") / ("common" if scope == "common" else "specific") / filename)
 
-    # Rule D: Files inside bin/
     if is_file and len(parts) > 1 and parts[0] == "bin":
-        target = Path(".local/bin") / ("common" if scope == "common" else "specific") / filename
-        return str(target)
+        return str(Path(".local/bin") / ("common" if scope == "common" else "specific") / filename)
 
-    # Rule E: Files inside completions/
     if is_file and len(parts) > 1 and parts[0] == "completions":
-        target = Path(".completions") / ("common" if scope == "common" else "specific") / filename
-        return str(target)
+        return str(Path(".completions") / ("common" if scope == "common" else "specific") / filename)
 
-    # Rule F: Files inside sourcing/
     if is_file and len(parts) > 1 and parts[0] == "sourcing":
-        if scope == "common":
-            target = Path(COMMON_ENV_DIR) / filename
-        else:
-            target = Path(filename)
-        return str(target)
+        return str(Path(COMMON_ENV_DIR) / filename) if scope == "common" else str(Path(filename))
 
-    # Special rule for bin directory itself
+    if is_file and len(parts) > 1 and parts[0] == "config":
+        return str(Path(".config").joinpath(*parts[1:]))
+
     if not is_file and str(rel_path) == "bin":
-        if scope == "common":
-            return ".local/bin/common"
-        else:
-            return ".local/bin/specific"
+        return ".local/bin/common" if scope == "common" else ".local/bin/specific"
 
-    # Special rule for completions directory itself
     if not is_file and str(rel_path) == "completions":
-        if scope == "common":
-            return COMPLETIONS_COMMON_DIR
-        else:
-            return COMPLETIONS_SPECIFIC_DIR
+        return COMPLETIONS_COMMON_DIR if scope == "common" else COMPLETIONS_SPECIFIC_DIR
 
+    if not is_file and str(rel_path) == "config":
+        return ".config"
 
-    # Special: Skip mapping certain directories that are handled specially
-    if not is_file and str(rel_path) in ["sourcing", "bin", "completions", "home_sourcing"]:
+    if not is_file and str(rel_path) in ["sourcing", "bin", "completions", "home_sourcing", "config"]:
         return None
 
-    # Rule G: Default rule - None for both files and directories not covered by specific rules
     return None
 
 
-def deep_merge(dict1: Dict[str, Any], dict2: Dict[str, Any]) -> Dict[str, Any]:
-    """Perform deep merge of two dictionaries without overwriting existing keys."""
-    result = dict1.copy()
-    for key, value in dict2.items():
-        if key not in result:
-            result[key] = value
-        elif isinstance(result[key], dict) and isinstance(value, dict):
-            result[key] = deep_merge(result[key], value)
-        # Do not overwrite existing non-dict values
-    return result
+def _infer_entry_type_from_source(source_path: Path) -> str:
+    return "dir" if source_path.is_dir() else "file"
+
+
+def _normalize_entry(key: str, value: Any, source_path: Path, include_ignore_hosts: bool = False) -> dict[str, Any] | None:
+    if isinstance(value, str):
+        entry = {"target": value, "type": _infer_entry_type_from_source(source_path)}
+        if include_ignore_hosts:
+            entry["ignore_hosts"] = []
+        if infer_executable_from_source(source_path):
+            entry["executable"] = True
+        return entry
+    if isinstance(value, dict):
+        entry = dict(value)
+        entry.setdefault("type", _infer_entry_type_from_source(source_path))
+        if include_ignore_hosts:
+            entry.setdefault("ignore_hosts", [])
+        if infer_executable_from_source(source_path):
+            entry.setdefault("executable", True)
+        return entry
+    return None
+
 
 def normalize_config(config: Dict[str, Any]) -> Dict[str, Any]:
-    """Convert old config format to new dict format for common entries."""
-    if "common" in config:
-        common_config = config["common"]
-        if isinstance(common_config, dict):
-            for key, value in list(common_config.items()):
-                if isinstance(value, str):
-                    # Convert old format to new dict format
-                    common_config[key] = {"target": value, "ignore_hosts": [], "type": "file" if "." in key else "dir"}
-                elif not isinstance(value, dict):
-                    # Remove invalid entries that are not str or dict
-                    del common_config[key]
+    """Convert legacy config shapes to normalized dict entries using source filesystem data."""
+    common_config = config.get("common")
+    if isinstance(common_config, dict):
+        for key, value in list(common_config.items()):
+            source_path = common_dir() / key
+            normalized = _normalize_entry(key, value, source_path, include_ignore_hosts=True)
+            if normalized is None:
+                del common_config[key]
+            else:
+                common_config[key] = normalized
+
+    hosts_config = config.get("hosts")
+    if isinstance(hosts_config, dict):
+        for host_name, host_value in list(hosts_config.items()):
+            if not isinstance(host_value, dict):
+                continue
+            file_map = host_value.get("files", host_value)
+            if not isinstance(file_map, dict):
+                continue
+            for key, value in list(file_map.items()):
+                source_path = host_dir(host_name) / key
+                normalized = _normalize_entry(key, value, source_path)
+                if normalized is None:
+                    del file_map[key]
+                else:
+                    file_map[key] = normalized
+            if "files" not in host_value:
+                metadata = {k: v for k, v in host_value.items() if k != "files" and not isinstance(v, dict)}
+                hosts_config[host_name] = {**metadata, "files": file_map}
     return config
+
 
 def dump_json_with_comments(data, file, indent=2):
     """
@@ -424,176 +637,133 @@ def dump_json_with_comments(data, file, indent=2):
 
 
 
-def generate_dotsyncrc(dotfiles_dir, mappings: Dict[str, Any], host: str) -> Dict[str, Any]:
-    """Generate dotsyncrc.json config file."""
-    config: Dict[str, Any] = {"common": mappings.get("common", {}), "hosts": {}}
 
-    # Load metadata from hosts.json if exists
-    hosts_json_path = hosts_json()
+def _merge_file_entry(base_entry: dict[str, Any], override_entry: Any) -> dict[str, Any]:
+    if isinstance(override_entry, str):
+        merged = dict(base_entry)
+        merged["target"] = override_entry
+        return merged
+    if isinstance(override_entry, dict):
+        merged = dict(base_entry)
+        merged.update(override_entry)
+        return merged
+    return dict(base_entry)
+
+
+def generate_dotsyncrc(dotfiles_dir, mappings: Dict[str, Any], host: str, existing_config: Dict[str, Any] | None = None) -> Dict[str, Any]:
+    """Generate a pruned dotclirc.yaml config for a single host using old convention logic plus explicit overrides."""
+    config: Dict[str, Any] = {"common": {}, "hosts": {}}
+    existing_config = normalize_config(existing_config or {})
+
     metadata: Dict[str, Any] = {}
-    if hosts_json_path.exists():
-        try:
-            with open(hosts_json_path, "r") as f:
-                all_metadata = json5.load(f)
-                metadata = all_metadata.get(host, {})
-        except json.JSONDecodeError:
-            pass
+    try:
+        all_metadata = _load_hosts_config()
+        metadata = cast(Dict[str, Any], all_metadata.get(host, {}))
+    except ValueError as exc:
+        print(f"Warning: {exc}", file=sys.stderr)
 
-    host_files = mappings.get("hosts", {}).get(host, {})
+    existing_common = existing_config.get("common", {}) if isinstance(existing_config.get("common"), dict) else {}
+    for key, value in mappings.get("common", {}).items():
+        config["common"][key] = _merge_file_entry(value, existing_common.get(key))
+
+    existing_hosts = existing_config.get("hosts", {}) if isinstance(existing_config.get("hosts"), dict) else {}
+    existing_host_config = existing_hosts.get(host, {}) if isinstance(existing_hosts.get(host), dict) else {}
+    existing_host_files = existing_host_config.get("files", {}) if isinstance(existing_host_config.get("files"), dict) else {}
+
+    host_files = {}
+    for key, value in mappings.get("hosts", {}).get(host, {}).items():
+        host_files[key] = _merge_file_entry(value, existing_host_files.get(key))
+
+    # preserve explicit-only host entries that are not generated by conventions
+    for key, value in existing_host_files.items():
+        if key not in host_files and key not in mappings.get("hosts", {}).get(host, {}):
+            host_files[key] = value
+
     config["hosts"][host] = {**metadata, "files": host_files}
-
-    # Override host-specific home_sourcing with common's
-    for key, value in config["common"].items():
-        if value.get("target", "").startswith(".") and value.get("type") == "file":
-            config["hosts"][host]["files"][key] = value
-
     return config
 
 
+def _build_sourcing_manifest(files: Dict[str, Dict[str, Any]], host: str) -> list[dict[str, Any]]:
+    manifest: dict[str, dict[str, Any]] = {}
+    items = list(files.items())
+    for rel_path, entry in items:
+        if not isinstance(entry, dict):
+            continue
+        if not _entry_for_host(entry, host):
+            continue
+        category = entry.get("category")
+        if category == "sourcing":
+            target = entry.get("target")
+            if not isinstance(target, str):
+                continue
+            logical_key = f"sourcing:{_sourcing_logical_name(rel_path)}"
+            manifest[logical_key] = {
+                "target": str(Path(HOME_DIR) / target),
+                "order": _infer_order(entry, rel_path),
+                "category": category,
+            }
+        elif category == "home_sourcing" and bool(entry.get("sourced")):
+            target = entry.get("target")
+            if not isinstance(target, str):
+                continue
+            logical_key = f"home:{target}"
+            manifest[logical_key] = {
+                "target": str(Path(HOME_DIR) / target),
+                "order": 100 + _infer_order(entry, rel_path),
+                "category": category,
+            }
+    return sorted(manifest.values(), key=lambda item: (item["order"], item["target"]))
+
+
 def generate_sourcing_sh(dotfiles_dir, host, files, dry_run=False):
-    """Generate .dotfiles/<host>/sourcing.sh"""
+    """Generate host-specific sourcing.sh from normalized sourceable entries."""
     sourcing_dir_path = sourcing_dir(host)
     sourcing_file_path = sourcing_file(sourcing_dir_path)
 
     if not dry_run:
         sourcing_dir_path.mkdir(parents=True, exist_ok=True)
 
-    # Load sourcing ignore patterns
-    _, sourcing_patterns = load_ignore_patterns(dotfiles_dir, host)
+    manifest = _build_sourcing_manifest(files, host)
 
-    # Collect sourcing files
-    sourcing_files = []
-    # Collect from common/sourcing
-    common_sourcing_dir = dotfiles_dir / "common" / "sourcing"
-    if common_sourcing_dir.exists():
-        for f in common_sourcing_dir.iterdir():
-            if f.is_file() and f.name != "zsh_plugins.zsh":
-                rel_path = f"common/sourcing/{f.name}"
-                if not should_ignore(rel_path, sourcing_patterns):
-                    sourcing_files.append((str(f), rel_path))
-    # Collect from common/home_sourcing
-    common_home_sourcing_dir = dotfiles_dir / "common" / "home_sourcing"
-    if common_home_sourcing_dir.exists():
-        for f in common_home_sourcing_dir.iterdir():
-            if f.is_file() and f.name != "zsh_plugins.zsh":
-                rel_path = f"common/home_sourcing/{f.name}"
-                if not should_ignore(rel_path, sourcing_patterns):
-                    sourcing_files.append((str(f), rel_path))
-    # Collect from host/sourcing
-    host_sourcing_dir = dotfiles_dir / host / "sourcing"
-    if host_sourcing_dir.exists():
-        for f in host_sourcing_dir.iterdir():
-            if f.is_file() and f.name != "zsh_plugins.zsh":
-                rel_path = f"{host}/sourcing/{f.name}"
-                if not should_ignore(rel_path, sourcing_patterns):
-                    sourcing_files.append((str(f), rel_path))
-    # Collect from host/home_sourcing
-    host_home_sourcing_dir = dotfiles_dir / host / "home_sourcing"
-    if host_home_sourcing_dir.exists():
-        for f in host_home_sourcing_dir.iterdir():
-            if f.is_file() and f.name != "zsh_plugins.zsh":
-                rel_path = f"{host}/home_sourcing/{f.name}"
-                if not should_ignore(rel_path, sourcing_patterns):
-                    sourcing_files.append((str(f), rel_path))
-
-    # Check for zsh-config.sh in common
-    zsh_config_path = zsh_config()
-    if zsh_config_path.exists() and zsh_config_path.name != "zsh_plugins.zsh":
-        rel_path = "common/zsh-config.sh"
-        if not should_ignore(rel_path, sourcing_patterns):
-            sourcing_files.insert(0, (str(zsh_config_path), rel_path))
-
-    # Sort sourcing files: common first, then host with "exports" in name, then others
-    if sourcing_files:
-        def sort_key(item):
-            path, rel = item
-            if rel.startswith("common/"):
-                return 0
-            elif "exports" in rel:
-                return 1
-            else:
-                return 2
-
-        sourcing_files.sort(key=sort_key)
-
-    # Generate content
     content = "#!/bin/bash\n\n"
-    content += "# Prepend PATH\n"
+    content += "# Generated by dotcli. Do not edit.\n"
+    content += "# Common fragments are loaded before host-specific overrides.\n\n"
     content += 'export PATH="$HOME/.local/bin/common:$HOME/.local/bin/specific:$PATH"\n\n'
-
-    content += "# Add completions to fpath\n"
     content += 'fpath=($HOME/.completions/common $HOME/.completions/specific $fpath)\n\n'
-
     content += "# Source files\n"
-    for path, rel in sourcing_files:
-        content += f'source "$DOTFILES/{rel}"\n'
+    for item in manifest:
+        content += f'[ -f "{item["target"]}" ] && source "{item["target"]}"\n'
 
     if dry_run:
-        print(f"Would create {sourcing_file_path} with content:")
+        print(f"Would write sourcing file to {sourcing_file_path}")
         print(content)
-    else:
-        with open(sourcing_file_path, "w") as f:
-            f.write(content)
-        sourcing_file_path.chmod(0o755)
+        return
 
-    return sourcing_file_path
+    sourcing_file_path.write_text(content, encoding="utf-8")
 
 
-def save_state(dotfiles_dir, host, state_file_path, dry_run=False):
-    """Save timestamp state."""
-    state = {}
-
-    common_dir_path = common_dir()
-    if common_dir_path.exists():
-        state["common"] = get_dir_mtime(common_dir_path)
-
-    host_dir_path = host_dir(host)
-    if host_dir_path.exists():
-        state[host] = get_dir_mtime(host_dir_path)
-
-    if not dry_run:
-        with open(state_file_path, "w") as f:
-            json.dump(state, f, indent=2)
 
 
-def load_state(state_file):
-    """Load timestamp state."""
-    if not state_file.exists():
-        return {}
-    try:
-        with open(state_file, "r") as f:
-            return json5.load(f)
-    except json.JSONDecodeError:
-        return {}
+def deep_merge(base: Dict[str, Any], incoming: Dict[str, Any]) -> Dict[str, Any]:
+    result: Dict[str, Any] = {"common": dict(base.get("common", {})), "hosts": dict(base.get("hosts", {}))}
+    result["common"].update(incoming.get("common", {}))
+    for host_name, host_files in incoming.get("hosts", {}).items():
+        merged_host = dict(result["hosts"].get(host_name, {}))
+        merged_host.update(host_files)
+        result["hosts"][host_name] = merged_host
+    return result
 
 
 def backup_files(dotfiles_dir, dry_run=False):
-    """Backup old config files with timestamp."""
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    backup_dir_path = backup_dir(timestamp)
-
-    files_to_backup = []
-
-    if files_to_backup:
-        if dry_run:
-            print(f"Would create backup directory {backup_dir_path}")
-            for f in files_to_backup:
-                print(f"Would backup {f} to {backup_dir_path / f.name}")
-        else:
-            backup_dir_path.mkdir(parents=True, exist_ok=True)
-            for f in files_to_backup:
-                shutil.copy2(f, backup_dir_path / f.name)
+    """No-op placeholder retained for backward compatibility."""
+    return
 
 
 def build_main(args):
     console = Console(quiet=args.quiet)
 
-    # Handle build run command
     if args.build_command == "run":
-        # Get environment variables
         dotfiles_dir = DOTFILES_DIR
-        home_dir = HOME_DIR
-
         hosts = get_hosts()
         current_host = get_host()
         if args.verbose:
@@ -602,64 +772,49 @@ def build_main(args):
             print(f"Dotfiles dir: {dotfiles_dir}")
 
         state_file_path = state_file()
-
-        # Check if build is needed (skip for dry-run to always show output)
         if not args.dry_run and not should_build_for_hosts(args, dotfiles_dir, hosts, state_file_path) and not args.update:
             print("Build skipped: No changes detected")
             return
 
-        if args.verbose:
-            print("Building dotfiles...")
-
         try:
-            # Backup old files
             if not args.dry_run:
                 backup_files(dotfiles_dir, args.dry_run)
 
-            # Scan files for all hosts and accumulate mappings
-            all_scanned_mappings = {"common": {}, "hosts": {}}
+            all_scanned_mappings: Dict[str, Any] = {"common": {}, "hosts": {}}
             for host in hosts:
                 scanned_mappings = scan_files(dotfiles_dir, host)
-                all_scanned_mappings = deep_merge(all_scanned_mappings, scanned_mappings)
+                all_scanned_mappings["common"].update(scanned_mappings.get("common", {}))
+                all_scanned_mappings["hosts"][host] = scanned_mappings.get("hosts", {}).get(host, {})
 
-            if args.verbose:
-                total_files = len(all_scanned_mappings.get("common", {})) + sum(
-                    len(host_files) for host_files in all_scanned_mappings.get("hosts", {}).values()
-                )
-                print(f"Scanned {total_files} files")
-
-            # Generate config.json
             config_file_path = config_file()
-            existing_config = {}
-            if config_file_path.exists():
-                try:
-                    with open(config_file_path, "r") as f:
-                        existing_config = json5.load(f)
-                except Exception:
-                    pass
+            existing_config: Dict[str, Any] = {}
+            try:
+                existing_config = _load_dotclirc_config()
+            except ValueError as exc:
+                print(f"Warning: {exc}", file=sys.stderr)
 
-            # Normalize existing config to new format
-            existing_config = normalize_config(existing_config)
-
-            new_config = deep_merge(existing_config, all_scanned_mappings)
+            new_config = {"common": {}, "hosts": {}}
+            for host_name in hosts:
+                host_config = generate_dotsyncrc(dotfiles_dir, all_scanned_mappings, host_name, existing_config)
+                if not new_config["common"]:
+                    new_config["common"] = host_config.get("common", {})
+                new_config["hosts"][host_name] = host_config["hosts"][host_name]
 
             if args.dry_run:
                 print(f"Would write config to {config_file_path}")
-                dump_json_with_comments(new_config, sys.stdout)
+                dump_yaml_to_stream(new_config, sys.stdout)
             else:
-                config_file_path.parent.mkdir(parents=True, exist_ok=True)
-                with open(config_file_path, "w") as f:
-                    dump_json_with_comments(new_config, f)
+                dump_yaml(config_file_path, new_config)
 
-            # Generate sourcing.sh for each host (only current host in dry-run)
             hosts_to_process = [current_host] if args.dry_run else hosts
             for host in hosts_to_process:
-                flat_files = {}
+                flat_files: Dict[str, Any] = {}
                 flat_files.update(all_scanned_mappings.get("common", {}))
                 flat_files.update(all_scanned_mappings.get("hosts", {}).get(host, {}))
                 generate_sourcing_sh(dotfiles_dir, host, flat_files, args.dry_run)
+                from .zsh import render_zsh
+                render_zsh(host, dry_run=args.dry_run)
 
-            # Save state for all hosts
             state = {}
             common_dir_path = common_dir()
             if common_dir_path.exists():
@@ -668,21 +823,15 @@ def build_main(args):
                 host_dir_path = host_dir(host)
                 if host_dir_path.exists():
                     state[host] = get_dir_mtime(host_dir_path)
+            for key, path in _tracked_input_paths().items():
+                state[key] = _get_path_mtime(path)
 
             if not args.dry_run:
-                with open(state_file_path, "w") as f:
+                with open(state_file_path, "w", encoding="utf-8") as f:
                     json.dump(state, f, indent=2)
 
             print("Build complete")
-            if not args.dry_run:
-                config_file_path = config_file()
-                if config_file_path.exists():
-                    subprocess.run(["bat", str(config_file_path)])
         except Exception as e:
             print(f"Build failed: {e}")
             sys.exit(1)
         return
-
-    
-
-    # Handle different commands

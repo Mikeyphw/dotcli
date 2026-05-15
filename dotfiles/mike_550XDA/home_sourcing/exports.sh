@@ -27,12 +27,15 @@ export CHROOT="${CHROOT:-$WAYDROID_ROOT/local/tmp/chrootubuntu}"
 export HOMEII="${HOMEII:-/media/mike/HomeII}"
 export AOMX="${AOMX:-$HOME/Games/age-of-mythology-extended-edition/drive_c/Program Files/Age.of.Mythology.Extended.Edition.v2.8}"
 export STARDEWMODS="${STARDEWMODS:-$HOME/.var/app/io.github.Adda0.Stardrop/config/Stardrop/Data/Selected Mods}"
+export STARDEW_SMAPI_BIN="${STARDEW_SMAPI_BIN:-$GAMES/gog/stardew-valley/game/StardewModdingAPI}"
 export FAVORITES="${FAVORITES:-$HOME/.wine/drive_c/users/${USER}/Favorites}"
+export WIN10_VDI="${WIN10_VDI:-$HOMEII/VirtualBox_VMs/Win10/Win10.vdi}"
 
 # Android dev
 export ANDROID_NDK_ROOT="${ANDROID_NDK_ROOT:-$HOME/.local/share/android-ndk/android-ndk-r25}"
 export ANDROID_API="${ANDROID_API:-21}"
 export TERMUX="${TERMUX:-/data/data/com.termux/files/home}"
+export OMP_THEME="${OMP_THEME:-craver.sweetdracula-ui.omp.json}"
 
 # ─── PATH (idempotent) ────────────────────────────────────────────
 path_prepend() {

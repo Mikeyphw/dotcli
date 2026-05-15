@@ -6,7 +6,7 @@ sv-zip2git() {
     return 1
   fi
 
-  PROJECT_DIR="$HOME/Mike_SVMods"
+  local project_dir="${ZIP2GIT_REPO:-$HOME/Mike_SVMods}"
 
   local flags=()
   local zips=()
@@ -56,18 +56,19 @@ sv-zip2git() {
 
   # Run zip2git for main zips
   if [[ ${#zips[@]} -gt 0 ]]; then
-    zip2git -D -t full "${flags[@]}" "${zips[@]}" -r "$PROJECT_DIR" || return 1
+    zip2git -D -t full "${flags[@]}" "${zips[@]}" -r "$project_dir" || return 1
   fi
 
   # Run zip2git for test zips separately
   if [[ ${#test_zips[@]} -gt 0 ]]; then
-    zip2git -D -t patch "${flags[@]}" "${test_zips[@]}" -r "$PROJECT_DIR" || return 1
+    zip2git -D -t patch "${flags[@]}" "${test_zips[@]}" -r "$project_dir" || return 1
   fi
 
-  cd "$PROJECT_DIR" && git push
+  cd "$project_dir" && git push
 }
 : "${TERMUX__HOME:=$HOME}"
 export TERMUX__HOME
+export ZIP2GIT_REPO="${ZIP2GIT_REPO:-$HOME/Mike_SVMods}"
 
 path_prepend() {
   [ -d "$1" ] || return 0

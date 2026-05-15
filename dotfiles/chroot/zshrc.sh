@@ -1,3 +1,5 @@
+# Legacy transition-only host zshrc snapshot. Keep new shell behavior in
+# dotclirc.yaml, zsh_plugins.yaml, and sourced fragments instead.
 # ─── Environment Setup ──────────────────────────────────────────────
 export MIKE_HOME="/home/mike"
 export DOTFILES="$MIKE_HOME/.dotfiles"
@@ -29,7 +31,6 @@ if [[ ! -f "$ZINIT_HOME/zinit.zsh" ]]; then
   git clone https://github.com/zdharma-continuum/zinit "$ZINIT_HOME" || echo "Zinit clone failed"
 fi
 
-source "$ZINIT_HOME/zinit.zsh"
 autoload -Uz _zinit
 (( ${+_comps} )) && _comps[zinit]=_zinit
 
@@ -128,3 +129,7 @@ fpath=($HOME/.completions/common $HOME/.completions/specific $fpath)
 # Reinitialize completion system
 autoload -Uz compinit
 compinit
+
+# >>> dotcli zsh >>>
+[[ -r "$HOME/.config/dotcli/generated/zsh/zshrc" ]] && source "$HOME/.config/dotcli/generated/zsh/zshrc"
+# <<< dotcli zsh <<<

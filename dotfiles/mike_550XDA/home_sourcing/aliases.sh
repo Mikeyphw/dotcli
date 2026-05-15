@@ -1,10 +1,10 @@
 # home_sourcing/aliases.sh
 # Zsh aliases + small helpers (lazy definitions).
 
-alias smapi_log_scout='/home/mike/Documents/Projects/Mike_SVMods/tools/smapi_log_scout'
+alias smapi_log_scout='$ZIP2GIT_REPO/tools/smapi_log_scout'
 alias dev_dtbuild='dotnet build -c Dev '
 alias dtbuild='dotnet build '
-alias stardrop='/media/mike/HomeII/mike/Downloads/Stardrop-linux-x64/Stardrop/Internal'
+alias stardrop='$HOMEII/mike/Downloads/Stardrop-linux-x64/Stardrop/Internal'
 have() { command -v "$1" >/dev/null 2>&1; }
 
 alias tar2git='patch2git '
@@ -69,16 +69,16 @@ alias_if_have cb 'flatpak run app.getclipboard.Clipboard'
 # ─── Encoding helpers (fix broken quoting) ─────────────────────────
 encoded() {
   local res="${1:-480p30}"
-  python3 ~/.local/bin/common/encode.py ~/dwhelper ~/Videos "$res" d --live-stats
+  python3 "$HOME/.local/bin/common/encode.py" "$DWHELPER" "$VIDEOS" "$res" d --live-stats
 }
 encodea() {
   local res="${1:-480p30}"
-  python3 ~/.local/bin/common/encode.py ~/dwhelper ~/Videos "$res" a --live-stats
+  python3 "$HOME/.local/bin/common/encode.py" "$DWHELPER" "$VIDEOS" "$res" a --live-stats
 }
 
 # ─── Game Launchers ───────────────────────────────────────────────
 sv() {
-  local bin="/home/mike/Games/gog/stardew-valley/game/StardewModdingAPI"
+  local bin="${STARDEW_SMAPI_BIN:-$GAMES/gog/stardew-valley/game/StardewModdingAPI}"
   [[ -x "$bin" ]] || { print -u2 -- "Missing: $bin"; return 1; }
   SMAPI_MODS_PATH="$STARDEWMODS" "$bin" "$@"
 }
@@ -87,18 +87,41 @@ alias w32='WINEPREFIX=$HOME/.wine32'
 wineRunnerMan() { wineRunnersManager && source "$HOME/.zshrc"; }
 
 # ─── Sync helpers (convert aliases -> functions; validate vars) ────
-pjct_send() {
-  _need_var IP_MOBILE || return 1
-  rsync -avz --delete -e 'ssh -p 8022' ~/Documents/Projects/Inventory "${IP_MOBILE}:/sdcard"
-}
-send_dtf() {
-  _need_var IP_MOBILE || return 1
-  rsync -avz --delete -e 'ssh -p 8022' ~/.dotfiles "${IP_MOBILE}:"
-}
-get_dtf() {
-  _need_var IP_MOBILE || return 1
-  rsync -avz --delete -e 'ssh -p 8022' "${IP_MOBILE}:.dotfiles" "$HOME"
+_need_host_value() {
+  local host_name="$1" field="$2"
+  local value="$(_dotcli_host_value "$host_name" "$field")"
+  [[ -n "$value" ]] || { print -u2 -- "Missing ${field} for host ${host_name}."; return 1; }
+  print -r -- "$value"
 }
 
-win_mount()  { vdi_mount_tool --vdi /media/mike/HomeII/VirtualBox_VMs/Win10/Win10.vdi --mountpoint /mnt/windows "$@"; }
-win_umount() { vdi_mount_tool --umount --vdi /media/mike/HomeII/VirtualBox_VMs/Win10/Win10.vdi --mountpoint /mnt/windows "$@"; }
+pjct_send() {
+  local target_host="termux"
+  local ssh_target
+  local port
+  ssh_target="$(dotcli_host_ssh_target "$target_host")" || return 1
+  port="$(_need_host_value "$target_host" PORT)" || return 1
+  rsync -avz --delete -e "ssh -p ${port}" "$DOCUMENTS/Projects/Inventory" "${ssh_target}:/sdcard"
+}
+send_dtf() {
+  local target_host="termux"
+  local ssh_target
+  local port
+  local remote_repo_root
+  ssh_target="$(dotcli_host_ssh_target "$target_host")" || return 1
+  port="$(_need_host_value "$target_host" PORT)" || return 1
+  remote_repo_root="$(_need_host_value "$target_host" REPO_ROOT)" || return 1
+  rsync -avz --delete -e "ssh -p ${port}" "$DOTCLI_REPO_ROOT/" "${ssh_target}:${remote_repo_root}/"
+}
+get_dtf() {
+  local target_host="termux"
+  local ssh_target
+  local port
+  local remote_repo_root
+  ssh_target="$(dotcli_host_ssh_target "$target_host")" || return 1
+  port="$(_need_host_value "$target_host" PORT)" || return 1
+  remote_repo_root="$(_need_host_value "$target_host" REPO_ROOT)" || return 1
+  rsync -avz --delete -e "ssh -p ${port}" "${ssh_target}:${remote_repo_root}/" "$DOTCLI_REPO_ROOT/"
+}
+
+win_mount()  { vdi_mount_tool --vdi "${WIN10_VDI:-$HOMEII/VirtualBox_VMs/Win10/Win10.vdi}" --mountpoint /mnt/windows "$@"; }
+win_umount() { vdi_mount_tool --umount --vdi "${WIN10_VDI:-$HOMEII/VirtualBox_VMs/Win10/Win10.vdi}" --mountpoint /mnt/windows "$@"; }

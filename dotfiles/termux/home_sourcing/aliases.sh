@@ -22,25 +22,38 @@ alias_cd() {
   alias "${name}=cd ${dir}"
 }
 
-_need_ip_pc() {
-  if [[ -z "${IP_PC:-}" ]]; then
-    print -u2 -- "IP_PC is not set."
-    return 1
-  fi
+_need_pc_value() {
+  local field="$1"
+  local value="$(_dotcli_host_value "mike_550XDA" "$field")"
+  [[ -n "$value" ]] || { print -u2 -- "Missing ${field} for host mike_550XDA."; return 1; }
+  print -r -- "$value"
 }
 
 # ─── Rsync helpers (functions, not aliases) ───────────────────────
 pjct_send() {
-  _need_ip_pc || return 1
-  rsync -avz --delete -e ssh "/sdcard/Inventory/" "mike@${IP_PC}:Documents/Projects"
+  local ssh_target
+  local port
+  ssh_target="$(dotcli_host_ssh_target "mike_550XDA")" || return 1
+  port="$(_need_pc_value PORT)" || return 1
+  rsync -avz --delete -e "ssh -p ${port}" "/sdcard/Inventory/" "${ssh_target}:Documents/Projects"
 }
 send_dtf() {
-  _need_ip_pc || return 1
-  rsync -avz --delete -e ssh "${TERMUX__HOME:-$HOME}/.dotfiles/" "mike@${IP_PC}:"
+  local ssh_target
+  local port
+  local remote_repo_root
+  ssh_target="$(dotcli_host_ssh_target "mike_550XDA")" || return 1
+  port="$(_need_pc_value PORT)" || return 1
+  remote_repo_root="$(_need_pc_value REPO_ROOT)" || return 1
+  rsync -avz --delete -e "ssh -p ${port}" "$DOTCLI_REPO_ROOT/" "${ssh_target}:${remote_repo_root}/"
 }
 get_dtf() {
-  _need_ip_pc || return 1
-  rsync -avz --delete -e ssh "mike@${IP_PC}:.dotfiles/" "${TERMUX__HOME:-$HOME}/"
+  local ssh_target
+  local port
+  local remote_repo_root
+  ssh_target="$(dotcli_host_ssh_target "mike_550XDA")" || return 1
+  port="$(_need_pc_value PORT)" || return 1
+  remote_repo_root="$(_need_pc_value REPO_ROOT)" || return 1
+  rsync -avz --delete -e "ssh -p ${port}" "${ssh_target}:${remote_repo_root}/" "$DOTCLI_REPO_ROOT/"
 }
 
 # ─── Termux / Android integrations (lazy) ─────────────────────────
@@ -50,7 +63,8 @@ alias_if_have termuxx11 ~/.local/bin/launch-termux-x11.sh
 
 alias sypython="/usr/bin/python3"
 alias sypython3="/usr/bin/python3"
-alias sypip="/usr/bin/python3 -m pip"alias sypip3="/usr/bin/python3 -m pip"
+alias sypip="/usr/bin/python3 -m pip"
+alias sypip3="/usr/bin/python3 -m pip"
 alias ssypython="su -c /usr/bin/python3"
 alias ssypython3="su -c /usr/bin/python3"
 alias ssypip="su -c /usr/bin/python3 -m pip"

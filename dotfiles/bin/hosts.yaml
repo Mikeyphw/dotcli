@@ -1,0 +1,24 @@
+mike_550XDA:
+  enabled: true
+  user: mike
+  ip: 192.168.15.15
+  port: 22
+  home: /home/mike
+termux:
+  enabled: true
+  user: u0_a524
+  ip: 192.168.15.20
+  port: 8022
+  home: /data/data/com.termux/files/home
+chroot_env:
+  enabled: true
+  user: mike
+  ip: 192.168.15.20
+  port: 8022
+  home: /home/mike
+manjaro_chroot:
+  enabled: true
+  user: mike
+  ip: 192.168.15.15
+  port: 22
+  home: /home/mike

@@ -4,68 +4,121 @@ Paths module for dotfile build system.
 This module centralizes all path-related variables and functions.
 """
 
-from pathlib import Path
+from __future__ import annotations
+
 import os
+from pathlib import Path
 
 
-# Base paths
 DOTCLI_DIR = Path(__file__).parent.parent
-DOTFILES_DIR = Path(os.environ.get('DOTFILES', DOTCLI_DIR / 'dotfiles'))
+DOTFILES_DIR = Path(os.environ.get("DOTFILES", DOTCLI_DIR / "dotfiles"))
 HOME_DIR = Path.home()
 
-# Configurable variables
 COMMON_ENV_DIR = ".common-env"
 COMPLETIONS_COMMON_DIR = ".completions/common"
 COMPLETIONS_SPECIFIC_DIR = ".completions/specific"
-CONFIG_FILE_NAME = os.environ.get('DOTCLI_CONFIG_FILE', 'dotclirc.json')
+CONFIG_FILE_NAME = os.environ.get("DOTCLI_CONFIG_FILE", "dotclirc.yaml")
 
 
-# Dynamic path functions
-def state_file():
+def state_file() -> Path:
     """Return the path to the state file."""
-    return HOME_DIR / '.state.json'
+    return HOME_DIR / ".state.json"
 
 
-def config_file():
-    """Return the path to the config file."""
-    return DOTFILES_DIR /'bin'/ CONFIG_FILE_NAME
+def config_file() -> Path:
+    """Return the path to the active YAML config file."""
+    return DOTFILES_DIR / "bin" / CONFIG_FILE_NAME
 
 
-def common_dir():
+def legacy_config_files() -> list[Path]:
+    """Return legacy config paths that can be auto-migrated to YAML."""
+    return [
+        DOTFILES_DIR / "bin" / "dotclirc.json",
+        DOTFILES_DIR / "bin" / "dotclirc.json5",
+    ]
+
+
+def common_dir() -> Path:
     """Return the path to the common directory."""
-    return DOTFILES_DIR / 'common'
+    return DOTFILES_DIR / "common"
 
 
-def host_dir( host):
+def host_dir(host: str) -> Path:
     """Return the path to the host-specific directory."""
     return DOTFILES_DIR / host
 
 
-def hosts_json():
-    """Return the path to the hosts.json file."""
-    return DOTFILES_DIR /'bin'/'hosts.json'
+def hosts_file() -> Path:
+    """Return the path to the hosts YAML file."""
+    return DOTFILES_DIR / "bin" / "hosts.yaml"
 
 
-def sourcing_dir(host):
+def legacy_hosts_files() -> list[Path]:
+    """Return legacy hosts paths that can be auto-migrated to YAML."""
+    return [
+        DOTFILES_DIR / "bin" / "hosts.json",
+        DOTFILES_DIR / "bin" / "hosts.json5",
+    ]
+
+
+def hosts_json() -> Path:
+    """Backward compatible alias for the hosts file path."""
+    return hosts_file()
+
+
+def dotignore_file() -> Path:
+    """Return the path to the ignore YAML file."""
+    return DOTFILES_DIR / ".dotignore.yaml"
+
+
+def legacy_dotignore_files() -> list[Path]:
+    """Return legacy ignore paths that can be auto-migrated to YAML."""
+    return [
+        DOTFILES_DIR / ".dotignore.json",
+        DOTFILES_DIR / ".dotignore.json5",
+    ]
+
+
+def sourcing_dir(host: str) -> Path:
     """Return the path to the sourcing directory."""
     return DOTFILES_DIR / host
 
 
-def sourcing_file(sourcing_dir):
+def sourcing_file(base_dir: Path) -> Path:
     """Return the path to the sourcing.sh file."""
-    return sourcing_dir / 'sourcing.sh'
+    return base_dir / "sourcing.sh"
 
 
-def backup_dir( timestamp):
+def backup_dir(timestamp: str) -> Path:
     """Return the path to the backup directory."""
-    return HOME_DIR / '.dotfiles_backups' / timestamp
+    return HOME_DIR / ".dotfiles_backups" / timestamp
 
 
-def zsh_config():
+def zsh_config() -> Path:
     """Return the path to the zsh-config.sh file."""
-    return DOTFILES_DIR / 'common' / 'zsh-config.sh'
+    return DOTFILES_DIR / "common" / "zsh-config.sh"
 
 
-def tracking_dir():
+def tracking_dir() -> Path:
     """Return the path to the tracking directory."""
-    return HOME_DIR / '.config' / 'dotfiles'
+    return HOME_DIR / ".config" / "dotfiles"
+
+
+def zsh_plugins_file() -> Path:
+    """Return the YAML manifest path for zsh/zinit plugins."""
+    return DOTFILES_DIR / "bin" / "zsh_plugins.yaml"
+
+
+def generated_shell_dir() -> Path:
+    """Return the directory for generated shell artifacts."""
+    return HOME_DIR / ".config" / "dotcli" / "generated" / "zsh"
+
+
+def generated_shell_file(name: str) -> Path:
+    """Return a generated shell artifact path by file name."""
+    return generated_shell_dir() / name
+
+
+def zshrc_file() -> Path:
+    """Return the path to the user zshrc file."""
+    return HOME_DIR / ".zshrc"

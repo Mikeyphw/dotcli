@@ -1,0 +1,172 @@
+common:
+  nano-syntax:
+    target:
+    type: dir
+    ignore_hosts: []
+  sourcing/10-zsh-env.zsh:
+    target: .config/dotcli/sourcing/10-zsh-env.zsh
+    type: file
+    category: sourcing
+    sourced: true
+    phase: pre_zinit
+  sourcing/aliases.sh:
+    target: .config/dotcli/sourcing/aliases.sh
+    type: file
+    category: sourcing
+    sourced: true
+  sourcing/functions.sh:
+    target: .config/dotcli/sourcing/functions.sh
+    type: file
+    category: sourcing
+    sourced: true
+  sourcing/fzf.zsh:
+    target: .config/dotcli/sourcing/fzf.zsh
+    type: file
+    category: sourcing
+    sourced: true
+  sourcing/exports.sh:
+    target: .config/dotcli/sourcing/exports.sh
+    type: file
+    category: sourcing
+    sourced: true
+    phase: pre_zinit
+  sourcing/config.sh:
+    target: .config/dotcli/sourcing/config.sh
+    type: file
+    category: sourcing
+    sourced: true
+  sourcing/rust-utils.zsh:
+    target: .config/dotcli/sourcing/rust-utils.zsh
+    type: file
+    category: sourcing
+    sourced: true
+  sourcing/zoxide.zsh:
+    target: .config/dotcli/sourcing/zoxide.zsh
+    type: file
+    category: sourcing
+    sourced: true
+  sourcing/90-tool-init.zsh:
+    target: .config/dotcli/sourcing/90-tool-init.zsh
+    type: file
+    category: sourcing
+    sourced: true
+    phase: post_completion
+  config/hosty:
+    target:
+    type: dir
+  config/ulauncher:
+    target:
+    type: dir
+  config/atuin.toml:
+    target:
+    type: file
+  config/.nanorc:
+    target:
+    type: file
+  config/tmux.conf:
+    target: .tmux.conf
+    type: file
+  config/ripgreprc:
+    target: .ripgreprc
+    type: file
+  config/zsh:
+    target:
+    type: dir
+  config/topgrade.toml:
+    target:
+    type: file
+  config/yazi:
+    target: .config/yazi
+    type: dir
+  config/nvim:
+    target: .config/nvim
+    type: dir
+  completions:
+    target: .completions/common
+    type: dir
+    ignore_hosts: []
+  mycli:
+    target:
+    type: dir
+    ignore_hosts: []
+  bin:
+    target: .local/bin/common
+    type: dir
+    ignore_hosts: []
+  config/micro:
+    target:
+    type: dir
+  config/micro/bindings.json:
+    target: .config/micro/bindings.json
+    type: file
+  config/micro/settings.json:
+    target: .config/micro/settings.json
+    type: file
+hosts:
+  mike_550XDA:
+    files:
+      sourcing/20-host-shell.zsh:
+        target: .config/dotcli/hosts/mike_550XDA/20-host-shell.zsh
+        type: file
+        category: sourcing
+        sourced: true
+      home_sourcing/autostart.sh:
+        target: .autostart
+        type: file
+        category: home_sourcing
+        sourced: true
+      home_sourcing/aliases.sh:
+        target: .aliases
+        type: file
+        category: home_sourcing
+        sourced: true
+      home_sourcing/functions.sh:
+        target: .functions
+        type: file
+        category: home_sourcing
+        sourced: true
+      home_sourcing/exports.sh:
+        target: .exports
+        type: file
+        category: home_sourcing
+        sourced: true
+      app-config:
+        target:
+        type: dir
+      completions:
+        target: .completions/specific
+        type: dir
+      yazi:
+        target:
+        type: dir
+      bin:
+        target: .local/bin/specific
+        type: dir
+  termux:
+    files:
+      home_sourcing/autostart.sh:
+        target: .autostart
+        type: file
+        category: home_sourcing
+        sourced: true
+      home_sourcing/aliases.sh:
+        target: .aliases
+        type: file
+        category: home_sourcing
+        sourced: true
+      home_sourcing/exports.sh:
+        target: .exports
+        type: file
+        category: home_sourcing
+        sourced: true
+      completions:
+        target: .completions/specific
+        type: dir
+      tasker:
+        target:
+        type: dir
+      bin:
+        target: .local/bin/specific
+        type: dir
+  chroot_env: {}
+  manjaro_chroot: {}

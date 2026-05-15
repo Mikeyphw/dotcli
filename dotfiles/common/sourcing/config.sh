@@ -21,8 +21,8 @@ zkbd_file="${ZDOTDIR:-$HOME}/.zkbd/$TERM-${DISPLAY:-$VENDOR-$OSTYPE}"
 [[ -n "${key[End]}"        ]] && bindkey "${key[End]}" end-of-line
 [[ -n "${key[Insert]}"     ]] && bindkey "${key[Insert]}" overwrite-mode
 [[ -n "${key[Delete]}"     ]] && bindkey "${key[Delete]}" delete-char
-bindkey '^[[1;2A' history-substring-search-up
-bindkey '^[[1;2A'  history-substring-search-down
+(( ${+widgets[history-substring-search-up]} )) && bindkey '^[[1;2A' history-substring-search-up
+(( ${+widgets[history-substring-search-down]} )) && bindkey '^[[1;2B' history-substring-search-down
 [[ -n "${key[Left]}"       ]] && bindkey "${key[Left]}" backward-char
 [[ -n "${key[Right]}"      ]] && bindkey "${key[Right]}" forward-char
 [[ -n "${key[Backspace]}"  ]] && bindkey "${key[Backspace]}" backward-delete-char

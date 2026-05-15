@@ -13,11 +13,11 @@ Requirements:
 Environment:
 - OMP_THEMES_DIR: themes directory (default ~/.local/share/omp-themes)
 - OMP_PREVIEW_PWD_LINK: pretty symlink path for preview (default /tmp/project)
-- ZSHRC_PATH: zshrc location (default $ZDOTDIR/.zshrc or ~/.zshrc)
+- DOTFILES / HOSTNAME: used to resolve the repo-managed host exports file
 
 Behavior:
-- edits ONLY existing `export OMP_THEME=...` line in zshrc (required)
-- updates an existing `oh-my-posh init zsh --config ...` line to use "$OMP_THEMES_DIR/$OMP_THEME" (if found)
+- edits the repo-managed `export OMP_THEME=...` line in host `home_sourcing/exports.sh`
+- adds that line if missing
 - does NOT source/reload the shell
 """
 
@@ -69,9 +69,10 @@ def themes_dir() -> Path:
     return Path(os.environ.get("OMP_THEMES_DIR", str(Path.home() / ".local/share/omp-themes"))).expanduser()
 
 
-def zshrc_path() -> Path:
-    zdotdir = os.environ.get("ZDOTDIR", str(Path.home()))
-    return Path(os.environ.get("ZSHRC_PATH", str(Path(zdotdir) / ".zshrc"))).expanduser()
+def host_exports_path() -> Path:
+    dotfiles = Path(os.environ.get("DOTFILES", str(Path.home() / ".local/share/dotcli/dotfiles"))).expanduser()
+    host = os.environ.get("HOSTNAME", Path.home().name)
+    return dotfiles / host / "home_sourcing" / "exports.sh"
 
 
 def preview_link_path() -> Path:
@@ -300,20 +301,16 @@ def preview(theme_basename: str) -> None:
     print(f"theme not found: {cfg}")
 
 
-def edit_zshrc(selected_theme: str) -> None:
-    zrc = zshrc_path()
-    if not zrc.is_file():
-        die(f"zshrc not found: {zrc}")
+def edit_exports(selected_theme: str) -> None:
+    exports_path = host_exports_path()
+    if not exports_path.is_file():
+        die(f"host exports file not found: {exports_path}")
 
-    original = zrc.read_text(encoding="utf-8", errors="ignore").splitlines()
+    original = exports_path.read_text(encoding="utf-8", errors="ignore").splitlines()
 
     export_pat = re.compile(r"^(\s*)export\s+OMP_THEME\s*=(.*)$")
-    omp_pat = re.compile(
-        r"^(.*\boh-my-posh\s+init\s+zsh\b.*\b--config\s+)(?P<val>(\"[^\"]*\"|'[^']*'|\S+))(.*)$"
-    )
 
     changed_export = False
-    changed_init = False
 
     new_lines: list[str] = []
     for line in original:
@@ -331,33 +328,20 @@ def edit_zshrc(selected_theme: str) -> None:
             changed_export = True
             continue
 
-        if (not changed_init) and ("oh-my-posh init zsh" in line) and ("--config" in line):
-            m2 = omp_pat.match(line)
-            if m2:
-                prefix = m2.group(1)
-                suffix = m2.group(4)
-                new_lines.append(f'{prefix}"$OMP_THEMES_DIR/$OMP_THEME"{suffix}')
-                changed_init = True
-                continue
-
         new_lines.append(line)
 
     if not changed_export:
-        die(f"no 'export OMP_THEME=...' line found in {zrc} (add one once, then rerun)")
+        new_lines.append(f'export OMP_THEME="{selected_theme}"')
 
-    tmp_fd, tmp_path = tempfile.mkstemp(prefix=zrc.name + ".", suffix=".tmp", dir=str(zrc.parent))
+    tmp_fd, tmp_path = tempfile.mkstemp(prefix=exports_path.name + ".", suffix=".tmp", dir=str(exports_path.parent))
     os.close(tmp_fd)
     tmp = Path(tmp_path)
     tmp.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
-    tmp.replace(zrc)
+    tmp.replace(exports_path)
 
     print(f"OMP_THEME set to: {selected_theme}")
-    print(f"Updated: {zrc}")
-    if changed_init:
-        print('Updated oh-my-posh init to: --config "$OMP_THEMES_DIR/$OMP_THEME"')
-    else:
-        print("Note: no oh-my-posh init line updated (not found or not matching).")
-    print(f'Next: source "{zrc}"')
+    print(f"Updated: {exports_path}")
+    print('Next: run `exec zsh` or `dotcli zsh render -H "$HOSTNAME"` if needed')
 
 
 def pick() -> None:
@@ -419,7 +403,7 @@ def pick() -> None:
     if not selected:
         return
 
-    edit_zshrc(selected)
+    edit_exports(selected)
 
 
 def main(argv: list[str]) -> None:

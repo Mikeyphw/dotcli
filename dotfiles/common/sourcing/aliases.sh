@@ -67,8 +67,19 @@ alias rgl='rg --line-number'
 alias rgt='rg --type'
 
 # ─── Network & Devices ────────────────────────────────────────────────
-alias adb_mobile="adb -s $IP_MOBILE:5555"
-alias adb_tv="adb -s $IP_TV:5555"
+adbhost() {
+  local host_name="${1:-}"
+  [[ -n "$host_name" ]] || { print -u2 -- "Usage: adbhost <host> [adb args...]"; return 2; }
+  shift || true
+  local ip="$(_dotcli_host_value "$host_name" IP)"
+  [[ -n "$ip" ]] || { print -u2 -- "No IP configured for host: $host_name"; return 1; }
+  command adb -s "${ip}:5555" "$@"
+}
+
+adbtermux() {
+  adbhost termux "$@"
+}
+
 alias sshpc='ssh_tmux pc'
 alias sshmobile='ssh_tmux mobile'
 alias sshtv='ssh_tmux tv'
@@ -91,138 +102,6 @@ alias quit="exit"
 alias :q="exit"
 alias xt="exit"
 alias by="exit"
-
-# ─── Configs ───────────────────────────────────────────────────────────
-# ─── Edit Functions for CURRENT ─────────────────────────────
-edit_autostart_current() {
-  local editor="nano"
-  command -v micro >/dev/null && editor="micro"
-  $editor -m -l -Y bash "$DTF_AUTOSTART_CURRENT"
-}
-edit_aliases_current() {
-  local editor="nano"
-  command -v micro >/dev/null && editor="micro"
-  $editor -m -l -Y bash "$DTF_ALIASES_CURRENT"
-}
-edit_exports_current() {
-  local editor="nano"
-  command -v micro >/dev/null && editor="micro"
-  $editor -m -l -Y bash "$DTF_EXPORTS_CURRENT"
-}
-edit_functions_current() {
-  local editor="nano"
-  command -v micro >/dev/null && editor="micro"
-  $editor -m -l -Y bash "$DTF_FUNCTIONS_CURRENT"
-}
-edit_zshconfig_current() {
-  local editor="nano"
-  command -v micro >/dev/null && editor="micro"
-  $editor -m -l -Y bash "$DTF_ZSHCONFIG_CURRENT"
-}
-
-# ─── Edit Functions for COMMON ─────────────────────────────
-edit_autostart_common() {
-  local editor="nano"
-  command -v micro >/dev/null && editor="micro"
-  $editor -m -l -Y bash "$DTF_AUTOSTART_COMMON"
-}
-edit_aliases_common() {
-  local editor="nano"
-  command -v micro >/dev/null && editor="micro"
-  $editor -m -l -Y bash "$DTF_ALIASES_COMMON"
-}
-edit_exports_common() {
-  local editor="nano"
-  command -v micro >/dev/null && editor="micro"
-  $editor -m -l -Y bash "$DTF_EXPORTS_COMMON"
-}
-edit_functions_common() {
-  local editor="nano"
-  command -v micro >/dev/null && editor="micro"
-  $editor -m -l -Y bash "$DTF_FUNCTIONS_COMMON"
-}
-
-# ─── Edit Functions for PC ─────────────────────────────────
-edit_autostart_pc() {
-  local editor="nano"
-  command -v micro >/dev/null && editor="micro"
-  $editor -m -l -Y bash "$DTF_AUTOSTART_PC"
-}
-edit_aliases_pc() {
-  local editor="nano"
-  command -v micro >/dev/null && editor="micro"
-  $editor -m -l -Y bash "$DTF_ALIASES_PC"
-}
-edit_exports_pc() {
-  local editor="nano"
-  command -v micro >/dev/null && editor="micro"
-  $editor -m -l -Y bash "$DTF_EXPORTS_PC"
-}
-edit_functions_pc() {
-  local editor="nano"
-  command -v micro >/dev/null && editor="micro"
-  $editor -m -l -Y bash "$DTF_FUNCTIONS_PC"
-}
-edit_zshconfig_pc() {
-  local editor="nano"
-  command -v micro >/dev/null && editor="micro"
-  $editor -m -l -Y bash "$DTF_ZSHCONFIG_PC"
-}
-
-# ─── Edit Functions for TERMUX ─────────────────────────────
-edit_autostart_termux() {
-  local editor="nano"
-  command -v micro >/dev/null && editor="micro"
-  $editor -m -l -Y bash "$DTF_AUTOSTART_TERMUX"
-}
-edit_aliases_termux() {
-  local editor="nano"
-  command -v micro >/dev/null && editor="micro"
-  $editor -m -l -Y bash "$DTF_ALIASES_TERMUX"
-}
-edit_exports_termux() {
-  local editor="nano"
-  command -v micro >/dev/null && editor="micro"
-  $editor -m -l -Y bash "$DTF_EXPORTS_TERMUX"
-}
-edit_functions_termux() {
-  local editor="nano"
-  command -v micro >/dev/null && editor="micro"
-  $editor -m -l -Y bash "$DTF_FUNCTIONS_TERMUX"
-}
-edit_zshconfig_termux() {
-  local editor="nano"
-  command -v micro >/dev/null && editor="micro"
-  $editor -m -l -Y bash "$DTF_ZSHCONFIG_TERMUX"
-}
-
-# ─── Edit Functions for CHROOT ─────────────────────────────
-edit_autostart_chroot() {
-  local editor="nano"
-  command -v micro >/dev/null && editor="micro"
-  $editor -m -l -Y bash "$DTF_AUTOSTART_CHROOT"
-}
-edit_aliases_chroot() {
-  local editor="nano"
-  command -v micro >/dev/null && editor="micro"
-  $editor -m -l -Y bash "$DTF_ALIASES_CHROOT"
-}
-edit_exports_chroot() {
-  local editor="nano"
-  command -v micro >/dev/null && editor="micro"
-  $editor -m -l -Y bash "$DTF_EXPORTS_CHROOT"
-}
-edit_functions_chroot() {
-  local editor="nano"
-  command -v micro >/dev/null && editor="micro"
-  $editor -m -l -Y bash "$DTF_FUNCTIONS_CHROOT"
-}
-edit_zshconfig_chroot() {
-  local editor="nano"
-  command -v micro >/dev/null && editor="micro"
-  $editor -m -l -Y bash "$DTF_ZSHCONFIG_CHROOT"
-}
-
 
 # ─── Search & Output ──────────────────────────────────────────────────
 alias egrep='egrep --color=auto'

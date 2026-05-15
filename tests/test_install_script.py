@@ -1,0 +1,101 @@
+import os
+import stat
+import subprocess
+from pathlib import Path
+
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+SCRIPT = REPO_ROOT / "install-dotcli.zsh"
+
+
+def _write_executable(path: Path, content: str) -> None:
+    path.write_text(content, encoding="utf-8")
+    path.chmod(path.stat().st_mode | stat.S_IXUSR)
+
+
+def test_install_script_success_with_fake_tools(tmp_path):
+    tools_dir = tmp_path / "tools"
+    user_base = tmp_path / "user-base"
+    log_path = tmp_path / "pip.log"
+    tools_dir.mkdir()
+    user_base.mkdir()
+
+    fake_python = tools_dir / "python"
+    fake_pip = tools_dir / "pip"
+
+    _write_executable(
+        fake_python,
+        f"""#!/usr/bin/env zsh
+if [[ "$1" == "-m" && "$2" == "site" && "$3" == "--user-base" ]]; then
+  print -r -- "{user_base}"
+  exit 0
+fi
+print -u2 -- "unexpected python args: $@"
+exit 1
+""",
+    )
+    _write_executable(
+        fake_pip,
+        f"""#!/usr/bin/env zsh
+print -r -- "$@" >> "{log_path}"
+exit 0
+""",
+    )
+
+    env = os.environ.copy()
+    env["PYTHON_BIN"] = str(fake_python)
+    env["PIP_BIN"] = str(fake_pip)
+
+    result = subprocess.run(
+        ["/usr/bin/env", "zsh", str(SCRIPT)],
+        cwd=REPO_ROOT,
+        env=env,
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+
+    log_lines = log_path.read_text(encoding="utf-8").splitlines()
+    assert len(log_lines) == 2
+    assert "--user -e" in log_lines[1]
+    assert str(REPO_ROOT) in log_lines[1]
+    assert f"dotcli path: {user_base}/bin/dotcli" in result.stdout
+    assert "Verify with:" in result.stdout
+
+
+def test_install_script_fails_when_pip_install_fails(tmp_path):
+    tools_dir = tmp_path / "tools"
+    user_base = tmp_path / "user-base"
+    tools_dir.mkdir()
+    user_base.mkdir()
+
+    fake_python = tools_dir / "python"
+    fake_pip = tools_dir / "pip"
+
+    _write_executable(
+        fake_python,
+        f"""#!/usr/bin/env zsh
+print -r -- "{user_base}"
+""",
+    )
+    _write_executable(
+        fake_pip,
+        """#!/usr/bin/env zsh
+exit 23
+""",
+    )
+
+    env = os.environ.copy()
+    env["PYTHON_BIN"] = str(fake_python)
+    env["PIP_BIN"] = str(fake_pip)
+
+    result = subprocess.run(
+        ["/usr/bin/env", "zsh", str(SCRIPT)],
+        cwd=REPO_ROOT,
+        env=env,
+        text=True,
+        capture_output=True,
+    )
+
+    assert result.returncode == 23
+    assert "Installing runtime dependencies with:" in result.stdout

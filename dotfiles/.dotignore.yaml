@@ -1,0 +1,9 @@
+common:
+  mapping: []
+  sourcing:
+  - '**/zsh_plugins*'
+hosts:
+  termux:
+    mapping: []
+    sourcing:
+    - '**/*rust*'

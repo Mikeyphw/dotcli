@@ -48,8 +48,17 @@ def git_push(dry_run=False, verbose=False, auto_add=False):
         return True
     except subprocess.CalledProcessError as e:
         console.print(f"[red]Error pushing: {e}[/red]")
-        # Check if there are conflicts to resolve
-        if "non-fast-forward" in str(e) or "Updates were rejected" in str(e):
+        error_details = " ".join(
+            str(part)
+            for part in (
+                e.stderr,
+                e.stdout,
+                e.output,
+                str(e),
+            )
+            if part
+        )
+        if "non-fast-forward" in error_details or "Updates were rejected" in error_details:
             console.print("[yellow]Push failed due to conflicts. You may need to pull first.[/yellow]")
         return False
 

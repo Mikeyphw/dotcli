@@ -1,5 +1,8 @@
 #!/bin/zsh
 
+# Legacy transition helper. The supported steady-state workflow is manual
+# `dotcli rsync` / `dotcli git`, not shell-exit syncing.
+
 # Grace period in minutes (default: 10)
 GRACE_MINUTES=10
 FORCE_RUN=false
@@ -50,4 +53,3 @@ echo "$NOW" > "$TIMESTAMP_FILE"
 
 # Kill tmux session
 tmux kill-session -t dotsync_exit_hook
-

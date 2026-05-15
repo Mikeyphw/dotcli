@@ -1,0 +1,116 @@
+"""
+Tests for dotcli.config_io module.
+"""
+
+from pathlib import Path
+
+from dotcli.config_io import dump_yaml, load_yaml, load_yaml_with_legacy_migration
+
+
+def test_load_yaml_preserves_round_trip_mapping(tmp_path):
+    path = tmp_path / "config.yaml"
+    path.write_text("# comment\nkey: value\n")
+    data = load_yaml(path)
+    assert type(data).__name__ == "CommentedMap"
+    assert data["key"] == "value"
+
+
+def test_auto_migrates_legacy_json_to_yaml(tmp_path):
+    yaml_path = tmp_path / "hosts.yaml"
+    json_path = tmp_path / "hosts.json"
+    json_path.write_text('{"host1":{"enabled":true}}')
+
+    data = load_yaml_with_legacy_migration(yaml_path, [json_path])
+
+    assert data["host1"]["enabled"] is True
+    assert yaml_path.exists()
+    assert not json_path.exists()
+    backups = list(tmp_path.glob("hosts.json.migrated*.bak"))
+    assert backups
+
+
+def test_dump_yaml_round_trip(tmp_path):
+    path = tmp_path / "config.yaml"
+    dump_yaml(path, {"key": "value"})
+    loaded = load_yaml(path)
+    assert loaded["key"] == "value"
+
+
+import pytest
+
+from dotcli.config_validation import (
+    validate_dotclirc_config,
+    validate_dotignore_config,
+    validate_hosts_config,
+)
+
+
+def test_validate_hosts_config_rejects_non_boolean_enabled(tmp_path):
+    path = tmp_path / "hosts.yaml"
+    path.write_text("host1:\n  enabled: maybe\n")
+    data = load_yaml(path)
+    with pytest.raises(ValueError, match="enabled"):
+        validate_hosts_config(data, path)
+
+
+def test_validate_dotignore_config_rejects_non_string_patterns(tmp_path):
+    path = tmp_path / ".dotignore.yaml"
+    path.write_text("common:\n  mapping:\n    - ok\n    - 42\n")
+    data = load_yaml(path)
+    with pytest.raises(ValueError, match="mapping"):
+        validate_dotignore_config(data, path)
+
+
+def test_validate_dotclirc_config_rejects_invalid_entry_type(tmp_path):
+    path = tmp_path / "dotclirc.yaml"
+    path.write_text("common:\n  file.txt:\n    target: .file.txt\n    type: weird\n")
+    data = load_yaml(path)
+    with pytest.raises(ValueError, match="type"):
+        validate_dotclirc_config(data, path)
+
+
+def test_validate_dotclirc_config_accepts_host_files_mapping(tmp_path):
+    path = tmp_path / "dotclirc.yaml"
+    path.write_text(
+        "common: {}\n"
+        "hosts:\n"
+        "  host1:\n"
+        "    ssh_host: host.example\n"
+        "    files:\n"
+        "      bin/tool:\n"
+        "        target: .local/bin/tool\n"
+        "        type: file\n"
+        "        executable: true\n"
+    )
+    data = load_yaml(path)
+    validated = validate_dotclirc_config(data, path)
+    assert validated["hosts"]["host1"]["files"]["bin/tool"]["target"] == ".local/bin/tool"
+
+
+def test_validate_dotclirc_config_rejects_unknown_top_level_key(tmp_path):
+    path = tmp_path / "dotclirc.yaml"
+    path.write_text("common: {}\nextra: {}\n")
+    data = load_yaml(path)
+    with pytest.raises(ValueError, match="unknown keys: extra"):
+        validate_dotclirc_config(data, path)
+
+
+def test_validate_dotclirc_config_rejects_unknown_file_key(tmp_path):
+    path = tmp_path / "dotclirc.yaml"
+    path.write_text(
+        "common:\n"
+        "  file.txt:\n"
+        "    target: .file.txt\n"
+        "    mode: 755\n"
+    )
+    data = load_yaml(path)
+    with pytest.raises(ValueError, match="unknown keys: mode"):
+        validate_dotclirc_config(data, path)
+
+
+def test_validate_dotignore_config_rejects_unknown_top_level_key(tmp_path):
+    path = tmp_path / ".dotignore.yaml"
+    path.write_text("common: {}\nextra: {}\n")
+    data = load_yaml(path)
+    with pytest.raises(ValueError, match="unknown keys: extra"):
+        validate_dotignore_config(data, path)

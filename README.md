@@ -14,18 +14,27 @@ A command-line tool for managing dotfiles with host-specific configurations, spe
 
 ## Installation
 
-### From PyPI (recommended)
+### Repo installer
 
 ```bash
-pip install dotcli
+./install-dotcli.zsh
 ```
 
-### From source
+The installer:
+
+- runs with `zsh`
+- uses `/home/mike/.local/share/mise/installs/python/3.13.13/bin/python`
+- uses `/home/mike/.local/share/mise/installs/python/latest/bin/pip`
+- installs runtime dependencies plus `dotcli` into your user site-packages
+- defaults to an editable install from the repo root
+
+Set `DOTCLI_INSTALL_MODE=regular` if you want a non-editable install.
+
+### Manual source install
 
 ```bash
-git clone https://github.com/yourusername/dotcli.git
-cd dotcli
-pip install .
+'/home/mike/.local/share/mise/installs/python/latest/bin/pip' install --user rich 'ruamel.yaml>=0.18.0' 'json5>=0.9.0'
+'/home/mike/.local/share/mise/installs/python/latest/bin/pip' install --user -e .
 ```
 
 ## Usage
@@ -34,6 +43,14 @@ After installation, you can use the `dotcli` command:
 
 ```bash
 dotcli --help
+```
+
+For the zsh flow, render the generated shell artifacts once and install the managed hook:
+
+```bash
+dotcli zsh render -H mike_550XDA
+dotcli zsh hook install
+dotcli zsh completion install
 ```
 
 ### Interactive Mode
@@ -65,18 +82,29 @@ dotcli symlinks info
 
 ## Configuration
 
-DotCLI looks for configuration in `$DOTFILES/bin/dotclirc.json` by default. You can override this with the `DOTCLI_CONFIG_FILE` environment variable:
+DotCLI looks for configuration in `$DOTFILES/bin/dotclirc.yaml` by default. Legacy `dotclirc.json`, `dotclirc.json5`, `hosts.json`, `hosts.json5`, `.dotignore.json`, and `.dotignore.json5` files are migrated automatically when their YAML replacements do not yet exist.
+
+The preferred zsh architecture is:
+
+- local `~/.zshrc` is a thin bootstrap with the managed `dotcli zsh` hook
+- repo-managed shell behavior lives in `dotclirc.yaml`, `zsh_plugins.yaml`, and sourced fragments under `dotfiles/common` and host directories
+- generated shell context exports `DOTCLI_*` variables for common paths, current-host paths, and all enabled hosts from `hosts.yaml`
+- editing helpers use `$EDITOR`, for example `dtf_edit current aliases`, `dtf_edit common functions`, `dtf_edit host termux exports`, `ezsh`, and `ebootstrap`
+- full host zshrc files are legacy references, not the primary config surface
+
+Sync is manual-first through `dotcli rsync ...` and `dotcli git ...`; the older `dotsync` login/exit helpers are transition-only.
 
 ```bash
-export DOTCLI_CONFIG_FILE=myconfig.json
+export DOTCLI_CONFIG_FILE=myconfig.yaml
 dotcli build run
 ```
 
 ## Dependencies
 
-- Python 3.6+
+- Python 3.9+
 - `rich` for console output
-- `json5` for configuration parsing
+- `ruamel.yaml` for round-trip YAML parsing
+- `json5` for legacy migration support
 - `fzf` for interactive mode (optional, falls back to help)
 
 ## Development

@@ -4,109 +4,155 @@ Rsync module for syncing dotfiles and executing commands on remote hosts via SSH
 """
 
 import argparse
-import json
 import os
 import subprocess
+import shlex
+import urllib.request
+import urllib.error
 import sys
 import time
 from pathlib import Path
-from .paths import DOTFILES_DIR, DOTCLI_DIR, hosts_json
+from .paths import DOTFILES_DIR, DOTCLI_DIR, hosts_file, legacy_hosts_files
+from .config_io import load_validated_yaml_with_legacy_migration
+from .config_validation import format_config_error, validate_hosts_config
 from rich.console import Console
 
 
-def is_termux_host(host):
-    """Check if the host is a Termux host."""
-    return host == "termux"
+
+def _load_hosts_config() -> dict[str, dict]:
+    try:
+        data = load_validated_yaml_with_legacy_migration(hosts_file(), legacy_hosts_files(), validate_hosts_config)
+    except (OSError, RuntimeError, TypeError, ValueError) as exc:
+        raise ValueError(format_config_error(exc, hosts_file())) from exc
+    return data
 
 
-def is_chroot_host(host):
-    """Check if the host is a chroot host."""
-    return "chroot" in host
+def _host_kind(metadata: dict[str, str]) -> str:
+    kind = metadata.get("kind")
+    if kind:
+        return str(kind)
+    if metadata.get("chroot_path"):
+        return "chroot"
+    return "standard"
 
 
-def is_termux_related_host(host):
-    """Check if the host is Termux-related (Termux or chroot)."""
-    return is_termux_host(host) or is_chroot_host(host)
+def is_termux_host(metadata: dict[str, str]) -> bool:
+    return _host_kind(metadata) == "termux"
+
+
+def is_chroot_host(metadata: dict[str, str]) -> bool:
+    return _host_kind(metadata) == "chroot"
+
+
+def is_termux_related_host(metadata: dict[str, str]) -> bool:
+    return is_termux_host(metadata) or is_chroot_host(metadata)
+
+
+def _wake_method(metadata: dict[str, str]) -> str:
+    method = metadata.get("wake_method")
+    if isinstance(method, str) and method:
+        return method
+    if is_termux_host(metadata):
+        return "http_post"
+    return "none"
+
+
+def _ssh_host_for(metadata: dict[str, str]) -> str | None:
+    ssh_host = metadata.get("ssh_host")
+    if isinstance(ssh_host, str) and ssh_host:
+        return ssh_host
+    user = metadata.get("user")
+    ip = metadata.get("ip")
+    if isinstance(ip, str) and ip:
+        host_part = ip
+        if isinstance(user, str) and user:
+            host_part = f"{user}@{host_part}"
+        return host_part
+    return None
+
+
+def _ssh_test_cmd(metadata: dict[str, str]) -> list[str] | None:
+    ssh_host = metadata.get("ssh_host")
+    if isinstance(ssh_host, str) and ssh_host:
+        return ["ssh", "-o", "ConnectTimeout=2", "-o", "BatchMode=yes", ssh_host, "date"]
+    ip = metadata.get("ip")
+    if not isinstance(ip, str) or not ip:
+        return None
+    cmd = ["ssh", "-o", "ConnectTimeout=2", "-o", "BatchMode=yes"]
+    port = metadata.get("port")
+    if isinstance(port, int):
+        cmd.extend(["-p", str(port)])
+    user = metadata.get("user")
+    host_part = f"{user}@{ip}" if isinstance(user, str) and user else ip
+    cmd.extend([host_part, "date"])
+    return cmd
 
 
 def termux_trigger(host, verbose=False):
-    """Attempt to wake up a Termux host using send_command."""
+    """Attempt to wake up a Termux host using an HTTP POST request."""
     console = Console()
     metadata = get_host_metadata(host)
-    ssh_host = metadata.get("ssh_host")
-    if not ssh_host:
+    ip = metadata.get("ip")
+    port = metadata.get("wake_port") or metadata.get("port")
+    if not isinstance(ip, str) or not ip or not isinstance(port, int):
         if verbose:
-            console.print(f"[yellow]No SSH host for {host}, skipping trigger[/yellow]")
+            console.print(f"[yellow]No IP/wake port for {host}, skipping trigger[/yellow]")
         return False
 
-    # Path to send_command script
-    send_command_path = DOTFILES_DIR / "common" / "bin" / "send_command"
-    if not send_command_path.exists():
-        if verbose:
-            console.print(f"[yellow]send_command script not found at {send_command_path}, skipping trigger[/yellow]")
-        return False
-
-    # Run send_command with timeout
-    cmd = [str(send_command_path), "termux-wake-lock && sshd && exit 0"]
+    url = f"http://{ip}:{port}"
+    request = urllib.request.Request(
+        url,
+        data=b"wake-ssh",
+        method="POST",
+        headers={"Content-Type": "text/plain"},
+    )
     try:
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=3)
-        if "Trigger sent" in result.stdout:
-            if verbose:
-                console.print(f"[blue]Trigger sent for {host}, waiting for SSH to become available[/blue]")
-            # Wait up to 30 seconds for SSH to work
-            for _ in range(30):
-                time.sleep(1)
-                # Test SSH connection
-                test_cmd = ["ssh", "-o", "ConnectTimeout=2", "-o", "BatchMode=yes", ssh_host, "date"]
-                try:
-                    subprocess.run(test_cmd, capture_output=True, check=True, timeout=5)
-                    if verbose:
-                        console.print(f"[green]SSH connection to {host} restored[/green]")
-                    return True
-                except subprocess.CalledProcessError:
-                    continue
-            if verbose:
-                console.print(f"[red]SSH connection to {host} not restored after trigger[/red]")
-            return False
-        else:
-            if verbose:
-                console.print(f"[yellow]Trigger not sent for {host}[/yellow]")
-            return False
-    except subprocess.TimeoutExpired:
+        with urllib.request.urlopen(request, timeout=3) as response:
+            response.read()
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
         if verbose:
-            console.print(f"[yellow]send_command timed out for {host}[/yellow]")
-        return False
-    except subprocess.CalledProcessError as e:
-        if verbose:
-            console.print(f"[red]Error running send_command for {host}: {e}[/red]")
+            console.print(f"[yellow]Wake POST failed for {host}: {exc}[/yellow]")
         return False
 
-
-def get_hosts():
-    """Get list of enabled hosts from hosts.json."""
-    hosts_json_path = hosts_json()
-    if hosts_json_path.exists():
+    if verbose:
+        console.print(f"[blue]Wake POST sent for {host}, waiting for SSH to become available[/blue]")
+    test_cmd = _ssh_test_cmd(metadata)
+    if not test_cmd:
+        if verbose:
+            console.print(f"[yellow]No SSH test command available for {host}[/yellow]")
+        return False
+    for _ in range(30):
+        time.sleep(1)
         try:
-            with open(hosts_json_path, "r") as f:
-                data = json.load(f)
-                enabled_hosts = [host for host, metadata in data.items() if metadata.get("enabled", True)]
-                return enabled_hosts
-        except json.JSONDecodeError:
-            pass
-    return []
+            subprocess.run(test_cmd, capture_output=True, check=True, timeout=5)
+            if verbose:
+                console.print(f"[green]SSH connection to {host} restored[/green]")
+            return True
+        except subprocess.CalledProcessError:
+            continue
+    if verbose:
+        console.print(f"[red]SSH connection to {host} not restored after wake POST[/red]")
+    return False
 
 
-def get_host_metadata(host):
-    """Get metadata for a specific host from hosts.json."""
-    hosts_json_path = hosts_json()
-    if hosts_json_path.exists():
-        try:
-            with open(hosts_json_path, "r") as f:
-                data = json.load(f)
-                return data.get(host, {})
-        except json.JSONDecodeError:
-            pass
-    return {}
+
+def get_hosts() -> list[str]:
+    """Get list of enabled hosts from hosts.yaml."""
+    data = _load_hosts_config()
+    return [
+        host
+        for host, metadata in data.items()
+        if isinstance(metadata, dict) and metadata.get("enabled", True)
+    ]
+
+
+def get_host_metadata(host: str, hosts_config: dict[str, dict] | None = None) -> dict:
+    """Get metadata for a specific host from hosts.yaml."""
+    data = hosts_config or _load_hosts_config()
+    metadata = data.get(host, {})
+    if metadata and not isinstance(metadata, dict):
+        raise ValueError(f"Host metadata for {host} must be a mapping")
+    return metadata or {}
 
 
 def rsync_sync(host, dry_run=False, verbose=False):
@@ -114,14 +160,19 @@ def rsync_sync(host, dry_run=False, verbose=False):
     console = Console()
     metadata = get_host_metadata(host)
     ssh_host = metadata.get("ssh_host")
-    if not ssh_host:
-        console.print(f"[red]Error: No SSH host defined for {host} in hosts.json[/red]")
+    ssh_target = _ssh_host_for(metadata)
+    if not ssh_target:
+        console.print(f"[red]Error: No SSH target defined for {host} in hosts.yaml[/red]")
         return False
 
     dotfiles_dir = DOTFILES_DIR
-    remote_path = f"{ssh_host}:~/.dotfiles"
+    remote_path = f"{ssh_target}:~/.dotfiles"
 
-    cmd = ["rsync", "-avz", "--delete", "-e", "ssh"]
+    ssh_parts = ["ssh"]
+    port = metadata.get("port")
+    if not ssh_host and isinstance(port, int):
+        ssh_parts.extend(["-p", str(port)])
+    cmd = ["rsync", "-avz", "--delete", "-e", " ".join(ssh_parts)]
     if dry_run:
         cmd.append("--dry-run")
     if verbose:
@@ -177,19 +228,29 @@ def is_host_online(host, verbose=False):
         return False
 
 
+
 def rsync_exec(host, command, dry_run=False, verbose=False):
     """Execute a command on a remote host via SSH."""
     console = Console()
-    metadata = get_host_metadata(host)
-    ssh_host = metadata.get("ssh_host")
-    if not ssh_host:
-        console.print(f"[red]Error: No SSH host defined for {host} in hosts.json[/red]")
+    try:
+        hosts_config = _load_hosts_config()
+        metadata = get_host_metadata(host, hosts_config)
+    except ValueError as exc:
+        console.print(f"[red]{exc}[/red]")
         return False
 
-    # Wrap command for chroot hosts
-    if is_chroot_host(host):
+    ssh_host = metadata.get("ssh_host")
+    ssh_target = _ssh_host_for(metadata)
+    if not ssh_target:
+        console.print(f"[red]Error: No SSH target defined for {host} in hosts.yaml[/red]")
+        return False
+
+    if is_chroot_host(metadata):
         chroot_path = metadata.get("chroot_path", "/data/local/tmp/chrootubuntu/home/mike")
-        wrapped_command = f"su -c /data/local/tmp/start.sh -c 'cd {chroot_path} && {command}'"
+        wrapped_command = (
+            "su -c /data/local/tmp/start.sh -c "
+            + shlex.quote(f"cd {shlex.quote(chroot_path)} && {command}")
+        )
     else:
         wrapped_command = command
 
@@ -202,19 +263,19 @@ def rsync_exec(host, command, dry_run=False, verbose=False):
         return True
 
     try:
-        result = subprocess.run(cmd, check=True, capture_output=not verbose)
+        subprocess.run(cmd, check=True, capture_output=not verbose)
         if verbose:
             console.print(f"[green]Executed on {host}: {command}[/green]")
         return True
     except subprocess.CalledProcessError as e:
-        if is_termux_related_host(host):
+        if is_termux_related_host(metadata) and _uses_send_command_wake(metadata):
             if verbose:
-                console.print(f"[yellow]Host {host} appears down, attempting Termux trigger...[/yellow]")
+                console.print(f"[yellow]Host {host} appears down, attempting configured wake trigger...[/yellow]")
             if termux_trigger(host, verbose):
                 if verbose:
                     console.print(f"[green]Host {host} woke up, retrying command...[/green]")
                 try:
-                    result = subprocess.run(cmd, check=True, capture_output=not verbose)
+                    subprocess.run(cmd, check=True, capture_output=not verbose)
                     if verbose:
                         console.print(f"[green]Executed on {host}: {command}[/green]")
                     return True
@@ -222,11 +283,10 @@ def rsync_exec(host, command, dry_run=False, verbose=False):
                     console.print(f"[red]Error executing on {host} after trigger: {e2}[/red]")
                     return False
             else:
-                console.print(f"[red]Failed to wake Termux host {host}[/red]")
+                console.print(f"[red]Failed to wake host {host}[/red]")
                 return False
-        else:
-            console.print(f"[red]Error executing on {host}: {e}[/red]")
-            return False
+        console.print(f"[red]Error executing on {host}: {e}[/red]")
+        return False
 
 
 def rsync_sync_main(args):
@@ -234,14 +294,14 @@ def rsync_sync_main(args):
     console = Console()
     hosts = get_hosts()
     if not hosts:
-        console.print("[red]No hosts found in hosts.json[/red]")
+        console.print("[red]No hosts found in hosts.yaml[/red]")
         return
 
     if args.all:
         target_hosts = hosts
     elif args.host:
         if args.host not in hosts:
-            console.print(f"[red]Host {args.host} not found in hosts.json[/red]")
+            console.print(f"[red]Host {args.host} not found in hosts.yaml[/red]")
             return
         target_hosts = [args.host]
     else:
@@ -259,7 +319,7 @@ def rsync_exec_main(args):
     console = Console()
     hosts = get_hosts()
     if not hosts:
-        console.print("[red]No hosts found in hosts.json[/red]")
+        console.print("[red]No hosts found in hosts.yaml[/red]")
         return
 
     if not args.command:
@@ -270,7 +330,7 @@ def rsync_exec_main(args):
         target_hosts = hosts
     elif args.host:
         if args.host not in hosts:
-            console.print(f"[red]Host {args.host} not found in hosts.json[/red]")
+            console.print(f"[red]Host {args.host} not found in hosts.yaml[/red]")
             return
         target_hosts = [args.host]
     else:

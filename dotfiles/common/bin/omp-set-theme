@@ -5,6 +5,9 @@
 set -euo pipefail
 
 THEMES_DIR="$HOME/.config/oh-my-posh/themes"
+DOTFILES_ROOT="${DOTFILES:-$HOME/.local/share/dotcli/dotfiles}"
+HOST_NAME="${HOSTNAME:-mike_550XDA}"
+EXPORTS_FILE="$DOTFILES_ROOT/$HOST_NAME/home_sourcing/exports.sh"
 
 mkdir -p "$THEMES_DIR"
 
@@ -96,19 +99,18 @@ if [[ -n "$selected_theme" ]]; then
             echo ""
         fi
 
-        # Remove any previous Oh My Posh init lines
-        sed -i '/oh-my-posh init zsh/d' "$HOME/.zshrc"
+        if [[ ! -f "$EXPORTS_FILE" ]]; then
+            echo "Host exports file not found: $EXPORTS_FILE" >&2
+            exit 1
+        fi
 
-        # Get command name only
-        omp_bin="$(basename "$(command -v oh-my-posh)")"
-
-        # Append the new one
-        print -r -- "smartcache eval $omp_bin init zsh --config \"\$HOME${local_path#$HOME}\"" >> "$HOME/.zshrc"
-        echo "Updated ~/.zshrc (removed old Oh My Posh lines)."
-
-        # Auto-source the updated config
-        echo "Sourcing ~/.zshrc to apply changes..."
-        source "$HOME/.zshrc"
+        if grep -q '^export OMP_THEME=' "$EXPORTS_FILE"; then
+            sed -i "s|^export OMP_THEME=.*$|export OMP_THEME=\"${selected_theme}.omp.${local_path:e}\"|" "$EXPORTS_FILE"
+        else
+            print -r -- "export OMP_THEME=\"${selected_theme}.omp.${local_path:e}\"" >> "$EXPORTS_FILE"
+        fi
+        echo "Updated $EXPORTS_FILE."
+        echo "Run 'exec zsh' to apply the new theme."
     else
         echo "Failed to prepare $selected_theme."
     fi
