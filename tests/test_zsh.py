@@ -318,6 +318,29 @@ def test_completion_install_and_doctor(tmp_path, monkeypatch):
     assert all("completion file is missing" not in issue for issue in issues)
 
 
+def test_completion_script_uses_dynamic_candidate_callbacks():
+    script = zsh.completion_script()
+    assert "dotcli zsh completion candidates" in script
+    assert "_dotcli_use_fzf()" in script
+    assert "_dotcli_complete_candidates hosts" in script
+
+
+def test_completion_candidates_are_dynamic(tmp_path, monkeypatch):
+    manifest = tmp_path / "zsh_plugins.yaml"
+    hosts = tmp_path / "hosts.yaml"
+    _write_plugins(manifest)
+    _write_hosts(hosts)
+    monkeypatch.setattr(zsh, "zsh_plugins_file", lambda: manifest)
+    monkeypatch.setattr(zsh, "hosts_file", lambda: hosts)
+    monkeypatch.setattr(zsh, "legacy_hosts_files", lambda: [])
+
+    assert "host" in zsh.completion_candidates("commands")
+    assert zsh.completion_candidates("host_commands") == ["add", "edit", "list", "remove", "show"]
+    assert zsh.completion_candidates("hosts") == ["peer-host", "testhost"]
+    assert "zsh-users/zsh-autosuggestions" in zsh.completion_candidates("plugins")
+    assert zsh.completion_candidates("groups") == ["completion", "core"]
+
+
 def test_add_move_remove_plugin_and_groups(tmp_path, monkeypatch):
     manifest = tmp_path / "zsh_plugins.yaml"
     _write_plugins(manifest)

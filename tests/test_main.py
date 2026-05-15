@@ -171,6 +171,85 @@ def test_main_zsh_completion_install(mock_install):
     mock_install.assert_called_once_with()
 
 
+def test_main_zsh_completion_candidates(capsys):
+    with patch("dotcli.__main__.completion_candidates", return_value=["host", "build"]) as mock_candidates, \
+         patch("sys.argv", ["dotcli", "zsh", "completion", "candidates", "commands"]):
+        __main__.main()
+    out = capsys.readouterr().out
+    assert "host" in out
+    mock_candidates.assert_called_once_with("commands", None)
+
+
+def test_main_host_add_writes_manifests_and_scaffold(tmp_path):
+    dotfiles = tmp_path / "dotfiles"
+    bin_dir = dotfiles / "bin"
+    bin_dir.mkdir(parents=True)
+    hosts_yaml = bin_dir / "hosts.yaml"
+    hosts_yaml.write_text("{}\n", encoding="utf-8")
+    dotclirc_yaml = bin_dir / "dotclirc.yaml"
+    dotclirc_yaml.write_text("common: {}\nhosts: {}\n", encoding="utf-8")
+
+    with patch("dotcli.__main__.DOTFILES_DIR", dotfiles), \
+         patch("dotcli.__main__.hosts_file", return_value=hosts_yaml), \
+         patch("dotcli.__main__.legacy_hosts_files", return_value=[]), \
+         patch("dotcli.__main__.config_file", return_value=dotclirc_yaml), \
+         patch("dotcli.__main__.legacy_config_files", return_value=[]), \
+         patch("sys.argv", ["dotcli", "host", "add", "newhost", "--user", "alice", "--ip", "10.0.0.8", "--home", "/home/alice"]):
+        __main__.main()
+
+    hosts_content = hosts_yaml.read_text(encoding="utf-8")
+    config_content = dotclirc_yaml.read_text(encoding="utf-8")
+    assert "newhost:" in hosts_content
+    assert "user: alice" in hosts_content
+    assert "sourcing/20-host-shell.zsh" in config_content
+    assert (dotfiles / "newhost" / "home_sourcing" / "aliases.sh").exists()
+    assert (dotfiles / "newhost" / "sourcing" / "20-host-shell.zsh").exists()
+
+
+def test_main_host_add_duplicate_requires_update(tmp_path):
+    dotfiles = tmp_path / "dotfiles"
+    bin_dir = dotfiles / "bin"
+    bin_dir.mkdir(parents=True)
+    hosts_yaml = bin_dir / "hosts.yaml"
+    hosts_yaml.write_text(
+        "newhost:\n  enabled: true\n  user: alice\n  ip: 10.0.0.8\n  port: 22\n  home: /home/alice\n",
+        encoding="utf-8",
+    )
+    dotclirc_yaml = bin_dir / "dotclirc.yaml"
+    dotclirc_yaml.write_text("common: {}\nhosts: {}\n", encoding="utf-8")
+
+    with patch("dotcli.__main__.DOTFILES_DIR", dotfiles), \
+         patch("dotcli.__main__.hosts_file", return_value=hosts_yaml), \
+         patch("dotcli.__main__.legacy_hosts_files", return_value=[]), \
+         patch("dotcli.__main__.config_file", return_value=dotclirc_yaml), \
+         patch("dotcli.__main__.legacy_config_files", return_value=[]), \
+         patch("sys.argv", ["dotcli", "host", "add", "newhost", "--user", "alice", "--ip", "10.0.0.8", "--home", "/home/alice"]):
+        with pytest.raises(SystemExit):
+            __main__.main()
+
+
+def test_main_host_add_dry_run_does_not_mutate(tmp_path):
+    dotfiles = tmp_path / "dotfiles"
+    bin_dir = dotfiles / "bin"
+    bin_dir.mkdir(parents=True)
+    hosts_yaml = bin_dir / "hosts.yaml"
+    hosts_yaml.write_text("{}\n", encoding="utf-8")
+    dotclirc_yaml = bin_dir / "dotclirc.yaml"
+    dotclirc_yaml.write_text("common: {}\nhosts: {}\n", encoding="utf-8")
+
+    with patch("dotcli.__main__.DOTFILES_DIR", dotfiles), \
+         patch("dotcli.__main__.hosts_file", return_value=hosts_yaml), \
+         patch("dotcli.__main__.legacy_hosts_files", return_value=[]), \
+         patch("dotcli.__main__.config_file", return_value=dotclirc_yaml), \
+         patch("dotcli.__main__.legacy_config_files", return_value=[]), \
+         patch("sys.argv", ["dotcli", "host", "add", "newhost", "--user", "alice", "--ip", "10.0.0.8", "--home", "/home/alice", "--dry-run"]):
+        __main__.main()
+
+    assert hosts_yaml.read_text(encoding="utf-8") == "{}\n"
+    assert "newhost" not in dotclirc_yaml.read_text(encoding="utf-8")
+    assert not (dotfiles / "newhost").exists()
+
+
 
 def test_interactive_menu_zsh_group_add_input():
     with patch("dotcli.__main__.run_fzf") as mock_run_fzf, patch("builtins.input", return_value="new-group"):

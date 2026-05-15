@@ -809,18 +809,125 @@ def completion_script() -> str:
     return "\n".join(
         [
             "#compdef dotcli",
+            "_dotcli_use_fzf() {",
+            "  emulate -L zsh",
+            "  local style=\"\"",
+            "  zstyle -s ':completion:*:dotcli:*' use-fzf style || style=\"\"",
+            "  if [[ -n \"${DOTCLI_COMPLETION_FZF:-}\" ]]; then",
+            "    (( $+commands[fzf] ))",
+            "    return",
+            "  fi",
+            "  case \"$style\" in",
+            "    1|yes|true|on)",
+            "      (( $+commands[fzf] ))",
+            "      return",
+            "      ;;",
+            "  esac",
+            "  return 1",
+            "}",
+            "_dotcli_fetch_candidates() {",
+            "  emulate -L zsh",
+            "  local context=\"${1:-}\"",
+            "  shift",
+            "  command dotcli zsh completion candidates \"$context\" \"$@\" 2>/dev/null",
+            "}",
+            "_dotcli_complete_candidates() {",
+            "  emulate -L zsh",
+            "  local context=\"${1:-}\"",
+            "  shift",
+            "  local -a candidates",
+            "  candidates=(\"${(@f)$(_dotcli_fetch_candidates \"$context\" \"$@\")}\")",
+            "  (( ${#candidates[@]} )) || return 1",
+            "  if _dotcli_use_fzf && (( ${#candidates[@]} > 1 )); then",
+            "    case \"$context\" in",
+            "      hosts|plugins|groups) ;;",
+            "      *) compadd -Q -- \"${candidates[@]}\"; return 0 ;;",
+            "    esac",
+            "    local picked",
+            "    picked=$(printf '%s\\n' \"${candidates[@]}\" | fzf --prompt=\"dotcli ${context}> \" --select-1 --exit-0) || return 1",
+            "    [[ -n \"$picked\" ]] || return 1",
+            "    compadd -Q -- \"$picked\"",
+            "    return 0",
+            "  fi",
+            "  compadd -Q -- \"${candidates[@]}\"",
+            "}",
             "_dotcli() {",
-            "  local -a commands",
-            "  commands=(",
-            "    'host-info:Show host information'",
-            "    'build:Build dotfiles'",
-            "    'symlinks:Manage symlinks'",
-            "    'zsh:Zsh and zinit helpers'",
-            "    'prune:Delete backup files'",
-            "    'rsync:Rsync helpers'",
-            "    'git:Git helpers'",
-            "  )",
-            "  _describe 'command' commands",
+            "  emulate -L zsh",
+            "  local cmd=\"${words[2]:-}\" sub=\"${words[3]:-}\" action=\"${words[4]:-}\" prev=\"${words[CURRENT-1]:-}\"",
+            "  case \"$prev\" in",
+            "    -H|--host)",
+            "      _dotcli_complete_candidates hosts",
+            "      return",
+            "      ;;",
+            "    -g|--group)",
+            "      _dotcli_complete_candidates groups",
+            "      return",
+            "      ;;",
+            "    --phase)",
+            "      _dotcli_complete_candidates phases",
+            "      return",
+            "      ;;",
+            "    --kind)",
+            "      _dotcli_complete_candidates kinds",
+            "      return",
+            "      ;;",
+            "    --wake-method)",
+            "      _dotcli_complete_candidates wake_methods",
+            "      return",
+            "      ;;",
+            "    --home|--chroot-path)",
+            "      _files -/",
+            "      return",
+            "      ;;",
+            "  esac",
+            "  if (( CURRENT == 2 )); then",
+            "    _dotcli_complete_candidates commands",
+            "    return",
+            "  fi",
+            "  if (( CURRENT == 3 )); then",
+            "    case \"$cmd\" in",
+            "      host) _dotcli_complete_candidates host_commands; return ;;",
+            "      build) compadd -Q -- info run; return ;;",
+            "      symlinks) compadd -Q -- info create; return ;;",
+            "      rsync) compadd -Q -- sync exec; return ;;",
+            "      git) compadd -Q -- push pull status resolve; return ;;",
+            "      zsh) _dotcli_complete_candidates zsh_commands; return ;;",
+            "    esac",
+            "  fi",
+            "  if (( CURRENT == 4 )); then",
+            "    case \"$cmd:$sub\" in",
+            "      host:show|host:remove|host:edit)",
+            "        _dotcli_complete_candidates hosts",
+            "        return",
+            "        ;;",
+            "      zsh:completion)",
+            "        _dotcli_complete_candidates zsh_completion_commands",
+            "        return",
+            "        ;;",
+            "      zsh:plugins)",
+            "        _dotcli_complete_candidates zsh_plugin_commands",
+            "        return",
+            "        ;;",
+            "      zsh:groups)",
+            "        _dotcli_complete_candidates zsh_group_commands",
+            "        return",
+            "        ;;",
+            "    esac",
+            "  fi",
+            "  case \"$cmd:$sub:$action\" in",
+            "    zsh:plugins:enable|zsh:plugins:disable|zsh:plugins:toggle|zsh:plugins:remove|zsh:plugins:move)",
+            "      if (( CURRENT == 5 )); then",
+            "        _dotcli_complete_candidates plugins",
+            "        return",
+            "      fi",
+            "      ;;",
+            "    zsh:groups:enable|zsh:groups:disable|zsh:groups:toggle|zsh:groups:remove|zsh:groups:rename)",
+            "      if (( CURRENT == 5 )); then",
+            "        _dotcli_complete_candidates groups",
+            "        return",
+            "      fi",
+            "      ;;",
+            "  esac",
             "}",
             "compdef _dotcli dotcli",
             "",
@@ -835,6 +942,69 @@ def completion_install(path: Path | None = None) -> dict[str, Any]:
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(completion_script(), encoding="utf-8")
     return {"status": "installed", "path": target, "installed": True}
+
+
+def _filter_completion_items(items: list[str], query: str | None = None) -> list[str]:
+    if not query:
+        return sorted(dict.fromkeys(items))
+    lowered = query.lower()
+    return sorted(dict.fromkeys(item for item in items if lowered in item.lower()))
+
+
+def completion_candidates(context: str, query: str | None = None) -> list[str]:
+    context_name = (context or "").strip().lower()
+    commands = [
+        "host",
+        "host-info",
+        "build",
+        "symlinks",
+        "zsh",
+        "prune",
+        "rsync",
+        "git",
+    ]
+    simple_contexts = {
+        "commands": commands,
+        "host_commands": ["list", "show", "add", "remove", "edit"],
+        "zsh_commands": ["render", "doctor", "source-order", "hook", "completion", "plugins", "groups"],
+        "zsh_completion_commands": ["script", "install", "doctor", "candidates"],
+        "zsh_plugin_commands": ["list", "enable", "disable", "toggle", "add", "remove", "move"],
+        "zsh_group_commands": ["list", "enable", "disable", "toggle", "add", "remove", "rename"],
+        "phases": list(PHASES),
+        "kinds": ["workstation", "remote", "termux", "chroot"],
+        "wake_methods": ["wol", "ssh", "command"],
+    }
+    if context_name in simple_contexts:
+        return _filter_completion_items(simple_contexts[context_name], query)
+    if context_name == "hosts":
+        hosts = _load_hosts_config()
+        return _filter_completion_items(
+            [
+                name
+                for name, metadata in hosts.items()
+                if isinstance(metadata, dict) and metadata.get("enabled", True)
+            ],
+            query,
+        )
+    if context_name == "plugins":
+        return _filter_completion_items(
+            [
+                str(row["plugin"])
+                for row in plugin_rows()
+                if row.get("plugin")
+            ],
+            query,
+        )
+    if context_name == "groups":
+        return _filter_completion_items(
+            [
+                str(row["group"])
+                for row in group_rows()
+                if row.get("group")
+            ],
+            query,
+        )
+    return []
 
 
 def completion_doctor(host: str) -> list[str]:

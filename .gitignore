@@ -3,5 +3,17 @@ __pycache__/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+.pyre/
+.hypothesis/
+.tox/
+.nox/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
 *.egg-info/
+.eggs/
 build/
+dist/
+site/
+pip-wheel-metadata/

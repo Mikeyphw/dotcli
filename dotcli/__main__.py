@@ -7,6 +7,7 @@ Provides subcommands for building dotfiles and creating symlinks.
 
 import argparse
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -18,12 +19,13 @@ from .builder import build_main
 from .symlinks import create_symlinks, get_host, get_hosts, show_symlinks_info
 from .rsync import rsync_sync_main, rsync_exec_main
 from .git import git_push_main, git_pull_main, resolve_conflicts_main
-from .config_io import load_yaml_with_legacy_migration
+from .config_io import dump_yaml, load_yaml_with_legacy_migration
 from .paths import DOTFILES_DIR, config_file, legacy_config_files, hosts_file, legacy_hosts_files
-from .config_validation import format_config_error
+from .config_validation import format_config_error, validate_dotclirc_config, validate_hosts_config
 from .zsh import (
     add_group,
     add_plugin,
+    completion_candidates,
     completion_doctor,
     completion_install,
     completion_script,
@@ -70,6 +72,154 @@ dracula_theme = Theme({
 })
 
 console = Console(theme=dracula_theme)
+
+HOST_SCAFFOLD_FILES = {
+    "home_sourcing/aliases.sh": "# Host aliases for {host}.\n",
+    "home_sourcing/exports.sh": "# Host environment for {host}.\n",
+    "home_sourcing/functions.sh": "# Host functions for {host}.\n",
+    "home_sourcing/autostart.sh": "# Host autostart for {host}.\n",
+    "sourcing/20-host-shell.zsh": "# Host-specific zsh state for {host}.\n",
+}
+
+
+def _load_hosts_manifest() -> tuple[Path, dict]:
+    path = Path(hosts_file())
+    data = load_yaml_with_legacy_migration(path, legacy_hosts_files())
+    validate_hosts_config(data, path)
+    return path, dict(data)
+
+
+def _load_dotclirc_manifest() -> tuple[Path, dict]:
+    path = Path(config_file())
+    data = load_yaml_with_legacy_migration(path, legacy_config_files())
+    validate_dotclirc_config(data, path)
+    return path, dict(data)
+
+
+def _default_dotclirc_host_files(host: str) -> dict:
+    files = {
+        "home_sourcing/autostart.sh": {
+            "target": ".autostart",
+            "type": "file",
+            "category": "home_sourcing",
+            "sourced": True,
+        },
+        "home_sourcing/aliases.sh": {
+            "target": ".aliases",
+            "type": "file",
+            "category": "home_sourcing",
+            "sourced": True,
+        },
+        "home_sourcing/functions.sh": {
+            "target": ".functions",
+            "type": "file",
+            "category": "home_sourcing",
+            "sourced": True,
+        },
+        "home_sourcing/exports.sh": {
+            "target": ".exports",
+            "type": "file",
+            "category": "home_sourcing",
+            "sourced": True,
+        },
+        "completions": {
+            "target": ".completions/specific",
+            "type": "dir",
+        },
+        "bin": {
+            "target": ".local/bin/specific",
+            "type": "dir",
+        },
+    }
+    if host not in {"termux", "chroot_env", "manjaro_chroot"}:
+        files["sourcing/20-host-shell.zsh"] = {
+            "target": f".config/dotcli/hosts/{host}/20-host-shell.zsh",
+            "type": "file",
+            "category": "sourcing",
+            "sourced": True,
+        }
+    return files
+
+
+def _ensure_dotclirc_host_block(config: dict, host: str) -> None:
+    hosts = config.setdefault("hosts", {})
+    host_entry = hosts.setdefault(host, {})
+    files = host_entry.setdefault("files", {})
+    for rel_path, entry in _default_dotclirc_host_files(host).items():
+        files.setdefault(rel_path, entry)
+
+
+def _host_metadata_from_args(args: argparse.Namespace) -> dict:
+    metadata = {
+        "enabled": not getattr(args, "disabled", False),
+        "user": args.user,
+        "ip": args.ip,
+        "port": int(args.port),
+        "home": args.home,
+    }
+    optional_fields = ("kind", "ssh_host", "chroot_path", "wake_method", "wake_port")
+    for field in optional_fields:
+        value = getattr(args, field, None)
+        if value is not None:
+            metadata[field] = value
+    return metadata
+
+
+def _write_host_scaffold(host: str, force: bool = False, dry_run: bool = False) -> dict[str, list[Path]]:
+    host_root = DOTFILES_DIR / host
+    created: list[Path] = []
+    skipped: list[Path] = []
+    overwritten: list[Path] = []
+    for rel_dir in ("bin", "completions"):
+        dir_path = host_root / rel_dir
+        if not dir_path.exists():
+            if dry_run:
+                created.append(dir_path)
+            else:
+                dir_path.mkdir(parents=True, exist_ok=True)
+                created.append(dir_path)
+    for rel_path, template in HOST_SCAFFOLD_FILES.items():
+        target = host_root / rel_path
+        content = template.format(host=host)
+        if target.exists():
+            existing = target.read_text(encoding="utf-8")
+            if existing and not force:
+                skipped.append(target)
+                continue
+            if dry_run:
+                overwritten.append(target)
+                continue
+            target.write_text(content, encoding="utf-8")
+            overwritten.append(target)
+            continue
+        if dry_run:
+            created.append(target)
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+        created.append(target)
+    return {"created": created, "skipped": skipped, "overwritten": overwritten}
+
+
+def _print_host_scaffold_result(result: dict[str, list[Path]], dry_run: bool = False) -> None:
+    verb = "Would create" if dry_run else "Created"
+    replace_verb = "Would overwrite" if dry_run else "Overwrote"
+    for path in result["created"]:
+        console.print(f"[green]{verb}[/green] {path}")
+    for path in result["overwritten"]:
+        console.print(f"[yellow]{replace_verb}[/yellow] {path}")
+    for path in result["skipped"]:
+        console.print(f"[cyan]Skipped existing[/cyan] {path}")
+
+
+def _open_in_editor(path: Path) -> None:
+    editor = os.environ.get("EDITOR", "").strip()
+    if not editor:
+        raise ValueError("$EDITOR is not set")
+    command = shlex.split(editor)
+    if not command:
+        raise ValueError("$EDITOR is invalid")
+    subprocess.run([*command, str(path)], check=True)
 
 
 def _prompt_host_selection(include_all: bool = True) -> list[str]:
@@ -171,6 +321,7 @@ def interactive_menu():
     """Interactive menu using fzf for command selection."""
     command_map = {
         "Show Host Information": "host-info",
+        "Manage Hosts": "host",
         "Build Dotfiles": "build",
         "Manage Symlinks": "symlinks",
         "Rsync Operations": "rsync",
@@ -203,6 +354,32 @@ def interactive_menu():
             }
             for display_flag in run_fzf_multi(list(flag_map.keys()), "Toggle build options (TAB to select): "):
                 args.append(flag_map[display_flag])
+
+    elif selected_command == "host":
+        host_sub_map = {
+            "List Hosts": "list",
+            "Show Host": "show",
+            "Add Host": "add",
+            "Remove Host": "remove",
+            "Edit Hosts File": "edit",
+        }
+        selected_display_sub = run_fzf(list(host_sub_map.keys()), "Select host action: ")
+        if not selected_display_sub:
+            return ["--help"]
+        selected_sub = host_sub_map[selected_display_sub]
+        args.append(selected_sub)
+
+        if selected_sub in {"show", "remove", "edit"}:
+            host_name = run_fzf(get_hosts(), "Select host: ")
+            if host_name:
+                args.append(host_name)
+        elif selected_sub == "add":
+            host_name = input("Enter host name: ").strip()
+            user = input("Enter remote user: ").strip()
+            ip = input("Enter host IP: ").strip()
+            home = input("Enter host home: ").strip()
+            if host_name and user and ip and home:
+                args.extend([host_name, "--user", user, "--ip", ip, "--home", home])
 
     elif selected_command == "symlinks":
         symlinks_sub_map = {"Show Symlinks Information": "info", "Create Symlinks": "create"}
@@ -359,6 +536,36 @@ def main():
 
     # Host-info subcommand
     host_info_parser = subparsers.add_parser("host-info", help="Show current hostname, host folder, and metadata from hosts.yaml")
+    host_parser = subparsers.add_parser("host", help="Manage host registrations and scaffolds")
+    host_subparsers = host_parser.add_subparsers(dest="host_command", help="Host commands")
+    host_subparsers.add_parser("list", help="List registered hosts")
+
+    host_show_parser = host_subparsers.add_parser("show", help="Show host metadata")
+    host_show_parser.add_argument("host", nargs="?", help="Host to inspect (default: current host)")
+
+    host_add_parser = host_subparsers.add_parser("add", help="Register a host and create the standard scaffold")
+    host_add_parser.add_argument("host", help="Host name to register")
+    host_add_parser.add_argument("--user", required=True, help="Remote username")
+    host_add_parser.add_argument("--ip", required=True, help="Host IP address")
+    host_add_parser.add_argument("--home", required=True, help="Remote home directory")
+    host_add_parser.add_argument("--port", type=int, default=22, help="SSH port")
+    host_add_parser.add_argument("--kind", help="Optional host kind")
+    host_add_parser.add_argument("--ssh-host", dest="ssh_host", help="Optional SSH host override")
+    host_add_parser.add_argument("--chroot-path", dest="chroot_path", help="Optional chroot path")
+    host_add_parser.add_argument("--wake-method", dest="wake_method", help="Optional wake method")
+    host_add_parser.add_argument("--wake-port", dest="wake_port", type=int, help="Optional wake port")
+    host_add_parser.add_argument("--disabled", action="store_true", help="Register the host as disabled")
+    host_add_parser.add_argument("--update", action="store_true", help="Update an existing host instead of failing")
+    host_add_parser.add_argument("--force", action="store_true", help="Overwrite scaffold files when they already exist")
+    host_add_parser.add_argument("-d", "--dry-run", action="store_true", help="Print what would change without writing")
+    host_add_parser.add_argument("-v", "--verbose", action="store_true", help="Verbose output")
+
+    host_remove_parser = host_subparsers.add_parser("remove", help="Remove a host registration")
+    host_remove_parser.add_argument("host", help="Host name to remove")
+
+    host_edit_parser = host_subparsers.add_parser("edit", help="Open hosts.yaml in $EDITOR")
+    host_edit_parser.add_argument("host", nargs="?", help="Optional host name to validate before opening")
+
     prune_parser = subparsers.add_parser("prune", help="Delete *.bak migration/backup files under DOTFILES")
     prune_parser.add_argument("-v", "--verbose", action="store_true", help="Verbose output")
     prune_parser.add_argument("-q", "--quiet", action="store_true", help="No output at all")
@@ -391,6 +598,9 @@ def main():
     zsh_completion_subparsers.add_parser("install", help="Install zsh completion file into the default site-functions directory")
     zsh_completion_doctor = zsh_completion_subparsers.add_parser("doctor", help="Diagnose why zsh completion is not working")
     zsh_completion_doctor.add_argument("-H", "--host", help="Specific host to inspect (default: current host)")
+    zsh_completion_candidates = zsh_completion_subparsers.add_parser("candidates", help=argparse.SUPPRESS)
+    zsh_completion_candidates.add_argument("context", help=argparse.SUPPRESS)
+    zsh_completion_candidates.add_argument("query", nargs="?", help=argparse.SUPPRESS)
 
     zsh_plugins_parser = zsh_subparsers.add_parser("plugins", help="Manage zinit plugins")
     zsh_plugins_subparsers = zsh_plugins_parser.add_subparsers(dest="zsh_plugins_command", help="Plugin commands")
@@ -666,6 +876,99 @@ def main():
         console.print(table)
         return
 
+    elif args.command == "host":
+        sub = getattr(args, "host_command", None)
+        hosts_path, hosts_data = _load_hosts_manifest()
+        if sub == "list":
+            table = Table(title="Registered Hosts")
+            table.add_column("Host", style="bold")
+            table.add_column("Enabled")
+            table.add_column("User")
+            table.add_column("IP")
+            table.add_column("Port")
+            table.add_column("Home")
+            for host_name, metadata in sorted(hosts_data.items()):
+                if not isinstance(metadata, dict):
+                    continue
+                table.add_row(
+                    host_name,
+                    "yes" if metadata.get("enabled", True) else "no",
+                    str(metadata.get("user", "")),
+                    str(metadata.get("ip", "")),
+                    str(metadata.get("port", "")),
+                    str(metadata.get("home", "")),
+                )
+            console.print(table)
+            return
+        if sub == "show":
+            host_name = args.host or get_host()
+            metadata = hosts_data.get(host_name)
+            if not isinstance(metadata, dict):
+                console.print(f"[red]Host not found:[/red] {host_name}")
+                raise SystemExit(1)
+            table = Table(title=f"Host Metadata: {host_name}")
+            table.add_column("Field", style="bold")
+            table.add_column("Value")
+            for key, value in metadata.items():
+                table.add_row(str(key), str(value))
+            console.print(table)
+            return
+        if sub == "add":
+            host_name = args.host
+            exists = isinstance(hosts_data.get(host_name), dict)
+            if exists and not (args.update or args.force):
+                console.print(f"[red]Host already exists:[/red] {host_name}. Use --update or --force.")
+                raise SystemExit(1)
+            config_path, config_data = _load_dotclirc_manifest()
+            hosts_data[host_name] = _host_metadata_from_args(args)
+            _ensure_dotclirc_host_block(config_data, host_name)
+            validate_hosts_config(hosts_data, hosts_path)
+            validate_dotclirc_config(config_data, config_path)
+            scaffold_result = _write_host_scaffold(
+                host_name,
+                force=bool(getattr(args, "force", False)),
+                dry_run=bool(getattr(args, "dry_run", False)),
+            )
+            if getattr(args, "dry_run", False):
+                console.print(f"[green]Would register host[/green] {host_name} in {hosts_path}")
+                console.print(f"[green]Would update[/green] {config_path} with the minimal host block")
+                _print_host_scaffold_result(scaffold_result, dry_run=True)
+                return
+            dump_yaml(hosts_path, hosts_data)
+            dump_yaml(config_path, config_data)
+            console.print(f"[green]Registered host[/green] {host_name}")
+            if getattr(args, "verbose", False):
+                console.print(f"[cyan]Updated[/cyan] {hosts_path}")
+                console.print(f"[cyan]Updated[/cyan] {config_path}")
+            _print_host_scaffold_result(scaffold_result, dry_run=False)
+            return
+        if sub == "remove":
+            host_name = args.host
+            if host_name not in hosts_data:
+                console.print(f"[red]Host not found:[/red] {host_name}")
+                raise SystemExit(1)
+            config_path, config_data = _load_dotclirc_manifest()
+            hosts_data.pop(host_name, None)
+            host_entries = config_data.get("hosts", {}) or {}
+            if isinstance(host_entries, dict):
+                host_entries.pop(host_name, None)
+            validate_hosts_config(hosts_data, hosts_path)
+            validate_dotclirc_config(config_data, config_path)
+            dump_yaml(hosts_path, hosts_data)
+            dump_yaml(config_path, config_data)
+            console.print(f"[green]Removed host registration[/green] {host_name}")
+            host_dir = DOTFILES_DIR / host_name
+            if host_dir.exists():
+                console.print(f"[yellow]Scaffold left intact[/yellow] {host_dir}")
+            return
+        if sub == "edit":
+            host_name = getattr(args, "host", None)
+            if host_name and host_name not in hosts_data:
+                console.print(f"[red]Host not found:[/red] {host_name}")
+                raise SystemExit(1)
+            _open_in_editor(hosts_path)
+            return
+
     elif args.command == "build":
         if getattr(args, "build_command", None) == "info":
             console = Console()
@@ -778,6 +1081,10 @@ def main():
             if sub == "install":
                 status = completion_install()
                 console.print(f"[green]{status['status']}[/green] {status['path']}")
+                return
+            if sub == "candidates":
+                for item in completion_candidates(args.context, getattr(args, "query", None)):
+                    console.print(item)
                 return
             if sub == "doctor":
                 issues = completion_doctor(host_name)
