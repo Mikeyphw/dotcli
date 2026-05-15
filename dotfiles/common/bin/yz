@@ -3,14 +3,13 @@
 emulate -L zsh
 
 typeset -ga YZ_SELECTED_PATHS
-typeset -gA YZ_PLACEHOLDER_DATA
 
 _yz_die() {
   print -u2 -- "$*"
   return 1
 }
 
-_yz_help_text() {
+_yz_help() {
   cat <<'EOF'
 yz — Yazi + zoxide selector/runner for zsh
 
@@ -24,96 +23,13 @@ Options
   --cwd DIR        Start from this directory directly
   --files-only     Keep only file selections
   --dirs-only      Keep only directory selections
-
-Placeholder syntax
-  {}               Select once and insert paths here
-  {name}           Select once for this named placeholder
-  {name:query}     Use query for this placeholder
-  {name:query:files}
-  {name:query:dirs}
-
-Behavior
-  - If no placeholder exists, yz run appends selected paths at the end.
-  - If placeholders exist, each unique placeholder triggers one selection.
-  - Named placeholders can appear multiple times and reuse the same selection.
-  - Placeholders can appear inside arguments:
-      yz run -- tar -cvf {dst:tmp:dirs}/backup.tar {src:proj:files}
-
-Examples
-  Basic:
-    yz run down -- lsd -ld
-    yz run docs -- bat
-    yz print down
-    yz insert docs
-
-  Archives:
-    yz run src -- tar -cvf archive.tar {}
-    yz run -- zip -r out.zip {src:downloads:files}
-    yz run -- tar -cvf {dst:~/tmp:dirs}/backup.tar {src:proj:files}
-
-  Copy/move:
-    yz run -- cp -vt {dst:~/tmp:dirs} {src:proj:files}
-    yz run -- mv -vt {dst:~/tmp:dirs} {src:proj:files}
-
-  Filters:
-    yz run --files-only docs -- bat
-    yz run --dirs-only work -- lsd -ld
-
-  Start directory override:
-    yz run --cwd ~/Downloads -- lsd -ld
-
-  ZLE widget:
-    bindkey '^g' yz-widget
-
-Notes
-  - Source this file from .zshrc to use yz-widget / yz insert with ZLE.
-  - Or execute it directly:
-      yz run down -- lsd -ld
-      yz print down
 EOF
-}
-
-_yz_help() {
-  if command -v python3 >/dev/null 2>&1; then
-    local help_text
-    help_text="$(_yz_help_text)"
-    python3 - <<'PY' 2>/dev/null
-import os, sys
-text = os.environ.get("YZ_HELP_TEXT", "")
-try:
-    from rich.console import Console
-    from rich.panel import Panel
-    from rich.syntax import Syntax
-
-    console = Console()
-    lines = text.splitlines()
-    title = lines[0] if lines else "yz"
-    body = "\n".join(lines[1:]).strip()
-
-    console.print(Panel.fit(f"[bold cyan]{title}[/bold cyan]", border_style="cyan"))
-    for block in body.split("\n\n"):
-        stripped = block.strip()
-        if not stripped:
-            continue
-        if stripped.startswith(("  yz ", "yz ")):
-            console.print(Syntax(stripped, "bash", theme="ansi_dark", word_wrap=True))
-        else:
-            console.print(stripped)
-            console.print()
-except Exception:
-    sys.stdout.write(text)
-PY
-    if [[ $? -eq 0 ]]; then
-      return 0
-    fi
-  fi
-  _yz_help_text
 }
 
 _yz_start_dir() {
   emulate -L zsh
   local query="${1-}"
-  local dir
+  local dir=""
 
   [[ -z "$query" ]] && return 0
 
@@ -129,27 +45,27 @@ _yz_start_dir() {
 
 _yz_filter_selection() {
   emulate -L zsh
-  local mode="${1-all}"
+  local mode="${1:-all}"
   shift
-  local -a in_paths out_paths
+
+  local -a out
   local p
 
-  in_paths=("$@")
-  out_paths=()
+  out=()
 
   case "$mode" in
+    all)
+      out=("$@")
+      ;;
     files)
-      for p in "${in_paths[@]}"; do
-        [[ -f "$p" ]] && out_paths+=("$p")
+      for p in "$@"; do
+        [[ -f "$p" ]] && out+=("$p")
       done
       ;;
     dirs)
-      for p in "${in_paths[@]}"; do
-        [[ -d "$p" ]] && out_paths+=("$p")
+      for p in "$@"; do
+        [[ -d "$p" ]] && out+=("$p")
       done
-      ;;
-    all|"")
-      out_paths=("${in_paths[@]}")
       ;;
     *)
       _yz_die "invalid mode: $mode"
@@ -157,7 +73,7 @@ _yz_filter_selection() {
       ;;
   esac
 
-  YZ_SELECTED_PATHS=("${out_paths[@]}")
+  YZ_SELECTED_PATHS=("${out[@]}")
 }
 
 _yz_select() {
@@ -165,12 +81,12 @@ _yz_select() {
   setopt local_options no_sh_word_split
 
   local query="${1-}"
-  local mode="${2-all}"
+  local mode="${2:-all}"
   local cwd="${3-}"
-  local chooser_file
+  local chooser_file=""
   local start_dir=""
+  local line=""
   local rc=0
-  local line
 
   chooser_file="$(mktemp "${TMPDIR:-/tmp}/yz.chooser.XXXXXXXX")" || return 1
   YZ_SELECTED_PATHS=()
@@ -207,207 +123,6 @@ _yz_select() {
   return "$rc"
 }
 
-_yz_parse_placeholder() {
-  emulate -L zsh
-  local token="$1"
-  local inner name rest query mode
-
-  [[ "$token" == "{}" ]] && {
-    print -r -- "__DEFAULT__||all"
-    return 0
-  }
-
-  [[ "$token" == \{*\} ]] || return 1
-  inner="${token#\{}"
-  inner="${inner%\}}"
-  [[ -n "$inner" ]] || return 1
-
-  name="${inner%%:*}"
-  rest="${inner#"$name"}"
-
-  if [[ "$rest" == "$inner" ]]; then
-    print -r -- "$name||all"
-    return 0
-  fi
-
-  rest="${rest#:}"
-  query="$rest"
-  mode="all"
-
-  if [[ "$rest" == *:files ]]; then
-    query="${rest%:files}"
-    mode="files"
-  elif [[ "$rest" == *:dirs ]]; then
-    query="${rest%:dirs}"
-    mode="dirs"
-  fi
-
-  print -r -- "$name|$query|$mode"
-}
-
-_yz_placeholder_key() {
-  emulate -L zsh
-  local token="$1"
-  local parsed
-
-  [[ "$token" == "{}" ]] && {
-    print -r -- "__DEFAULT__"
-    return 0
-  }
-
-  parsed="$(_yz_parse_placeholder "$token")" || return 1
-  print -r -- "${parsed%%|*}"
-}
-
-_yz_store_selection() {
-  emulate -L zsh
-  local key="$1"
-  YZ_PLACEHOLDER_DATA["$key"]="${(pj:\x1f:)YZ_SELECTED_PATHS}"
-}
-
-_yz_load_selection() {
-  emulate -L zsh
-  local key="$1"
-  local raw="${YZ_PLACEHOLDER_DATA[$key]-}"
-  if [[ -z "$raw" ]]; then
-    YZ_SELECTED_PATHS=()
-  else
-    YZ_SELECTED_PATHS=("${(@ps:\x1f:)raw}")
-  fi
-}
-
-_yz_collect_placeholder_selection() {
-  emulate -L zsh
-  local key="$1"
-  local query="$2"
-  local mode="$3"
-  local cwd="$4"
-
-  _yz_select "$query" "$mode" "$cwd" || return $?
-  _yz_store_selection "$key"
-}
-
-_yz_tokens_in_arg() {
-  emulate -L zsh
-  local arg="$1"
-  local token
-  while [[ "$arg" =~ '\{[^{}]+\}|\{\}' ]]; do
-    token="${MATCH}"
-    print -r -- "$token"
-    arg="${arg#*"$token"}"
-  done
-}
-
-_yz_ensure_placeholder_selections() {
-  emulate -L zsh
-  local cwd="$1"
-  shift
-  local -a args tokens
-  local arg token parsed key query mode
-
-  args=("$@")
-  YZ_PLACEHOLDER_DATA=()
-
-  for arg in "${args[@]}"; do
-    tokens=("${(@f)$(_yz_tokens_in_arg "$arg")}")
-    for token in "${tokens[@]}"; do
-      [[ -n "$token" ]] || continue
-      key="$(_yz_placeholder_key "$token")" || continue
-      [[ -n "${YZ_PLACEHOLDER_DATA[$key]-}" ]] && continue
-
-      if [[ "$token" == "{}" ]]; then
-        query=""
-        mode="all"
-      else
-        parsed="$(_yz_parse_placeholder "$token")" || return 1
-        key="${parsed%%|*}"
-        query="${${parsed#*|}%%|*}"
-        mode="${parsed##*|}"
-      fi
-
-      _yz_collect_placeholder_selection "$key" "$query" "$mode" "$cwd" || return $?
-    done
-  done
-}
-
-_yz_expand_embedded_arg() {
-  emulate -L zsh
-  local arg="$1"
-  local -a results next paths
-  local prefix token suffix key current p
-
-  results=("")
-
-  while [[ "$arg" =~ '(.*?)((\{[^{}]+\})|(\{\}))(.*)' ]]; do
-    prefix="${match[1]}"
-    token="${match[2]}"
-    suffix="${match[5]}"
-    key="$(_yz_placeholder_key "$token")" || return 1
-    _yz_load_selection "$key"
-    paths=("${YZ_SELECTED_PATHS[@]}")
-
-    next=()
-    if (( ${#paths[@]} == 0 )); then
-      for current in "${results[@]}"; do
-        next+=("${current}${prefix}")
-      done
-    else
-      for current in "${results[@]}"; do
-        for p in "${paths[@]}"; do
-          next+=("${current}${prefix}${p}")
-        done
-      done
-    fi
-
-    results=("${next[@]}")
-    arg="$suffix"
-  done
-
-  YZ_SELECTED_PATHS=()
-  for current in "${results[@]}"; do
-    YZ_SELECTED_PATHS+=("${current}${arg}")
-  done
-}
-
-_yz_expand_args() {
-  emulate -L zsh
-  local cwd="$1"
-  shift
-  local -a input_args final_args expanded
-  local arg has_placeholder=0
-
-  input_args=("$@")
-  final_args=()
-
-  for arg in "${input_args[@]}"; do
-    if [[ "$arg" == *'{'*'}'* ]]; then
-      has_placeholder=1
-      break
-    fi
-  done
-
-  if (( ! has_placeholder )); then
-    _yz_collect_placeholder_selection "__DEFAULT__" "" "all" "$cwd" || return $?
-    _yz_load_selection "__DEFAULT__"
-    YZ_SELECTED_PATHS=("${input_args[@]}" "${YZ_SELECTED_PATHS[@]}")
-    return 0
-  fi
-
-  _yz_ensure_placeholder_selections "$cwd" "${input_args[@]}" || return $?
-
-  for arg in "${input_args[@]}"; do
-    if [[ "$arg" == *'{'*'}'* ]]; then
-      _yz_expand_embedded_arg "$arg" || return $?
-      expanded=("${YZ_SELECTED_PATHS[@]}")
-      final_args+=("${expanded[@]}")
-    else
-      final_args+=("$arg")
-    fi
-  done
-
-  YZ_SELECTED_PATHS=("${final_args[@]}")
-}
-
 yz_run() {
   emulate -L zsh
   setopt local_options no_sh_word_split
@@ -415,52 +130,47 @@ yz_run() {
   local cwd=""
   local mode="all"
   local query=""
-  local -a cmd final_argv
-  local i
+  local -a cmd argv
+  local parsing=1
 
-  while (( $# > 0 )); do
+  while (( $# > 0 && parsing )); do
     case "$1" in
       --cwd)
         shift
         [[ -n "${1-}" ]] || { _yz_die "missing value for --cwd"; return 2; }
         cwd="$1"
+        shift
         ;;
       --files-only)
         mode="files"
+        shift
         ;;
       --dirs-only)
         mode="dirs"
+        shift
         ;;
       --)
+        parsing=0
         shift
-        break
         ;;
       *)
         query="$1"
         shift
-        break
+        if [[ "${1-}" == "--" ]]; then
+          shift
+        fi
+        parsing=0
         ;;
     esac
-    shift
   done
-
-  [[ -n "$query" && "${1-}" == "--" ]] && shift
 
   (( $# > 0 )) || { _yz_die "usage: yz run [options] [query] -- command [args...]"; return 2; }
   cmd=("$@")
 
-  if [[ -n "$query" || "$mode" != "all" ]]; then
-    for (( i = 1; i <= ${#cmd[@]}; i++ )); do
-      if [[ "${cmd[i]}" == "{}" ]]; then
-        cmd[i]="{default:${query}:${mode}}"
-      fi
-    done
-  fi
-
-  _yz_expand_args "$cwd" "${cmd[@]}" || return $?
-  final_argv=("${YZ_SELECTED_PATHS[@]}")
-  (( ${#final_argv[@]} > 0 )) || return 0
-  "${final_argv[@]}"
+  _yz_select "$query" "$mode" "$cwd" || return $?
+  argv=("${cmd[@]}" "${YZ_SELECTED_PATHS[@]}")
+  (( ${#argv[@]} > 0 )) || return 0
+  "${argv[@]}"
 }
 
 yz_print() {
@@ -470,29 +180,32 @@ yz_print() {
   local cwd=""
   local mode="all"
   local query=""
-  local p
+  local p=""
   local first=1
+  local parsing=1
 
-  while (( $# > 0 )); do
+  while (( $# > 0 && parsing )); do
     case "$1" in
       --cwd)
         shift
         [[ -n "${1-}" ]] || { _yz_die "missing value for --cwd"; return 2; }
         cwd="$1"
+        shift
         ;;
       --files-only)
         mode="files"
+        shift
         ;;
       --dirs-only)
         mode="dirs"
+        shift
         ;;
       *)
         query="$1"
         shift
-        break
+        parsing=0
         ;;
     esac
-    shift
   done
 
   _yz_select "$query" "$mode" "$cwd" || return $?
@@ -513,29 +226,32 @@ yz_insert() {
   local cwd=""
   local mode="all"
   local query=""
-  local p
+  local p=""
   local chunk=""
+  local parsing=1
 
-  while (( $# > 0 )); do
+  while (( $# > 0 && parsing )); do
     case "$1" in
       --cwd)
         shift
         [[ -n "${1-}" ]] || { _yz_die "missing value for --cwd"; return 2; }
         cwd="$1"
+        shift
         ;;
       --files-only)
         mode="files"
+        shift
         ;;
       --dirs-only)
         mode="dirs"
+        shift
         ;;
       *)
         query="$1"
         shift
-        break
+        parsing=0
         ;;
     esac
-    shift
   done
 
   _yz_select "$query" "$mode" "$cwd" || return $?
@@ -558,20 +274,30 @@ yz_widget() {
   emulate -L zsh
   yz_insert "$@"
 }
-zle -N yz-widget yz_widget 2>/dev/null || true
 
+if [[ -o interactive ]]; then
+  zle -N yz-widget yz_widget 2>/dev/null || true
+fi
 yz_main() {
   emulate -L zsh
   setopt local_options no_sh_word_split
 
-  local subcmd="${1-help}"
-  shift || true
+  local subcmd="${1:-help}"
+  (( $# > 0 )) && shift
 
   case "$subcmd" in
-    run)    yz_run "$@" ;;
-    print)  yz_print "$@" ;;
-    insert) yz_insert "$@" ;;
-    help|-h|--help|"") _yz_help ;;
+    run)
+      yz_run "$@"
+      ;;
+    print)
+      yz_print "$@"
+      ;;
+    insert)
+      yz_insert "$@"
+      ;;
+    help|-h|--help)
+      _yz_help
+      ;;
     *)
       _yz_die "unknown subcommand: $subcmd"
       return 2
@@ -580,6 +306,5 @@ yz_main() {
 }
 
 if [[ "${(%):-%N}" == "$0" ]]; then
-  export YZ_HELP_TEXT="$(_yz_help_text)"
   yz_main "$@"
 fi
