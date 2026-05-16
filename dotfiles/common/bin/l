@@ -1,0 +1,15 @@
+#!/usr/bin/env zsh
+
+# Custom ls wrapper with zoxide integration
+
+if [ "$#" -eq 0 ]; then
+  ls
+elif [ "$#" -eq 1 ]; then
+  if [ -d "$1" ]; then
+    ls -- "$1"
+  else
+    ls -- "$(zoxide query -- "$1")"
+  fi
+else
+  ls -- "$@"
+fi

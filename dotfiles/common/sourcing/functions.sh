@@ -1,5 +1,4 @@
 # === mycli CLI Functions ===
-
 compress_pdf() {
   [[ "$1" == "--help" ]] && {
     echo "Usage: compress_pdf [file.pdf]"
