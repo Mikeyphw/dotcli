@@ -2247,8 +2247,10 @@ def main():
             table.add_column("Host")
             table.add_column("Enabled")
             if getattr(args, "detailed", False):
+                table.add_column("Type")
                 table.add_column("Path")
                 table.add_column("Exec")
+                table.add_column("Language")
                 table.add_column("Interpreter")
                 table.add_column("Completion")
                 table.add_column("Completion Path")
@@ -2264,8 +2266,10 @@ def main():
                 if getattr(args, "detailed", False):
                     base.extend(
                         [
+                            row.get("asset_kind", ""),
                             str(row.get("path", "")),
                             "yes" if row.get("executable", False) else "no",
+                            row.get("language", ""),
                             row.get("interpreter", ""),
                             row.get("completion_status", ""),
                             str(row.get("completion_path") or ""),
@@ -2284,7 +2288,10 @@ def main():
             row = info["row"]
             for key in ("name", "scope", "host", "target_name", "description", "kind", "interpreter", "completion_status", "backup_local", "backup_git_safety_ref", "git_status"):
                 table.add_row(key, str(row.get(key, "")))
-            table.add_row("path", str(row["path"]))
+            table.add_row("asset_kind", str(row.get("asset_kind", "")))
+            table.add_row("language", str(row.get("language", "")))
+            table.add_row("aliases", ", ".join(row.get("aliases", [])))
+            table.add_row("path", str(row.get("path") or ""))
             table.add_row("completion_path", str(row.get("completion_path") or ""))
             console.print(table)
             return
@@ -2358,12 +2365,14 @@ def main():
             issues = binary_doctor(getattr(args, "name", None))
             table = Table(title="Binary Doctor")
             table.add_column("Name")
+            table.add_column("Type")
             table.add_column("Scope")
             table.add_column("Host")
             table.add_column("Problems")
             for issue in issues:
                 table.add_row(
                     issue["name"],
+                    issue["asset_kind"],
                     issue["scope"],
                     issue["host"],
                     ", ".join(issue["problems"]) or "ok",

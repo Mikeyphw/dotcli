@@ -1,1 +1,2603 @@
-binaries: {}
+binaries:
+  7zip-wine.sh:
+    enabled: true
+    scope: host
+    source_path: mike_550XDA/bin/7zip-wine.sh
+    target_name: 7zip-wine.sh
+    description: 'Host (mike_550XDA) bash script for 7zip-wine.sh'
+    kind: script
+    interpreter: /bin/bash
+    backup: {}
+    tags:
+      - host
+      - mike_550XDA
+      - bash
+      - archive
+    host: mike_550XDA
+    asset_kind: binary
+    language: bash
+  7zz:
+    enabled: true
+    scope: host
+    source_path: mike_550XDA/bin/7zz
+    target_name: 7zz
+    description: 'Host (mike_550XDA) shell script for 7zz'
+    kind: script
+    interpreter: ''
+    backup: {}
+    tags:
+      - host
+      - mike_550XDA
+      - unknown
+      - archive
+    host: mike_550XDA
+    asset_kind: binary
+    language: unknown
+  MergePagesUrls.py:
+    enabled: true
+    scope: host
+    source_path: termux/bin/MergePagesUrls.py
+    target_name: MergePagesUrls.py
+    description: 'Host (termux) python script for MergePagesUrls.py'
+    kind: script
+    interpreter: python3
+    backup: {}
+    tags:
+      - host
+      - termux
+      - python
+    host: termux
+    asset_kind: binary
+    language: python
+  adb-install.sh:
+    enabled: true
+    scope: host
+    source_path: mike_550XDA/bin/adb-install.sh
+    target_name: adb-install.sh
+    description: 'Host (mike_550XDA) bash script for adb-install.sh'
+    kind: script
+    interpreter: /bin/bash
+    backup: {}
+    tags:
+      - host
+      - mike_550XDA
+      - bash
+      - termux
+    host: mike_550XDA
+    asset_kind: binary
+    language: bash
+  alien.sh:
+    enabled: true
+    scope: host
+    source_path: termux/bin/alien.sh
+    target_name: alien.sh
+    description: 'Host (termux) bash script for alien.sh'
+    kind: script
+    interpreter: /data/data/com.termux/files/usr/bin/env bash
+    backup: {}
+    tags:
+      - host
+      - termux
+      - bash
+    host: termux
+    asset_kind: binary
+    language: bash
+  analyze_videos.sh:
+    enabled: true
+    scope: common
+    source_path: common/bin/analyze_videos.sh
+    target_name: analyze_videos.sh
+    description: 'Common python script for analyze_videos.sh'
+    kind: script
+    interpreter: /usr/bin/env python3
+    backup: {}
+    tags:
+      - common
+      - python
+      - media
+    asset_kind: binary
+    language: python
+  aoe3_civ.py:
+    enabled: true
+    scope: host
+    source_path: mike_550XDA/bin/aoe3_civ.py
+    target_name: aoe3_civ.py
+    description: 'Host (mike_550XDA) python script for aoe3_civ.py'
+    kind: script
+    interpreter: /usr/bin/env python3
+    backup: {}
+    tags:
+      - host
+      - mike_550XDA
+      - python
+    host: mike_550XDA
+    asset_kind: binary
+    language: python
+  aoe3_civ.sh:
+    enabled: true
+    scope: host
+    source_path: mike_550XDA/bin/aoe3_civ.sh
+    target_name: aoe3_civ.sh
+    description: 'Host (mike_550XDA) bash script for aoe3_civ.sh'
+    kind: script
+    interpreter: /bin/bash
+    backup: {}
+    tags:
+      - host
+      - mike_550XDA
+      - bash
+    host: mike_550XDA
+    asset_kind: binary
+    language: bash
+  apply_diff:
+    enabled: true
+    scope: common
+    source_path: common/bin/apply_diff
+    target_name: apply_diff
+    description: 'Common python script for apply_diff'
+    kind: script
+    interpreter: /usr/bin/env python3
+    backup: {}
+    tags:
+      - common
+      - python
+      - git
+    asset_kind: binary
+    language: python
+  apt-wrapper:
+    enabled: true
+    scope: host
+    source_path: mike_550XDA/bin/apt-wrapper
+    target_name: apt-wrapper
+    description: 'Host (mike_550XDA) bash script for apt-wrapper'
+    kind: script
+    interpreter: /usr/bin/env bash
+    backup: {}
+    tags:
+      - host
+      - mike_550XDA
+      - bash
+    host: mike_550XDA
+    asset_kind: binary
+    language: bash
+  backup.py:
+    enabled: true
+    scope: host
+    source_path: termux/bin/backup.py
+    target_name: backup.py
+    description: 'Host (termux) python script for backup.py'
+    kind: script
+    interpreter: /usr/bin/env python3
+    backup: {}
+    tags:
+      - host
+      - termux
+      - python
+      - sync
+    host: termux
+    asset_kind: binary
+    language: python
+  bbit:
+    enabled: true
+    scope: host
+    source_path: mike_550XDA/bin/bbit
+    target_name: bbit
+    description: 'Host (mike_550XDA) python script for bbit'
+    kind: script
+    interpreter: /usr/bin/env python3
+    backup: {}
+    tags:
+      - host
+      - mike_550XDA
+      - python
+    host: mike_550XDA
+    asset_kind: binary
+    language: python
+  bind-mount:
+    enabled: true
+    scope: host
+    source_path: termux/bin/bind-mount
+    target_name: bind-mount
+    description: 'Host (termux) bash script for bind-mount'
+    kind: script
+    interpreter: /data/data/com.termux/files/usr/bin/bash
+    backup: {}
+    tags:
+      - host
+      - termux
+      - bash
+    host: termux
+    asset_kind: binary
+    language: bash
+  blackbox_clean_invalid:
+    enabled: true
+    scope: common
+    source_path: common/bin/blackbox_clean_invalid
+    target_name: blackbox_clean_invalid
+    description: 'Common python script for blackbox_clean_invalid'
+    kind: script
+    interpreter: /bin/env python3
+    backup: {}
+    tags:
+      - common
+      - python
+    asset_kind: binary
+    language: python
+  bleachbit.sh:
+    enabled: true
+    scope: host
+    source_path: mike_550XDA/bin/bleachbit.sh
+    target_name: bleachbit.sh
+    description: 'Host (mike_550XDA) bash script for bleachbit.sh'
+    kind: script
+    interpreter: /bin/bash
+    backup: {}
+    tags:
+      - host
+      - mike_550XDA
+      - bash
+    host: mike_550XDA
+    asset_kind: binary
+    language: bash
+  brew:
+    enabled: true
+    scope: host
+    source_path: mike_550XDA/bin/brew
+    target_name: brew
+    description: 'Host (mike_550XDA) bash script for brew'
+    kind: script
+    interpreter: /bin/bash
+    backup: {}
+    tags:
+      - host
+      - mike_550XDA
+      - bash
+    host: mike_550XDA
+    asset_kind: binary
+    language: bash
+  build_sv:
+    enabled: true
+    scope: host
+    source_path: mike_550XDA/bin/build_sv
+    target_name: build_sv
+    description: 'Host (mike_550XDA) zsh script for build_sv'
+    kind: script
+    interpreter: /usr/bin/env zsh
+    backup: {}
+    tags:
+      - host
+      - mike_550XDA
+      - zsh
+    host: mike_550XDA
+    asset_kind: binary
+    language: zsh
+  cam_cutter:
+    enabled: true
+    scope: host
+    source_path: mike_550XDA/bin/cam_cutter
+    target_name: cam_cutter
+    description: 'Host (mike_550XDA) python script for cam_cutter'
+    kind: script
+    interpreter: /usr/bin/env python3
+    backup: {}
+    tags:
+      - host
+      - mike_550XDA
+      - python
+      - media
+    host: mike_550XDA
+    completion:
+      enabled: true
+      path: mike_550XDA/completions/_cam_cutter
+      kind: zsh
+    asset_kind: binary
+    language: python
+  cb2f:
+    enabled: true
+    scope: common
+    source_path: common/bin/cb2f
+    target_name: cb2f
+    description: 'Common python script for cb2f'
+    kind: script
+    interpreter: /usr/bin/env python3
+    backup: {}
+    tags:
+      - common
+      - python
+    completion:
+      enabled: true
+      path: common/completions/_cb2f
+      kind: zsh
+    asset_kind: binary
+    language: python
+  cedt:
+    enabled: true
+    scope: common
+    source_path: common/bin/cedt
+    target_name: cedt
+    description: 'Common python script for cedt'
+    kind: script
+    interpreter: /usr/bin/env python3
+    backup: {}
+    tags:
+      - common
+      - python
+    asset_kind: binary
+    language: python
+  change_uuid:
+    enabled: true
+    scope: host
+    source_path: termux/bin/change_uuid
+    target_name: change_uuid
+    description: 'Host (termux) bash script for change_uuid'
+    kind: script
+    interpreter: /bin/bash
+    backup: {}
+    tags:
+      - host
+      - termux
+      - bash
+    host: termux
+    asset_kind: binary
+    language: bash
+  check-in-use.sh:
+    enabled: true
+    scope: host
+    source_path: termux/bin/check-in-use.sh
+    target_name: check-in-use.sh
+    description: 'Host (termux) bash script for check-in-use.sh'
+    kind: script
+    interpreter: /data/data/com.termux/files/usr/bin/bash
+    backup: {}
+    tags:
+      - host
+      - termux
+      - bash
+    host: termux
+    asset_kind: binary
+    language: bash
+  chext:
+    enabled: true
+    scope: common
+    source_path: common/bin/chext
+    target_name: chext
+    description: 'Common bash script for chext'
+    kind: script
+    interpreter: /usr/bin/env bash
+    backup: {}
+    tags:
+      - common
+      - bash
+    asset_kind: binary
+    language: bash
+  chroot-send:
+    enabled: true
+    scope: common
+    source_path: common/bin/chroot-send
+    target_name: chroot-send
+    description: 'Common python script for chroot-send'
+    kind: script
+    interpreter: /usr/bin/env python3
+    backup: {}
+    tags:
+      - common
+      - python
+      - termux
+    asset_kind: binary
+    language: python
+  chroot_manjaro:
+    enabled: true
+    scope: host
+    source_path: mike_550XDA/bin/chroot_manjaro
+    target_name: chroot_manjaro
+    description: 'Host (mike_550XDA) zsh script for chroot_manjaro'
+    kind: script
+    interpreter: /bin/zsh
+    backup: {}
+    tags:
+      - host
+      - mike_550XDA
+      - zsh
+      - termux
+    host: mike_550XDA
+    completion:
+      enabled: true
+      path: mike_550XDA/completions/_chroot_manjaro
+      kind: zsh
+    asset_kind: binary
+    language: zsh
+  chthm:
+    enabled: true
+    scope: host
+    source_path: termux/bin/chthm
+    target_name: chthm
+    description: 'Host (termux) python script for chthm'
+    kind: script
+    interpreter: /data/data/com.termux/files/usr/bin/env python3
+    backup: {}
+    tags:
+      - host
+      - termux
+      - python
+    host: termux
+    asset_kind: binary
+    language: python
+  cleanSims3Cache:
+    enabled: true
+    scope: host
+    source_path: mike_550XDA/bin/cleanSims3Cache
+    target_name: cleanSims3Cache
+    description: 'Host (mike_550XDA) bash script for cleanSims3Cache'
+    kind: script
+    interpreter: /bin/bash
+    backup: {}
+    tags:
+      - host
+      - mike_550XDA
+      - bash
+    host: mike_550XDA
+    asset_kind: binary
+    language: bash
+  clearCache.py:
+    enabled: true
+    scope: host
+    source_path: termux/bin/clearCache.py
+    target_name: clearCache.py
+    description: 'Host (termux) python script for clearCache.py'
+    kind: script
+    interpreter: python3
+    backup: {}
+    tags:
+      - host
+      - termux
+      - python
+    host: termux
+    asset_kind: binary
+    language: python
+  clearSVmods:
+    enabled: true
+    scope: host
+    source_path: mike_550XDA/bin/clearSVmods
+    target_name: clearSVmods
+    description: 'Host (mike_550XDA) python script for clearSVmods'
+    kind: script
+    interpreter: /usr/bin/env python3
+    backup: {}
+    tags:
+      - host
+      - mike_550XDA
+      - python
+    host: mike_550XDA
+    asset_kind: binary
+    language: python
+  code-cleanup:
+    enabled: true
+    scope: common
+    source_path: common/bin/code-cleanup
+    target_name: code-cleanup
+    description: 'Common python script for code-cleanup'
+    kind: script
+    interpreter: /usr/bin/env python3
+    backup: {}
+    tags:
+      - common
+      - python
+    asset_kind: binary
+    language: python
+  comics-dl:
+    enabled: true
+    scope: common
+    source_path: common/bin/comics-dl
+    target_name: comics-dl
+    description: 'Common python script for comics-dl'
+    kind: script
+    interpreter: /usr/bin/env python3
+    backup: {}
+    tags:
+      - common
+      - python
+    asset_kind: binary
+    language: python
+  compare_and_move_mp4:
+    enabled: true
+    scope: host
+    source_path: mike_550XDA/bin/compare_and_move_mp4
+    target_name: compare_and_move_mp4
+    description: 'Host (mike_550XDA) bash script for compare_and_move_mp4'
+    kind: script
+    interpreter: /bin/bash
+    backup: {}
+    tags:
+      - host
+      - mike_550XDA
+      - bash
+      - media
+    host: mike_550XDA
+    asset_kind: binary
+    language: bash
+  count:
+    enabled: true
+    scope: common
+    source_path: common/bin/count
+    target_name: count
+    description: 'Common bash script for count'
+    kind: script
+    interpreter: /usr/bin/env bash
+    backup: {}
+    tags:
+      - common
+      - bash
+    completion:
+      enabled: true
+      path: common/completions/_count
+      kind: zsh
+    asset_kind: binary
+    language: bash
+  cp2rc:
+    enabled: true
+    scope: host
+    source_path: termux/bin/cp2rc
+    target_name: cp2rc
+    description: 'Host (termux) python script for cp2rc'
+    kind: script
+    interpreter: /usr/bin/env python3
+    backup: {}
+    tags:
+      - host
+      - termux
+      - python
+    host: termux
+    asset_kind: binary
+    language: python
+  cpcode:
+    enabled: true
+    scope: common
+    source_path: common/bin/cpcode
+    target_name: cpcode
+    description: 'Common python script for cpcode'
+    kind: script
+    interpreter: /usr/bin/env python3
+    backup: {}
+    tags:
+      - common
+      - python
+    asset_kind: binary
+    language: python
+  create_desktop_entries.sh:
+    enabled: true
+    scope: host
+    source_path: mike_550XDA/bin/create_desktop_entries.sh
+    target_name: create_desktop_entries.sh
+    description: 'Host (mike_550XDA) bash script for create_desktop_entries.sh'
+    kind: script
+    interpreter: /bin/bash
+    backup: {}
+    tags:
+      - host
+      - mike_550XDA
+      - bash
+    host: mike_550XDA
+    asset_kind: binary
+    language: bash
+  cut_tilesheet:
+    enabled: true
+    scope: common
+    source_path: common/bin/cut_tilesheet
+    target_name: cut_tilesheet
+    description: 'Common python script for cut_tilesheet'
+    kind: script
+    interpreter: /usr/bin/env python3
+    backup: {}
+    tags:
+      - common
+      - python
+    asset_kind: binary
+    language: python
+  delCache:
+    enabled: true
+    scope: host
+    source_path: mike_550XDA/bin/delCache
+    target_name: delCache
+    description: 'Host (mike_550XDA) bash script for delCache'
+    kind: script
+    interpreter: /bin/bash
+    backup: {}
+    tags:
+      - host
+      - mike_550XDA
+      - bash
+    host: mike_550XDA
+    asset_kind: binary
+    language: bash
+  delCache.py:
+    enabled: true
+    scope: host
+    source_path: mike_550XDA/bin/delCache.py
+    target_name: delCache.py
+    description: 'Host (mike_550XDA) python script for delCache.py'
+    kind: script
+    interpreter: python3
+    backup: {}
+    tags:
+      - host
+      - mike_550XDA
+      - python
+    host: mike_550XDA
+    asset_kind: binary
+    language: python
+  dotenv:
+    enabled: true
+    scope: host
+    source_path: mike_550XDA/bin/dotenv
+    target_name: dotenv
+    description: 'Host (mike_550XDA) python script for dotenv'
+    kind: script
+    interpreter: /usr/bin/python3
+    backup: {}
+    tags:
+      - host
+      - mike_550XDA
+      - python
+    host: mike_550XDA
+    asset_kind: binary
+    language: python
+  dotsync-zsh-init.zsh:
+    enabled: true
+    scope: common
+    source_path: common/bin/dotsync-zsh-init.zsh
+    target_name: dotsync-zsh-init.zsh
+    description: 'Common zsh script for dotsync-zsh-init.zsh'
+    kind: script
+    interpreter: /usr/bin/env zsh
+    backup: {}
+    tags:
+      - common
+      - zsh
+      - sync
+    asset_kind: binary
+    language: zsh
+  dotsync_hook.sh:
+    enabled: true
+    scope: common
+    source_path: common/bin/dotsync_hook.sh
+    target_name: dotsync_hook.sh
+    description: 'Common zsh script for dotsync_hook.sh'
+    kind: script
+    interpreter: /bin/zsh
+    backup: {}
+    tags:
+      - common
+      - zsh
+      - sync
+    asset_kind: binary
+    language: zsh
+  download_scrcpy:
+    enabled: true
+    scope: host
+    source_path: mike_550XDA/bin/download_scrcpy
+    target_name: download_scrcpy
+    description: 'Host (mike_550XDA) bash script for download_scrcpy'
+    kind: script
+    interpreter: /bin/bash
+    backup: {}
+    tags:
+      - host
+      - mike_550XDA
+      - bash
+    host: mike_550XDA
+    asset_kind: binary
+    language: bash
+  dtf_check_and_run.zsh:
+    enabled: true
+    scope: common
+    source_path: common/bin/dtf_check_and_run.zsh
+    target_name: dtf_check_and_run.zsh
+    description: 'Common zsh script for dtf_check_and_run.zsh'
+    kind: script
+    interpreter: /usr/bin/env zsh
+    backup: {}
+    tags:
+      - common
+      - zsh
+    asset_kind: binary
+    language: zsh
+  encode.py:
+    enabled: true
+    scope: common
+    source_path: common/bin/encode.py
+    target_name: encode.py
+    description: 'Common python script for encode.py'
+    kind: script
+    interpreter: /usr/bin/env python3
+    backup: {}
+    tags:
+      - common
+      - python
+    completion:
+      enabled: true
+      path: common/completions/_encode
+      kind: zsh
+    asset_kind: binary
+    language: python
+    aliases:
+      - encode
+  encode2.py:
+    enabled: true
+    scope: common
+    source_path: common/bin/encode2.py
+    target_name: encode2.py
+    description: 'Common python script for encode2.py'
+    kind: script
+    interpreter: /usr/bin/env python3
+    backup: {}
+    tags:
+      - common
+      - python
+    asset_kind: binary
+    language: python
+  encryptor.py:
+    enabled: true
+    scope: common
+    source_path: common/bin/encryptor.py
+    target_name: encryptor.py
+    description: 'Common python script for encryptor.py'
+    kind: script
+    interpreter: /usr/bin/env python3
+    backup: {}
+    tags:
+      - common
+      - python
+      - crypto
+    completion:
+      enabled: true
+      path: common/completions/_encryptor
+      kind: zsh
+    asset_kind: binary
+    language: python
+  extractPageUrls.py:
+    enabled: true
+    scope: host
+    source_path: termux/bin/extractPageUrls.py
+    target_name: extractPageUrls.py
+    description: 'Host (termux) python script for extractPageUrls.py'
+    kind: script
+    interpreter: python3
+    backup: {}
+    tags:
+      - host
+      - termux
+      - python
+      - archive
+    host: termux
+    asset_kind: binary
+    language: python
+  f2py:
+    enabled: true
+    scope: host
+    source_path: mike_550XDA/bin/f2py
+    target_name: f2py
+    description: 'Host (mike_550XDA) python script for f2py'
+    kind: script
+    interpreter: /usr/bin/python3
+    backup: {}
+    tags:
+      - host
+      - mike_550XDA
+      - python
+    host: mike_550XDA
+    asset_kind: binary
+    language: python
+  filterUrlInfo.py:
+    enabled: true
+    scope: host
+    source_path: termux/bin/filterUrlInfo.py
+    target_name: filterUrlInfo.py
+    description: 'Host (termux) python script for filterUrlInfo.py'
+    kind: script
+    interpreter: python3
+    backup: {}
+    tags:
+      - host
+      - termux
+      - python
+    host: termux
+    asset_kind: binary
+    language: python
+  flask:
+    enabled: true
+    scope: host
+    source_path: mike_550XDA/bin/flask
+    target_name: flask
+    description: 'Host (mike_550XDA) python script for flask'
+    kind: script
+    interpreter: /usr/bin/python3
+    backup: {}
+    tags:
+      - host
+      - mike_550XDA
+      - python
+    host: mike_550XDA
+    asset_kind: binary
+    language: python
+  flatpak:
+    enabled: true
+    scope: host
+    source_path: mike_550XDA/bin/flatpak
+    target_name: flatpak
+    description: 'Host (mike_550XDA) bash script for flatpak'
+    kind: script
+    interpreter: /bin/bash
+    backup: {}
+    tags:
+      - host
+      - mike_550XDA
+      - bash
+    host: mike_550XDA
+    asset_kind: binary
+    language: bash
+  getDownloadMoveFolder.sh:
+    enabled: true
+    scope: host
+    source_path: termux/bin/getDownloadMoveFolder.sh
+    target_name: getDownloadMoveFolder.sh
+    description: 'Host (termux) bash script for getDownloadMoveFolder.sh'
+    kind: script
+    interpreter: /data/data/com.termux/files/usr/bin/bash
+    backup: {}
+    tags:
+      - host
+      - termux
+      - bash
+    host: termux
+    asset_kind: binary
+    language: bash
+  getUpdateableModules.sh:
+    enabled: true
+    scope: host
+    source_path: termux/bin/getUpdateableModules.sh
+    target_name: getUpdateableModules.sh
+    description: 'Host (termux) bash script for getUpdateableModules.sh'
+    kind: script
+    interpreter: /data/data/com.termux/files/usr/bin/bash
+    backup: {}
+    tags:
+      - host
+      - termux
+      - bash
+    host: termux
+    asset_kind: binary
+    language: bash
+  git_modules:
+    enabled: true
+    scope: host
+    source_path: mike_550XDA/bin/git_modules
+    target_name: git_modules
+    description: 'Host (mike_550XDA) bash script for git_modules'
+    kind: script
+    interpreter: /bin/bash
+    backup: {}
+    tags:
+      - host
+      - mike_550XDA
+      - bash
+      - git
+    host: mike_550XDA
+    asset_kind: binary
+    language: bash
+  git_update:
+    enabled: true
+    scope: common
+    source_path: common/bin/git_update
+    target_name: git_update
+    description: 'Common zsh script for git_update'
+    kind: script
+    interpreter: /usr/bin/env zsh
+    backup: {}
+    tags:
+      - common
+      - zsh
+      - git
+    asset_kind: binary
+    language: zsh
+  gitssh:
+    enabled: true
+    scope: host
+    source_path: termux/bin/gitssh
+    target_name: gitssh
+    description: 'Host (termux) bash script for gitssh'
+    kind: script
+    interpreter: /data/data/com.termux/files/usr/bin/env bash
+    backup: {}
+    tags:
+      - host
+      - termux
+      - bash
+      - git
+      - network
+    host: termux
+    asset_kind: binary
+    language: bash
+  grant_permission.sh:
+    enabled: true
+    scope: host
+    source_path: termux/bin/grant_permission.sh
+    target_name: grant_permission.sh
+    description: 'Host (termux) bash script for grant_permission.sh'
+    kind: script
+    interpreter: /data/data/com.termux/files/usr/bin/bash
+    backup: {}
+    tags:
+      - host
+      - termux
+      - bash
+    host: termux
+    asset_kind: binary
+    language: bash
+  hairCheck:
+    enabled: true
+    scope: host
+    source_path: mike_550XDA/bin/hairCheck
+    target_name: hairCheck
+    description: 'Host (mike_550XDA) bash script for hairCheck'
+    kind: script
+    interpreter: /bin/bash
+    backup: {}
+    tags:
+      - host
+      - mike_550XDA
+      - bash
+    host: mike_550XDA
+    asset_kind: binary
+    language: bash
+  ipconfig:
+    enabled: true
+    scope: host
+    source_path: termux/bin/ipconfig
+    target_name: ipconfig
+    description: 'Host (termux) bash script for ipconfig'
+    kind: script
+    interpreter: /data/data/com.termux/files/usr/bin/env bash
+    backup: {}
+    tags:
+      - host
+      - termux
+      - bash
+    host: termux
+    asset_kind: binary
+    language: bash
+  jsonManager.py:
+    enabled: true
+    scope: host
+    source_path: termux/bin/jsonManager.py
+    target_name: jsonManager.py
+    description: 'Host (termux) python script for jsonManager.py'
+    kind: script
+    interpreter: python3
+    backup: {}
+    tags:
+      - host
+      - termux
+      - python
+    host: termux
+    asset_kind: binary
+    language: python
+  l:
+    enabled: true
+    scope: common
+    source_path: common/bin/l
+    target_name: l
+    description: 'Common zsh script for l'
+    kind: script
+    interpreter: /usr/bin/env zsh
+    backup: {}
+    tags:
+      - common
+      - zsh
+    asset_kind: binary
+    language: zsh
+  launch-termux-x11.sh:
+    enabled: true
+    scope: host
+    source_path: termux/bin/launch-termux-x11.sh
+    target_name: launch-termux-x11.sh
+    description: 'Host (termux) bash script for launch-termux-x11.sh'
+    kind: script
+    interpreter: /data/data/com.termux/files/usr/bin/bash
+    backup: {}
+    tags:
+      - host
+      - termux
+      - bash
+    host: termux
+    asset_kind: binary
+    language: bash
+  link_docs:
+    enabled: true
+    scope: host
+    source_path: mike_550XDA/bin/link_docs
+    target_name: link_docs
+    description: 'Host (mike_550XDA) python script for link_docs'
+    kind: script
+    interpreter: /usr/bin/env python3
+    backup: {}
+    tags:
+      - host
+      - mike_550XDA
+      - python
+    host: mike_550XDA
+    asset_kind: binary
+    language: python
+  lint_runner:
+    enabled: true
+    scope: common
+    source_path: common/bin/lint_runner
+    target_name: lint_runner
+    description: 'Common bash script for lint_runner'
+    kind: script
+    interpreter: /bin/bash
+    backup: {}
+    tags:
+      - common
+      - bash
+    asset_kind: binary
+    language: bash
+  macfinder:
+    enabled: true
+    scope: host
+    source_path: termux/bin/macfinder
+    target_name: macfinder
+    description: 'Host (termux) bash script for macfinder'
+    kind: script
+    interpreter: /data/data/com.termux/files/usr/bin/env bash
+    backup: {}
+    tags:
+      - host
+      - termux
+      - bash
+    host: termux
+    asset_kind: binary
+    language: bash
+  macfinder.php:
+    enabled: true
+    scope: host
+    source_path: termux/bin/macfinder.php
+    target_name: macfinder.php
+    description: 'Host (termux) php script for macfinder.php'
+    kind: script
+    interpreter: php
+    backup: {}
+    tags:
+      - host
+      - termux
+      - php
+    host: termux
+    asset_kind: binary
+    language: php
+  merge.py:
+    enabled: true
+    scope: host
+    source_path: termux/bin/merge.py
+    target_name: merge.py
+    description: 'Host (termux) python script for merge.py'
+    kind: script
+    interpreter: /data/data/com.termux/files/usr/bin/env python3
+    backup: {}
+    tags:
+      - host
+      - termux
+      - python
+    host: termux
+    asset_kind: binary
+    language: python
+  mike_550XDA__zip_code:
+    enabled: true
+    scope: host
+    source_path: mike_550XDA/bin/zip_code
+    target_name: zip_code
+    description: 'Host (mike_550XDA) bash script for zip_code'
+    kind: script
+    interpreter: /usr/bin/env bash
+    backup: {}
+    tags:
+      - host
+      - mike_550XDA
+      - bash
+      - archive
+    host: mike_550XDA
+    asset_kind: binary
+    language: bash
+  modSwitch.py:
+    enabled: true
+    scope: host
+    source_path: mike_550XDA/bin/modSwitch.py
+    target_name: modSwitch.py
+    description: 'Host (mike_550XDA) python script for modSwitch.py'
+    kind: script
+    interpreter: /usr/bin/env python3
+    backup: {}
+    tags:
+      - host
+      - mike_550XDA
+      - python
+    host: mike_550XDA
+    asset_kind: binary
+    language: python
+  modSwitch.sh:
+    enabled: true
+    scope: host
+    source_path: mike_550XDA/bin/modSwitch.sh
+    target_name: modSwitch.sh
+    description: 'Host (mike_550XDA) bash script for modSwitch.sh'
+    kind: script
+    interpreter: /bin/bash
+    backup: {}
+    tags:
+      - host
+      - mike_550XDA
+      - bash
+    host: mike_550XDA
+    asset_kind: binary
+    language: bash
+  moveDownload.sh:
+    enabled: true
+    scope: host
+    source_path: termux/bin/moveDownload.sh
+    target_name: moveDownload.sh
+    description: 'Host (termux) bash script for moveDownload.sh'
+    kind: script
+    interpreter: /data/data/com.termux/files/usr/bin/bash
+    backup: {}
+    tags:
+      - host
+      - termux
+      - bash
+    host: termux
+    asset_kind: binary
+    language: bash
+  nala:
+    enabled: true
+    scope: host
+    source_path: mike_550XDA/bin/nala
+    target_name: nala
+    description: 'Host (mike_550XDA) bash script for nala'
+    kind: script
+    interpreter: /bin/bash
+    backup: {}
+    tags:
+      - host
+      - mike_550XDA
+      - bash
+    host: mike_550XDA
+    asset_kind: binary
+    language: bash
+  newDesktopEntry:
+    enabled: true
+    scope: host
+    source_path: mike_550XDA/bin/newDesktopEntry
+    target_name: newDesktopEntry
+    description: 'Host (mike_550XDA) bash script for newDesktopEntry'
+    kind: script
+    interpreter: /bin/bash
+    backup: {}
+    tags:
+      - host
+      - mike_550XDA
+      - bash
+    host: mike_550XDA
+    asset_kind: binary
+    language: bash
+  newScript:
+    enabled: true
+    scope: common
+    source_path: common/bin/newScript
+    target_name: newScript
+    description: 'Common bash script for newScript'
+    kind: script
+    interpreter: /usr/bin/env bash
+    backup: {}
+    tags:
+      - common
+      - bash
+    completion:
+      enabled: true
+      path: common/completions/_newScript
+      kind: zsh
+    asset_kind: binary
+    language: bash
+  normalizer:
+    enabled: true
+    scope: host
+    source_path: mike_550XDA/bin/normalizer
+    target_name: normalizer
+    description: 'Host (mike_550XDA) python script for normalizer'
+    kind: script
+    interpreter: /home/mike/.local/share/pipx/venvs/requests/bin/python
+    backup: {}
+    tags:
+      - host
+      - mike_550XDA
+      - python
+    host: mike_550XDA
+    asset_kind: binary
+    language: python
+  numpy-config:
+    enabled: true
+    scope: host
+    source_path: mike_550XDA/bin/numpy-config
+    target_name: numpy-config
+    description: 'Host (mike_550XDA) python script for numpy-config'
+    kind: script
+    interpreter: /usr/bin/python3
+    backup: {}
+    tags:
+      - host
+      - mike_550XDA
+      - python
+    host: mike_550XDA
+    asset_kind: binary
+    language: python
+  nvim:
+    enabled: true
+    scope: host
+    source_path: termux/bin/nvim
+    target_name: nvim
+    description: 'Host (termux) python script for nvim'
+    kind: script
+    interpreter: /data/data/com.termux/files/usr/bin/python
+    backup: {}
+    tags:
+      - host
+      - termux
+      - python
+    host: termux
+    asset_kind: binary
+    language: python
+  omp-set-theme:
+    enabled: true
+    scope: common
+    source_path: common/bin/omp-set-theme
+    target_name: omp-set-theme
+    description: 'Common zsh script for omp-set-theme'
+    kind: script
+    interpreter: /usr/bin/env zsh
+    backup: {}
+    tags:
+      - common
+      - zsh
+    asset_kind: binary
+    language: zsh
+  omp-theme:
+    enabled: true
+    scope: common
+    source_path: common/bin/omp-theme
+    target_name: omp-theme
+    description: 'Common python script for omp-theme'
+    kind: script
+    interpreter: /usr/bin/env python3
+    backup: {}
+    tags:
+      - common
+      - python
+    asset_kind: binary
+    language: python
+  openapp:
+    enabled: true
+    scope: host
+    source_path: termux/bin/openapp
+    target_name: openapp
+    description: 'Host (termux) bash script for openapp'
+    kind: script
+    interpreter: /bin/bash
+    backup: {}
+    tags:
+      - host
+      - termux
+      - bash
+    host: termux
+    asset_kind: binary
+    language: bash
+  p.patch:
+    enabled: true
+    scope: common
+    source_path: common/bin/p.patch
+    target_name: p.patch
+    description: 'Common shell script for p.patch'
+    kind: script
+    interpreter: ''
+    backup: {}
+    tags:
+      - common
+      - unknown
+      - git
+    asset_kind: binary
+    language: unknown
+  patch2git:
+    enabled: true
+    scope: common
+    source_path: common/bin/patch2git
+    target_name: patch2git
+    description: 'Common python script for patch2git'
+    kind: script
+    interpreter: /usr/bin/env python3
+    backup: {}
+    tags:
+      - common
+      - python
+      - git
+    completion:
+      enabled: true
+      path: common/completions/_patch2git
+      kind: zsh
+    asset_kind: binary
+    language: python
+    aliases:
+      - tar2git
+      - zip2git
+  pkg_wrapper:
+    enabled: true
+    scope: host
+    source_path: mike_550XDA/bin/pkg_wrapper
+    target_name: pkg_wrapper
+    description: 'Host (mike_550XDA) bash script for pkg_wrapper'
+    kind: script
+    interpreter: /bin/bash
+    backup: {}
+    tags:
+      - host
+      - mike_550XDA
+      - bash
+    host: mike_550XDA
+    asset_kind: binary
+    language: bash
+  post-http:
+    enabled: true
+    scope: common
+    source_path: common/bin/post-http
+    target_name: post-http
+    description: 'Common zsh script for post-http'
+    kind: script
+    interpreter: /bin/zsh
+    backup: {}
+    tags:
+      - common
+      - zsh
+      - network
+    asset_kind: binary
+    language: zsh
+  pyrsa-decrypt:
+    enabled: true
+    scope: host
+    source_path: mike_550XDA/bin/pyrsa-decrypt
+    target_name: pyrsa-decrypt
+    description: 'Host (mike_550XDA) python script for pyrsa-decrypt'
+    kind: script
+    interpreter: /usr/bin/python3
+    backup: {}
+    tags:
+      - host
+      - mike_550XDA
+      - python
+      - crypto
+    host: mike_550XDA
+    asset_kind: binary
+    language: python
+  pyrsa-encrypt:
+    enabled: true
+    scope: host
+    source_path: mike_550XDA/bin/pyrsa-encrypt
+    target_name: pyrsa-encrypt
+    description: 'Host (mike_550XDA) python script for pyrsa-encrypt'
+    kind: script
+    interpreter: /usr/bin/python3
+    backup: {}
+    tags:
+      - host
+      - mike_550XDA
+      - python
+      - crypto
+    host: mike_550XDA
+    asset_kind: binary
+    language: python
+  pyrsa-keygen:
+    enabled: true
+    scope: host
+    source_path: mike_550XDA/bin/pyrsa-keygen
+    target_name: pyrsa-keygen
+    description: 'Host (mike_550XDA) python script for pyrsa-keygen'
+    kind: script
+    interpreter: /usr/bin/python3
+    backup: {}
+    tags:
+      - host
+      - mike_550XDA
+      - python
+    host: mike_550XDA
+    asset_kind: binary
+    language: python
+  pyrsa-priv2pub:
+    enabled: true
+    scope: host
+    source_path: mike_550XDA/bin/pyrsa-priv2pub
+    target_name: pyrsa-priv2pub
+    description: 'Host (mike_550XDA) python script for pyrsa-priv2pub'
+    kind: script
+    interpreter: /usr/bin/python3
+    backup: {}
+    tags:
+      - host
+      - mike_550XDA
+      - python
+    host: mike_550XDA
+    asset_kind: binary
+    language: python
+  pyrsa-sign:
+    enabled: true
+    scope: host
+    source_path: mike_550XDA/bin/pyrsa-sign
+    target_name: pyrsa-sign
+    description: 'Host (mike_550XDA) python script for pyrsa-sign'
+    kind: script
+    interpreter: /usr/bin/python3
+    backup: {}
+    tags:
+      - host
+      - mike_550XDA
+      - python
+    host: mike_550XDA
+    asset_kind: binary
+    language: python
+  pyrsa-verify:
+    enabled: true
+    scope: host
+    source_path: mike_550XDA/bin/pyrsa-verify
+    target_name: pyrsa-verify
+    description: 'Host (mike_550XDA) python script for pyrsa-verify'
+    kind: script
+    interpreter: /usr/bin/python3
+    backup: {}
+    tags:
+      - host
+      - mike_550XDA
+      - python
+    host: mike_550XDA
+    asset_kind: binary
+    language: python
+  rc-grab.py:
+    enabled: true
+    scope: common
+    source_path: common/bin/rc-grab.py
+    target_name: rc-grab.py
+    description: 'Common python script for rc-grab.py'
+    kind: script
+    interpreter: /usr/bin/env python3
+    backup: {}
+    tags:
+      - common
+      - python
+    completion:
+      enabled: true
+      path: common/completions/_rc-grab
+      kind: zsh
+    asset_kind: binary
+    language: python
+    aliases:
+      - rc-grab
+  rc_fd:
+    enabled: true
+    scope: common
+    source_path: common/bin/rc_fd
+    target_name: rc_fd
+    description: 'Common python script for rc_fd'
+    kind: script
+    interpreter: /usr/bin/env python
+    backup: {}
+    tags:
+      - common
+      - python
+    completion:
+      enabled: true
+      path: common/completions/_rc_fd
+      kind: zsh
+    asset_kind: binary
+    language: python
+    aliases:
+      - rcsearch.py
+  rclone-webdav-servers.sh:
+    enabled: true
+    scope: host
+    source_path: mike_550XDA/bin/rclone-webdav-servers.sh
+    target_name: rclone-webdav-servers.sh
+    description: 'Host (mike_550XDA) bash script for rclone-webdav-servers.sh'
+    kind: script
+    interpreter: /bin/bash
+    backup: {}
+    tags:
+      - host
+      - mike_550XDA
+      - bash
+      - network
+    host: mike_550XDA
+    asset_kind: binary
+    language: bash
+  rcloneGitUpdate.sh:
+    enabled: true
+    scope: host
+    source_path: termux/bin/rcloneGitUpdate.sh
+    target_name: rcloneGitUpdate.sh
+    description: 'Host (termux) bash script for rcloneGitUpdate.sh'
+    kind: script
+    interpreter: /data/data/com.termux/files/usr/bin/bash
+    backup: {}
+    tags:
+      - host
+      - termux
+      - bash
+      - git
+      - network
+    host: termux
+    asset_kind: binary
+    language: bash
+  rclone_mount.sh:
+    enabled: true
+    scope: host
+    source_path: termux/bin/rclone_mount.sh
+    target_name: rclone_mount.sh
+    description: 'Host (termux) bash script for rclone_mount.sh'
+    kind: script
+    interpreter: /data/data/com.termux/files/usr/bin/bash
+    backup: {}
+    tags:
+      - host
+      - termux
+      - bash
+      - network
+    host: termux
+    asset_kind: binary
+    language: bash
+  rcw:
+    enabled: true
+    scope: common
+    source_path: common/bin/rcw
+    target_name: rcw
+    description: 'Common bash script for rcw'
+    kind: script
+    interpreter: /bin/bash
+    backup: {}
+    tags:
+      - common
+      - bash
+    completion:
+      enabled: true
+      path: common/completions/_rcw
+      kind: zsh
+    asset_kind: binary
+    language: bash
+  ren_style:
+    enabled: true
+    scope: common
+    source_path: common/bin/ren_style
+    target_name: ren_style
+    description: 'Common python script for ren_style'
+    kind: script
+    interpreter: /usr/bin/env python3
+    backup: {}
+    tags:
+      - common
+      - python
+    asset_kind: binary
+    language: python
+  rename_videos_with_date:
+    enabled: true
+    scope: host
+    source_path: mike_550XDA/bin/rename_videos_with_date
+    target_name: rename_videos_with_date
+    description: 'Host (mike_550XDA) bash script for rename_videos_with_date'
+    kind: script
+    interpreter: /bin/bash
+    backup: {}
+    tags:
+      - host
+      - mike_550XDA
+      - bash
+      - media
+    host: mike_550XDA
+    asset_kind: binary
+    language: bash
+  rm:
+    enabled: true
+    scope: common
+    source_path: common/bin/rm
+    target_name: rm
+    description: 'Common python script for rm'
+    kind: script
+    interpreter: /usr/bin/env python3
+    backup: {}
+    tags:
+      - common
+      - python
+    asset_kind: binary
+    language: python
+  rplc-git:
+    enabled: true
+    scope: common
+    source_path: common/bin/rplc-git
+    target_name: rplc-git
+    description: 'Common python script for rplc-git'
+    kind: script
+    interpreter: /usr/bin/env python3
+    backup: {}
+    tags:
+      - common
+      - python
+      - git
+    asset_kind: binary
+    language: python
+  runBottle:
+    enabled: true
+    scope: host
+    source_path: mike_550XDA/bin/runBottle
+    target_name: runBottle
+    description: 'Host (mike_550XDA) bash script for runBottle'
+    kind: script
+    interpreter: /bin/bash
+    backup: {}
+    tags:
+      - host
+      - mike_550XDA
+      - bash
+    host: mike_550XDA
+    asset_kind: binary
+    language: bash
+  runWithWine:
+    enabled: true
+    scope: host
+    source_path: mike_550XDA/bin/runWithWine
+    target_name: runWithWine
+    description: 'Host (mike_550XDA) bash script for runWithWine'
+    kind: script
+    interpreter: /bin/bash
+    backup: {}
+    tags:
+      - host
+      - mike_550XDA
+      - bash
+    host: mike_550XDA
+    asset_kind: binary
+    language: bash
+  s3rc:
+    enabled: true
+    scope: host
+    source_path: mike_550XDA/bin/s3rc
+    target_name: s3rc
+    description: 'Host (mike_550XDA) shell script for s3rc'
+    kind: script
+    interpreter: ''
+    backup: {}
+    tags:
+      - host
+      - mike_550XDA
+      - unknown
+    host: mike_550XDA
+    asset_kind: binary
+    language: unknown
+  sanitize_videos.sh:
+    enabled: true
+    scope: host
+    source_path: mike_550XDA/bin/sanitize_videos.sh
+    target_name: sanitize_videos.sh
+    description: 'Host (mike_550XDA) python script for sanitize_videos.sh'
+    kind: script
+    interpreter: /usr/bin/env python3
+    backup: {}
+    tags:
+      - host
+      - mike_550XDA
+      - python
+      - media
+    host: mike_550XDA
+    asset_kind: binary
+    language: python
+  scrcpyw:
+    enabled: true
+    scope: host
+    source_path: mike_550XDA/bin/scrcpyw
+    target_name: scrcpyw
+    description: 'Host (mike_550XDA) python script for scrcpyw'
+    kind: script
+    interpreter: /usr/bin/env python3
+    backup: {}
+    tags:
+      - host
+      - mike_550XDA
+      - python
+    host: mike_550XDA
+    asset_kind: binary
+    language: python
+  sdmount.sh:
+    enabled: true
+    scope: host
+    source_path: termux/bin/sdmount.sh
+    target_name: sdmount.sh
+    description: 'Host (termux) bash script for sdmount.sh'
+    kind: script
+    interpreter: /data/data/com.termux/files/usr/bin/sh
+    backup: {}
+    tags:
+      - host
+      - termux
+      - bash
+    host: termux
+    asset_kind: binary
+    language: bash
+  send_command:
+    enabled: true
+    scope: common
+    source_path: common/bin/send_command
+    target_name: send_command
+    description: 'Common bash script for send_command'
+    kind: script
+    interpreter: /bin/bash
+    backup: {}
+    tags:
+      - common
+      - bash
+    completion:
+      enabled: true
+      path: common/completions/_send_command
+      kind: zsh
+    asset_kind: binary
+    language: bash
+  set_wallpaper.sh:
+    enabled: true
+    scope: host
+    source_path: mike_550XDA/bin/set_wallpaper.sh
+    target_name: set_wallpaper.sh
+    description: 'Host (mike_550XDA) bash script for set_wallpaper.sh'
+    kind: script
+    interpreter: /bin/bash
+    backup: {}
+    tags:
+      - host
+      - mike_550XDA
+      - bash
+    host: mike_550XDA
+    asset_kind: binary
+    language: bash
+  snap:
+    enabled: true
+    scope: host
+    source_path: mike_550XDA/bin/snap
+    target_name: snap
+    description: 'Host (mike_550XDA) bash script for snap'
+    kind: script
+    interpreter: /bin/bash
+    backup: {}
+    tags:
+      - host
+      - mike_550XDA
+      - bash
+    host: mike_550XDA
+    asset_kind: binary
+    language: bash
+  sortDownloads.sh:
+    enabled: true
+    scope: host
+    source_path: mike_550XDA/bin/sortDownloads.sh
+    target_name: sortDownloads.sh
+    description: 'Host (mike_550XDA) bash script for sortDownloads.sh'
+    kind: script
+    interpreter: /bin/bash
+    backup: {}
+    tags:
+      - host
+      - mike_550XDA
+      - bash
+    host: mike_550XDA
+    asset_kind: binary
+    language: bash
+  sshhelper:
+    enabled: true
+    scope: common
+    source_path: common/bin/sshhelper
+    target_name: sshhelper
+    description: 'Common python script for sshhelper'
+    kind: script
+    interpreter: /usr/bin/env python3
+    backup: {}
+    tags:
+      - common
+      - python
+      - network
+    completion:
+      enabled: true
+      path: common/completions/_sshhelper
+      kind: zsh
+    asset_kind: binary
+    language: python
+    aliases:
+      - ssh_helper.py
+  start-ubuntu:
+    enabled: true
+    scope: host
+    source_path: termux/bin/start-ubuntu
+    target_name: start-ubuntu
+    description: 'Host (termux) zsh script for start-ubuntu'
+    kind: script
+    interpreter: /data/data/com.termux/files/usr/bin/env zsh
+    backup: {}
+    tags:
+      - host
+      - termux
+      - zsh
+      - archive
+    host: termux
+    asset_kind: binary
+    language: zsh
+  startubuntu.zsh:
+    enabled: true
+    scope: host
+    source_path: termux/bin/startubuntu.zsh
+    target_name: startubuntu.zsh
+    description: 'Host (termux) zsh script for startubuntu.zsh'
+    kind: script
+    interpreter: /data/data/com.termux/files/usr/bin/env zsh
+    backup: {}
+    tags:
+      - host
+      - termux
+      - zsh
+      - archive
+    host: termux
+    completion:
+      enabled: true
+      path: termux/completions/_startubuntu.zsh
+      kind: zsh
+    asset_kind: binary
+    language: zsh
+    aliases:
+      - ./startubuntu.zsh
+  sv_watcher.py:
+    enabled: true
+    scope: host
+    source_path: mike_550XDA/bin/sv_watcher.py
+    target_name: sv_watcher.py
+    description: 'Host (mike_550XDA) python script for sv_watcher.py'
+    kind: script
+    interpreter: /usr/bin/env python3
+    backup: {}
+    tags:
+      - host
+      - mike_550XDA
+      - python
+    host: mike_550XDA
+    asset_kind: binary
+    language: python
+  tabulate:
+    enabled: true
+    scope: host
+    source_path: mike_550XDA/bin/tabulate
+    target_name: tabulate
+    description: 'Host (mike_550XDA) python script for tabulate'
+    kind: script
+    interpreter: /usr/bin/python3
+    backup: {}
+    tags:
+      - host
+      - mike_550XDA
+      - python
+    host: mike_550XDA
+    asset_kind: binary
+    language: python
+  telegram:
+    enabled: true
+    scope: host
+    source_path: mike_550XDA/bin/telegram
+    target_name: telegram
+    description: 'Host (mike_550XDA) shell script for telegram'
+    kind: script
+    interpreter: ''
+    backup: {}
+    tags:
+      - host
+      - mike_550XDA
+      - unknown
+    host: mike_550XDA
+    asset_kind: binary
+    language: unknown
+  telegramUpdater:
+    enabled: true
+    scope: host
+    source_path: mike_550XDA/bin/telegramUpdater
+    target_name: telegramUpdater
+    description: 'Host (mike_550XDA) shell script for telegramUpdater'
+    kind: script
+    interpreter: ''
+    backup: {}
+    tags:
+      - host
+      - mike_550XDA
+      - unknown
+    host: mike_550XDA
+    asset_kind: binary
+    language: unknown
+  termux-x11.sh:
+    enabled: true
+    scope: host
+    source_path: termux/bin/termux-x11.sh
+    target_name: termux-x11.sh
+    description: 'Host (termux) bash script for termux-x11.sh'
+    kind: script
+    interpreter: /data/data/com.termux/files/usr/bin/bash
+    backup: {}
+    tags:
+      - host
+      - termux
+      - bash
+    host: termux
+    asset_kind: binary
+    language: bash
+  termux__encode.py:
+    enabled: true
+    scope: host
+    source_path: termux/bin/encode.py
+    target_name: encode.py
+    description: 'Host (termux) python script for encode.py'
+    kind: script
+    interpreter: python3
+    backup: {}
+    tags:
+      - host
+      - termux
+      - python
+    host: termux
+    asset_kind: binary
+    language: python
+  termux__yt-dlp:
+    enabled: true
+    scope: host
+    source_path: termux/bin/yt-dlp
+    target_name: yt-dlp
+    description: 'Host (termux) python script for yt-dlp'
+    kind: script
+    interpreter: /data/data/com.termux/files/usr/bin/env python3
+    backup: {}
+    tags:
+      - host
+      - termux
+      - python
+      - media
+    host: termux
+    asset_kind: binary
+    language: python
+  topg:
+    enabled: true
+    scope: common
+    source_path: common/bin/topg
+    target_name: topg
+    description: 'Common bash script for topg'
+    kind: script
+    interpreter: /usr/bin/env bash
+    backup: {}
+    tags:
+      - common
+      - bash
+    asset_kind: binary
+    language: bash
+  update_system.py:
+    enabled: true
+    scope: host
+    source_path: mike_550XDA/bin/update_system.py
+    target_name: update_system.py
+    description: 'Host (mike_550XDA) python script for update_system.py'
+    kind: script
+    interpreter: /usr/bin/env python3
+    backup: {}
+    tags:
+      - host
+      - mike_550XDA
+      - python
+    host: mike_550XDA
+    asset_kind: binary
+    language: python
+  update_system.sh:
+    enabled: true
+    scope: host
+    source_path: mike_550XDA/bin/update_system.sh
+    target_name: update_system.sh
+    description: 'Host (mike_550XDA) bash script for update_system.sh'
+    kind: script
+    interpreter: /bin/bash
+    backup: {}
+    tags:
+      - host
+      - mike_550XDA
+      - bash
+    host: mike_550XDA
+    asset_kind: binary
+    language: bash
+  watch_Downloads:
+    enabled: true
+    scope: host
+    source_path: mike_550XDA/bin/watch_Downloads
+    target_name: watch_Downloads
+    description: 'Host (mike_550XDA) bash script for watch_Downloads'
+    kind: script
+    interpreter: /bin/bash
+    backup: {}
+    tags:
+      - host
+      - mike_550XDA
+      - bash
+    host: mike_550XDA
+    asset_kind: binary
+    language: bash
+  wineRunnersManager:
+    enabled: true
+    scope: host
+    source_path: mike_550XDA/bin/wineRunnersManager
+    target_name: wineRunnersManager
+    description: 'Host (mike_550XDA) bash script for wineRunnersManager'
+    kind: script
+    interpreter: /bin/bash
+    backup: {}
+    tags:
+      - host
+      - mike_550XDA
+      - bash
+    host: mike_550XDA
+    asset_kind: binary
+    language: bash
+  xml.sh:
+    enabled: true
+    scope: host
+    source_path: mike_550XDA/bin/xml.sh
+    target_name: xml.sh
+    description: 'Host (mike_550XDA) bash script for xml.sh'
+    kind: script
+    interpreter: /bin/bash
+    backup: {}
+    tags:
+      - host
+      - mike_550XDA
+      - bash
+    host: mike_550XDA
+    asset_kind: binary
+    language: bash
+  yt-dlp:
+    enabled: true
+    scope: common
+    source_path: common/bin/yt-dlp
+    target_name: yt-dlp
+    description: 'Common python script for yt-dlp'
+    kind: script
+    interpreter: /usr/bin/env python3
+    backup: {}
+    tags:
+      - common
+      - python
+      - media
+    completion:
+      enabled: true
+      path: common/completions/_yt-dlp
+      kind: zsh
+    asset_kind: binary
+    language: python
+  yt-dlp_updater:
+    enabled: true
+    scope: host
+    source_path: termux/bin/yt-dlp_updater
+    target_name: yt-dlp_updater
+    description: 'Host (termux) bash script for yt-dlp_updater'
+    kind: script
+    interpreter: /data/data/com.termux/files/usr/bin/bash
+    backup: {}
+    tags:
+      - host
+      - termux
+      - bash
+      - media
+    host: termux
+    asset_kind: binary
+    language: bash
+  yt-dpl_updater:
+    enabled: true
+    scope: common
+    source_path: common/bin/yt-dpl_updater
+    target_name: yt-dpl_updater
+    description: 'Common bash script for yt-dpl_updater'
+    kind: script
+    interpreter: /bin/bash
+    backup: {}
+    tags:
+      - common
+      - bash
+      - media
+    asset_kind: binary
+    language: bash
+  yz:
+    enabled: true
+    scope: common
+    source_path: common/bin/yz
+    target_name: yz
+    description: 'Common zsh script for yz'
+    kind: script
+    interpreter: /usr/bin/env zsh
+    backup: {}
+    tags:
+      - common
+      - zsh
+    asset_kind: binary
+    language: zsh
+  zip_code:
+    enabled: true
+    scope: common
+    source_path: common/bin/zip_code
+    target_name: zip_code
+    description: 'Common python script for zip_code'
+    kind: script
+    interpreter: /usr/bin/env python3
+    backup: {}
+    tags:
+      - common
+      - python
+      - archive
+    completion:
+      enabled: true
+      path: common/completions/_zip_code
+      kind: zsh
+    asset_kind: binary
+    language: python
+  zrun:
+    enabled: true
+    scope: common
+    source_path: common/bin/zrun
+    target_name: zrun
+    description: 'Common python script for zrun'
+    kind: script
+    interpreter: /usr/bin/env python3
+    backup: {}
+    tags:
+      - common
+      - python
+    asset_kind: binary
+    language: python
+  completion__app:
+    asset_kind: completion_only
+    enabled: true
+    scope: common
+    target_name: app
+    description: Common zsh completion for app
+    kind: completion
+    language: zsh
+    completion:
+      enabled: true
+      path: common/completions/_app
+      kind: zsh
+    tags:
+      - common
+      - zsh
+      - completion
+    backup: {}
+  completion__apply_verify:
+    asset_kind: completion_only
+    enabled: true
+    scope: common
+    target_name: apply_verify
+    description: Common zsh completion for apply_verify
+    kind: completion
+    language: zsh
+    completion:
+      enabled: true
+      path: common/completions/_apply_verify
+      kind: zsh
+    tags:
+      - common
+      - zsh
+      - completion
+    backup: {}
+  completion__asdf.zsh:
+    asset_kind: completion_only
+    enabled: true
+    scope: common
+    target_name: asdf
+    description: Common zsh completion for asdf
+    kind: completion
+    language: zsh
+    completion:
+      enabled: true
+      path: common/completions/_asdf.zsh
+      kind: zsh
+    tags:
+      - common
+      - zsh
+      - completion
+    backup: {}
+  completion__diff2git:
+    asset_kind: completion_only
+    enabled: true
+    scope: common
+    target_name: diff2git
+    description: Common zsh completion for diff2git
+    kind: completion
+    language: zsh
+    completion:
+      enabled: true
+      path: common/completions/_diff2git
+      kind: zsh
+    tags:
+      - common
+      - zsh
+      - completion
+      - git
+    backup: {}
+    aliases:
+      - diff2git-legacy
+  completion__erd:
+    asset_kind: completion_only
+    enabled: true
+    scope: common
+    target_name: erd
+    description: Common zsh completion for erd
+    kind: completion
+    language: zsh
+    completion:
+      enabled: true
+      path: common/completions/_erd
+      kind: zsh
+    tags:
+      - common
+      - zsh
+      - completion
+    backup: {}
+  completion__fd:
+    asset_kind: completion_only
+    enabled: true
+    scope: common
+    target_name: fd
+    description: Common zsh completion for fd
+    kind: completion
+    language: zsh
+    completion:
+      enabled: true
+      path: common/completions/_fd
+      kind: zsh
+    tags:
+      - common
+      - zsh
+      - completion
+    backup: {}
+  completion__lsd:
+    asset_kind: completion_only
+    enabled: true
+    scope: common
+    target_name: lsd
+    description: Common zsh completion for lsd
+    kind: completion
+    language: zsh
+    completion:
+      enabled: true
+      path: common/completions/_lsd
+      kind: zsh
+    tags:
+      - common
+      - zsh
+      - completion
+    backup: {}
+    aliases:
+      - ls
+  completion__mycli:
+    asset_kind: completion_only
+    enabled: true
+    scope: common
+    target_name: mycli
+    description: Common zsh completion for mycli
+    kind: completion
+    language: zsh
+    completion:
+      enabled: true
+      path: common/completions/_mycli
+      kind: zsh
+    tags:
+      - common
+      - zsh
+      - completion
+    backup: {}
+  completion__mycli_backup:
+    asset_kind: completion_only
+    enabled: true
+    scope: common
+    target_name: mycli
+    description: Common zsh completion for mycli
+    kind: completion
+    language: zsh
+    completion:
+      enabled: true
+      path: common/completions/_mycli_backup
+      kind: zsh
+    tags:
+      - common
+      - zsh
+      - completion
+      - sync
+    backup: {}
+    aliases:
+      - backup
+  completion__mycli_cliprun:
+    asset_kind: completion_only
+    enabled: true
+    scope: common
+    target_name: mycli
+    description: Common zsh completion for mycli
+    kind: completion
+    language: zsh
+    completion:
+      enabled: true
+      path: common/completions/_mycli_cliprun
+      kind: zsh
+    tags:
+      - common
+      - zsh
+      - completion
+    backup: {}
+    aliases:
+      - cliprun
+  completion__mycli_compress:
+    asset_kind: completion_only
+    enabled: true
+    scope: common
+    target_name: mycli
+    description: Common zsh completion for mycli
+    kind: completion
+    language: zsh
+    completion:
+      enabled: true
+      path: common/completions/_mycli_compress
+      kind: zsh
+    tags:
+      - common
+      - zsh
+      - completion
+      - archive
+    backup: {}
+    aliases:
+      - compress
+  completion__mycli_edit:
+    asset_kind: completion_only
+    enabled: true
+    scope: common
+    target_name: mycli
+    description: Common zsh completion for mycli
+    kind: completion
+    language: zsh
+    completion:
+      enabled: true
+      path: common/completions/_mycli_edit
+      kind: zsh
+    tags:
+      - common
+      - zsh
+      - completion
+    backup: {}
+    aliases:
+      - edit
+  completion__mycli_replace:
+    asset_kind: completion_only
+    enabled: true
+    scope: common
+    target_name: mycli
+    description: Common zsh completion for mycli
+    kind: completion
+    language: zsh
+    completion:
+      enabled: true
+      path: common/completions/_mycli_replace
+      kind: zsh
+    tags:
+      - common
+      - zsh
+      - completion
+    backup: {}
+    aliases:
+      - replace
+  completion__poetry:
+    asset_kind: completion_only
+    enabled: true
+    scope: common
+    target_name: poetry
+    description: Common zsh completion for poetry
+    kind: completion
+    language: zsh
+    completion:
+      enabled: true
+      path: common/completions/_poetry
+      kind: zsh
+    tags:
+      - common
+      - zsh
+      - completion
+    backup: {}
+  completion__rg:
+    asset_kind: completion_only
+    enabled: true
+    scope: common
+    target_name: rg
+    description: Common zsh completion for rg
+    kind: completion
+    language: zsh
+    completion:
+      enabled: true
+      path: common/completions/_rg
+      kind: zsh
+    tags:
+      - common
+      - zsh
+      - completion
+    backup: {}
+  completion__rsync:
+    asset_kind: completion_only
+    enabled: true
+    scope: common
+    target_name: rsync
+    description: Common zsh completion for rsync
+    kind: completion
+    language: zsh
+    completion:
+      enabled: true
+      path: common/completions/_rsync
+      kind: zsh
+    tags:
+      - common
+      - zsh
+      - completion
+      - sync
+    backup: {}
+  completion__semail:
+    asset_kind: completion_only
+    enabled: true
+    scope: common
+    target_name: semail
+    description: Common zsh completion for semail
+    kind: completion
+    language: zsh
+    completion:
+      enabled: true
+      path: common/completions/_semail
+      kind: zsh
+    tags:
+      - common
+      - zsh
+      - completion
+    backup: {}
+    aliases:
+      - semail.py
+  completion__smapi_log_scout:
+    asset_kind: completion_only
+    enabled: true
+    scope: common
+    target_name: smapi_log_scout
+    description: Common zsh completion for smapi_log_scout
+    kind: completion
+    language: zsh
+    completion:
+      enabled: true
+      path: common/completions/_smapi_log_scout
+      kind: zsh
+    tags:
+      - common
+      - zsh
+      - completion
+    backup: {}
+    aliases:
+      - smapi_log_scout.py
+  completion__sortify:
+    asset_kind: completion_only
+    enabled: true
+    scope: common
+    target_name: sortify
+    description: Common zsh completion for sortify
+    kind: completion
+    language: zsh
+    completion:
+      enabled: true
+      path: common/completions/_sortify
+      kind: zsh
+    tags:
+      - common
+      - zsh
+      - completion
+    backup: {}
+  completion__split_compress:
+    asset_kind: completion_only
+    enabled: true
+    scope: common
+    target_name: split_compress
+    description: Common zsh completion for split_compress
+    kind: completion
+    language: zsh
+    completion:
+      enabled: true
+      path: common/completions/_split_compress
+      kind: zsh
+    tags:
+      - common
+      - zsh
+      - completion
+      - archive
+    backup: {}
+  completion__sv-zip2git:
+    asset_kind: completion_only
+    enabled: true
+    scope: common
+    target_name: sv-zip2git
+    description: Common zsh completion for sv-zip2git
+    kind: completion
+    language: zsh
+    completion:
+      enabled: true
+      path: common/completions/_sv-zip2git
+      kind: zsh
+    tags:
+      - common
+      - zsh
+      - completion
+      - git
+      - archive
+    backup: {}
+  completion__tmx:
+    asset_kind: completion_only
+    enabled: true
+    scope: common
+    target_name: tmx
+    description: Common zsh completion for tmx
+    kind: completion
+    language: zsh
+    completion:
+      enabled: true
+      path: common/completions/_tmx
+      kind: zsh
+    tags:
+      - common
+      - zsh
+      - completion
+    backup: {}
+  mike_550XDA__completion__apply_and_verify:
+    asset_kind: completion_only
+    enabled: true
+    scope: host
+    target_name: apply_and_verify.py
+    description: Host (mike_550XDA) zsh completion for apply_and_verify.py
+    kind: completion
+    language: zsh
+    completion:
+      enabled: true
+      path: mike_550XDA/completions/_apply_and_verify
+      kind: zsh
+    tags:
+      - host
+      - mike_550XDA
+      - zsh
+      - completion
+    backup: {}
+    host: mike_550XDA
+    aliases:
+      - apply_diff
+  termux__completion__rclone:
+    asset_kind: completion_only
+    enabled: true
+    scope: host
+    target_name: rclone
+    description: Host (termux) zsh completion for rclone
+    kind: completion
+    language: zsh
+    completion:
+      enabled: true
+      path: termux/completions/_rclone
+      kind: zsh
+    tags:
+      - host
+      - termux
+      - zsh
+      - completion
+      - network
+    backup: {}
+    host: termux

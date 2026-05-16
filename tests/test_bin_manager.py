@@ -79,3 +79,62 @@ def test_sync_completion_writes_stub(tmp_path, monkeypatch):
     assert completion_path.exists()
     assert "#compdef syncme" in completion_path.read_text(encoding="utf-8")
 
+
+def test_add_completion_only_entry_appears_in_rows_and_not_orphaned(tmp_path, monkeypatch):
+    dotfiles, manifest = _patch_paths(monkeypatch, tmp_path)
+    completion_path = dotfiles / "common" / "completions" / "_rg"
+    completion_path.write_text("#compdef rg\n", encoding="utf-8")
+
+    result = bin_manager.add_completion_only(
+        "completion__rg",
+        target_name="rg",
+        scope="common",
+        completion_path=completion_path.relative_to(dotfiles).as_posix(),
+        aliases=["ripgrep"],
+    )
+
+    row = bin_manager.show_binary("completion__rg")["row"]
+    assert result["name"] == "completion__rg"
+    assert row["asset_kind"] == "completion_only"
+    assert row["language"] == "zsh"
+    assert row["aliases"] == ["ripgrep"]
+    assert bin_manager.inventory_rows(kind="orphaned") == []
+
+
+def test_inventory_reports_ignored_non_binary_markdown(tmp_path, monkeypatch):
+    dotfiles, manifest = _patch_paths(monkeypatch, tmp_path)
+    note = dotfiles / "common" / "bin" / "TODO_apply_diff.md"
+    note.write_text("# note\n", encoding="utf-8")
+
+    rows = bin_manager.inventory_rows(kind="all")
+
+    assert {
+        "kind": "ignored-non-binary",
+        "scope": "common",
+        "host": "",
+        "name": "TODO_apply_diff.md",
+        "path": note,
+        "shadowing": False,
+    } in rows
+
+
+def test_import_binary_rejects_markdown_file(tmp_path, monkeypatch):
+    dotfiles, manifest = _patch_paths(monkeypatch, tmp_path)
+    note = dotfiles / "common" / "bin" / "README.md"
+    note.write_text("# note\n", encoding="utf-8")
+
+    try:
+        bin_manager.import_binary(note)
+    except ValueError as exc:
+        assert "non-binary" in str(exc)
+    else:
+        raise AssertionError("expected markdown import to be rejected")
+
+
+def test_add_binary_tracks_language(tmp_path, monkeypatch):
+    dotfiles, manifest = _patch_paths(monkeypatch, tmp_path)
+
+    bin_manager.add_binary("hello.py", scope="common", interpreter="python3")
+
+    row = bin_manager.show_binary("hello.py")["row"]
+    assert row["language"] == "python"

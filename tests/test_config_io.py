@@ -140,3 +140,47 @@ def test_validate_binaries_config_accepts_completion_metadata(tmp_path):
     data = load_yaml(path)
     validated = validate_binaries_config(data, path)
     assert validated["binaries"]["hello"]["completion"]["path"] == "common/completions/_hello"
+
+
+def test_validate_binaries_config_accepts_completion_only_entry(tmp_path):
+    path = tmp_path / "binaries.yaml"
+    path.write_text(
+        "binaries:\n"
+        "  completion__rg:\n"
+        "    asset_kind: completion_only\n"
+        "    enabled: true\n"
+        "    scope: common\n"
+        "    target_name: rg\n"
+        "    description: zsh completion for rg\n"
+        "    kind: completion\n"
+        "    language: zsh\n"
+        "    aliases:\n"
+        "      - ripgrep\n"
+        "    completion:\n"
+        "      enabled: true\n"
+        "      path: common/completions/_rg\n"
+        "      kind: zsh\n"
+        "    tags:\n"
+        "      - common\n"
+        "      - zsh\n"
+    )
+    data = load_yaml(path)
+    validated = validate_binaries_config(data, path)
+    assert validated["binaries"]["completion__rg"]["asset_kind"] == "completion_only"
+
+
+def test_validate_binaries_config_rejects_completion_only_without_completion(tmp_path):
+    path = tmp_path / "binaries.yaml"
+    path.write_text(
+        "binaries:\n"
+        "  completion__broken:\n"
+        "    asset_kind: completion_only\n"
+        "    enabled: true\n"
+        "    scope: common\n"
+        "    target_name: broken\n"
+        "    description: missing completion metadata\n"
+        "    kind: completion\n"
+    )
+    data = load_yaml(path)
+    with pytest.raises(ValueError, match="required for completion_only entries"):
+        validate_binaries_config(data, path)

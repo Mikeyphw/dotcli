@@ -203,6 +203,7 @@ TOOLS_INIT_KEYS = {"mode", "command", "args", "file", "exports", "use_smartcache
 TOOLS_INIT_MODES = {"eval", "source_file", "export", "path", "function", "raw"}
 BINARIES_TOP_LEVEL_KEYS = {"binaries"}
 BINARIES_ENTRY_KEYS = {
+    "asset_kind",
     "enabled",
     "scope",
     "host",
@@ -210,6 +211,7 @@ BINARIES_ENTRY_KEYS = {
     "target_name",
     "description",
     "kind",
+    "language",
     "interpreter",
     "completion",
     "build",
@@ -217,9 +219,11 @@ BINARIES_ENTRY_KEYS = {
     "doctor",
     "backup",
     "tags",
+    "aliases",
 }
+BINARIES_ASSET_KIND_VALUES = {"binary", "completion_only"}
 BINARIES_SCOPE_VALUES = {"common", "host"}
-BINARIES_KIND_VALUES = {"script", "binary", "wrapper", "symlink"}
+BINARIES_KIND_VALUES = {"script", "binary", "wrapper", "symlink", "completion"}
 BINARIES_COMPLETION_KEYS = {"enabled", "path", "kind", "generated_by"}
 BINARIES_BACKUP_KEYS = {"local", "git_safety_ref"}
 BINARIES_COMMAND_KEYS = {"command"}
@@ -358,6 +362,11 @@ def validate_binaries_config(data: MappingLike, path: Path) -> MappingLike:
     for binary_name, binary_value in binaries.items():
         binary = _mapping(binary_value, f"{path}:binaries.{binary_name}")
         _reject_unknown_keys(binary, BINARIES_ENTRY_KEYS, f"{path}:binaries.{binary_name}")
+        asset_kind = binary.get("asset_kind", "binary")
+        if not isinstance(asset_kind, str) or asset_kind not in BINARIES_ASSET_KIND_VALUES:
+            raise ValueError(
+                f"{path}:binaries.{binary_name}.asset_kind must be one of: {', '.join(sorted(BINARIES_ASSET_KIND_VALUES))}"
+            )
         _optional_bool(binary.get("enabled"), f"{path}:binaries.{binary_name}.enabled")
         scope = binary.get("scope")
         if not isinstance(scope, str) or scope not in BINARIES_SCOPE_VALUES:
@@ -365,7 +374,12 @@ def validate_binaries_config(data: MappingLike, path: Path) -> MappingLike:
                 f"{path}:binaries.{binary_name}.scope must be one of: {', '.join(sorted(BINARIES_SCOPE_VALUES))}"
             )
         _optional_string(binary.get("host"), f"{path}:binaries.{binary_name}.host")
-        _optional_string(binary.get("source_path"), f"{path}:binaries.{binary_name}.source_path")
+        if asset_kind == "binary":
+            source_path = binary.get("source_path")
+            if not isinstance(source_path, str) or not source_path.strip():
+                raise ValueError(f"{path}:binaries.{binary_name}.source_path must be a non-empty string")
+        else:
+            _optional_string(binary.get("source_path"), f"{path}:binaries.{binary_name}.source_path")
         _optional_string(binary.get("target_name"), f"{path}:binaries.{binary_name}.target_name")
         _optional_string(binary.get("description"), f"{path}:binaries.{binary_name}.description")
         kind = binary.get("kind")
@@ -373,8 +387,10 @@ def validate_binaries_config(data: MappingLike, path: Path) -> MappingLike:
             raise ValueError(
                 f"{path}:binaries.{binary_name}.kind must be one of: {', '.join(sorted(BINARIES_KIND_VALUES))}"
             )
+        _optional_string(binary.get("language"), f"{path}:binaries.{binary_name}.language")
         _optional_string(binary.get("interpreter"), f"{path}:binaries.{binary_name}.interpreter")
         _string_list(binary.get("tags"), f"{path}:binaries.{binary_name}.tags")
+        _string_list(binary.get("aliases"), f"{path}:binaries.{binary_name}.aliases")
 
         completion = binary.get("completion")
         if completion is not None:
@@ -391,6 +407,8 @@ def validate_binaries_config(data: MappingLike, path: Path) -> MappingLike:
                 completion_mapping.get("generated_by"),
                 f"{path}:binaries.{binary_name}.completion.generated_by",
             )
+        elif asset_kind == "completion_only":
+            raise ValueError(f"{path}:binaries.{binary_name}.completion is required for completion_only entries")
 
         for command_key in ("build", "update", "doctor"):
             command_value = binary.get(command_key)
