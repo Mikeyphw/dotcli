@@ -114,6 +114,11 @@ def tools_file() -> Path:
     return DOTFILES_DIR / "bin" / "tools.yaml"
 
 
+def binaries_file() -> Path:
+    """Return the YAML manifest path for managed repo binaries."""
+    return DOTFILES_DIR / "bin" / "binaries.yaml"
+
+
 def generated_shell_dir() -> Path:
     """Return the directory for generated shell artifacts."""
     return HOME_DIR / ".config" / "dotcli" / "generated" / "zsh"

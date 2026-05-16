@@ -1,0 +1,813 @@
+from __future__ import annotations
+
+import os
+import re
+import shlex
+import shutil
+import stat
+import subprocess
+from copy import deepcopy
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from .config_io import dump_yaml, load_yaml
+from .config_validation import format_config_error, validate_binaries_config
+from .host_resolution import get_host
+from .paths import DOTCLI_DIR, DOTFILES_DIR, HOME_DIR, backup_dir, binaries_file
+
+
+DEFAULT_INTERPRETERS = [
+    "bash",
+    "python3",
+    "python",
+    "zsh",
+    "sh",
+    "php",
+    "node",
+    "ruby",
+]
+DEFAULT_COMPLETION_KINDS = ["zsh", "bash", "fish", "generated"]
+
+
+def _empty_binaries_manifest() -> dict[str, Any]:
+    return {"binaries": {}}
+
+
+def _default_binaries_manifest_path() -> Path:
+    return Path(binaries_file())
+
+
+def load_binaries_manifest(path: Path | None = None) -> dict[str, Any]:
+    manifest_path = path or _default_binaries_manifest_path()
+    if not manifest_path.exists():
+        return _empty_binaries_manifest()
+    try:
+        data = load_yaml(manifest_path)
+        validate_binaries_config(data, manifest_path)
+    except (OSError, RuntimeError, TypeError, ValueError) as exc:
+        raise ValueError(format_config_error(exc, manifest_path)) from exc
+    return dict(data) if isinstance(data, dict) else _empty_binaries_manifest()
+
+
+def save_binaries_manifest(data: dict[str, Any], path: Path | None = None) -> None:
+    manifest_path = path or _default_binaries_manifest_path()
+    validate_binaries_config(data, manifest_path)
+    dump_yaml(manifest_path, data)
+
+
+def _timestamp() -> str:
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def _binary_root(scope: str, host: str | None = None) -> Path:
+    if scope == "common":
+        return DOTFILES_DIR / "common" / "bin"
+    if not host:
+        raise ValueError("host scope requires a host name")
+    return DOTFILES_DIR / host / "bin"
+
+
+def _completion_root(scope: str, host: str | None = None) -> Path:
+    if scope == "common":
+        return DOTFILES_DIR / "common" / "completions"
+    if not host:
+        raise ValueError("host scope requires a host name")
+    return DOTFILES_DIR / host / "completions"
+
+
+def _completion_file_name(target_name: str, kind: str = "zsh") -> str:
+    base = f"_{target_name}"
+    if kind == "zsh":
+        return base
+    return f"{base}.{kind}"
+
+
+def _entry_name_sort_key(item: tuple[str, dict[str, Any]]) -> tuple[str, str]:
+    name, entry = item
+    scope = str(entry.get("scope", "common"))
+    host = str(entry.get("host", ""))
+    return (scope, host, name)
+
+
+def _infer_interpreter(source_path: Path) -> str:
+    if not source_path.exists():
+        if source_path.suffix == ".py":
+            return "python3"
+        if source_path.suffix == ".zsh":
+            return "zsh"
+        if source_path.suffix == ".sh":
+            return "bash"
+        if source_path.suffix == ".php":
+            return "php"
+        return ""
+    try:
+        with source_path.open("r", encoding="utf-8", errors="ignore") as handle:
+            first_line = handle.readline().strip()
+    except OSError:
+        return ""
+    if first_line.startswith("#!"):
+        return first_line[2:].strip()
+    return ""
+
+
+def _git_status_for_paths(paths: list[Path]) -> str:
+    relative_paths = []
+    for path in paths:
+        try:
+            relative_paths.append(str(path.relative_to(DOTCLI_DIR)))
+        except ValueError:
+            continue
+    if not relative_paths:
+        return "unknown"
+    result = subprocess.run(
+        ["git", "status", "--short", "--", *relative_paths],
+        cwd=DOTCLI_DIR,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    lines = [line.strip() for line in result.stdout.splitlines() if line.strip()]
+    return "clean" if not lines else "; ".join(lines)
+
+
+def _resolve_entry_path(entry: dict[str, Any]) -> Path:
+    source_path = str(entry.get("source_path", "")).strip()
+    if not source_path:
+        raise ValueError("entry is missing source_path")
+    path = DOTFILES_DIR / source_path
+    return path
+
+
+def _resolve_completion_path(entry: dict[str, Any]) -> Path | None:
+    completion = dict(entry.get("completion", {}) or {})
+    path = str(completion.get("path", "")).strip()
+    if not path:
+        return None
+    return DOTFILES_DIR / path
+
+
+def _scan_completion_candidates(root: Path, target_name: str) -> list[Path]:
+    if not root.exists():
+        return []
+    escaped = re.escape(target_name)
+    pattern = re.compile(rf"^_{escaped}(?:\..+)?$")
+    return sorted(path for path in root.iterdir() if path.is_file() and pattern.match(path.name))
+
+
+def _default_entry(
+    name: str,
+    *,
+    scope: str = "common",
+    host: str | None = None,
+    description: str = "",
+    kind: str = "script",
+    interpreter: str = "",
+    with_completion: bool = False,
+    completion_kind: str = "zsh",
+    generated_by: str = "",
+    tags: list[str] | None = None,
+) -> dict[str, Any]:
+    host_value = host if scope == "host" else None
+    source_rel = Path("common" if scope == "common" else host_value or "") / "bin" / name
+    entry: dict[str, Any] = {
+        "enabled": True,
+        "scope": scope,
+        "source_path": source_rel.as_posix(),
+        "target_name": name,
+        "description": description,
+        "kind": kind,
+        "interpreter": interpreter,
+        "tags": list(tags or []),
+        "backup": {},
+    }
+    if host_value:
+        entry["host"] = host_value
+    if with_completion or generated_by:
+        completion_rel = Path("common" if scope == "common" else host_value or "") / "completions" / _completion_file_name(
+            name,
+            completion_kind,
+        )
+        entry["completion"] = {
+            "enabled": True,
+            "path": completion_rel.as_posix(),
+            "kind": completion_kind,
+            "generated_by": generated_by,
+        }
+    return entry
+
+
+def _ensure_target_parent(path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+
+
+def _write_script_template(path: Path, interpreter: str = "") -> None:
+    if path.exists():
+        return
+    if interpreter in {"python", "python3"} or path.suffix == ".py":
+        content = "#!/usr/bin/env python3\n\n\ndef main() -> int:\n    return 0\n\n\nif __name__ == \"__main__\":\n    raise SystemExit(main())\n"
+    elif interpreter == "zsh" or path.suffix == ".zsh":
+        content = "#!/usr/bin/env zsh\n\n"
+    elif interpreter in {"bash", "sh"} or path.suffix == ".sh":
+        content = "#!/usr/bin/env bash\n\n"
+    elif interpreter == "php" or path.suffix == ".php":
+        content = "#!/usr/bin/env php\n<?php\n"
+    else:
+        content = "#!/usr/bin/env bash\n\n"
+    _ensure_target_parent(path)
+    path.write_text(content, encoding="utf-8")
+    current_mode = path.stat().st_mode
+    path.chmod(current_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+
+
+def _write_completion_stub(path: Path, command_name: str) -> None:
+    if path.exists():
+        return
+    _ensure_target_parent(path)
+    path.write_text(
+        "\n".join(
+            [
+                f"#compdef {command_name}",
+                "",
+                f"_{command_name}() {{",
+                "  _arguments '*:args:_files'",
+                "}",
+                "",
+                f"_{command_name} \"$@\"",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+
+def _completion_status(entry: dict[str, Any], binary_path: Path) -> tuple[str, Path | None]:
+    completion = dict(entry.get("completion", {}) or {})
+    target_name = str(entry.get("target_name") or binary_path.name)
+    scope = str(entry.get("scope", "common"))
+    host = str(entry.get("host", "") or "")
+    default_root = _completion_root(scope, host or None)
+    completion_path = _resolve_completion_path(entry)
+    candidates = _scan_completion_candidates(default_root, target_name)
+    if completion_path and completion_path.exists():
+        if completion.get("generated_by"):
+            return "generated", completion_path
+        return "matched", completion_path
+    if completion_path and not completion_path.exists():
+        return "missing", completion_path
+    if candidates:
+        return "orphaned", candidates[0]
+    return "missing", completion_path
+
+
+def _backup_root_for_name(name: str) -> Path:
+    return backup_dir("bin") / name
+
+
+def _safe_copy(path: Path, destination: Path) -> None:
+    if not path.exists():
+        return
+    _ensure_target_parent(destination)
+    shutil.copy2(path, destination)
+
+
+def _repo_is_clean() -> bool:
+    result = subprocess.run(
+        ["git", "status", "--porcelain"],
+        cwd=DOTCLI_DIR,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    return not result.stdout.strip()
+
+
+def _create_git_safety_branch(name: str) -> str:
+    if not _repo_is_clean():
+        raise ValueError("git worktree is dirty; commit or stash changes before destructive bin operations")
+    branch_name = f"bin-backup/{name}-{_timestamp().lower()}"
+    subprocess.run(["git", "branch", branch_name, "HEAD"], cwd=DOTCLI_DIR, check=True)
+    return branch_name
+
+
+def _copy_manifest_snapshot(backup_path: Path) -> None:
+    manifest_path = _default_binaries_manifest_path()
+    if manifest_path.exists():
+        _safe_copy(manifest_path, backup_path / "binaries.yaml")
+
+
+def backup_binary(name: str, *, include_git_safety: bool = False) -> dict[str, Any]:
+    entry = show_binary(name)["entry"]
+    timestamp = _timestamp()
+    backup_path = _backup_root_for_name(name) / timestamp
+    backup_path.mkdir(parents=True, exist_ok=True)
+    binary_path = _resolve_entry_path(entry)
+    completion_path = _resolve_completion_path(entry)
+    _safe_copy(binary_path, backup_path / "bin" / binary_path.name)
+    if completion_path is not None:
+        _safe_copy(completion_path, backup_path / "completion" / completion_path.name)
+    _copy_manifest_snapshot(backup_path)
+    metadata = {
+        "name": name,
+        "timestamp": timestamp,
+        "source_path": str(entry.get("source_path", "")),
+        "completion_path": str(entry.get("completion", {}).get("path", "")),
+    }
+    if include_git_safety:
+        metadata["git_safety_ref"] = _create_git_safety_branch(name)
+    dump_yaml(backup_path / "metadata.yaml", metadata)
+    data = load_binaries_manifest()
+    manifest_entry = data.setdefault("binaries", {}).get(name)
+    if isinstance(manifest_entry, dict):
+        manifest_entry.setdefault("backup", {})
+        manifest_entry["backup"]["local"] = str(backup_path)
+        if metadata.get("git_safety_ref"):
+            manifest_entry["backup"]["git_safety_ref"] = metadata["git_safety_ref"]
+        save_binaries_manifest(data)
+    return {"name": name, "backup_path": backup_path, "git_safety_ref": metadata.get("git_safety_ref", "")}
+
+
+def _latest_backup(name: str) -> Path | None:
+    root = _backup_root_for_name(name)
+    if not root.exists():
+        return None
+    backups = sorted(path for path in root.iterdir() if path.is_dir())
+    return backups[-1] if backups else None
+
+
+def restore_binary(name: str, backup_path: Path | None = None) -> dict[str, Any]:
+    source_backup = backup_path or _latest_backup(name)
+    if source_backup is None or not source_backup.exists():
+        raise ValueError(f"No backup found for '{name}'")
+    metadata = load_yaml(source_backup / "metadata.yaml")
+    manifest_snapshot = source_backup / "binaries.yaml"
+    if manifest_snapshot.exists():
+        data = load_yaml(manifest_snapshot)
+        binaries = dict(data.get("binaries", {}) or {})
+        entry = deepcopy(binaries.get(name))
+        if isinstance(entry, dict):
+            current = load_binaries_manifest()
+            current.setdefault("binaries", {})[name] = entry
+            save_binaries_manifest(current)
+    entry = show_binary(name)["entry"]
+    binary_path = _resolve_entry_path(entry)
+    completion_path = _resolve_completion_path(entry)
+    backed_bin = source_backup / "bin" / Path(str(metadata.get("source_path", binary_path.name))).name
+    if backed_bin.exists():
+        _ensure_target_parent(binary_path)
+        shutil.copy2(backed_bin, binary_path)
+    if completion_path is not None:
+        backed_completion = source_backup / "completion" / Path(str(metadata.get("completion_path", completion_path.name))).name
+        if backed_completion.exists():
+            _ensure_target_parent(completion_path)
+            shutil.copy2(backed_completion, completion_path)
+    return {"name": name, "backup_path": source_backup}
+
+
+def _entry_row(name: str, entry: dict[str, Any]) -> dict[str, Any]:
+    binary_path = _resolve_entry_path(entry)
+    target_name = str(entry.get("target_name") or binary_path.name)
+    completion_status, completion_path = _completion_status(entry, binary_path)
+    executable = binary_path.exists() and os.access(binary_path, os.X_OK)
+    interpreter = str(entry.get("interpreter", "")).strip() or _infer_interpreter(binary_path)
+    backup = dict(entry.get("backup", {}) or {})
+    return {
+        "name": name,
+        "enabled": bool(entry.get("enabled", True)),
+        "scope": str(entry.get("scope", "common")),
+        "host": str(entry.get("host", "") or ""),
+        "source_path": str(entry.get("source_path", "")),
+        "path": binary_path,
+        "target_name": target_name,
+        "description": str(entry.get("description", "") or ""),
+        "kind": str(entry.get("kind", "script") or "script"),
+        "interpreter": interpreter,
+        "executable": executable,
+        "exists": binary_path.exists(),
+        "completion_enabled": bool(dict(entry.get("completion", {}) or {}).get("enabled", False)),
+        "completion_path": completion_path,
+        "completion_status": completion_status,
+        "backup_local": str(backup.get("local", "")),
+        "backup_git_safety_ref": str(backup.get("git_safety_ref", "")),
+        "git_status": _git_status_for_paths([binary_path] + ([completion_path] if completion_path else [])),
+        "tags": list(entry.get("tags", []) or []),
+        "entry": deepcopy(entry),
+    }
+
+
+def binary_rows(
+    *,
+    scope: str | None = None,
+    host: str | None = None,
+    unmanaged: bool = False,
+) -> list[dict[str, Any]]:
+    data = load_binaries_manifest()
+    rows = [
+        _entry_row(name, entry)
+        for name, entry in sorted((data.get("binaries", {}) or {}).items(), key=_entry_name_sort_key)
+        if isinstance(entry, dict)
+    ]
+    if scope:
+        rows = [row for row in rows if row["scope"] == scope]
+    if host:
+        rows = [row for row in rows if row["scope"] != "host" or row["host"] == host]
+    if unmanaged:
+        for item in inventory_rows(kind="unmanaged", host=host, scope=scope):
+            rows.append(
+                {
+                    "name": item["name"],
+                    "enabled": False,
+                    "scope": item["scope"],
+                    "host": item["host"],
+                    "source_path": str(item["path"].relative_to(DOTFILES_DIR)) if item.get("path") else "",
+                    "path": item["path"],
+                    "target_name": item["name"],
+                    "description": "",
+                    "kind": "unmanaged",
+                    "interpreter": _infer_interpreter(item["path"]) if item.get("path") else "",
+                    "executable": bool(item.get("path") and os.access(item["path"], os.X_OK)),
+                    "exists": True,
+                    "completion_enabled": item["kind"] == "orphaned-completion",
+                    "completion_path": item["path"] if item["kind"] == "orphaned-completion" else None,
+                    "completion_status": "orphaned" if item["kind"] == "orphaned-completion" else "missing",
+                    "backup_local": "",
+                    "backup_git_safety_ref": "",
+                    "git_status": _git_status_for_paths([item["path"]]) if item.get("path") else "unknown",
+                    "tags": [],
+                    "entry": {},
+                }
+            )
+    return rows
+
+
+def _inventory_managed_paths() -> set[Path]:
+    managed: set[Path] = set()
+    for row in binary_rows():
+        managed.add(row["path"])
+        if row["completion_path"] is not None:
+            managed.add(row["completion_path"])
+    return managed
+
+
+def _all_bin_roots(scope: str | None = None, host: str | None = None) -> list[tuple[str, str | None, Path, Path]]:
+    roots: list[tuple[str, str | None, Path, Path]] = []
+    if scope in {None, "common"}:
+        roots.append(("common", None, _binary_root("common"), _completion_root("common")))
+    if scope in {None, "host"}:
+        hosts = [host] if host else [path.name for path in DOTFILES_DIR.iterdir() if path.is_dir() and (path / "bin").exists()]
+        for host_name in sorted(set(hosts)):
+            if host_name == "common" or host_name == "bin":
+                continue
+            roots.append(("host", host_name, _binary_root("host", host_name), _completion_root("host", host_name)))
+    return roots
+
+
+def inventory_rows(*, kind: str = "all", host: str | None = None, scope: str | None = None) -> list[dict[str, Any]]:
+    managed_paths = _inventory_managed_paths()
+    rows: list[dict[str, Any]] = []
+    command_index: dict[str, list[tuple[str, str | None]]] = {}
+    for managed in binary_rows(scope=scope, host=host):
+        command_index.setdefault(managed["target_name"], []).append((managed["scope"], managed["host"] or None))
+    for current_scope, current_host, bin_root, completion_root in _all_bin_roots(scope=scope, host=host):
+        if bin_root.exists():
+            for path in sorted(path for path in bin_root.iterdir() if path.is_file()):
+                if path in managed_paths:
+                    continue
+                command_name = path.name
+                shadowed_by = []
+                if current_scope == "host" and command_name in command_index:
+                    shadowed_by = [item[0] for item in command_index[command_name] if item[0] == "common"]
+                rows.append(
+                    {
+                        "kind": "unmanaged-binary",
+                        "scope": current_scope,
+                        "host": current_host or "",
+                        "name": command_name,
+                        "path": path,
+                        "shadowing": bool(shadowed_by),
+                    }
+                )
+        if completion_root.exists():
+            for path in sorted(path for path in completion_root.iterdir() if path.is_file()):
+                if path in managed_paths:
+                    continue
+                rows.append(
+                    {
+                        "kind": "orphaned-completion",
+                        "scope": current_scope,
+                        "host": current_host or "",
+                        "name": path.name,
+                        "path": path,
+                        "shadowing": False,
+                    }
+                )
+    if kind == "unmanaged":
+        return rows
+    if kind == "orphaned":
+        return [row for row in rows if row["kind"] == "orphaned-completion"]
+    managed_duplicates: list[dict[str, Any]] = []
+    for target_name, sources in sorted(command_index.items()):
+        scopes = {item[0] for item in sources}
+        if len(sources) > 1 or ("common" in scopes and "host" in scopes):
+            managed_duplicates.append(
+                {
+                    "kind": "shadow-map",
+                    "scope": "",
+                    "host": "",
+                    "name": target_name,
+                    "path": None,
+                    "shadowing": True,
+                    "providers": [f"{scope}:{host or 'common'}" for scope, host in sources],
+                }
+            )
+    if kind == "shadow-map":
+        return managed_duplicates
+    return rows + managed_duplicates
+
+
+def show_binary(name: str) -> dict[str, Any]:
+    data = load_binaries_manifest()
+    entry = dict((data.get("binaries", {}) or {}).get(name) or {})
+    if not entry:
+        raise ValueError(f"Binary '{name}' not found")
+    return {"name": name, "entry": entry, "row": _entry_row(name, entry)}
+
+
+def add_binary(
+    name: str,
+    *,
+    scope: str = "common",
+    host: str | None = None,
+    description: str = "",
+    kind: str = "script",
+    interpreter: str = "",
+    with_completion: bool = False,
+    completion_kind: str = "zsh",
+    generated_by: str = "",
+    tags: list[str] | None = None,
+) -> dict[str, Any]:
+    data = load_binaries_manifest()
+    binaries = data.setdefault("binaries", {})
+    if name in binaries:
+        raise ValueError(f"Binary '{name}' already exists")
+    if scope == "host" and not host:
+        host = get_host()
+    entry = _default_entry(
+        name,
+        scope=scope,
+        host=host,
+        description=description,
+        kind=kind,
+        interpreter=interpreter,
+        with_completion=with_completion,
+        completion_kind=completion_kind,
+        generated_by=generated_by,
+        tags=tags,
+    )
+    binaries[name] = entry
+    save_binaries_manifest(data)
+    binary_path = _resolve_entry_path(entry)
+    _write_script_template(binary_path, interpreter=interpreter)
+    completion_path = _resolve_completion_path(entry)
+    if completion_path is not None and not generated_by:
+        _write_completion_stub(completion_path, name)
+    return {"name": name, "path": binary_path}
+
+
+def import_binary(path: Path, *, name: str | None = None, description: str = "", tags: list[str] | None = None) -> dict[str, Any]:
+    resolved = path.resolve()
+    try:
+        relative = resolved.relative_to(DOTFILES_DIR)
+    except ValueError as exc:
+        raise ValueError("import path must live under DOTFILES_DIR") from exc
+    parts = relative.parts
+    if len(parts) < 3 or parts[1] != "bin":
+        raise ValueError("import path must point to dotfiles/<scope>/bin/<name>")
+    if parts[0] == "common":
+        scope = "common"
+        host = None
+    else:
+        scope = "host"
+        host = parts[0]
+    entry_name = name or resolved.name
+    data = load_binaries_manifest()
+    binaries = data.setdefault("binaries", {})
+    if entry_name in binaries:
+        raise ValueError(f"Binary '{entry_name}' already exists")
+    entry = _default_entry(
+        entry_name,
+        scope=scope,
+        host=host,
+        description=description,
+        kind="script",
+        interpreter=_infer_interpreter(resolved),
+        tags=tags,
+    )
+    entry["source_path"] = relative.as_posix()
+    binaries[entry_name] = entry
+    save_binaries_manifest(data)
+    return {"name": entry_name, "path": resolved}
+
+
+def _remove_paths(entry: dict[str, Any]) -> dict[str, Path | None]:
+    binary_path = _resolve_entry_path(entry)
+    completion_path = _resolve_completion_path(entry)
+    if binary_path.exists():
+        binary_path.unlink()
+    if completion_path is not None and completion_path.exists():
+        completion_path.unlink()
+    return {"binary_path": binary_path, "completion_path": completion_path}
+
+
+def remove_binary(name: str) -> dict[str, Any]:
+    data = load_binaries_manifest()
+    binaries = data.setdefault("binaries", {})
+    entry = dict(binaries.get(name) or {})
+    if not entry:
+        raise ValueError(f"Binary '{name}' not found")
+    backup = backup_binary(name, include_git_safety=True)
+    removed_paths = _remove_paths(entry)
+    binaries.pop(name)
+    save_binaries_manifest(data)
+    return {"name": name, **removed_paths, **backup}
+
+
+def rename_binary(name: str, new_name: str) -> dict[str, Any]:
+    data = load_binaries_manifest()
+    binaries = data.setdefault("binaries", {})
+    entry = dict(binaries.get(name) or {})
+    if not entry:
+        raise ValueError(f"Binary '{name}' not found")
+    if new_name in binaries:
+        raise ValueError(f"Binary '{new_name}' already exists")
+    backup = backup_binary(name, include_git_safety=True)
+    binary_path = _resolve_entry_path(entry)
+    new_binary_path = binary_path.with_name(new_name)
+    if binary_path.exists():
+        binary_path.rename(new_binary_path)
+    completion_path = _resolve_completion_path(entry)
+    if completion_path is not None:
+        completion_kind = str(dict(entry.get("completion", {}) or {}).get("kind") or "zsh")
+        new_completion_path = completion_path.with_name(_completion_file_name(new_name, completion_kind))
+        if completion_path.exists():
+            completion_path.rename(new_completion_path)
+        entry.setdefault("completion", {})
+        entry["completion"]["path"] = str(new_completion_path.relative_to(DOTFILES_DIR))
+    source_rel = Path(str(entry.get("source_path", "")))
+    entry["source_path"] = str(source_rel.with_name(new_name))
+    entry["target_name"] = new_name
+    binaries.pop(name)
+    binaries[new_name] = entry
+    save_binaries_manifest(data)
+    return {"name": name, "new_name": new_name, **backup}
+
+
+def move_binary(name: str, *, scope: str, host: str | None = None) -> dict[str, Any]:
+    data = load_binaries_manifest()
+    binaries = data.setdefault("binaries", {})
+    entry = dict(binaries.get(name) or {})
+    if not entry:
+        raise ValueError(f"Binary '{name}' not found")
+    if scope == "host" and not host:
+        raise ValueError("moving to host scope requires --for-host")
+    backup = backup_binary(name, include_git_safety=True)
+    current_binary_path = _resolve_entry_path(entry)
+    current_completion_path = _resolve_completion_path(entry)
+    target_binary_path = _binary_root(scope, host) / Path(str(entry.get("target_name", name))).name
+    target_completion_path = None
+    if current_completion_path is not None:
+        completion_kind = str(dict(entry.get("completion", {}) or {}).get("kind") or "zsh")
+        target_completion_path = _completion_root(scope, host) / _completion_file_name(
+            str(entry.get("target_name", name)),
+            completion_kind,
+        )
+    _ensure_target_parent(target_binary_path)
+    if current_binary_path.exists():
+        shutil.move(str(current_binary_path), str(target_binary_path))
+    if current_completion_path is not None and target_completion_path is not None:
+        _ensure_target_parent(target_completion_path)
+        if current_completion_path.exists():
+            shutil.move(str(current_completion_path), str(target_completion_path))
+    entry["scope"] = scope
+    if scope == "host":
+        entry["host"] = host
+    else:
+        entry.pop("host", None)
+    entry["source_path"] = str(target_binary_path.relative_to(DOTFILES_DIR))
+    if target_completion_path is not None:
+        entry.setdefault("completion", {})
+        entry["completion"]["path"] = str(target_completion_path.relative_to(DOTFILES_DIR))
+    binaries[name] = entry
+    save_binaries_manifest(data)
+    return {"name": name, "scope": scope, "host": host or "", **backup}
+
+
+def set_binary_enabled(name: str, enabled: bool | None = None, toggle: bool = False) -> dict[str, Any]:
+    data = load_binaries_manifest()
+    binaries = data.setdefault("binaries", {})
+    entry = binaries.get(name)
+    if not isinstance(entry, dict):
+        raise ValueError(f"Binary '{name}' not found")
+    current = bool(entry.get("enabled", True))
+    entry["enabled"] = (not current) if toggle else bool(enabled)
+    save_binaries_manifest(data)
+    return {"name": name, "enabled": bool(entry["enabled"])}
+
+
+def sync_completion(name: str, *, write_stub: bool = False) -> dict[str, Any]:
+    data = load_binaries_manifest()
+    binaries = data.setdefault("binaries", {})
+    entry = binaries.get(name)
+    if not isinstance(entry, dict):
+        raise ValueError(f"Binary '{name}' not found")
+    target_name = str(entry.get("target_name", name))
+    scope = str(entry.get("scope", "common"))
+    host = str(entry.get("host", "") or "") or None
+    desired = _completion_root(scope, host) / _completion_file_name(target_name, "zsh")
+    current = _resolve_completion_path(entry)
+    entry.setdefault("completion", {})
+    entry["completion"].setdefault("enabled", True)
+    entry["completion"].setdefault("kind", "zsh")
+    if current is not None and current.exists() and current != desired:
+        _ensure_target_parent(desired)
+        shutil.move(str(current), str(desired))
+    entry["completion"]["path"] = str(desired.relative_to(DOTFILES_DIR))
+    save_binaries_manifest(data)
+    if write_stub:
+        _write_completion_stub(desired, target_name)
+    return {"name": name, "path": desired}
+
+
+def generate_completion(name: str) -> dict[str, Any]:
+    info = show_binary(name)
+    entry = info["entry"]
+    completion = dict(entry.get("completion", {}) or {})
+    generated_by = str(completion.get("generated_by", "")).strip()
+    if not generated_by:
+        raise ValueError(f"Binary '{name}' does not define completion.generated_by")
+    completion_path = _resolve_completion_path(entry)
+    if completion_path is None:
+        raise ValueError(f"Binary '{name}' does not define completion.path")
+    _ensure_target_parent(completion_path)
+    result = subprocess.run(generated_by, shell=True, text=True, capture_output=True, check=True)
+    completion_path.write_text(result.stdout, encoding="utf-8")
+    return {"name": name, "path": completion_path}
+
+
+def binary_doctor(name: str | None = None) -> list[dict[str, Any]]:
+    rows = binary_rows()
+    if name:
+        rows = [row for row in rows if row["name"] == name]
+        if not rows:
+            raise ValueError(f"Binary '{name}' not found")
+    issues: list[dict[str, Any]] = []
+    duplicates = {
+        row["name"]
+        for row in inventory_rows(kind="shadow-map")
+    }
+    for row in rows:
+        problems: list[str] = []
+        if not row["exists"]:
+            problems.append("missing binary file")
+        if row["kind"] in {"script", "wrapper"} and not row["executable"]:
+            problems.append("binary is not executable")
+        if row["completion_enabled"] and row["completion_status"] == "missing":
+            problems.append("completion metadata exists but file is missing")
+        if row["completion_status"] == "orphaned":
+            problems.append("orphaned completion detected")
+        if row["name"] in duplicates:
+            problems.append("command shadows or is shadowed by another managed entry")
+        issues.append(
+            {
+                "name": row["name"],
+                "scope": row["scope"],
+                "host": row["host"],
+                "exists": row["exists"],
+                "completion_status": row["completion_status"],
+                "git_status": row["git_status"],
+                "problems": problems,
+            }
+        )
+    return issues
+
+
+def edit_binary_targets(name: str, *, completion: bool = False) -> list[Path]:
+    info = show_binary(name)
+    entry = info["entry"]
+    paths = [_resolve_entry_path(entry)]
+    if completion:
+        completion_path = _resolve_completion_path(entry)
+        if completion_path is not None:
+            paths.append(completion_path)
+    return paths
+
+
+def binary_names() -> list[str]:
+    return [row["name"] for row in binary_rows()]
+
+
+def binary_tags() -> list[str]:
+    tags: set[str] = set()
+    for row in binary_rows():
+        tags.update(str(tag) for tag in row.get("tags", []))
+    return sorted(tags)

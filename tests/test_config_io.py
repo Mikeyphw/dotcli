@@ -39,6 +39,7 @@ def test_dump_yaml_round_trip(tmp_path):
 import pytest
 
 from dotcli.config_validation import (
+    validate_binaries_config,
     validate_dotclirc_config,
     validate_dotignore_config,
     validate_hosts_config,
@@ -114,3 +115,28 @@ def test_validate_dotignore_config_rejects_unknown_top_level_key(tmp_path):
     data = load_yaml(path)
     with pytest.raises(ValueError, match="unknown keys: extra"):
         validate_dotignore_config(data, path)
+
+
+def test_validate_binaries_config_accepts_completion_metadata(tmp_path):
+    path = tmp_path / "binaries.yaml"
+    path.write_text(
+        "binaries:\n"
+        "  hello:\n"
+        "    enabled: true\n"
+        "    scope: common\n"
+        "    source_path: common/bin/hello\n"
+        "    target_name: hello\n"
+        "    description: test\n"
+        "    kind: script\n"
+        "    interpreter: python3\n"
+        "    completion:\n"
+        "      enabled: true\n"
+        "      path: common/completions/_hello\n"
+        "      kind: zsh\n"
+        "      generated_by: ''\n"
+        "    tags:\n"
+        "      - python\n"
+    )
+    data = load_yaml(path)
+    validated = validate_binaries_config(data, path)
+    assert validated["binaries"]["hello"]["completion"]["path"] == "common/completions/_hello"

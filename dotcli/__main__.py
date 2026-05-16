@@ -25,6 +25,27 @@ from .git import git_push_main, git_pull_main, resolve_conflicts_main
 from .config_io import dump_yaml, load_yaml_with_legacy_migration
 from .paths import DOTFILES_DIR, config_file, legacy_config_files, hosts_file, legacy_hosts_files, tools_file
 from .config_validation import format_config_error, validate_dotclirc_config, validate_hosts_config
+from .bin_manager import (
+    DEFAULT_COMPLETION_KINDS,
+    DEFAULT_INTERPRETERS,
+    add_binary,
+    backup_binary,
+    binary_doctor,
+    binary_names,
+    binary_rows,
+    binary_tags,
+    edit_binary_targets,
+    generate_completion as generate_binary_completion,
+    import_binary,
+    inventory_rows,
+    move_binary,
+    remove_binary,
+    rename_binary,
+    restore_binary,
+    set_binary_enabled,
+    show_binary,
+    sync_completion as sync_binary_completion,
+)
 from .zsh import (
     add_group,
     add_plugin,
@@ -484,6 +505,7 @@ def interactive_menu():
         "Prune Backup Files": "prune",
         "Zsh / Zinit": "zsh",
         "Manage Tools": "tool",
+        "Manage Binaries": "bin",
     }
     selected_display = run_fzf(list(command_map.keys()), "Select a command: ")
     if not selected_display:
@@ -813,6 +835,100 @@ def interactive_menu():
                 if tool_name:
                     args.extend([tool_name])
 
+    elif selected_command == "bin":
+        bin_sub_map = {
+            "List Binaries": ["list"],
+            "Detailed List": ["list", "--detailed"],
+            "Show Binary": ["show"],
+            "Add Binary": ["add"],
+            "Add Binary (Interactive)": ["add", "--interactive"],
+            "Import Existing Binary": ["import"],
+            "Edit Binary": ["edit"],
+            "Rename Binary": ["rename"],
+            "Move Binary": ["move"],
+            "Remove Binary": ["remove"],
+            "Enable Binary": ["enable"],
+            "Disable Binary": ["disable"],
+            "Toggle Binary": ["toggle"],
+            "Backup Binary": ["backup"],
+            "Restore Binary": ["restore"],
+            "Binary Doctor": ["doctor"],
+            "Inventory": ["inventory"],
+            "Orphaned Completions": ["orphaned"],
+            "Sync Completion": ["sync-completion"],
+            "Generate Completion": ["generate-completion"],
+            "Checklist Toggle Binaries": ["checklist"],
+            "Shadow Map": ["shadow-map"],
+        }
+        selected_display_sub = run_fzf(list(bin_sub_map.keys()), "Select binary action: ")
+        if not selected_display_sub:
+            return ["--help"]
+        args.extend(bin_sub_map[selected_display_sub])
+        if args[1] in {"list", "inventory", "orphaned", "shadow-map", "doctor", "checklist"}:
+            scope = run_fzf(["Any Scope", "common", "host"], "Select binary scope: ")
+            if scope == "common":
+                args.extend(["--scope", "common"])
+            elif scope == "host":
+                args.extend(["--scope", "host"])
+                host_args = _prompt_host_selection(include_all=False)
+                if host_args:
+                    args.extend(host_args)
+            elif args[1] == "list" and "--detailed" not in args:
+                pass
+        if args[1] in {"show", "edit", "rename", "move", "remove", "enable", "disable", "toggle", "backup", "restore", "sync-completion", "generate-completion"}:
+            selected_binary = run_fzf(binary_names(), "Select binary: ")
+            if selected_binary:
+                args.append(selected_binary)
+            if args[1] == "rename" and selected_binary:
+                new_name = input("Enter new binary name: ").strip()
+                if new_name:
+                    args.append(new_name)
+            elif args[1] == "move" and selected_binary:
+                target_scope = run_fzf(["common", "host"], "Move to scope: ")
+                if target_scope:
+                    args.extend(["--to", target_scope])
+                    if target_scope == "host":
+                        args.extend(_prompt_host_selection(include_all=False))
+            elif args[1] == "edit":
+                if run_fzf(["Binary Only", "Binary + Completion"], "Edit what: ") == "Binary + Completion":
+                    args.append("--completion")
+            elif args[1] == "sync-completion":
+                if run_fzf(["No Stub", "Write Stub"], "Completion sync mode: ") == "Write Stub":
+                    args.append("--write-stub")
+        elif args[1] == "add":
+            if "--interactive" not in args:
+                name = input("Enter binary name: ").strip()
+                if name:
+                    args.append(name)
+                scope = run_fzf(["common", "host"], "Select binary scope: ")
+                if scope:
+                    args.extend(["--scope", scope])
+                    if scope == "host":
+                        args.extend(_prompt_host_selection(include_all=False))
+                if run_fzf(["No Completion", "Create Completion Stub"], "Completion setup: ") == "Create Completion Stub":
+                    args.append("--completion")
+        elif args[1] == "import":
+            import_path = input("Enter path to adopt: ").strip()
+            if import_path:
+                args.append(import_path)
+        elif args[1] == "checklist":
+            rows = binary_rows()
+            options, mapping = _checklist_options(
+                [
+                    {
+                        "name": row["name"],
+                        "enabled": row["enabled"],
+                        "active_for_host": row["completion_status"] in {"matched", "generated"},
+                    }
+                    for row in rows
+                ],
+                "name",
+            )
+            for selected in run_fzf_multi(options, "Toggle binaries (TAB to select): "):
+                binary_name = mapping.get(selected)
+                if binary_name:
+                    args.extend([binary_name])
+
     return args
 
 
@@ -864,6 +980,75 @@ def main():
     prune_parser = subparsers.add_parser("prune", help="Delete *.bak migration/backup files under DOTFILES")
     prune_parser.add_argument("-v", "--verbose", action="store_true", help="Verbose output")
     prune_parser.add_argument("-q", "--quiet", action="store_true", help="No output at all")
+
+    bin_parser = subparsers.add_parser("bin", help="Manage repo-tracked binaries and scripts")
+    bin_subparsers = bin_parser.add_subparsers(dest="bin_command", help="Binary commands")
+
+    bin_list_parser = bin_subparsers.add_parser("list", help="List managed binaries")
+    bin_list_parser.add_argument("--detailed", action="store_true", help="Show detailed binary metadata")
+    bin_list_parser.add_argument("--scope", choices=("common", "host"), help="Filter by scope")
+    bin_list_parser.add_argument("-H", "--for-host", dest="host", help="Filter host-scoped entries by host")
+    bin_list_parser.add_argument("--unmanaged", action="store_true", help="Include unmanaged bin assets in the output")
+
+    bin_show_parser = bin_subparsers.add_parser("show", help="Show a managed binary entry")
+    bin_show_parser.add_argument("name", help="Binary name")
+
+    bin_add_parser = bin_subparsers.add_parser("add", help="Add a managed binary entry")
+    bin_add_parser.add_argument("name", nargs="?", help="Binary name")
+    bin_add_parser.add_argument("--scope", choices=("common", "host"), default="common", help="Binary scope")
+    bin_add_parser.add_argument("-H", "--for-host", dest="host", help="Host when using host scope")
+    bin_add_parser.add_argument("--description", default="", help="Optional description")
+    bin_add_parser.add_argument("--kind", choices=("script", "binary", "wrapper", "symlink"), default="script", help="Binary kind")
+    bin_add_parser.add_argument("--interpreter", help="Interpreter hint")
+    bin_add_parser.add_argument("--completion", action="store_true", help="Create completion metadata and a zsh stub")
+    bin_add_parser.add_argument("--completion-kind", choices=tuple(DEFAULT_COMPLETION_KINDS), default="zsh", help="Completion script kind")
+    bin_add_parser.add_argument("--generated-by", help="Shell command that emits the completion script")
+    bin_add_parser.add_argument("--tags", nargs="*", default=[], help="Optional tags")
+    bin_add_parser.add_argument("--interactive", action="store_true", help="Prompt for binary details interactively")
+
+    bin_import_parser = bin_subparsers.add_parser("import", help="Adopt an existing bin file into the manifest")
+    bin_import_parser.add_argument("path", help="Path to a file under dotfiles/*/bin")
+    bin_import_parser.add_argument("--name", help="Optional manifest name override")
+    bin_import_parser.add_argument("--description", default="", help="Optional description")
+    bin_import_parser.add_argument("--tags", nargs="*", default=[], help="Optional tags")
+
+    bin_edit_parser = bin_subparsers.add_parser("edit", help="Open the managed binary in $EDITOR")
+    bin_edit_parser.add_argument("name", help="Binary name")
+    bin_edit_parser.add_argument("--completion", action="store_true", help="Also open the paired completion file")
+
+    bin_remove_parser = bin_subparsers.add_parser("remove", help="Remove a managed binary")
+    bin_remove_parser.add_argument("name", help="Binary name")
+
+    bin_move_parser = bin_subparsers.add_parser("move", help="Move a binary between common and host scope")
+    bin_move_parser.add_argument("name", help="Binary name")
+    bin_move_parser.add_argument("--to", required=True, choices=("common", "host"), help="Destination scope")
+    bin_move_parser.add_argument("-H", "--for-host", dest="host", help="Destination host when moving to host scope")
+
+    bin_rename_parser = bin_subparsers.add_parser("rename", help="Rename a managed binary")
+    bin_rename_parser.add_argument("name", help="Current binary name")
+    bin_rename_parser.add_argument("new_name", help="New binary name")
+
+    for command_name in ("enable", "disable", "toggle", "backup", "restore", "sync-completion", "generate-completion"):
+        parser_item = bin_subparsers.add_parser(command_name, help=f"{command_name.replace('-', ' ').title()} a binary")
+        parser_item.add_argument("name", help="Binary name")
+        if command_name == "sync-completion":
+            parser_item.add_argument("--write-stub", action="store_true", help="Write a zsh completion stub when missing")
+
+    bin_doctor_parser = bin_subparsers.add_parser("doctor", help="Diagnose managed binaries")
+    bin_doctor_parser.add_argument("name", nargs="?", help="Optional binary name")
+
+    bin_inventory_parser = bin_subparsers.add_parser("inventory", help="Scan managed and unmanaged bin assets")
+    bin_inventory_parser.add_argument("--scope", choices=("common", "host"), help="Filter by scope")
+    bin_inventory_parser.add_argument("-H", "--for-host", dest="host", help="Filter host-scoped entries by host")
+
+    bin_orphaned_parser = bin_subparsers.add_parser("orphaned", help="Show orphaned completion files")
+    bin_orphaned_parser.add_argument("--scope", choices=("common", "host"), help="Filter by scope")
+    bin_orphaned_parser.add_argument("-H", "--for-host", dest="host", help="Filter host-scoped entries by host")
+
+    bin_subparsers.add_parser("shadow-map", help="Show common-vs-host command shadowing")
+
+    bin_checklist_parser = bin_subparsers.add_parser("checklist", help="Toggle multiple binaries from an fzf checklist")
+    bin_checklist_parser.add_argument("names", nargs="*", help="Optional binary names to toggle directly")
 
     tool_parser = subparsers.add_parser("tool", help="Manage shell tool integrations")
     tool_subparsers = tool_parser.add_subparsers(dest="tool_command", help="Tool commands")
@@ -2050,6 +2235,199 @@ def main():
 
     elif args.command == "prune":
         prune_backups(verbose=getattr(args, 'verbose', False), quiet=getattr(args, 'quiet', False))
+        return
+
+    elif args.command == "bin":
+        sub = getattr(args, "bin_command", None) or "list"
+        if sub == "list":
+            rows = binary_rows(scope=getattr(args, "scope", None), host=getattr(args, "host", None), unmanaged=getattr(args, "unmanaged", False))
+            table = Table(title="Managed Binaries")
+            table.add_column("Name")
+            table.add_column("Scope")
+            table.add_column("Host")
+            table.add_column("Enabled")
+            if getattr(args, "detailed", False):
+                table.add_column("Path")
+                table.add_column("Exec")
+                table.add_column("Interpreter")
+                table.add_column("Completion")
+                table.add_column("Completion Path")
+                table.add_column("Backup")
+                table.add_column("Git")
+            for row in rows:
+                base = [
+                    row.get("name", ""),
+                    row.get("scope", ""),
+                    row.get("host", ""),
+                    "on" if row.get("enabled", True) else "off",
+                ]
+                if getattr(args, "detailed", False):
+                    base.extend(
+                        [
+                            str(row.get("path", "")),
+                            "yes" if row.get("executable", False) else "no",
+                            row.get("interpreter", ""),
+                            row.get("completion_status", ""),
+                            str(row.get("completion_path") or ""),
+                            "yes" if row.get("backup_local") else "no",
+                            row.get("git_status", ""),
+                        ]
+                    )
+                table.add_row(*[str(item) for item in base])
+            console.print(table)
+            return
+        if sub == "show":
+            info = show_binary(args.name)
+            table = Table(title=f"Binary: {args.name}")
+            table.add_column("Field", style="bold")
+            table.add_column("Value")
+            row = info["row"]
+            for key in ("name", "scope", "host", "target_name", "description", "kind", "interpreter", "completion_status", "backup_local", "backup_git_safety_ref", "git_status"):
+                table.add_row(key, str(row.get(key, "")))
+            table.add_row("path", str(row["path"]))
+            table.add_row("completion_path", str(row.get("completion_path") or ""))
+            console.print(table)
+            return
+        if sub == "add":
+            if getattr(args, "interactive", False):
+                if not args.name:
+                    args.name = input("Enter binary name: ").strip()
+                if not args.name:
+                    console.print("[yellow]Interactive binary add cancelled[/yellow]")
+                    return
+                if not getattr(args, "interpreter", None):
+                    selected = run_fzf(["<none>", *DEFAULT_INTERPRETERS], "Select interpreter: ")
+                    if selected and selected != "<none>":
+                        args.interpreter = selected
+            result = add_binary(
+                args.name,
+                scope=args.scope,
+                host=getattr(args, "host", None),
+                description=getattr(args, "description", ""),
+                kind=getattr(args, "kind", "script"),
+                interpreter=getattr(args, "interpreter", "") or "",
+                with_completion=getattr(args, "completion", False),
+                completion_kind=getattr(args, "completion_kind", "zsh"),
+                generated_by=getattr(args, "generated_by", "") or "",
+                tags=list(getattr(args, "tags", []) or []),
+            )
+            console.print(f"[green]Added binary[/green] {result['name']} -> {result['path']}")
+            return
+        if sub == "import":
+            result = import_binary(Path(args.path), name=getattr(args, "name", None), description=getattr(args, "description", ""), tags=list(getattr(args, "tags", []) or []))
+            console.print(f"[green]Imported binary[/green] {result['name']} -> {result['path']}")
+            return
+        if sub == "edit":
+            for path in edit_binary_targets(args.name, completion=getattr(args, "completion", False)):
+                _open_in_editor(path)
+            return
+        if sub == "remove":
+            result = remove_binary(args.name)
+            console.print(f"[green]Removed binary[/green] {result['name']}")
+            if result.get("git_safety_ref"):
+                console.print(f"[cyan]Git safety ref[/cyan] {result['git_safety_ref']}")
+            return
+        if sub == "move":
+            result = move_binary(args.name, scope=args.to, host=getattr(args, "host", None))
+            console.print(f"[green]Moved binary[/green] {result['name']} -> {result['scope']} {result['host']}")
+            return
+        if sub == "rename":
+            result = rename_binary(args.name, args.new_name)
+            console.print(f"[green]Renamed binary[/green] {result['name']} -> {result['new_name']}")
+            return
+        if sub in {"enable", "disable", "toggle"}:
+            if sub == "toggle":
+                result = set_binary_enabled(args.name, toggle=True)
+            elif sub == "enable":
+                result = set_binary_enabled(args.name, enabled=True)
+            else:
+                result = set_binary_enabled(args.name, enabled=False)
+            console.print(f"[green]Updated binary[/green] {result['name']} enabled={result['enabled']}")
+            return
+        if sub == "backup":
+            result = backup_binary(args.name, include_git_safety=False)
+            console.print(f"[green]Backed up binary[/green] {result['name']} -> {result['backup_path']}")
+            if result.get("git_safety_ref"):
+                console.print(f"[cyan]Git safety ref[/cyan] {result['git_safety_ref']}")
+            return
+        if sub == "restore":
+            result = restore_binary(args.name)
+            console.print(f"[green]Restored binary[/green] {result['name']} from {result['backup_path']}")
+            return
+        if sub == "doctor":
+            issues = binary_doctor(getattr(args, "name", None))
+            table = Table(title="Binary Doctor")
+            table.add_column("Name")
+            table.add_column("Scope")
+            table.add_column("Host")
+            table.add_column("Problems")
+            for issue in issues:
+                table.add_row(
+                    issue["name"],
+                    issue["scope"],
+                    issue["host"],
+                    ", ".join(issue["problems"]) or "ok",
+                )
+            console.print(table)
+            return
+        if sub == "inventory":
+            rows = inventory_rows(kind="all", scope=getattr(args, "scope", None), host=getattr(args, "host", None))
+            table = Table(title="Binary Inventory")
+            table.add_column("Kind")
+            table.add_column("Name")
+            table.add_column("Scope")
+            table.add_column("Host")
+            table.add_column("Path")
+            for row in rows:
+                table.add_row(row["kind"], row["name"], row["scope"], row["host"], str(row["path"] or ""))
+            console.print(table)
+            return
+        if sub == "orphaned":
+            rows = inventory_rows(kind="orphaned", scope=getattr(args, "scope", None), host=getattr(args, "host", None))
+            table = Table(title="Orphaned Completions")
+            table.add_column("Name")
+            table.add_column("Scope")
+            table.add_column("Host")
+            table.add_column("Path")
+            for row in rows:
+                table.add_row(row["name"], row["scope"], row["host"], str(row["path"]))
+            console.print(table)
+            return
+        if sub == "sync-completion":
+            result = sync_binary_completion(args.name, write_stub=getattr(args, "write_stub", False))
+            console.print(f"[green]Synced completion[/green] {result['name']} -> {result['path']}")
+            return
+        if sub == "generate-completion":
+            result = generate_binary_completion(args.name)
+            console.print(f"[green]Generated completion[/green] {result['name']} -> {result['path']}")
+            return
+        if sub == "checklist":
+            names = list(getattr(args, "names", []) or [])
+            if not names:
+                rows = binary_rows()
+                options = []
+                mapping = {}
+                for row in rows:
+                    state = "on" if row["enabled"] else "off"
+                    scope_label = row["scope"] if not row["host"] else f"{row['scope']}:{row['host']}"
+                    label = f"[{state}] {row['name']} ({scope_label}, completion={row['completion_status']})"
+                    options.append(label)
+                    mapping[label] = row["name"]
+                selected = run_fzf_multi(options, "Toggle binaries (TAB to select): ")
+                names = [mapping[item] for item in selected if item in mapping]
+            updated = [set_binary_enabled(name, toggle=True) for name in names]
+            console.print(f"[green]Toggled binaries[/green] count={len(updated)}")
+            return
+        if sub == "shadow-map":
+            rows = inventory_rows(kind="shadow-map")
+            table = Table(title="Binary Shadow Map")
+            table.add_column("Command")
+            table.add_column("Providers")
+            for row in rows:
+                table.add_row(row["name"], ", ".join(row.get("providers", [])))
+            console.print(table)
+            return
+        bin_parser.print_help()
         return
 
     elif args.command == "rsync":

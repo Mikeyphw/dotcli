@@ -381,3 +381,10 @@ def test_main_zsh_completion_doctor(capsys):
     out = capsys.readouterr().out
     assert "missing compinit" in out
     mock_doctor.assert_called_once_with("testhost")
+
+
+@patch("dotcli.__main__.run_fzf")
+def test_interactive_menu_bin_backup(mock_run_fzf):
+    mock_run_fzf.side_effect = ["Manage Binaries", "Backup Binary", "hello"]
+    with patch("dotcli.__main__.binary_names", return_value=["hello"]):
+        assert __main__.interactive_menu() == ["bin", "backup", "hello"]

@@ -201,6 +201,28 @@ TOOLS_DETECT_KEYS = {"command", "files"}
 TOOLS_COMMAND_KEYS = {"command"}
 TOOLS_INIT_KEYS = {"mode", "command", "args", "file", "exports", "use_smartcache", "raw"}
 TOOLS_INIT_MODES = {"eval", "source_file", "export", "path", "function", "raw"}
+BINARIES_TOP_LEVEL_KEYS = {"binaries"}
+BINARIES_ENTRY_KEYS = {
+    "enabled",
+    "scope",
+    "host",
+    "source_path",
+    "target_name",
+    "description",
+    "kind",
+    "interpreter",
+    "completion",
+    "build",
+    "update",
+    "doctor",
+    "backup",
+    "tags",
+}
+BINARIES_SCOPE_VALUES = {"common", "host"}
+BINARIES_KIND_VALUES = {"script", "binary", "wrapper", "symlink"}
+BINARIES_COMPLETION_KEYS = {"enabled", "path", "kind", "generated_by"}
+BINARIES_BACKUP_KEYS = {"local", "git_safety_ref"}
+BINARIES_COMMAND_KEYS = {"command"}
 
 
 def _optional_phase(value: Any, where: str) -> None:
@@ -327,4 +349,68 @@ def validate_tools_config(data: MappingLike, path: Path) -> MappingLike:
                         raise ValueError(f"{path}:tools.{tool_name}.init.exports must be a string mapping")
             _optional_bool(init_mapping.get("use_smartcache"), f"{path}:tools.{tool_name}.init.use_smartcache")
             _optional_string(init_mapping.get("raw"), f"{path}:tools.{tool_name}.init.raw")
+    return data
+
+
+def validate_binaries_config(data: MappingLike, path: Path) -> MappingLike:
+    _reject_unknown_keys(data, BINARIES_TOP_LEVEL_KEYS, str(path))
+    binaries = _optional_mapping(data.get("binaries"), f"{path}:binaries")
+    for binary_name, binary_value in binaries.items():
+        binary = _mapping(binary_value, f"{path}:binaries.{binary_name}")
+        _reject_unknown_keys(binary, BINARIES_ENTRY_KEYS, f"{path}:binaries.{binary_name}")
+        _optional_bool(binary.get("enabled"), f"{path}:binaries.{binary_name}.enabled")
+        scope = binary.get("scope")
+        if not isinstance(scope, str) or scope not in BINARIES_SCOPE_VALUES:
+            raise ValueError(
+                f"{path}:binaries.{binary_name}.scope must be one of: {', '.join(sorted(BINARIES_SCOPE_VALUES))}"
+            )
+        _optional_string(binary.get("host"), f"{path}:binaries.{binary_name}.host")
+        _optional_string(binary.get("source_path"), f"{path}:binaries.{binary_name}.source_path")
+        _optional_string(binary.get("target_name"), f"{path}:binaries.{binary_name}.target_name")
+        _optional_string(binary.get("description"), f"{path}:binaries.{binary_name}.description")
+        kind = binary.get("kind")
+        if kind is not None and (not isinstance(kind, str) or kind not in BINARIES_KIND_VALUES):
+            raise ValueError(
+                f"{path}:binaries.{binary_name}.kind must be one of: {', '.join(sorted(BINARIES_KIND_VALUES))}"
+            )
+        _optional_string(binary.get("interpreter"), f"{path}:binaries.{binary_name}.interpreter")
+        _string_list(binary.get("tags"), f"{path}:binaries.{binary_name}.tags")
+
+        completion = binary.get("completion")
+        if completion is not None:
+            completion_mapping = _mapping(completion, f"{path}:binaries.{binary_name}.completion")
+            _reject_unknown_keys(
+                completion_mapping,
+                BINARIES_COMPLETION_KEYS,
+                f"{path}:binaries.{binary_name}.completion",
+            )
+            _optional_bool(completion_mapping.get("enabled"), f"{path}:binaries.{binary_name}.completion.enabled")
+            _optional_string(completion_mapping.get("path"), f"{path}:binaries.{binary_name}.completion.path")
+            _optional_string(completion_mapping.get("kind"), f"{path}:binaries.{binary_name}.completion.kind")
+            _optional_string(
+                completion_mapping.get("generated_by"),
+                f"{path}:binaries.{binary_name}.completion.generated_by",
+            )
+
+        for command_key in ("build", "update", "doctor"):
+            command_value = binary.get(command_key)
+            if command_value is None:
+                continue
+            command_mapping = _mapping(command_value, f"{path}:binaries.{binary_name}.{command_key}")
+            _reject_unknown_keys(
+                command_mapping,
+                BINARIES_COMMAND_KEYS,
+                f"{path}:binaries.{binary_name}.{command_key}",
+            )
+            _optional_string(command_mapping.get("command"), f"{path}:binaries.{binary_name}.{command_key}.command")
+
+        backup = binary.get("backup")
+        if backup is not None:
+            backup_mapping = _mapping(backup, f"{path}:binaries.{binary_name}.backup")
+            _reject_unknown_keys(backup_mapping, BINARIES_BACKUP_KEYS, f"{path}:binaries.{binary_name}.backup")
+            _optional_string(backup_mapping.get("local"), f"{path}:binaries.{binary_name}.backup.local")
+            _optional_string(
+                backup_mapping.get("git_safety_ref"),
+                f"{path}:binaries.{binary_name}.backup.git_safety_ref",
+            )
     return data

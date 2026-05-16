@@ -1,0 +1,512 @@
+#!/usr/bin/env python3
+
+from __future__ import annotations
+
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+try:
+    import yaml
+except ImportError:
+    yaml = None
+
+
+DEFAULT_CONFIG_BASENAME = "zrun/config.yaml"
+VALID_MODES = {"ls", "pass_dir", "pass_dir_dot_default", "du_sh"}
+
+
+@dataclass(frozen=True)
+class Wrapper:
+    mode: str
+    command: str
+    fallback_raw: bool = True
+
+
+BUILTIN_WRAPPERS: dict[str, Wrapper] = {
+    "l": Wrapper(mode="ls", command="ls", fallback_raw=True),
+    "y": Wrapper(mode="pass_dir", command="yazi", fallback_raw=True),
+    "t": Wrapper(mode="pass_dir", command="tree", fallback_raw=True),
+    "d": Wrapper(mode="du_sh", command="du", fallback_raw=True),
+    "v": Wrapper(mode="pass_dir_dot_default", command="nvim", fallback_raw=True),
+    "o": Wrapper(mode="pass_dir_dot_default", command="xdg-open", fallback_raw=True),
+    "r": Wrapper(mode="pass_dir", command="ranger", fallback_raw=True),
+    "n": Wrapper(mode="pass_dir", command="nnn", fallback_raw=True),
+}
+
+
+def eprint(*args: object) -> None:
+    print(*args, file=sys.stderr)
+
+
+def get_xdg_config_home() -> Path:
+    value = os.environ.get("XDG_CONFIG_HOME")
+    return Path(value).expanduser() if value else Path.home() / ".config"
+
+
+def get_default_config_path() -> Path:
+    return get_xdg_config_home() / DEFAULT_CONFIG_BASENAME
+
+
+def get_config_paths() -> list[Path]:
+    paths: list[Path] = []
+    explicit = os.environ.get("ZRUN_CONFIG")
+    if explicit:
+        paths.append(Path(explicit).expanduser())
+    paths.append(get_default_config_path())
+    return paths
+
+
+def load_yaml_file(path: Path) -> dict[str, Any]:
+    if yaml is None:
+        raise RuntimeError(
+            "PyYAML is required for config support. Install it with: pip install pyyaml"
+        )
+
+    with path.open("r", encoding="utf-8") as handle:
+        data = yaml.safe_load(handle) or {}
+
+    if not isinstance(data, dict):
+        raise ValueError(f"config root must be a mapping: {path}")
+
+    return data
+
+
+def parse_wrapper(name: str, data: Any) -> Wrapper:
+    if isinstance(data, str):
+        if "|" not in data:
+            raise ValueError(
+                f'wrapper "{name}" must use "mode|command" string or mapping form'
+            )
+        mode, command = data.split("|", 1)
+        wrapper = Wrapper(mode=mode.strip(), command=command.strip(), fallback_raw=True)
+    elif isinstance(data, dict):
+        mode = data.get("mode")
+        command = data.get("command")
+        fallback_raw = data.get("fallback_raw", True)
+
+        if not isinstance(mode, str) or not mode.strip():
+            raise ValueError(f'wrapper "{name}" is missing a valid "mode"')
+        if not isinstance(command, str) or not command.strip():
+            raise ValueError(f'wrapper "{name}" is missing a valid "command"')
+        if not isinstance(fallback_raw, bool):
+            raise ValueError(f'wrapper "{name}" field "fallback_raw" must be boolean')
+
+        wrapper = Wrapper(
+            mode=mode.strip(),
+            command=command.strip(),
+            fallback_raw=fallback_raw,
+        )
+    else:
+        raise ValueError(f'wrapper "{name}" must be a string or mapping')
+
+    if wrapper.mode not in VALID_MODES:
+        raise ValueError(
+            f'wrapper "{name}" has invalid mode "{wrapper.mode}", '
+            f"expected one of: {', '.join(sorted(VALID_MODES))}"
+        )
+
+    return wrapper
+
+
+def load_configured_wrappers() -> dict[str, Wrapper]:
+    merged: dict[str, Wrapper] = {}
+
+    for path in get_config_paths():
+        if not path.exists():
+            continue
+
+        payload = load_yaml_file(path)
+        wrappers = payload.get("wrappers", {})
+
+        if not isinstance(wrappers, dict):
+            raise ValueError(f'"wrappers" must be a mapping in: {path}')
+
+        for name, spec in wrappers.items():
+            if not isinstance(name, str) or not name.strip():
+                raise ValueError(f"wrapper names must be non-empty strings in: {path}")
+            merged[name] = parse_wrapper(name, spec)
+
+    return merged
+
+
+def get_wrappers() -> dict[str, Wrapper]:
+    wrappers = dict(BUILTIN_WRAPPERS)
+    wrappers.update(load_configured_wrappers())
+    return wrappers
+
+
+def list_wrappers(wrappers: dict[str, Wrapper]) -> int:
+    for name in sorted(wrappers):
+        wrapper = wrappers[name]
+        print(
+            f"{name}\tmode={wrapper.mode}\tcommand={wrapper.command}\t"
+            f"fallback_raw={str(wrapper.fallback_raw).lower()}"
+        )
+    return 0
+
+
+def write_default_config(path: Path) -> int:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists():
+        eprint(f"zrun: config already exists: {path}")
+        return 1
+
+    content = """\
+wrappers:
+  l:
+    mode: ls
+    command: ls
+    fallback_raw: true
+
+  y:
+    mode: pass_dir
+    command: yazi
+    fallback_raw: true
+
+  # t:
+  #   mode: pass_dir
+  #   command: tree
+  #   fallback_raw: true
+
+  # v:
+  #   mode: pass_dir_dot_default
+  #   command: nvim
+  #   fallback_raw: true
+
+  # d:
+  #   mode: du_sh
+  #   command: du
+  #   fallback_raw: false
+"""
+    path.write_text(content, encoding="utf-8")
+    print(path)
+    return 0
+
+
+def select_wrapper_names(
+    wrappers: dict[str, Wrapper],
+    only: list[str] | None,
+) -> list[str]:
+    if not only:
+        return sorted(wrappers)
+
+    unknown = [name for name in only if name not in wrappers]
+    if unknown:
+        raise ValueError(
+            f"unknown wrapper name(s): {', '.join(unknown)}"
+        )
+
+    return sorted(dict.fromkeys(only))
+
+
+def install_links(
+    script_path: Path,
+    wrappers: dict[str, Wrapper],
+    target_dir: str | None,
+    only: list[str] | None,
+) -> int:
+    destination = (
+        Path(target_dir).expanduser()
+        if target_dir
+        else Path.home() / ".local" / "bin"
+    )
+    destination.mkdir(parents=True, exist_ok=True)
+
+    names = select_wrapper_names(wrappers, only)
+
+    for name in names:
+        link_path = destination / name
+        if link_path.exists() or link_path.is_symlink():
+            link_path.unlink()
+        link_path.symlink_to(script_path)
+        print(f"linked {link_path} -> {script_path}")
+
+    return 0
+
+
+def uninstall_links(
+    wrappers: dict[str, Wrapper],
+    target_dir: str | None,
+    only: list[str] | None,
+) -> int:
+    destination = (
+        Path(target_dir).expanduser()
+        if target_dir
+        else Path.home() / ".local" / "bin"
+    )
+
+    names = select_wrapper_names(wrappers, only)
+    removed = 0
+
+    for name in names:
+        link_path = destination / name
+        if link_path.is_symlink() or link_path.exists():
+            link_path.unlink()
+            print(f"removed {link_path}")
+            removed += 1
+
+    if removed == 0:
+        eprint(f"zrun: no matching links found in {destination}")
+
+    return 0
+
+
+def try_zoxide_query(query: str) -> str | None:
+    try:
+        result = subprocess.run(
+            ["zoxide", "query", "--", query],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        return None
+
+    resolved = result.stdout.strip()
+    return resolved or None
+
+
+def resolve_dir(args: list[str], fallback_raw: bool) -> str | None:
+    if not args:
+        return None
+
+    if len(args) == 1 and Path(args[0]).expanduser().is_dir():
+        return args[0]
+
+    query = " ".join(args)
+    resolved = try_zoxide_query(query)
+    if resolved:
+        return resolved
+
+    return query if fallback_raw else None
+
+
+def exec_command(argv: list[str]) -> None:
+    os.execvp(argv[0], argv)
+
+
+def run_ls(wrapper: Wrapper, args: list[str]) -> int:
+    if not args:
+        exec_command([wrapper.command])
+
+    target = resolve_dir(args, wrapper.fallback_raw)
+    if target is None:
+        eprint("zrun: no matching directory")
+        return 1
+
+    exec_command([wrapper.command, "--", target])
+    return 0
+
+
+def run_pass_dir(wrapper: Wrapper, args: list[str]) -> int:
+    if not args:
+        exec_command([wrapper.command])
+
+    target = resolve_dir(args, wrapper.fallback_raw)
+    if target is None:
+        eprint("zrun: no matching directory")
+        return 1
+
+    exec_command([wrapper.command, "--", target])
+    return 0
+
+
+def run_pass_dir_dot_default(wrapper: Wrapper, args: list[str]) -> int:
+    if not args:
+        exec_command([wrapper.command, "."])
+
+    target = resolve_dir(args, wrapper.fallback_raw)
+    if target is None:
+        eprint("zrun: no matching directory")
+        return 1
+
+    exec_command([wrapper.command, "--", target])
+    return 0
+
+
+def run_du_sh(wrapper: Wrapper, args: list[str]) -> int:
+    _ = wrapper
+    if not args:
+        exec_command(["du", "-sh", "."])
+
+    target = resolve_dir(args, wrapper.fallback_raw)
+    if target is None:
+        eprint("zrun: no matching directory")
+        return 1
+
+    exec_command(["du", "-sh", "--", target])
+    return 0
+
+
+def dispatch(wrapper: Wrapper, args: list[str]) -> int:
+    if wrapper.mode != "du_sh" and shutil.which(wrapper.command) is None:
+        eprint(f"zrun: command not found: {wrapper.command}")
+        return 127
+
+    if wrapper.mode == "ls":
+        return run_ls(wrapper, args)
+    if wrapper.mode == "pass_dir":
+        return run_pass_dir(wrapper, args)
+    if wrapper.mode == "pass_dir_dot_default":
+        return run_pass_dir_dot_default(wrapper, args)
+    if wrapper.mode == "du_sh":
+        return run_du_sh(wrapper, args)
+
+    eprint(f"zrun: invalid wrapper mode: {wrapper.mode}")
+    return 1
+
+
+def cmd_list(args: argparse.Namespace, wrappers: dict[str, Wrapper], script_path: Path) -> int:
+    _ = args, script_path
+    return list_wrappers(wrappers)
+
+
+def cmd_install(args: argparse.Namespace, wrappers: dict[str, Wrapper], script_path: Path) -> int:
+    return install_links(script_path, wrappers, args.target_dir, args.only)
+
+
+def cmd_uninstall(
+    args: argparse.Namespace,
+    wrappers: dict[str, Wrapper],
+    script_path: Path,
+) -> int:
+    _ = script_path
+    return uninstall_links(wrappers, args.target_dir, args.only)
+
+
+def cmd_show_config_path(
+    args: argparse.Namespace,
+    wrappers: dict[str, Wrapper],
+    script_path: Path,
+) -> int:
+    _ = args, wrappers, script_path
+    print(get_default_config_path())
+    return 0
+
+
+def cmd_write_config(
+    args: argparse.Namespace,
+    wrappers: dict[str, Wrapper],
+    script_path: Path,
+) -> int:
+    _ = wrappers, script_path
+    return write_default_config(Path(args.config_path))
+
+
+def add_common_only_argument(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--only",
+        nargs="+",
+        metavar="WRAPPER",
+        help="install or uninstall only these wrapper names",
+    )
+
+
+def build_parser(default_config_path: Path) -> tuple[argparse.ArgumentParser, argparse.ArgumentParser]:
+    parser = argparse.ArgumentParser(prog="zrun")
+    subparsers = parser.add_subparsers(dest="subcommand")
+
+    list_parser = subparsers.add_parser("list", help="list available wrappers")
+    list_parser.set_defaults(func=cmd_list)
+
+    install_parser = subparsers.add_parser("install", help="create symlinks for wrappers")
+    install_parser.add_argument("target_dir", nargs="?", help="target directory for symlinks")
+    add_common_only_argument(install_parser)
+    install_parser.set_defaults(func=cmd_install)
+
+    uninstall_parser = subparsers.add_parser("uninstall", help="remove wrapper symlinks")
+    uninstall_parser.add_argument("target_dir", nargs="?", help="target directory for symlinks")
+    add_common_only_argument(uninstall_parser)
+    uninstall_parser.set_defaults(func=cmd_uninstall)
+
+    show_config_path_parser = subparsers.add_parser(
+        "show-config-path",
+        help="print config path",
+    )
+    show_config_path_parser.set_defaults(func=cmd_show_config_path)
+
+    write_config_parser = subparsers.add_parser(
+        "write-config",
+        help="write example config",
+    )
+    write_config_parser.set_defaults(
+        func=cmd_write_config,
+        config_path=str(default_config_path),
+    )
+
+    config_parser = subparsers.add_parser("config", help="config helpers")
+    config_subparsers = config_parser.add_subparsers(dest="config_subcommand")
+
+    config_path_parser = config_subparsers.add_parser("path", help="print config path")
+    config_path_parser.set_defaults(
+        func=cmd_show_config_path,
+    )
+
+    config_write_parser = config_subparsers.add_parser("write", help="write example config")
+    config_write_parser.set_defaults(
+        func=cmd_write_config,
+        config_path=str(default_config_path),
+    )
+
+    return parser, config_parser
+
+
+def handle_manager_mode(argv0: str, args: list[str], wrappers: dict[str, Wrapper]) -> int:
+    parser, config_parser = build_parser(get_default_config_path())
+
+    if not args:
+        parser.print_help(sys.stderr)
+        return 1
+
+    parsed = parser.parse_args(args)
+    script_path = Path(argv0).resolve()
+
+    if getattr(parsed, "subcommand", None) is None:
+        parser.print_help(sys.stderr)
+        return 1
+
+    if parsed.subcommand == "config" and getattr(parsed, "config_subcommand", None) is None:
+        config_parser.print_help(sys.stderr)
+        return 1
+
+    handler = getattr(parsed, "func", None)
+    if handler is None:
+        parser.print_help(sys.stderr)
+        return 1
+
+    try:
+        return handler(parsed, wrappers, script_path)
+    except ValueError as exc:
+        eprint(f"zrun: {exc}")
+        return 1
+
+
+def main() -> int:
+    try:
+        wrappers = get_wrappers()
+    except Exception as exc:
+        eprint(f"zrun: failed to load config: {exc}")
+        return 1
+
+    prog = Path(sys.argv[0]).name
+    args = sys.argv[1:]
+
+    if prog == "zrun":
+        return handle_manager_mode(sys.argv[0], args, wrappers)
+
+    wrapper = wrappers.get(prog)
+    if wrapper is None:
+        eprint(f"zrun: unknown wrapper name: {prog}")
+        return 1
+
+    return dispatch(wrapper, args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

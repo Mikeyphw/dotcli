@@ -360,6 +360,7 @@ def test_completion_candidates_are_dynamic(tmp_path, monkeypatch):
     assert "checklist" in zsh.completion_candidates("zsh_plugin_commands")
     assert "checklist" in zsh.completion_candidates("zsh_group_commands")
     assert zsh.completion_candidates("zsh_zinit_commands") == ["blocks", "completions", "doctor", "order", "why"]
+    assert "bin" in zsh.completion_candidates("commands")
 
 
 def test_zsh_inspection_helpers(tmp_path, monkeypatch):

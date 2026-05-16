@@ -17,6 +17,7 @@ from typing import Any
 from rich.console import Console
 
 from .builder import _entry_for_host, _infer_order, _infer_phase
+from .bin_manager import DEFAULT_COMPLETION_KINDS, DEFAULT_INTERPRETERS, binary_names, binary_tags
 from .host_resolution import get_host
 from .config_io import dump_yaml, load_yaml, load_validated_yaml_with_legacy_migration
 from .config_validation import (
@@ -2192,6 +2193,7 @@ def completion_script() -> str:
             "      git) compadd -Q -- push pull status resolve; return ;;",
             "      zsh) _dotcli_complete_candidates zsh_commands; return ;;",
             "      tool) _dotcli_complete_candidates tool_commands; return ;;",
+            "      bin) _dotcli_complete_candidates bin_commands; return ;;",
             "    esac",
             "  fi",
             "  if (( CURRENT == 4 )); then",
@@ -2235,6 +2237,13 @@ def completion_script() -> str:
             "        _dotcli_complete_candidates tools",
             "        return",
             "        ;;",
+            "      bin:list|bin:doctor|bin:inventory|bin:orphaned|bin:checklist|bin:shadow-map)",
+            "        return",
+            "        ;;",
+            "      bin:show|bin:edit|bin:remove|bin:rename|bin:move|bin:enable|bin:disable|bin:toggle|bin:backup|bin:restore|bin:sync-completion|bin:generate-completion)",
+            "        _dotcli_complete_candidates binaries",
+            "        return",
+            "        ;;",
             "    esac",
             "  fi",
             "  case \"$cmd:$sub:$action\" in",
@@ -2265,6 +2274,18 @@ def completion_script() -> str:
             "    zsh:startup:why)",
             "      if (( CURRENT == 5 )); then",
             "        _dotcli_complete_candidates startup_targets",
+            "        return",
+            "      fi",
+            "      ;;",
+            "    bin:add)",
+            "      if (( CURRENT == 5 )); then",
+            "        _dotcli_complete_candidates bin_scopes",
+            "        return",
+            "      fi",
+            "      ;;",
+            "    bin:move)",
+            "      if (( CURRENT == 6 )); then",
+            "        _dotcli_complete_candidates bin_scopes",
             "        return",
             "      fi",
             "      ;;",
@@ -2302,6 +2323,7 @@ def completion_candidates(context: str, query: str | None = None) -> list[str]:
         "symlinks",
         "zsh",
         "tool",
+        "bin",
         "prune",
         "rsync",
         "git",
@@ -2318,8 +2340,12 @@ def completion_candidates(context: str, query: str | None = None) -> list[str]:
         "zsh_sources_commands": ["list", "why", "order", "move", "phase", "normalize"],
         "zsh_mode_commands": ["set"],
         "tool_commands": ["list", "show", "add", "edit", "remove", "enable", "disable", "toggle", "install", "uninstall", "update", "doctor", "check", "sync-init", "checklist"],
+        "bin_commands": ["list", "show", "add", "import", "edit", "remove", "move", "rename", "enable", "disable", "toggle", "backup", "restore", "doctor", "inventory", "orphaned", "sync-completion", "generate-completion", "checklist", "shadow-map"],
         "phases": list(PUBLIC_PHASES),
         "tool_init_modes": ["eval", "source_file", "export", "path", "function"],
+        "bin_scopes": ["common", "host"],
+        "bin_interpreters": list(DEFAULT_INTERPRETERS),
+        "bin_completion_kinds": list(DEFAULT_COMPLETION_KINDS),
         "kinds": ["workstation", "remote", "termux", "chroot"],
         "wake_methods": ["wol", "ssh", "command"],
     }
@@ -2355,6 +2381,10 @@ def completion_candidates(context: str, query: str | None = None) -> list[str]:
         )
     if context_name == "tools":
         return _filter_completion_items([str(row["name"]) for row in tool_rows()], query)
+    if context_name == "binaries":
+        return _filter_completion_items(binary_names(), query)
+    if context_name == "bin_tags":
+        return _filter_completion_items(binary_tags(), query)
     if context_name == "source_names":
         return _filter_completion_items([str(row["logical_name"]) for row in source_rows(get_host())], query)
     if context_name == "runtime_contexts":
