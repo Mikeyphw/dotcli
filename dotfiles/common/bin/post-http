@@ -1,0 +1,27 @@
+#!/bin/zsh
+
+# Usage function
+usage() {
+  echo "Usage: $0 -i <IP> -p <PORT> -m <MESSAGE>"
+  exit 1
+}
+
+# Parse flags
+while getopts "i:p:m:" opt; do
+  case $opt in
+    i) ip=$OPTARG ;;
+    p) port=$OPTARG ;;
+    m) message=$OPTARG ;;
+    *) usage ;;
+  esac
+done
+
+# Check required args
+if [[ -z "$ip" || -z "$port" || -z "$message" ]]; then
+  usage
+fi
+
+# Send POST request
+curl -X POST "http://$ip:$port/" \
+     -H "Content-Type: text/plain" \
+     -d "$message"

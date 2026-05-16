@@ -1,0 +1,128 @@
+#!/usr/bin/env python3
+import os
+import sys
+import shutil
+import zipfile
+import argparse
+import tarfile
+import datetime
+
+def extract_zip(zip_path, temp_dir):
+    with zipfile.ZipFile(zip_path, 'r') as zip_ref:
+        zip_ref.extractall(temp_dir)
+
+def find_repo_root(temp_dir):
+    for root, dirs, files in os.walk(temp_dir):
+        if '.git' in dirs or '.gitignore' in files:
+            return root
+    subdirs = [d for d in os.listdir(temp_dir) if os.path.isdir(os.path.join(temp_dir, d))]
+    if len(subdirs) == 1:
+        return os.path.join(temp_dir, subdirs[0])
+    return temp_dir
+
+def backup_repo(repo_path, backup_dir):
+    timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+    backup_file = os.path.join(backup_dir, f"repo_backup_{timestamp}.tar.gz")
+    with tarfile.open(backup_file, "w:gz") as tar:
+        tar.add(repo_path, arcname=os.path.basename(repo_path))
+    return backup_file
+
+def restore_repo(repo_path, backup_file):
+    # Clear repo except .git/.gitignore
+    for item in os.listdir(repo_path):
+        if item in ['.git', '.gitignore']:
+            continue
+        item_path = os.path.join(repo_path, item)
+        if os.path.isdir(item_path):
+            shutil.rmtree(item_path)
+        else:
+            os.remove(item_path)
+
+    # Extract backup tarball into repo_path
+    with tarfile.open(backup_file, "r:gz") as tar:
+        def is_within_directory(directory, target):
+            abs_directory = os.path.abspath(directory)
+            abs_target = os.path.abspath(target)
+            return os.path.commonpath([abs_directory]) == os.path.commonpath([abs_directory, abs_target])
+
+        for member in tar.getmembers():
+            target_path = os.path.join(repo_path, member.name.split('/',1)[-1]) if '/' in member.name else os.path.join(repo_path, member.name)
+            if not is_within_directory(repo_path, target_path):
+                raise Exception("Attempted Path Traversal in Tar File")
+        tar.extractall(path=repo_path)
+    print(f"Repository restored from backup: {backup_file}")
+
+def replace_repo_content(repo_path, new_content_path):
+    for item in os.listdir(repo_path):
+        if item in ['.git', '.gitignore']:
+            continue
+        item_path = os.path.join(repo_path, item)
+        if os.path.isdir(item_path):
+            shutil.rmtree(item_path)
+        else:
+            os.remove(item_path)
+
+    for item in os.listdir(new_content_path):
+        src = os.path.join(new_content_path, item)
+        dst = os.path.join(repo_path, item)
+        if os.path.isdir(src):
+            shutil.copytree(src, dst)
+        else:
+            shutil.copy2(src, dst)
+
+def summarize_changes(repo_path, new_content_path):
+    old_items = [i for i in os.listdir(repo_path) if i not in ['.git', '.gitignore']]
+    new_items = os.listdir(new_content_path)
+    summary = f"""
+Repository path: {repo_path}
+ZIP extracted path: {new_content_path}
+
+Current repo contents (excluding .git/.gitignore):
+  {', '.join(old_items) if old_items else '(empty)'}
+
+New ZIP contents:
+  {', '.join(new_items) if new_items else '(empty)'}
+"""
+    return summary
+
+def main():
+    parser = argparse.ArgumentParser(description="Replace Git repo content with ZIP content, with backup/restore")
+    parser.add_argument("repo_path", help="Path to the Git repository")
+    parser.add_argument("zip_path", nargs="?", help="Path to the ZIP file (omit if restoring)")
+    parser.add_argument("-i", "--install", action="store_true", help="Run replacement without confirmation")
+    parser.add_argument("-r", "--restore", metavar="BACKUP_FILE", help="Restore repo from backup tarball")
+    args = parser.parse_args()
+
+    tmp_base = os.environ.get("TMPDIR", "/tmp")
+
+    if args.restore:
+        restore_repo(args.repo_path, args.restore)
+        sys.exit(0)
+
+    temp_dir = os.path.join(tmp_base, "rplc_git_temp")
+    if os.path.exists(temp_dir):
+        shutil.rmtree(temp_dir)
+    os.makedirs(temp_dir)
+
+    extract_zip(args.zip_path, temp_dir)
+    new_content_path = find_repo_root(temp_dir)
+
+    summary = summarize_changes(args.repo_path, new_content_path)
+    print(summary)
+
+    if not args.install:
+        confirm = input(f"Are you sure you want to replace contents of {args.repo_path} with {new_content_path}? (y/N): ")
+        if confirm.lower() != 'y':
+            print("Aborted.")
+            shutil.rmtree(temp_dir)
+            sys.exit(0)
+
+    backup_file = backup_repo(args.repo_path, tmp_base)
+    print(f"Backup created at: {backup_file}")
+
+    replace_repo_content(args.repo_path, new_content_path)
+    shutil.rmtree(temp_dir)
+    print("Repository content replaced successfully.")
+
+if __name__ == "__main__":
+    main()
