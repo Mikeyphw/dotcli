@@ -16,16 +16,23 @@ def _write_executable(path: Path, content: str) -> None:
 def test_install_script_success_with_fake_tools(tmp_path):
     tools_dir = tmp_path / "tools"
     user_base = tmp_path / "user-base"
-    log_path = tmp_path / "pip.log"
+    log_path = tmp_path / "python.log"
     tools_dir.mkdir()
     user_base.mkdir()
 
-    fake_python = tools_dir / "python"
-    fake_pip = tools_dir / "pip"
+    fake_python = tools_dir / "python3"
 
     _write_executable(
         fake_python,
         f"""#!/usr/bin/env zsh
+print -r -- "$@" >> "{log_path}"
+if [[ "$1" == "-m" && "$2" == "pip" && "$3" == "--version" ]]; then
+  print -r -- "pip 25.0 from fake"
+  exit 0
+fi
+if [[ "$1" == "-m" && "$2" == "pip" && "$3" == "install" ]]; then
+  exit 0
+fi
 if [[ "$1" == "-m" && "$2" == "site" && "$3" == "--user-base" ]]; then
   print -r -- "{user_base}"
   exit 0
@@ -34,17 +41,9 @@ print -u2 -- "unexpected python args: $@"
 exit 1
 """,
     )
-    _write_executable(
-        fake_pip,
-        f"""#!/usr/bin/env zsh
-print -r -- "$@" >> "{log_path}"
-exit 0
-""",
-    )
 
     env = os.environ.copy()
-    env["PYTHON_BIN"] = str(fake_python)
-    env["PIP_BIN"] = str(fake_pip)
+    env["PATH"] = f"{tools_dir}:{env['PATH']}"
 
     result = subprocess.run(
         ["/usr/bin/env", "zsh", str(SCRIPT)],
@@ -56,9 +55,9 @@ exit 0
     )
 
     log_lines = log_path.read_text(encoding="utf-8").splitlines()
-    assert len(log_lines) == 2
-    assert "--user -e" in log_lines[1]
-    assert str(REPO_ROOT) in log_lines[1]
+    assert any("-m pip --version" in line for line in log_lines)
+    assert any("-m pip install --user rich>=10.0.0 ruamel.yaml>=0.18.0 json5>=0.9.0" in line for line in log_lines)
+    assert any(f"-m pip install --user -e {REPO_ROOT}" in line for line in log_lines)
     assert f"dotcli path: {user_base}/bin/dotcli" in result.stdout
     assert "Verify with:" in result.stdout
 
@@ -69,25 +68,27 @@ def test_install_script_fails_when_pip_install_fails(tmp_path):
     tools_dir.mkdir()
     user_base.mkdir()
 
-    fake_python = tools_dir / "python"
-    fake_pip = tools_dir / "pip"
+    fake_python = tools_dir / "python3"
 
     _write_executable(
         fake_python,
         f"""#!/usr/bin/env zsh
+if [[ "$1" == "-m" && "$2" == "pip" && "$3" == "--version" ]]; then
+  print -r -- "pip 25.0 from fake"
+  exit 0
+fi
+if [[ "$1" == "-m" && "$2" == "pip" && "$3" == "install" ]]; then
+  exit 23
+fi
+if [[ "$1" == "-m" && "$2" == "site" && "$3" == "--user-base" ]]; then
 print -r -- "{user_base}"
-""",
-    )
-    _write_executable(
-        fake_pip,
-        """#!/usr/bin/env zsh
-exit 23
+  exit 0
+fi
 """,
     )
 
     env = os.environ.copy()
-    env["PYTHON_BIN"] = str(fake_python)
-    env["PIP_BIN"] = str(fake_pip)
+    env["PATH"] = f"{tools_dir}:{env['PATH']}"
 
     result = subprocess.run(
         ["/usr/bin/env", "zsh", str(SCRIPT)],

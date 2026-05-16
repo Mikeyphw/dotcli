@@ -1,0 +1,190 @@
+tools:
+  pyenv:
+    enabled: true
+    description: Python version management
+    phase: completion
+    order: 10
+    detect:
+      command: pyenv
+    install:
+      command: ""
+    uninstall:
+      command: ""
+    update:
+      command: ""
+    init:
+      mode: eval
+      command: pyenv
+      args:
+        - init
+        - "-"
+      use_smartcache: true
+  pyenv-virtualenv:
+    enabled: true
+    description: Pyenv virtualenv integration
+    phase: completion
+    order: 20
+    detect:
+      command: pyenv
+    install:
+      command: ""
+    uninstall:
+      command: ""
+    update:
+      command: ""
+    init:
+      mode: eval
+      command: pyenv
+      args:
+        - virtualenv-init
+        - "-"
+      use_smartcache: true
+  rbenv:
+    enabled: true
+    description: Ruby version management
+    phase: completion
+    order: 30
+    detect:
+      command: rbenv
+    install:
+      command: ""
+    uninstall:
+      command: ""
+    update:
+      command: ""
+    init:
+      mode: eval
+      command: rbenv
+      args:
+        - init
+        - "-"
+        - zsh
+      use_smartcache: true
+  mise:
+    enabled: true
+    description: Polyglot runtime management
+    phase: completion
+    order: 40
+    detect:
+      command: mise
+    install:
+      command: ""
+    uninstall:
+      command: ""
+    update:
+      command: ""
+    init:
+      mode: eval
+      command: mise
+      args:
+        - activate
+        - zsh
+      use_smartcache: true
+  atuin:
+    enabled: true
+    description: Shell history sync and search
+    phase: completion
+    order: 50
+    detect:
+      command: atuin
+    install:
+      command: ""
+    uninstall:
+      command: ""
+    update:
+      command: ""
+    init:
+      mode: eval
+      command: atuin
+      args:
+        - init
+        - zsh
+      use_smartcache: true
+  oh-my-posh:
+    enabled: true
+    description: Prompt theming
+    phase: completion
+    order: 60
+    detect:
+      command: oh-my-posh
+    install:
+      command: ""
+    uninstall:
+      command: ""
+    update:
+      command: ""
+    init:
+      mode: raw
+      use_smartcache: true
+      raw: |
+        omp_cfg="$OMP_THEMES_DIR/$OMP_THEME"
+        if [[ -f "$omp_cfg" ]]; then
+          smart_eval oh-my-posh init zsh --config "$omp_cfg"
+        else
+          smart_eval oh-my-posh init zsh --config "$HOME/.config/oh-my-posh/themes/peru_dracula.omp.json"
+        fi
+        unset omp_cfg
+  zoxide:
+    enabled: true
+    description: Jump-around directory helper
+    phase: post_init
+    order: 10
+    contexts:
+      - user
+      - chroot:debian
+    detect:
+      command: zoxide
+    install:
+      command: ""
+    uninstall:
+      command: ""
+    update:
+      command: ""
+    init:
+      mode: eval
+      command: zoxide
+      args:
+        - init
+        - zsh
+      use_smartcache: true
+  direnv:
+    enabled: true
+    description: Directory-local environment loading
+    phase: post_init
+    order: 20
+    contexts:
+      - user
+      - chroot:debian
+      - termux-root
+    detect:
+      command: direnv
+    install:
+      command: ""
+    uninstall:
+      command: ""
+    update:
+      command: ""
+    init:
+      mode: eval
+      command: direnv
+      args:
+        - hook
+        - zsh
+      use_smartcache: true
+  fzf:
+    enabled: true
+    description: fzf runtime styling
+    phase: completion
+    order: 70
+    detect:
+      command: fzf
+    install:
+      command: ""
+    uninstall:
+      command: ""
+    update:
+      command: ""
+    init:
+      mode: export
+      exports:
+        FZF_DEFAULT_OPTS: "$FZF_DEFAULT_OPTS \\\n  --color=fg:#F8F8F2,bg:#161925,hl:#BD93F9 \\\n  --color=fg+:#F8F8F2,bg+:#232634,hl+:#8BE9FD \\\n  --color=info:#FFB86C,prompt:#FF79C6,spinner:#BD93F9 \\\n  --color=pointer:#FF5555,marker:#50FA7B,header:#6272A4 \\\n  --color=border:#44475A,gutter:-1 \\\n  --height=40% --layout=reverse --border"

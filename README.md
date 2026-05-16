@@ -23,8 +23,8 @@ A command-line tool for managing dotfiles with host-specific configurations, spe
 The installer:
 
 - runs with `zsh`
-- uses `/home/mike/.local/share/mise/installs/python/3.13.13/bin/python`
-- uses `/home/mike/.local/share/mise/installs/python/latest/bin/pip`
+- discovers `python3`/`python` from your `PATH`
+- installs with `python -m pip`
 - installs runtime dependencies plus `dotcli` into your user site-packages
 - defaults to an editable install from the repo root
 
@@ -33,8 +33,8 @@ Set `DOTCLI_INSTALL_MODE=regular` if you want a non-editable install.
 ### Manual source install
 
 ```bash
-'/home/mike/.local/share/mise/installs/python/latest/bin/pip' install --user rich 'ruamel.yaml>=0.18.0' 'json5>=0.9.0'
-'/home/mike/.local/share/mise/installs/python/latest/bin/pip' install --user -e .
+python3 -m pip install --user rich 'ruamel.yaml>=0.18.0' 'json5>=0.9.0'
+python3 -m pip install --user -e .
 ```
 
 ## Usage
@@ -51,6 +51,8 @@ For the zsh flow, render the generated shell artifacts once and install the mana
 dotcli zsh render -H mike_550XDA
 dotcli zsh hook install
 dotcli zsh completion install
+dotcli zsh startup plan -H mike_550XDA
+dotcli zsh startup doctor -H mike_550XDA
 ```
 
 ### Interactive Mode
@@ -88,9 +90,26 @@ The preferred zsh architecture is:
 
 - local `~/.zshrc` is a thin bootstrap with the managed `dotcli zsh` hook
 - repo-managed shell behavior lives in `dotclirc.yaml`, `zsh_plugins.yaml`, and sourced fragments under `dotfiles/common` and host directories
+- the managed hook now sources `~/.config/dotcli/generated/zsh/current.zsh`, which dispatches to the active context file such as `user.zsh`, `termux-root.zsh`, or `chroot-debian.zsh`
 - generated shell context exports `DOTCLI_*` variables for common paths, current-host paths, and all enabled hosts from `hosts.yaml`
+- runtime context can be overridden explicitly with `DOTCLI_SHELL_CONTEXT`, and chroot shells can preserve the outer machine identity with `DOTCLI_PARENT_HOST`
 - editing helpers use `$EDITOR`, for example `dtf_edit current aliases`, `dtf_edit common functions`, `dtf_edit host termux exports`, `ezsh`, and `ebootstrap`
 - full host zshrc files are legacy references, not the primary config surface
+- `zsh_plugins.yaml` uses grouped zinit manifests with top-level `mode`, `default_group`, `groups.<name>.order`, `plugins[].order`, `phase`, and `plugins[].zinit`
+- host/context matching is available through `only_hosts`, `exclude_hosts`, `contexts`, and `exclude_contexts`
+
+Useful zsh commands:
+
+- `dotcli zsh plugins`
+- `dotcli zsh groups`
+- `dotcli zsh plugins why <plugin>`
+- `dotcli zsh groups why <group>`
+- `dotcli zsh startup plan`
+- `dotcli zsh startup doctor`
+- `dotcli zsh startup plan -H termux -C chroot:debian`
+- `dotcli zsh completion doctor -H termux -C termux-root`
+- `dotcli zsh zinit order`
+- `dotcli zsh mode set groups`
 
 Sync is manual-first through `dotcli rsync ...` and `dotcli git ...`; the older `dotsync` login/exit helpers are transition-only.
 

@@ -3,17 +3,19 @@
 set -euo pipefail
 
 SCRIPT_DIR=${0:A:h}
-PYTHON_BIN=${PYTHON_BIN:-/home/mike/.local/share/mise/installs/python/3.13.13/bin/python}
-PIP_BIN=${PIP_BIN:-/home/mike/.local/share/mise/installs/python/latest/bin/pip}
 INSTALL_MODE=${DOTCLI_INSTALL_MODE:-editable}
 
-if [[ ! -x "$PYTHON_BIN" ]]; then
-  print -u2 -- "Python executable not found: $PYTHON_BIN"
+if command -v python3 >/dev/null 2>&1; then
+  PYTHON_BIN="$(command -v python3)"
+elif command -v python >/dev/null 2>&1; then
+  PYTHON_BIN="$(command -v python)"
+else
+  print -u2 -- "Python was not found in PATH."
   exit 1
 fi
 
-if [[ ! -x "$PIP_BIN" ]]; then
-  print -u2 -- "pip executable not found: $PIP_BIN"
+if ! "$PYTHON_BIN" -m pip --version >/dev/null 2>&1; then
+  print -u2 -- "pip is not available for $PYTHON_BIN"
   exit 1
 fi
 
@@ -32,12 +34,12 @@ case "$INSTALL_MODE" in
 esac
 
 print -- "Installing runtime dependencies with:"
-print -- "  $PIP_BIN"
-"$PIP_BIN" install --user "rich>=10.0.0" "ruamel.yaml>=0.18.0" "json5>=0.9.0"
+print -- "  $PYTHON_BIN -m pip"
+"$PYTHON_BIN" -m pip install --user "rich>=10.0.0" "ruamel.yaml>=0.18.0" "json5>=0.9.0"
 
 print -- "Installing dotcli from:"
 print -- "  $SCRIPT_DIR"
-"$PIP_BIN" install "${module_args[@]}"
+"$PYTHON_BIN" -m pip install "${module_args[@]}"
 
 user_base=$("$PYTHON_BIN" -m site --user-base)
 bin_dir="$user_base/bin"
@@ -46,7 +48,7 @@ dotcli_path="$bin_dir/dotcli"
 print
 print -- "Install complete."
 print -- "Python: $PYTHON_BIN"
-print -- "pip: $PIP_BIN"
+print -- "pip: $PYTHON_BIN -m pip"
 print -- "Mode: $INSTALL_MODE"
 print -- "User bin: $bin_dir"
 print -- "dotcli path: $dotcli_path"

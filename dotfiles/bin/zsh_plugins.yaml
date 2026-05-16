@@ -1,47 +1,390 @@
+mode: groups
+default_group: misc
+
 groups:
   annexes:
     enabled: true
-    phase: zinit_init
+    order: 5
+    phase: init
+    contexts:
+      - user
     plugins:
       - plugin: zdharma-continuum/zinit-annex-as-monitor
         enabled: true
-        ice:
-          - wait"0"
-          - lucid
-          - blockf
+        order: 10
+        zinit:
+          wait: 0
+          lucid: true
+          blockf: true
       - plugin: zdharma-continuum/zinit-annex-bin-gem-node
         enabled: true
-        ice:
-          - wait"0"
-          - lucid
-          - blockf
+        order: 20
+        zinit:
+          wait: 0
+          lucid: true
+          blockf: true
       - plugin: zdharma-continuum/zinit-annex-patch-dl
         enabled: true
-        ice:
-          - wait"0"
-          - lucid
-          - blockf
+        order: 30
+        zinit:
+          wait: 0
+          lucid: true
+          blockf: true
       - plugin: zdharma-continuum/zinit-annex-rust
         enabled: true
-        ice:
-          - wait"0"
-          - lucid
-          - blockf
-  core:
+        order: 40
+        zinit:
+          wait: 0
+          lucid: true
+          blockf: true
+
+  host_specific:
     enabled: true
-    phase: post_zinit
+    order: 10
+    phase: init
+    contexts:
+      - user
     plugins:
-      - plugin: zsh-users/zsh-autosuggestions
+      - plugin: amyreese/zsh-titles
         enabled: true
-        ice:
-          - lucid
-      - plugin: zdharma-continuum/fast-syntax-highlighting
-        enabled: true
+        order: 10
+        only_hosts:
+          - mike_550XDA
+        zinit:
+          wait: 1
+          lucid: true
+
   completion:
     enabled: true
-    phase: post_completion
+    order: 20
+    phase: completion
+    contexts:
+      - user
     plugins:
       - plugin: zsh-users/zsh-completions
+        enabled: false
+        order: 10
+        zinit:
+          lucid: true
+          blockf: true
+      - plugin: MenkeTechnologies/zsh-cargo-completion
         enabled: true
+        order: 20
+        zinit:
+          lucid: true
+          blockf: true
       - plugin: Aloxaf/fzf-tab
         enabled: true
+        order: 30
+        zinit:
+          wait: 1
+          lucid: true
+
+  core_ux:
+    enabled: true
+    order: 30
+    phase: init
+    contexts:
+      - user
+    plugins:
+      - plugin: chrissicool/zsh-256color
+        enabled: true
+        order: 10
+        zinit:
+          wait: 1
+          lucid: true
+      - plugin: none9632/zsh-sudo
+        enabled: true
+        order: 20
+        zinit:
+          wait: 1
+          lucid: true
+      - plugin: mellbourn/zabb
+        enabled: true
+        order: 30
+        zinit:
+          wait: 1
+          lucid: true
+
+  navigation:
+    enabled: true
+    order: 40
+    phase: init
+    contexts:
+      - user
+    plugins:
+      - plugin: qoomon/zsh-lazyload
+        enabled: true
+        order: 10
+      - plugin: fdw/yazi-zoxide-zsh
+        enabled: true
+        order: 20
+        zinit:
+          wait: 1
+          lucid: true
+      - plugin: kjhaber/tm.zsh
+        enabled: true
+        order: 30
+        zinit:
+          wait: 1
+          lucid: true
+      - plugin: RobertAudi/tsm
+        enabled: true
+        order: 40
+        zinit:
+          wait: 1
+          lucid: true
+      - plugin: z-shell/zsh-lsd
+        enabled: true
+        order: 50
+        zinit:
+          wait: 1
+          lucid: true
+      - plugin: QuarticCat/zsh-smartcache
+        enabled: true
+        order: 60
+        zinit:
+          wait: 1
+          lucid: true
+      - plugin: romkatv/zsh-no-ps2
+        enabled: true
+        order: 70
+        zinit:
+          wait: 1
+          lucid: true
+      - plugin: Freed-Wu/zsh-command-not-found
+        enabled: true
+        order: 80
+        zinit:
+          wait: 1
+          lucid: true
+      - plugin: Automaat/zsh-clean-history
+        enabled: true
+        order: 90
+        zinit:
+          wait: 1
+          lucid: true
+      - plugin: tolkonepiu/vscode-shell-integration-zsh-plugin
+        enabled: true
+        order: 100
+        zinit:
+          wait: 1
+          lucid: true
+      - plugin: lgdevlop/zsh-smart-insert
+        enabled: true
+        order: 110
+        zinit:
+          wait: 1
+          lucid: true
+      - plugin: atuinsh/atuin
+        enabled: true
+        order: 120
+        zinit:
+          wait: 1
+          lucid: true
+
+  admin:
+    enabled: true
+    order: 45
+    phase: init
+    contexts:
+      - termux-root
+      - sudo
+      - root-login
+      - chroot-root:debian
+    plugins: []
+
+  debian:
+    enabled: true
+    order: 46
+    phase: init
+    contexts:
+      - chroot:debian
+      - chroot-root:debian
+    plugins: []
+
+  omz:
+    enabled: true
+    order: 50
+    phase: init
+    contexts:
+      - user
+    plugins:
+      - plugin: ohmyzsh/ohmyzsh
+        enabled: true
+        order: 10
+        zinit:
+          wait: 1
+          lucid: true
+          ice:
+            - pick"lib/*.zsh"
+      - plugin: ohmyzsh/ohmyzsh
+        enabled: true
+        order: 20
+        zinit:
+          wait: 1
+          lucid: true
+          ice:
+            - pick"plugins/colored-man-pages/colored-man-pages.plugin.zsh"
+      - plugin: ohmyzsh/ohmyzsh
+        enabled: true
+        order: 30
+        zinit:
+          wait: 1
+          lucid: true
+          ice:
+            - pick"plugins/copybuffer/copybuffer.plugin.zsh"
+      - plugin: ohmyzsh/ohmyzsh
+        enabled: true
+        order: 40
+        zinit:
+          wait: 1
+          lucid: true
+          ice:
+            - pick"plugins/copyfile/copyfile.plugin.zsh"
+      - plugin: ohmyzsh/ohmyzsh
+        enabled: true
+        order: 50
+        zinit:
+          wait: 1
+          lucid: true
+          ice:
+            - pick"plugins/copypath/copypath.plugin.zsh"
+      - plugin: ohmyzsh/ohmyzsh
+        enabled: true
+        order: 60
+        zinit:
+          wait: 1
+          lucid: true
+          ice:
+            - pick"plugins/extract/extract.plugin.zsh"
+      - plugin: ohmyzsh/ohmyzsh
+        enabled: true
+        order: 70
+        zinit:
+          wait: 1
+          lucid: true
+          ice:
+            - pick"plugins/magic-enter/magic-enter.plugin.zsh"
+      - plugin: ohmyzsh/ohmyzsh
+        enabled: true
+        order: 80
+        zinit:
+          wait: 1
+          lucid: true
+          ice:
+            - pick"plugins/fancy-ctrl-z/fancy-ctrl-z.plugin.zsh"
+      - plugin: ohmyzsh/ohmyzsh
+        enabled: true
+        order: 90
+        zinit:
+          wait: 1
+          lucid: true
+          ice:
+            - pick"plugins/otp/otp.plugin.zsh"
+
+  visual:
+    enabled: true
+    order: 60
+    phase: init
+    contexts:
+      - user
+    plugins:
+      - plugin: zpm-zsh/colors
+        enabled: true
+        order: 10
+        zinit:
+          wait: 1
+          lucid: true
+      - plugin: zpm-zsh/colorize
+        enabled: true
+        order: 20
+        zinit:
+          wait: 1
+          lucid: true
+      - plugin: marlonrichert/zcolors
+        enabled: true
+        order: 30
+        zinit:
+          wait: 1
+          lucid: true
+      - plugin: Freed-Wu/zsh-help
+        enabled: true
+        order: 40
+        zinit:
+          wait: 1
+          lucid: true
+
+  feedback:
+    enabled: true
+    order: 70
+    phase: init
+    contexts:
+      - user
+    plugins:
+      - plugin: brymck/print-alias
+        enabled: true
+        order: 10
+        zinit:
+          wait: 1
+          lucid: true
+
+  cleanup:
+    enabled: true
+    order: 80
+    phase: init
+    contexts:
+      - user
+    plugins:
+      - plugin: bepisdev/zshclean
+        enabled: true
+        order: 10
+        zinit:
+          wait: 1
+          lucid: true
+      - plugin: akash329d/zsh-alias-finder
+        enabled: true
+        order: 20
+        zinit:
+          wait: 1
+          lucid: true
+
+  suggestions:
+    enabled: true
+    order: 90
+    phase: init
+    contexts:
+      - user
+    plugins:
+      - plugin: murku/omz_poetry_plugin
+        enabled: true
+        order: 10
+        zinit:
+          wait: 2
+          lucid: true
+      - plugin: zsh-users/zsh-autosuggestions
+        enabled: false
+        order: 20
+        zinit:
+          wait: 2
+          lucid: true
+      - plugin: zsh-users/zsh-history-substring-search
+        enabled: false
+        order: 30
+        zinit:
+          wait: 2
+          lucid: true
+      - plugin: zdharma-continuum/fast-syntax-highlighting
+        enabled: true
+        order: 40
+        zinit:
+          wait: 2
+          lucid: true
+
+  misc:
+    enabled: true
+    order: 100
+    phase: init
+    contexts:
+      - user
+    plugins: []

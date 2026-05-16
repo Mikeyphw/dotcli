@@ -9,48 +9,78 @@ common:
     category: sourcing
     sourced: true
     phase: pre_zinit
+    order: 10
   sourcing/aliases.sh:
     target: .config/dotcli/sourcing/aliases.sh
     type: file
     category: sourcing
     sourced: true
+    contexts:
+      - user
+      - chroot:debian
+    order: 40
   sourcing/functions.sh:
     target: .config/dotcli/sourcing/functions.sh
     type: file
     category: sourcing
     sourced: true
+    contexts:
+      - user
+      - chroot:debian
+    order: 50
   sourcing/fzf.zsh:
     target: .config/dotcli/sourcing/fzf.zsh
     type: file
     category: sourcing
     sourced: true
+    contexts:
+      - user
+      - chroot:debian
+    order: 60
   sourcing/exports.sh:
     target: .config/dotcli/sourcing/exports.sh
     type: file
     category: sourcing
     sourced: true
     phase: pre_zinit
+    order: 20
   sourcing/config.sh:
     target: .config/dotcli/sourcing/config.sh
     type: file
     category: sourcing
     sourced: true
+    contexts:
+      - user
+      - chroot:debian
+    order: 70
   sourcing/rust-utils.zsh:
     target: .config/dotcli/sourcing/rust-utils.zsh
     type: file
     category: sourcing
     sourced: true
+    contexts:
+      - user
+      - chroot:debian
+    order: 30
   sourcing/zoxide.zsh:
     target: .config/dotcli/sourcing/zoxide.zsh
     type: file
     category: sourcing
     sourced: true
+    contexts:
+      - user
+      - chroot:debian
+    order: 80
   sourcing/90-tool-init.zsh:
     target: .config/dotcli/sourcing/90-tool-init.zsh
     type: file
     category: sourcing
     sourced: true
     phase: post_completion
+    contexts:
+      - user
+      - chroot:debian
+    order: 90
   config/hosty:
     target:
     type: dir
@@ -110,26 +140,39 @@ hosts:
         type: file
         category: sourcing
         sourced: true
+        contexts:
+          - user
+        order: 10
       home_sourcing/autostart.sh:
         target: .autostart
         type: file
         category: home_sourcing
         sourced: true
+        contexts:
+          - user
+        order: 110
       home_sourcing/aliases.sh:
         target: .aliases
         type: file
         category: home_sourcing
         sourced: true
+        contexts:
+          - user
+        order: 120
       home_sourcing/functions.sh:
         target: .functions
         type: file
         category: home_sourcing
         sourced: true
+        contexts:
+          - user
+        order: 130
       home_sourcing/exports.sh:
         target: .exports
         type: file
         category: home_sourcing
         sourced: true
+        order: 100
       app-config:
         target:
         type: dir
@@ -144,21 +187,35 @@ hosts:
         type: dir
   termux:
     files:
+      sourcing/15-termux-shell.zsh:
+        target: .config/dotcli/hosts/termux/15-termux-shell.zsh
+        type: file
+        category: sourcing
+        sourced: true
+        phase: pre_zinit
+        order: 10
       home_sourcing/autostart.sh:
         target: .autostart
         type: file
         category: home_sourcing
         sourced: true
+        contexts:
+          - user
+        order: 110
       home_sourcing/aliases.sh:
         target: .aliases
         type: file
         category: home_sourcing
         sourced: true
+        contexts:
+          - user
+        order: 120
       home_sourcing/exports.sh:
         target: .exports
         type: file
         category: home_sourcing
         sourced: true
+        order: 100
       completions:
         target: .completions/specific
         type: dir
@@ -168,5 +225,7 @@ hosts:
       bin:
         target: .local/bin/specific
         type: dir
-  chroot_env: {}
-  manjaro_chroot: {}
+  chroot_env:
+    files: {}
+  manjaro_chroot:
+    files: {}

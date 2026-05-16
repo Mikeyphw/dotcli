@@ -36,21 +36,28 @@ hosts:
 def _write_plugins(path: Path) -> None:
     path.write_text(
         """
+mode: groups
+default_group: misc
 groups:
   core:
     enabled: true
-    phase: post_zinit
+    order: 10
+    phase: post_init
     plugins:
       - plugin: zsh-users/zsh-autosuggestions
         enabled: true
+        order: 10
       - plugin: zdharma-continuum/fast-syntax-highlighting
         enabled: false
+        order: 20
   completion:
     enabled: true
-    phase: post_completion
+    order: 20
+    phase: completion
     plugins:
       - plugin: zsh-users/zsh-completions
         enabled: true
+        order: 10
         exclude_hosts: [termux]
 """.strip()
         + "\n",
@@ -115,9 +122,17 @@ def test_group_toggle_and_rows(tmp_path, monkeypatch):
             "plugin": "zsh-users/zsh-autosuggestions",
             "enabled": True,
             "group": "core",
-            "group_phase": "post_zinit",
+            "mode": "groups",
+            "context": "user",
+            "group_phase": "post_init",
+            "group_phase_internal": "post_zinit",
+            "phase_public": "post_init",
             "phase": "post_zinit",
-            "_order": 0,
+            "group_order": 10,
+            "order": 10,
+            "phase_order": 10,
+            "zinit": {},
+            "_index": 0,
         }
     ]
 
@@ -155,11 +170,11 @@ def test_render_zsh_and_source_order(tmp_path, monkeypatch):
 
     outputs = zsh.render_zsh("testhost", dry_run=False)
     assert (generated / "zshrc").exists()
-    assert "zinit.zsh" in outputs["zshrc"]
-    assert '[ -f "$HOME/.aliases" ] && source "$HOME/.aliases"' in outputs["post_zinit"]
-    assert 'export DOTCLI_CURRENT_HOST=' in outputs["pre_zinit"]
-    assert 'export DOTCLI_HOST_PEER_HOST_IP=' in outputs["pre_zinit"]
-    assert "dtf_edit()" in outputs["pre_zinit"]
+    assert "DOTCLI_RUNTIME_CONTEXT" in outputs["current.zsh"]
+    assert '[ -f "$HOME/.aliases" ] && source "$HOME/.aliases"' in outputs["user.zsh"]
+    assert 'export DOTCLI_CURRENT_HOST=' in outputs["user.zsh"]
+    assert 'export DOTCLI_HOST_PEER_HOST_IP=' in outputs["user.zsh"]
+    assert "dtf_edit()" in outputs["user.zsh"]
 
     order = zsh.source_order("testhost")
     assert order[0]["phase"] == "pre_zinit"
@@ -194,7 +209,7 @@ def test_render_zsh_preserves_dot_prefixed_targets(tmp_path, monkeypatch):
     monkeypatch.setattr(zsh, "zshrc_file", lambda: tmp_path / ".zshrc")
 
     outputs = zsh.render_zsh("testhost", dry_run=True)
-    assert '$HOME/.config/dotcli/env/exports.sh' in outputs["pre_zinit"]
+    assert '$HOME/.config/dotcli/env/exports.sh' in outputs["user.zsh"]
 
 
 def test_normalize_host_env_key():
@@ -234,9 +249,9 @@ def test_render_zsh_includes_editor_aliases_and_targets(tmp_path, monkeypatch):
     monkeypatch.setattr(zsh, "zshrc_file", lambda: tmp_path / ".zshrc")
 
     outputs = zsh.render_zsh("testhost", dry_run=True)
-    assert 'export DOTCLI_CURRENT_REPO_ZSHRC=' in outputs["pre_zinit"]
-    assert 'alias ezsh=' in outputs["pre_zinit"]
-    assert '"$EDITOR" "$target"' in outputs["pre_zinit"]
+    assert 'export DOTCLI_CURRENT_REPO_ZSHRC=' in outputs["user.zsh"]
+    assert 'alias ezsh=' in outputs["user.zsh"]
+    assert '"$EDITOR" "$target"' in outputs["user.zsh"]
 
 
 def test_zsh_doctor_reports_missing_manifest_and_hook(tmp_path, monkeypatch):
@@ -260,7 +275,7 @@ def test_plugin_group_mutation_and_hook_workflow(tmp_path, monkeypatch):
     monkeypatch.setattr(zsh, "zshrc_file", lambda: zshrc)
     monkeypatch.setattr(zsh, "generated_shell_file", lambda name: generated / name)
 
-    zsh.add_group("navigation", phase="post_zinit", description="nav")
+    zsh.add_group("navigation", phase="post_init", description="nav")
     zsh.add_plugin("Aloxaf/fzf-tab", group="navigation")
     zsh.move_plugin("Aloxaf/fzf-tab", "core", source_group="navigation")
     rows = zsh.plugin_rows()
@@ -292,7 +307,7 @@ def test_completion_doctor_reports_useful_issues(tmp_path, monkeypatch):
 
     issues = zsh.completion_doctor("testhost")
     assert any("compinit" in issue for issue in issues)
-    assert any("generated zshrc is missing" in issue for issue in issues)
+    assert any("generated current.zsh is missing" in issue for issue in issues)
 
 
 def test_completion_install_and_doctor(tmp_path, monkeypatch):
@@ -339,6 +354,51 @@ def test_completion_candidates_are_dynamic(tmp_path, monkeypatch):
     assert zsh.completion_candidates("hosts") == ["peer-host", "testhost"]
     assert "zsh-users/zsh-autosuggestions" in zsh.completion_candidates("plugins")
     assert zsh.completion_candidates("groups") == ["completion", "core"]
+    assert "startup" in zsh.completion_candidates("zsh_commands")
+    assert "trace" in zsh.completion_candidates("zsh_commands")
+    assert "unused" in zsh.completion_candidates("zsh_commands")
+    assert "checklist" in zsh.completion_candidates("zsh_plugin_commands")
+    assert "checklist" in zsh.completion_candidates("zsh_group_commands")
+    assert zsh.completion_candidates("zsh_zinit_commands") == ["blocks", "completions", "doctor", "order", "why"]
+
+
+def test_zsh_inspection_helpers(tmp_path, monkeypatch):
+    config = tmp_path / "dotclirc.yaml"
+    plugins = tmp_path / "zsh_plugins.yaml"
+    hosts = tmp_path / "hosts.yaml"
+    dotfiles = tmp_path / "dotfiles"
+    home = tmp_path / "home"
+    (dotfiles / "common" / "sourcing").mkdir(parents=True)
+    (dotfiles / "testhost" / "home_sourcing").mkdir(parents=True)
+    (dotfiles / "common" / "sourcing" / "aliases.sh").write_text("# aliases\n", encoding="utf-8")
+    (dotfiles / "common" / "sourcing" / "exports.sh").write_text("# exports\n", encoding="utf-8")
+    (dotfiles / "common" / "sourcing" / "functions.sh").write_text("# functions\n", encoding="utf-8")
+
+    _write_dotclirc(config)
+    _write_plugins(plugins)
+    _write_hosts(hosts)
+
+    monkeypatch.setattr(zsh, "config_file", lambda: config)
+    monkeypatch.setattr(zsh, "legacy_config_files", lambda: [])
+    monkeypatch.setattr(zsh, "hosts_file", lambda: hosts)
+    monkeypatch.setattr(zsh, "legacy_hosts_files", lambda: [])
+    monkeypatch.setattr(zsh, "zsh_plugins_file", lambda: plugins)
+    monkeypatch.setattr(zsh, "generated_shell_dir", lambda: tmp_path / "generated")
+    monkeypatch.setattr(zsh, "generated_shell_file", lambda name: tmp_path / "generated" / name)
+    monkeypatch.setattr(zsh, "DOTFILES_DIR", dotfiles)
+    monkeypatch.setattr(zsh.Path, "home", classmethod(lambda cls: home))
+
+    files = zsh.zsh_files("testhost")
+    assert any(row["logical_name"] == "sourcing/exports.sh" for row in files)
+    assert zsh.zsh_missing("testhost")
+    phases = {row["phase"]: row for row in zsh.zsh_phases("testhost")}
+    assert phases["post_init"]["plugins"] >= 1
+    why = zsh.zsh_why("testhost", "zsh-users/zsh-autosuggestions")
+    assert why["logical_name"] == "zsh-users/zsh-autosuggestions"
+    zwhy = zsh.zinit_why("testhost", "zsh-users/zsh-autosuggestions")
+    assert zwhy["group"] == "core"
+    blocks = zsh.zinit_blocks("testhost")
+    assert any("zinit light zsh-users/zsh-autosuggestions" in row["content"] for row in blocks)
 
 
 def test_add_move_remove_plugin_and_groups(tmp_path, monkeypatch):
@@ -346,8 +406,8 @@ def test_add_move_remove_plugin_and_groups(tmp_path, monkeypatch):
     _write_plugins(manifest)
     monkeypatch.setattr(zsh, "zsh_plugins_file", lambda: manifest)
 
-    zsh.add_group("experimental", phase="post_zinit", description="scratch")
-    zsh.add_plugin("junegunn/fzf", "experimental", phase="post_zinit")
+    zsh.add_group("experimental", phase="post_init", description="scratch")
+    zsh.add_plugin("junegunn/fzf", "experimental", phase="post_init")
     rows = zsh.plugin_rows("testhost")
     assert any(row["plugin"] == "junegunn/fzf" and row["group"] == "experimental" for row in rows)
 
@@ -363,6 +423,21 @@ def test_add_move_remove_plugin_and_groups(tmp_path, monkeypatch):
     assert all(row["plugin"] != "junegunn/fzf" for row in zsh.plugin_rows("testhost"))
 
 
+def test_pattern_plugin_workflows_and_unused(tmp_path, monkeypatch):
+    manifest = tmp_path / "zsh_plugins.yaml"
+    _write_plugins(manifest)
+    monkeypatch.setattr(zsh, "zsh_plugins_file", lambda: manifest)
+
+    updates = zsh.set_plugins_enabled_by_pattern("zsh-users/*", enabled=False)
+    assert any(item["plugin"] == "zsh-users/zsh-autosuggestions" for item in updates)
+    unused = zsh.zsh_unused("testhost")
+    assert any(item["kind"] == "plugin" and item["name"] == "zsh-users/zsh-autosuggestions" for item in unused)
+
+    removed = zsh.remove_plugins_by_pattern("zsh-users/zsh-completions")
+    assert any(item["plugin"] == "zsh-users/zsh-completions" for item in removed)
+    assert all(row["plugin"] != "zsh-users/zsh-completions" for row in zsh.plugin_rows("testhost"))
+
+
 def test_completion_doctor_passes_with_rendered_setup(tmp_path, monkeypatch):
     manifest = tmp_path / "zsh_plugins.yaml"
     _write_plugins(manifest)
@@ -373,8 +448,8 @@ def test_completion_doctor_passes_with_rendered_setup(tmp_path, monkeypatch):
     )
     generated = tmp_path / "generated"
     generated.mkdir()
-    (generated / "zshrc").write_text("# generated zshrc\n", encoding="utf-8")
-    (generated / "pre_zinit.sh").write_text('fpath+=("$HOME/.completions/common")\n', encoding="utf-8")
+    (generated / "current.zsh").write_text("# generated current\n", encoding="utf-8")
+    (generated / "user.zsh").write_text('fpath+=("$HOME/.completions/common")\nautoload -Uz compinit\ncompinit\n', encoding="utf-8")
 
     monkeypatch.setattr(zsh, "zsh_plugins_file", lambda: manifest)
     monkeypatch.setattr(zsh, "zshrc_file", lambda: zshrc)

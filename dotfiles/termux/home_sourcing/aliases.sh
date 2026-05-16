@@ -60,6 +60,7 @@ get_dtf() {
 alias_if_have copy termux-clipboard-set
 alias_if_have xcv termux-clipboard-get
 alias_if_have termuxx11 ~/.local/bin/launch-termux-x11.sh
+alias_if_file dotsync "$DOTFILES/bin/dotsync"
 
 alias sypython="/usr/bin/python3"
 alias sypython3="/usr/bin/python3"

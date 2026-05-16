@@ -19,6 +19,8 @@ DOTCLIRC_ALLOWED_FILE_KEYS = {
     "ignore_hosts",
     "only_hosts",
     "exclude_hosts",
+    "contexts",
+    "exclude_contexts",
     "executable",
     "category",
     "sourced",
@@ -129,6 +131,8 @@ def _validate_file_entry(entry: Any, where: str) -> None:
     _string_list(entry_mapping.get("ignore_hosts"), f"{where}.ignore_hosts")
     _string_list(entry_mapping.get("only_hosts"), f"{where}.only_hosts")
     _string_list(entry_mapping.get("exclude_hosts"), f"{where}.exclude_hosts")
+    _string_list(entry_mapping.get("contexts"), f"{where}.contexts")
+    _string_list(entry_mapping.get("exclude_contexts"), f"{where}.exclude_contexts")
     _optional_bool(entry_mapping.get("executable"), f"{where}.executable")
     _optional_bool(entry_mapping.get("sourced"), f"{where}.sourced")
     _optional_string(entry_mapping.get("category"), f"{where}.category")
@@ -170,32 +174,80 @@ def validate_dotclirc_config(data: MappingLike, path: Path) -> MappingLike:
     return data
 
 
-ZSH_TOP_LEVEL_KEYS = {"groups"}
-ZSH_GROUP_ALLOWED_KEYS = {"enabled", "description", "phase", "only_hosts", "exclude_hosts", "plugins"}
-ZSH_PLUGIN_ALLOWED_KEYS = {
-    "plugin",
+ZSH_PHASES = {"pre_init", "init", "post_init", "completion"}
+ZSH_TOP_LEVEL_KEYS = {"mode", "default_group", "groups"}
+ZSH_GROUP_ALLOWED_KEYS = {"enabled", "description", "phase", "order", "only_hosts", "exclude_hosts", "contexts", "exclude_contexts", "plugins"}
+ZSH_PLUGIN_ZINIT_ALLOWED_KEYS = {"lucid", "wait", "blockf", "atinit", "atload", "compile", "from", "depth", "ice"}
+ZSH_PLUGIN_ALLOWED_KEYS = {"plugin", "enabled", "order", "zinit", "ice", "only_hosts", "exclude_hosts", "contexts", "exclude_contexts", "phase"}
+TOOLS_TOP_LEVEL_KEYS = {"tools"}
+TOOLS_ENTRY_KEYS = {
     "enabled",
-    "ice",
+    "description",
     "only_hosts",
     "exclude_hosts",
+    "contexts",
+    "exclude_contexts",
     "phase",
-    "atload",
-    "atinit",
-    "from",
+    "order",
+    "detect",
+    "install",
+    "uninstall",
+    "update",
+    "binary_url",
+    "script_url",
+    "init",
 }
+TOOLS_DETECT_KEYS = {"command", "files"}
+TOOLS_COMMAND_KEYS = {"command"}
+TOOLS_INIT_KEYS = {"mode", "command", "args", "file", "exports", "use_smartcache", "raw"}
+TOOLS_INIT_MODES = {"eval", "source_file", "export", "path", "function", "raw"}
+
+
+def _optional_phase(value: Any, where: str) -> None:
+    if value is None:
+        return
+    if not isinstance(value, str) or value not in ZSH_PHASES:
+        allowed = ", ".join(sorted(ZSH_PHASES))
+        raise ValueError(f"{where} must be one of: {allowed}")
+
+
+def _validate_zinit_mapping(value: Any, where: str) -> None:
+    mapping = _mapping(value, where)
+    _reject_unknown_keys(mapping, ZSH_PLUGIN_ZINIT_ALLOWED_KEYS, where)
+    _optional_bool(mapping.get("lucid"), f"{where}.lucid")
+    _optional_bool(mapping.get("blockf"), f"{where}.blockf")
+    _optional_bool(mapping.get("compile"), f"{where}.compile")
+    _optional_string(mapping.get("atinit"), f"{where}.atinit")
+    _optional_string(mapping.get("atload"), f"{where}.atload")
+    _optional_string(mapping.get("from"), f"{where}.from")
+    _optional_int(mapping.get("wait"), f"{where}.wait")
+    _optional_int(mapping.get("depth"), f"{where}.depth")
+    if mapping.get("ice") is not None:
+        _string_list(mapping.get("ice"), f"{where}.ice")
 
 
 def validate_zsh_plugins_config(data: MappingLike, path: Path) -> MappingLike:
     _reject_unknown_keys(data, ZSH_TOP_LEVEL_KEYS, str(path))
+    mode = data.get("mode")
+    if not isinstance(mode, str) or mode not in {"groups", "individual"}:
+        raise ValueError(f"{path}:mode must be 'groups' or 'individual'")
+    default_group = data.get("default_group")
+    if not isinstance(default_group, str) or not default_group.strip():
+        raise ValueError(f"{path}:default_group must be a non-empty string")
     groups = _optional_mapping(data.get("groups"), f"{path}:groups")
     for group_name, group_value in groups.items():
         group_mapping = _mapping(group_value, f"{path}:groups.{group_name}")
         _reject_unknown_keys(group_mapping, ZSH_GROUP_ALLOWED_KEYS, f"{path}:groups.{group_name}")
         _optional_bool(group_mapping.get("enabled"), f"{path}:groups.{group_name}.enabled")
         _optional_string(group_mapping.get("description"), f"{path}:groups.{group_name}.description")
-        _optional_string(group_mapping.get("phase"), f"{path}:groups.{group_name}.phase")
+        _optional_phase(group_mapping.get("phase"), f"{path}:groups.{group_name}.phase")
+        if "order" not in group_mapping:
+            raise ValueError(f"{path}:groups.{group_name}.order is required")
+        _optional_int(group_mapping.get("order"), f"{path}:groups.{group_name}.order")
         _string_list(group_mapping.get("only_hosts"), f"{path}:groups.{group_name}.only_hosts")
         _string_list(group_mapping.get("exclude_hosts"), f"{path}:groups.{group_name}.exclude_hosts")
+        _string_list(group_mapping.get("contexts"), f"{path}:groups.{group_name}.contexts")
+        _string_list(group_mapping.get("exclude_contexts"), f"{path}:groups.{group_name}.exclude_contexts")
         plugins = group_mapping.get("plugins")
         if plugins is None:
             continue
@@ -208,13 +260,71 @@ def validate_zsh_plugins_config(data: MappingLike, path: Path) -> MappingLike:
             if not isinstance(plugin_name, str) or not plugin_name.strip():
                 raise ValueError(f"{path}:groups.{group_name}.plugins[{index}].plugin must be a non-empty string")
             _optional_bool(plugin_mapping.get("enabled"), f"{path}:groups.{group_name}.plugins[{index}].enabled")
+            if "order" not in plugin_mapping:
+                raise ValueError(f"{path}:groups.{group_name}.plugins[{index}].order is required")
+            _optional_int(plugin_mapping.get("order"), f"{path}:groups.{group_name}.plugins[{index}].order")
             _string_list(plugin_mapping.get("only_hosts"), f"{path}:groups.{group_name}.plugins[{index}].only_hosts")
             _string_list(plugin_mapping.get("exclude_hosts"), f"{path}:groups.{group_name}.plugins[{index}].exclude_hosts")
-            _optional_string(plugin_mapping.get("phase"), f"{path}:groups.{group_name}.plugins[{index}].phase")
-            _optional_string(plugin_mapping.get("atload"), f"{path}:groups.{group_name}.plugins[{index}].atload")
-            _optional_string(plugin_mapping.get("atinit"), f"{path}:groups.{group_name}.plugins[{index}].atinit")
-            _optional_string(plugin_mapping.get("from"), f"{path}:groups.{group_name}.plugins[{index}].from")
+            _string_list(plugin_mapping.get("contexts"), f"{path}:groups.{group_name}.plugins[{index}].contexts")
+            _string_list(plugin_mapping.get("exclude_contexts"), f"{path}:groups.{group_name}.plugins[{index}].exclude_contexts")
+            _optional_phase(plugin_mapping.get("phase"), f"{path}:groups.{group_name}.plugins[{index}].phase")
+            zinit_mapping = plugin_mapping.get("zinit")
+            if zinit_mapping is not None:
+                _validate_zinit_mapping(zinit_mapping, f"{path}:groups.{group_name}.plugins[{index}].zinit")
             ice = plugin_mapping.get("ice")
             if ice is not None:
                 _string_list(ice, f"{path}:groups.{group_name}.plugins[{index}].ice")
+    return data
+
+
+def validate_tools_config(data: MappingLike, path: Path) -> MappingLike:
+    _reject_unknown_keys(data, TOOLS_TOP_LEVEL_KEYS, str(path))
+    tools = _optional_mapping(data.get("tools"), f"{path}:tools")
+    for tool_name, tool_value in tools.items():
+        tool = _mapping(tool_value, f"{path}:tools.{tool_name}")
+        _reject_unknown_keys(tool, TOOLS_ENTRY_KEYS, f"{path}:tools.{tool_name}")
+        _optional_bool(tool.get("enabled"), f"{path}:tools.{tool_name}.enabled")
+        _optional_string(tool.get("description"), f"{path}:tools.{tool_name}.description")
+        _string_list(tool.get("only_hosts"), f"{path}:tools.{tool_name}.only_hosts")
+        _string_list(tool.get("exclude_hosts"), f"{path}:tools.{tool_name}.exclude_hosts")
+        _string_list(tool.get("contexts"), f"{path}:tools.{tool_name}.contexts")
+        _string_list(tool.get("exclude_contexts"), f"{path}:tools.{tool_name}.exclude_contexts")
+        _optional_phase(tool.get("phase"), f"{path}:tools.{tool_name}.phase")
+        _optional_int(tool.get("order"), f"{path}:tools.{tool_name}.order")
+        _optional_string(tool.get("binary_url"), f"{path}:tools.{tool_name}.binary_url")
+        _optional_string(tool.get("script_url"), f"{path}:tools.{tool_name}.script_url")
+
+        detect = tool.get("detect")
+        if detect is not None:
+            detect_mapping = _mapping(detect, f"{path}:tools.{tool_name}.detect")
+            _reject_unknown_keys(detect_mapping, TOOLS_DETECT_KEYS, f"{path}:tools.{tool_name}.detect")
+            _optional_string(detect_mapping.get("command"), f"{path}:tools.{tool_name}.detect.command")
+            _string_list(detect_mapping.get("files"), f"{path}:tools.{tool_name}.detect.files")
+
+        for command_key in ("install", "uninstall", "update"):
+            command_value = tool.get(command_key)
+            if command_value is None:
+                continue
+            command_mapping = _mapping(command_value, f"{path}:tools.{tool_name}.{command_key}")
+            _reject_unknown_keys(command_mapping, TOOLS_COMMAND_KEYS, f"{path}:tools.{tool_name}.{command_key}")
+            _optional_string(command_mapping.get("command"), f"{path}:tools.{tool_name}.{command_key}.command")
+
+        init = tool.get("init")
+        if init is not None:
+            init_mapping = _mapping(init, f"{path}:tools.{tool_name}.init")
+            _reject_unknown_keys(init_mapping, TOOLS_INIT_KEYS, f"{path}:tools.{tool_name}.init")
+            mode = init_mapping.get("mode")
+            if not isinstance(mode, str) or mode not in TOOLS_INIT_MODES:
+                raise ValueError(f"{path}:tools.{tool_name}.init.mode must be one of: {', '.join(sorted(TOOLS_INIT_MODES))}")
+            _optional_string(init_mapping.get("command"), f"{path}:tools.{tool_name}.init.command")
+            _string_list(init_mapping.get("args"), f"{path}:tools.{tool_name}.init.args")
+            _optional_string(init_mapping.get("file"), f"{path}:tools.{tool_name}.init.file")
+            exports = init_mapping.get("exports")
+            if exports is not None:
+                exports_mapping = _mapping(exports, f"{path}:tools.{tool_name}.init.exports")
+                for key, value in exports_mapping.items():
+                    if not isinstance(key, str) or not isinstance(value, str):
+                        raise ValueError(f"{path}:tools.{tool_name}.init.exports must be a string mapping")
+            _optional_bool(init_mapping.get("use_smartcache"), f"{path}:tools.{tool_name}.init.use_smartcache")
+            _optional_string(init_mapping.get("raw"), f"{path}:tools.{tool_name}.init.raw")
     return data

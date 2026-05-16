@@ -109,6 +109,11 @@ def zsh_plugins_file() -> Path:
     return DOTFILES_DIR / "bin" / "zsh_plugins.yaml"
 
 
+def tools_file() -> Path:
+    """Return the YAML manifest path for shell tools."""
+    return DOTFILES_DIR / "bin" / "tools.yaml"
+
+
 def generated_shell_dir() -> Path:
     """Return the directory for generated shell artifacts."""
     return HOME_DIR / ".config" / "dotcli" / "generated" / "zsh"

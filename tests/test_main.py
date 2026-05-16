@@ -121,7 +121,7 @@ class TestMainFunctions:
 
     @patch("dotcli.__main__.interactive_menu", return_value=["--help"])
     def test_main_no_args_interactive_mocked(self, mock_interactive):
-        with patch("sys.argv", ["dotcli"]), patch("argparse.ArgumentParser.print_help") as mock_help:
+        with patch("sys.argv", ["dotcli"]), patch("dotcli.__main__.RichArgumentParser.print_help") as mock_help:
             __main__.main()
         mock_help.assert_called_once()
 
@@ -151,7 +151,7 @@ def test_build_info_prints_formatted_config_error(capsys):
 @patch("dotcli.__main__.run_fzf")
 @patch("dotcli.__main__.plugin_rows", return_value=[{"plugin": "zsh-users/zsh-autosuggestions"}])
 def test_interactive_menu_zsh_toggle(mock_plugin_rows, mock_run_fzf):
-    mock_run_fzf.side_effect = ["Zsh / Zinit", "Toggle Plugin", "zsh-users/zsh-autosuggestions"]
+    mock_run_fzf.side_effect = ["Zsh / Zinit", "Toggle Plugin", "zsh-users/zsh-autosuggestions", "Current Host"]
     assert __main__.interactive_menu() == ["zsh", "plugins", "toggle", "zsh-users/zsh-autosuggestions"]
 
 
@@ -250,6 +250,57 @@ def test_main_host_add_dry_run_does_not_mutate(tmp_path):
     assert not (dotfiles / "newhost").exists()
 
 
+def test_main_zsh_plugins_defaults_to_list(capsys):
+    with patch("dotcli.__main__.plugin_rows", return_value=[{"group": "core", "plugin": "zsh-users/zsh-autosuggestions", "enabled": True, "phase": "post_zinit", "active_for_host": True}]), \
+         patch("sys.argv", ["dotcli", "zsh", "plugins"]):
+        __main__.main()
+    out = capsys.readouterr().out
+    assert "Zsh Plugins" in out
+
+
+def test_main_zsh_groups_defaults_to_list(capsys):
+    with patch("dotcli.__main__.group_rows", return_value=[{"group": "core", "enabled": True, "phase": "post_zinit", "plugin_count": 1, "active_for_host": True}]), \
+         patch("sys.argv", ["dotcli", "zsh", "groups"]):
+        __main__.main()
+    out = capsys.readouterr().out
+    assert "core" in out
+
+
+def test_main_zsh_zinit_why(capsys):
+    with patch("dotcli.__main__.zinit_why", return_value={"plugin": "zsh-users/zsh-autosuggestions", "group": "core"}) as mock_why, \
+         patch("sys.argv", ["dotcli", "zsh", "zinit", "why", "zsh-users/zsh-autosuggestions"]):
+        __main__.main()
+    out = capsys.readouterr().out
+    assert "zsh-users/zsh-autosuggestions" in out
+    mock_why.assert_called_once()
+
+
+def test_main_zsh_files(capsys):
+    with patch("dotcli.__main__.zsh_files", return_value=[{"phase": "pre_zinit", "category": "sourcing", "logical_name": "sourcing/exports.sh", "target": "/tmp/.exports", "exists": False}]), \
+         patch("sys.argv", ["dotcli", "zsh", "files"]):
+        __main__.main()
+    out = capsys.readouterr().out
+    assert "sourcing/exports.sh" in out
+
+
+def test_main_zsh_trace_alias(capsys):
+    with patch("dotcli.__main__.startup_trace", return_value=[{"index": 1, "phase": "pre_init", "category": "sourcing", "logical_name": "sourcing/exports.sh", "group": ""}]) as mock_trace, \
+         patch("sys.argv", ["dotcli", "zsh", "trace"]):
+        __main__.main()
+    out = capsys.readouterr().out
+    assert "Zsh Trace" in out
+    mock_trace.assert_called_once()
+
+
+def test_main_zsh_unused(capsys):
+    with patch("dotcli.__main__.zsh_unused", return_value=[{"kind": "plugin", "name": "junegunn/fzf", "phase": "completion", "group": "misc", "reason": "plugin disabled"}]) as mock_unused, \
+         patch("sys.argv", ["dotcli", "zsh", "unused"]):
+        __main__.main()
+    out = capsys.readouterr().out
+    assert "junegunn/fzf" in out
+    mock_unused.assert_called_once()
+
+
 
 def test_interactive_menu_zsh_group_add_input():
     with patch("dotcli.__main__.run_fzf") as mock_run_fzf, patch("builtins.input", return_value="new-group"):
@@ -274,6 +325,71 @@ def test_interactive_menu_zsh_plugin_add():
             "-g",
             "core",
         ]
+
+
+def test_interactive_menu_zsh_plugin_checklist():
+    with patch("dotcli.__main__.run_fzf") as mock_run_fzf, \
+         patch("dotcli.__main__.run_fzf_multi", return_value=["[on] zsh-users/zsh-autosuggestions (active)", "[off] Aloxaf/fzf-tab (inactive)"]), \
+         patch("dotcli.__main__.completion_candidates", return_value=["user"]), \
+         patch("dotcli.__main__.plugin_rows", return_value=[{"plugin": "zsh-users/zsh-autosuggestions", "enabled": True, "active_for_host": True}, {"plugin": "Aloxaf/fzf-tab", "enabled": False, "active_for_host": False}]):
+        mock_run_fzf.side_effect = ["Zsh / Zinit", "Checklist Toggle Plugins", "Current Host", "Default Context"]
+        assert __main__.interactive_menu() == ["zsh", "plugins", "checklist", "zsh-users/zsh-autosuggestions", "Aloxaf/fzf-tab"]
+
+
+def test_interactive_menu_zsh_group_checklist():
+    with patch("dotcli.__main__.run_fzf") as mock_run_fzf, \
+         patch("dotcli.__main__.run_fzf_multi", return_value=["[on] core (active)"]), \
+         patch("dotcli.__main__.completion_candidates", return_value=["user"]), \
+         patch("dotcli.__main__.group_rows", return_value=[{"group": "core", "enabled": True, "active_for_host": True}]):
+        mock_run_fzf.side_effect = ["Zsh / Zinit", "Checklist Toggle Groups", "Current Host", "Default Context"]
+        assert __main__.interactive_menu() == ["zsh", "groups", "checklist", "core"]
+
+
+def test_main_zsh_plugins_toggle_pattern(capsys):
+    with patch("dotcli.__main__.set_plugins_enabled_by_pattern", return_value=[{"plugin": "zsh-users/zsh-autosuggestions", "group": "core"}]) as mock_bulk, \
+         patch("dotcli.__main__.render_zsh", return_value={"current.zsh": ""}) as mock_render, \
+         patch("sys.argv", ["dotcli", "zsh", "plugins", "toggle", "--pattern", "zsh-users/*"]):
+        __main__.main()
+    out = capsys.readouterr().out
+    assert "Updated plugins" in out
+    mock_bulk.assert_called_once()
+    mock_render.assert_called_once()
+
+
+def test_main_zsh_plugins_add_interactive(capsys):
+    with patch("dotcli.__main__.run_fzf", return_value="core"), \
+         patch("builtins.input", return_value="zsh-users/zsh-autosuggestions"), \
+         patch("dotcli.__main__.add_plugin", return_value={"plugin": "zsh-users/zsh-autosuggestions", "group": "core"}) as mock_add, \
+         patch("dotcli.__main__.render_zsh", return_value={"current.zsh": ""}), \
+         patch("dotcli.__main__.group_rows", return_value=[{"group": "core"}]), \
+         patch("sys.argv", ["dotcli", "zsh", "plugins", "add", "--interactive"]):
+        __main__.main()
+    out = capsys.readouterr().out
+    assert "Added plugin" in out
+    mock_add.assert_called_once()
+
+
+def test_main_zsh_groups_add_interactive(capsys):
+    with patch("builtins.input", return_value="new-group"), \
+         patch("dotcli.__main__.add_group", return_value={"group": "new-group"}) as mock_add, \
+         patch("dotcli.__main__.render_zsh", return_value={"current.zsh": ""}), \
+         patch("sys.argv", ["dotcli", "zsh", "groups", "add", "--interactive"]):
+        __main__.main()
+    out = capsys.readouterr().out
+    assert "Added group" in out
+    mock_add.assert_called_once()
+
+
+def test_rich_parser_help_output(capsys):
+    parser = __main__.RichArgumentParser(prog="dotcli", description="Dotfile Build System CLI")
+    parser.add_argument("--verbose", action="store_true", help="Verbose output")
+    subparsers = parser.add_subparsers(dest="command", help="Commands")
+    subparsers.add_parser("zsh", help="Zsh helpers")
+    parser.print_help()
+    out = capsys.readouterr().out
+    assert "Usage" in out
+    assert "Options" in out
+    assert "Subcommands" in out
 
 
 def test_main_zsh_completion_doctor(capsys):

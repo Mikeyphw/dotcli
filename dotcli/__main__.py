@@ -13,38 +13,75 @@ import subprocess
 import sys
 from pathlib import Path
 from rich.console import Console
+from rich.panel import Panel
 from rich.table import Table
+from rich.text import Text
 from rich.theme import Theme
 from .builder import build_main
 from .symlinks import create_symlinks, get_host, get_hosts, show_symlinks_info
 from .rsync import rsync_sync_main, rsync_exec_main
 from .git import git_push_main, git_pull_main, resolve_conflicts_main
 from .config_io import dump_yaml, load_yaml_with_legacy_migration
-from .paths import DOTFILES_DIR, config_file, legacy_config_files, hosts_file, legacy_hosts_files
+from .paths import DOTFILES_DIR, config_file, legacy_config_files, hosts_file, legacy_hosts_files, tools_file
 from .config_validation import format_config_error, validate_dotclirc_config, validate_hosts_config
 from .zsh import (
     add_group,
     add_plugin,
+    add_tool,
     completion_candidates,
     completion_doctor,
     completion_install,
     completion_script,
+    group_why,
     group_rows,
     hook_status,
     install_hook,
     load_zsh_plugins_manifest,
+    load_tools_manifest,
     move_plugin,
+    move_source,
     plugin_rows,
+    remove_plugins_by_pattern,
     remove_group,
     remove_hook,
     remove_plugin,
+    remove_tool,
     render_zsh,
     resolve_plugins,
     rename_group,
     set_group_enabled,
+    set_group_order,
+    set_mode,
+    set_plugin_lazy,
+    set_plugin_lucid,
+    set_plugin_order,
+    set_plugin_phase,
     set_plugin_enabled,
+    set_plugins_enabled_by_pattern,
+    set_source_order,
+    set_source_phase,
+    set_tool_enabled,
+    startup_doctor,
+    startup_plan,
+    startup_trace,
+    startup_why,
     source_order,
+    source_rows,
+    sync_tool_init,
+    tool_doctor,
+    tool_rows,
+    tool_show,
+    run_tool_lifecycle,
+    normalize_sources,
+    zsh_unused,
+    zinit_blocks,
+    zinit_why,
     zsh_doctor,
+    zsh_files,
+    zsh_missing,
+    zsh_overrides,
+    zsh_phases,
+    zsh_why,
 )
 
 # Dracula theme colors for fzf
@@ -72,6 +109,98 @@ dracula_theme = Theme({
 })
 
 console = Console(theme=dracula_theme)
+
+
+class RichArgumentParser(argparse.ArgumentParser):
+    def add_subparsers(self, **kwargs):
+        kwargs.setdefault("parser_class", type(self))
+        return super().add_subparsers(**kwargs)
+
+    def _rich_console(self, file=None) -> Console:
+        return Console(file=file or sys.stdout, theme=dracula_theme)
+
+    def _iter_positionals(self):
+        for action in self._actions:
+            if isinstance(action, argparse._HelpAction):
+                continue
+            if isinstance(action, argparse._SubParsersAction):
+                continue
+            if action.option_strings:
+                continue
+            yield action
+
+    def _iter_options(self):
+        for action in self._actions:
+            if isinstance(action, argparse._HelpAction):
+                continue
+            if isinstance(action, argparse._SubParsersAction):
+                continue
+            if not action.option_strings:
+                continue
+            yield action
+
+    def _iter_subcommands(self):
+        for action in self._actions:
+            if isinstance(action, argparse._SubParsersAction):
+                for choice_action in action._get_subactions():
+                    yield choice_action.dest, choice_action.help or ""
+
+    def print_usage(self, file=None):
+        rich_console = self._rich_console(file)
+        usage = self.format_usage().strip().replace("usage: ", "", 1)
+        rich_console.print(Text("Usage", style="bold magenta"))
+        rich_console.print(Text(usage, style="cyan"))
+
+    def print_help(self, file=None):
+        rich_console = self._rich_console(file)
+        usage = self.format_usage().strip().replace("usage: ", "", 1)
+        rich_console.print(
+            Panel(
+                self.description or self.prog,
+                title=f"[bold cyan]{self.prog}[/bold cyan]",
+                border_style="blue",
+            )
+        )
+        rich_console.print(Text("Usage", style="bold magenta"))
+        rich_console.print(Text(usage, style="cyan"))
+
+        positionals = list(self._iter_positionals())
+        if positionals:
+            table = Table(title="Arguments", header_style="bold green")
+            table.add_column("Name", style="cyan")
+            table.add_column("Description", style="white")
+            for action in positionals:
+                name = action.metavar or action.dest
+                table.add_row(str(name), action.help or "")
+            rich_console.print(table)
+
+        options = list(self._iter_options())
+        if options:
+            table = Table(title="Options", header_style="bold yellow")
+            table.add_column("Flags", style="green")
+            table.add_column("Description", style="white")
+            table.add_column("Default", style="magenta")
+            for action in options:
+                flags = ", ".join(action.option_strings)
+                default = ""
+                if action.default not in (None, argparse.SUPPRESS, False):
+                    default = str(action.default)
+                table.add_row(flags, action.help or "", default)
+            rich_console.print(table)
+
+        subcommands = list(self._iter_subcommands())
+        if subcommands:
+            table = Table(title="Subcommands", header_style="bold blue")
+            table.add_column("Name", style="cyan")
+            table.add_column("Description", style="white")
+            for name, help_text in subcommands:
+                table.add_row(name, help_text)
+            rich_console.print(table)
+
+    def error(self, message):
+        self.print_usage(sys.stderr)
+        self._rich_console(sys.stderr).print(f"[bold red]error:[/bold red] {message}")
+        self.exit(2)
 
 HOST_SCAFFOLD_FILES = {
     "home_sourcing/aliases.sh": "# Host aliases for {host}.\n",
@@ -240,6 +369,17 @@ def _prompt_host_selection(include_all: bool = True) -> list[str]:
     return []
 
 
+def _prompt_context_selection() -> list[str]:
+    contexts = completion_candidates("runtime_contexts")
+    if not contexts:
+        return []
+    options = ["Default Context"] + contexts
+    selected = run_fzf(options, "Select shell context: ")
+    if not selected or selected == "Default Context":
+        return []
+    return ["-C", selected]
+
+
 def prune_backups(verbose: bool = False, quiet: bool = False) -> int:
     matches = []
     for root, _, files in os.walk(DOTFILES_DIR):
@@ -316,6 +456,19 @@ def run_fzf_multi(options, prompt="Select options (TAB to toggle):"):
         return []
 
 
+def _checklist_options(rows, key):
+    options = []
+    mapping = {}
+    for row in rows:
+        name = str(row.get(key, ""))
+        state = "on" if row.get("enabled", True) else "off"
+        active = "active" if row.get("active_for_host", False) else "inactive"
+        label = f"[{state}] {name} ({active})"
+        options.append(label)
+        mapping[label] = name
+    return options, mapping
+
+
 
 def interactive_menu():
     """Interactive menu using fzf for command selection."""
@@ -328,6 +481,7 @@ def interactive_menu():
         "Git Operations": "git",
         "Prune Backup Files": "prune",
         "Zsh / Zinit": "zsh",
+        "Manage Tools": "tool",
     }
     selected_display = run_fzf(list(command_map.keys()), "Select a command: ")
     if not selected_display:
@@ -449,74 +603,206 @@ def interactive_menu():
             "Render Generated Files": ["render"],
             "Run Doctor": ["doctor"],
             "Show Source Order": ["source-order"],
+            "Show Files": ["files"],
+            "Show Missing": ["missing"],
+            "Show Unused": ["unused"],
+            "Show Overrides": ["overrides"],
+            "Show Phases": ["phases"],
+            "Show Trace": ["trace"],
+            "List Sources": ["sources", "list"],
+            "Why Source Is Loaded": ["sources", "why"],
+            "Normalize Sources": ["sources", "normalize"],
+            "Why Is This Loaded": ["why"],
             "Hook Status": ["hook", "status"],
             "Install Hook": ["hook", "install"],
             "Remove Hook": ["hook", "remove"],
             "Completion Script": ["completion", "script"],
             "Install Completion": ["completion", "install"],
             "Completion Doctor": ["completion", "doctor"],
+            "Zinit Doctor": ["zinit", "doctor"],
+            "Zinit Order": ["zinit", "order"],
+            "Zinit Blocks": ["zinit", "blocks"],
+            "Zinit Completions": ["zinit", "completions"],
+            "Zinit Why": ["zinit", "why"],
             "List Plugins": ["plugins", "list"],
             "Toggle Plugin": ["plugins", "toggle"],
             "Enable Plugin": ["plugins", "enable"],
             "Disable Plugin": ["plugins", "disable"],
             "Add Plugin": ["plugins", "add"],
+            "Add Plugin (Interactive)": ["plugins", "add", "--interactive"],
             "Remove Plugin": ["plugins", "remove"],
             "Move Plugin": ["plugins", "move"],
+            "Checklist Toggle Plugins": ["plugins", "checklist"],
             "List Groups": ["groups", "list"],
             "Toggle Group": ["groups", "toggle"],
             "Enable Group": ["groups", "enable"],
             "Disable Group": ["groups", "disable"],
             "Add Group": ["groups", "add"],
+            "Add Group (Interactive)": ["groups", "add", "--interactive"],
             "Remove Group": ["groups", "remove"],
             "Rename Group": ["groups", "rename"],
+            "Checklist Toggle Groups": ["groups", "checklist"],
         }
         selected_display_sub = run_fzf(list(zsh_sub_map.keys()), "Select zsh action: ")
         if not selected_display_sub:
             return ["--help"]
         args.extend(zsh_sub_map[selected_display_sub])
 
-        if args[1] in {"render", "doctor", "source-order"} or (args[1] == "completion" and args[2] == "doctor"):
+        if args[1] in {"render", "doctor", "source-order", "files", "missing", "unused", "overrides", "phases", "trace"} or (args[1] == "completion" and args[2] == "doctor") or (args[1] == "zinit" and args[2] in {"doctor", "order", "blocks", "completions"}):
             args.extend(_prompt_host_selection(include_all=False))
+            args.extend(_prompt_context_selection())
+
+        if args[1] == "why":
+            target = input("Enter file, target, or plugin name: ").strip()
+            if target:
+                args.append(target)
+                args.extend(_prompt_host_selection(include_all=False))
+                args.extend(_prompt_context_selection())
+
+        if args[1] == "zinit" and args[2] == "why":
+            target = input("Enter plugin name: ").strip()
+            if target:
+                args.append(target)
+                args.extend(_prompt_host_selection(include_all=False))
+                args.extend(_prompt_context_selection())
 
         if args[1] == "plugins":
             if args[2] in {"list"}:
                 args.extend(_prompt_host_selection(include_all=False))
+                args.extend(_prompt_context_selection())
             elif args[2] in {"toggle", "enable", "disable", "remove"}:
                 rows = plugin_rows()
                 options = [row["plugin"] for row in rows if row.get("plugin")]
                 selected_plugin = run_fzf(options, "Select plugin: ")
                 if selected_plugin:
                     args.append(selected_plugin)
+                    if args[2] in {"toggle", "enable", "disable"}:
+                        args.extend(_prompt_host_selection(include_all=False))
             elif args[2] == "add":
-                selected_group = run_fzf([row["group"] for row in group_rows()], "Select target group: ")
-                selected_plugin = input("Enter plugin name: ").strip()
-                if selected_group and selected_plugin:
-                    args.extend([selected_plugin, "-g", selected_group])
+                if "--interactive" in args:
+                    selected_group = run_fzf([row["group"] for row in group_rows()], "Select target group: ")
+                    selected_plugin = input("Enter plugin name: ").strip()
+                    if selected_group and selected_plugin:
+                        args.extend([selected_plugin, "-g", selected_group])
+                else:
+                    selected_group = run_fzf([row["group"] for row in group_rows()], "Select target group: ")
+                    selected_plugin = input("Enter plugin name: ").strip()
+                    if selected_group and selected_plugin:
+                        args.extend([selected_plugin, "-g", selected_group])
             elif args[2] == "move":
                 rows = plugin_rows()
                 selected_plugin = run_fzf([row["plugin"] for row in rows if row.get("plugin")], "Select plugin: ")
                 selected_group = run_fzf([row["group"] for row in group_rows()], "Select destination group: ")
                 if selected_plugin and selected_group:
                     args.extend([selected_plugin, selected_group])
+            elif args[2] == "checklist":
+                host_args = _prompt_host_selection(include_all=False)
+                context_args = _prompt_context_selection()
+                host_value = host_args[1] if host_args else None
+                context_value = context_args[1] if context_args else "user"
+                rows = plugin_rows(host_value, context_value)
+                options, mapping = _checklist_options(rows, "plugin")
+                for selected in run_fzf_multi(options, "Toggle plugins (TAB to select): "):
+                    plugin_name = mapping.get(selected)
+                    if plugin_name:
+                        args.extend([plugin_name])
+                args.extend(host_args)
+                args.extend(context_args)
 
         if args[1] == "groups":
             if args[2] == "list":
                 args.extend(_prompt_host_selection(include_all=False))
+                args.extend(_prompt_context_selection())
             elif args[2] in {"toggle", "enable", "disable", "remove"}:
                 rows = group_rows()
                 selected_group = run_fzf([row["group"] for row in rows if row.get("group")], "Select group: ")
                 if selected_group:
                     args.append(selected_group)
+                    if args[2] in {"toggle", "enable", "disable"}:
+                        args.extend(_prompt_host_selection(include_all=False))
             elif args[2] == "add":
-                new_group = input("Enter new group name: ").strip()
-                if new_group:
-                    args.append(new_group)
+                if "--interactive" not in args:
+                    new_group = input("Enter new group name: ").strip()
+                    if new_group:
+                        args.append(new_group)
             elif args[2] == "rename":
                 rows = group_rows()
                 selected_group = run_fzf([row["group"] for row in rows if row.get("group")], "Select group to rename: ")
                 new_group = input("Enter new group name: ").strip()
                 if selected_group and new_group:
                     args.extend([selected_group, new_group])
+            elif args[2] == "checklist":
+                host_args = _prompt_host_selection(include_all=False)
+                context_args = _prompt_context_selection()
+                host_value = host_args[1] if host_args else None
+                context_value = context_args[1] if context_args else "user"
+                rows = group_rows(host_value, context_value)
+                options, mapping = _checklist_options(rows, "group")
+                for selected in run_fzf_multi(options, "Toggle groups (TAB to select): "):
+                    group_name = mapping.get(selected)
+                    if group_name:
+                        args.extend([group_name])
+                args.extend(host_args)
+                args.extend(context_args)
+
+        if args[1] == "sources":
+            if args[2] in {"list"}:
+                args.extend(_prompt_host_selection(include_all=False))
+                args.extend(_prompt_context_selection())
+            elif args[2] == "why":
+                target = input("Enter logical source name: ").strip()
+                if target:
+                    args.append(target)
+                    args.extend(_prompt_host_selection(include_all=False))
+                    args.extend(_prompt_context_selection())
+            elif args[2] == "normalize":
+                pass
+
+    elif selected_command == "tool":
+        tool_sub_map = {
+            "List Tools": ["list"],
+            "Show Tool": ["show"],
+            "Add Tool": ["add"],
+            "Add Tool (Interactive)": ["add", "--interactive"],
+            "Edit Tools File": ["edit"],
+            "Remove Tool": ["remove"],
+            "Toggle Tool": ["toggle"],
+            "Enable Tool": ["enable"],
+            "Disable Tool": ["disable"],
+            "Install Tool": ["install"],
+            "Uninstall Tool": ["uninstall"],
+            "Update Tool": ["update"],
+            "Tool Doctor": ["doctor"],
+            "Checklist Toggle Tools": ["checklist"],
+            "Sync Tool Init": ["sync-init"],
+        }
+        selected_display_sub = run_fzf(list(tool_sub_map.keys()), "Select tool action: ")
+        if not selected_display_sub:
+            return ["--help"]
+        args.extend(tool_sub_map[selected_display_sub])
+        if args[1] in {"list", "doctor", "checklist"}:
+            args.extend(_prompt_host_selection(include_all=False))
+            args.extend(_prompt_context_selection())
+        if args[1] in {"show", "remove", "toggle", "enable", "disable", "install", "uninstall", "update"}:
+            selected_tool = run_fzf([row["name"] for row in tool_rows()], "Select tool: ")
+            if selected_tool:
+                args.append(selected_tool)
+                if args[1] in {"toggle", "enable", "disable", "install", "uninstall", "update", "doctor"}:
+                    args.extend(_prompt_host_selection(include_all=False))
+                    args.extend(_prompt_context_selection())
+        elif args[1] == "edit":
+            pass
+        elif args[1] == "add":
+            tool_name = input("Enter tool name: ").strip()
+            if tool_name:
+                args.append(tool_name)
+        elif args[1] == "checklist":
+            rows = tool_rows()
+            options, mapping = _checklist_options(rows, "name")
+            for selected in run_fzf_multi(options, "Toggle tools (TAB to select): "):
+                tool_name = mapping.get(selected)
+                if tool_name:
+                    args.extend([tool_name])
 
     return args
 
@@ -526,12 +812,12 @@ def main():
     if len(sys.argv) == 1:
         interactive_args = interactive_menu()
         if interactive_args == ["--help"]:
-            parser = argparse.ArgumentParser(description="Dotfile Build System CLI")
+            parser = RichArgumentParser(description="Dotfile Build System CLI")
             parser.print_help()
             return
         sys.argv.extend(interactive_args)
 
-    parser = argparse.ArgumentParser(description="Dotfile Build System CLI")
+    parser = RichArgumentParser(description="Dotfile Build System CLI")
     subparsers = parser.add_subparsers(dest="command", help="Available commands")
 
     # Host-info subcommand
@@ -570,6 +856,36 @@ def main():
     prune_parser.add_argument("-v", "--verbose", action="store_true", help="Verbose output")
     prune_parser.add_argument("-q", "--quiet", action="store_true", help="No output at all")
 
+    tool_parser = subparsers.add_parser("tool", help="Manage shell tool integrations")
+    tool_subparsers = tool_parser.add_subparsers(dest="tool_command", help="Tool commands")
+    tool_list_parser = tool_subparsers.add_parser("list", help="List tools")
+    tool_list_parser.add_argument("-H", "--host", help="Specific host to inspect")
+    tool_list_parser.add_argument("-C", "--context", help="Specific shell context to inspect")
+    tool_show_parser = tool_subparsers.add_parser("show", help="Show tool metadata")
+    tool_show_parser.add_argument("name", help="Tool name")
+    tool_show_parser.add_argument("-H", "--host", help="Specific host to inspect")
+    tool_show_parser.add_argument("-C", "--context", help="Specific shell context to inspect")
+    tool_add_parser = tool_subparsers.add_parser("add", help="Add a tool")
+    tool_add_parser.add_argument("name", nargs="?", help="Tool name")
+    tool_add_parser.add_argument("--interactive", action="store_true", help="Prompt for tool details interactively")
+    tool_subparsers.add_parser("edit", help="Open tools.yaml in $EDITOR")
+    tool_remove_parser = tool_subparsers.add_parser("remove", help="Remove a tool")
+    tool_remove_parser.add_argument("name", help="Tool name")
+    for command_name in ("enable", "disable", "toggle", "install", "uninstall", "update"):
+        parser_item = tool_subparsers.add_parser(command_name, help=f"{command_name.title()} a tool")
+        parser_item.add_argument("name", help="Tool name")
+        parser_item.add_argument("-H", "--host", help="Specific host scope")
+        parser_item.add_argument("-C", "--context", help="Specific shell context scope")
+    tool_doctor_parser = tool_subparsers.add_parser("doctor", help="Diagnose tool state")
+    tool_doctor_parser.add_argument("name", nargs="?", help="Optional tool name")
+    tool_doctor_parser.add_argument("-H", "--host", help="Specific host to inspect")
+    tool_doctor_parser.add_argument("-C", "--context", help="Specific shell context to inspect")
+    tool_subparsers.add_parser("check", help="List current tool availability")
+    tool_subparsers.add_parser("sync-init", help="Regenerate the managed tool init sourcing file")
+    tool_checklist_parser = tool_subparsers.add_parser("checklist", help="Toggle multiple tools from an fzf checklist")
+    tool_checklist_parser.add_argument("names", nargs="*", help="Optional tool names to toggle directly")
+    tool_checklist_parser.add_argument("-H", "--host", help="Specific host to inspect")
+    tool_checklist_parser.add_argument("-C", "--context", help="Specific shell context to inspect")
 
 
     zsh_parser = subparsers.add_parser("zsh", help="Zsh/Zinit helper commands")
@@ -577,14 +893,94 @@ def main():
 
     zsh_render_parser = zsh_subparsers.add_parser("render", help="Render zsh and zinit generated files")
     zsh_render_parser.add_argument("-H", "--host", help="Specific host to render for (default: current host)")
+    zsh_render_parser.add_argument("-C", "--context", help="Specific shell context to render/inspect")
     zsh_render_parser.add_argument("-d", "--dry-run", action="store_true", help="Print what would be written without writing")
     zsh_render_parser.add_argument("-v", "--verbose", action="store_true", help="Verbose output")
 
     zsh_doctor_parser = zsh_subparsers.add_parser("doctor", help="Validate zsh/zinit setup")
     zsh_doctor_parser.add_argument("-H", "--host", help="Specific host to inspect (default: current host)")
+    zsh_doctor_parser.add_argument("-C", "--context", help="Specific shell context to inspect")
 
     zsh_order_parser = zsh_subparsers.add_parser("source-order", help="Show final zsh source order")
     zsh_order_parser.add_argument("-H", "--host", help="Specific host to inspect (default: current host)")
+    zsh_order_parser.add_argument("-C", "--context", help="Specific shell context to inspect")
+
+    zsh_files_parser = zsh_subparsers.add_parser("files", help="Show managed zsh source files and targets")
+    zsh_files_parser.add_argument("-H", "--host", help="Specific host to inspect (default: current host)")
+    zsh_files_parser.add_argument("-C", "--context", help="Specific shell context to inspect")
+
+    zsh_missing_parser = zsh_subparsers.add_parser("missing", help="Show managed zsh source files whose rendered targets are missing")
+    zsh_missing_parser.add_argument("-H", "--host", help="Specific host to inspect (default: current host)")
+    zsh_missing_parser.add_argument("-C", "--context", help="Specific shell context to inspect")
+
+    zsh_unused_parser = zsh_subparsers.add_parser("unused", help="Show configured zsh items inactive for the selected host/context")
+    zsh_unused_parser.add_argument("-H", "--host", help="Specific host to inspect (default: current host)")
+    zsh_unused_parser.add_argument("-C", "--context", help="Specific shell context to inspect")
+
+    zsh_overrides_parser = zsh_subparsers.add_parser("overrides", help="Show host-specific zsh file target overrides")
+    zsh_overrides_parser.add_argument("-H", "--host", help="Specific host to inspect (default: current host)")
+    zsh_overrides_parser.add_argument("-C", "--context", help="Specific shell context to inspect")
+
+    zsh_phases_parser = zsh_subparsers.add_parser("phases", help="Show zsh phase counts")
+    zsh_phases_parser.add_argument("-H", "--host", help="Specific host to inspect (default: current host)")
+    zsh_phases_parser.add_argument("-C", "--context", help="Specific shell context to inspect")
+
+    zsh_why_parser = zsh_subparsers.add_parser("why", help="Explain why a zsh file, target, or plugin is loaded")
+    zsh_why_parser.add_argument("item", help="Logical file name, target path, or plugin name")
+    zsh_why_parser.add_argument("-H", "--host", help="Specific host to inspect (default: current host)")
+    zsh_why_parser.add_argument("-C", "--context", help="Specific shell context to inspect")
+
+    zsh_trace_parser = zsh_subparsers.add_parser("trace", help="Show the resolved startup trace")
+    zsh_trace_parser.add_argument("-H", "--host", help="Specific host to inspect (default: current host)")
+    zsh_trace_parser.add_argument("-C", "--context", help="Specific shell context to inspect")
+
+    zsh_sources_parser = zsh_subparsers.add_parser("sources", help="Manage sourced shell fragment order")
+    zsh_sources_subparsers = zsh_sources_parser.add_subparsers(dest="zsh_sources_command", help="Sources commands")
+    zsh_sources_list = zsh_sources_subparsers.add_parser("list", help="List resolved source entries")
+    zsh_sources_list.add_argument("-H", "--host", help="Specific host to inspect")
+    zsh_sources_list.add_argument("-C", "--context", help="Specific shell context to inspect")
+    zsh_sources_why = zsh_sources_subparsers.add_parser("why", help="Explain a source entry")
+    zsh_sources_why.add_argument("item", help="Logical source name")
+    zsh_sources_why.add_argument("-H", "--host", help="Specific host to inspect")
+    zsh_sources_why.add_argument("-C", "--context", help="Specific shell context to inspect")
+    for common in ("order", "phase"):
+        parser_item = zsh_sources_subparsers.add_parser(common, help=f"Set source {common}")
+        parser_item.add_argument("item", help="Logical source name")
+        if common == "order":
+            parser_item.add_argument("order", type=int, help="Order value")
+        else:
+            parser_item.add_argument("phase", choices=("pre_init", "init", "post_init", "completion"))
+        parser_item.add_argument("--common", action="store_true", help="Operate on common scope")
+        parser_item.add_argument("--host", dest="scope_host", help="Operate on host scope")
+    zsh_sources_move = zsh_sources_subparsers.add_parser("move", help="Move a source before or after another")
+    zsh_sources_move.add_argument("item", help="Logical source name")
+    zsh_sources_move.add_argument("--before", help="Move before another source")
+    zsh_sources_move.add_argument("--after", help="Move after another source")
+    zsh_sources_move.add_argument("--common", action="store_true", help="Operate on common scope")
+    zsh_sources_move.add_argument("--host", dest="scope_host", help="Operate on host scope")
+    zsh_sources_normalize = zsh_sources_subparsers.add_parser("normalize", help="Normalize source order values")
+    zsh_sources_normalize.add_argument("--write-filename-prefixes", action="store_true", help="Rename source files to match normalized order")
+
+    zsh_startup_parser = zsh_subparsers.add_parser("startup", help="Startup planning and diagnostics")
+    zsh_startup_subparsers = zsh_startup_parser.add_subparsers(dest="zsh_startup_command", help="Startup commands")
+    zsh_startup_plan = zsh_startup_subparsers.add_parser("plan", help="Show the resolved startup plan")
+    zsh_startup_plan.add_argument("-H", "--host", help="Specific host to inspect (default: current host)")
+    zsh_startup_plan.add_argument("-C", "--context", help="Specific shell context to inspect")
+    zsh_startup_doctor = zsh_startup_subparsers.add_parser("doctor", help="Diagnose startup issues")
+    zsh_startup_doctor.add_argument("-H", "--host", help="Specific host to inspect (default: current host)")
+    zsh_startup_doctor.add_argument("-C", "--context", help="Specific shell context to inspect")
+    zsh_startup_trace = zsh_startup_subparsers.add_parser("trace", help="Show the resolved startup trace")
+    zsh_startup_trace.add_argument("-H", "--host", help="Specific host to inspect (default: current host)")
+    zsh_startup_trace.add_argument("-C", "--context", help="Specific shell context to inspect")
+    zsh_startup_why = zsh_startup_subparsers.add_parser("why", help="Explain why a startup item is present")
+    zsh_startup_why.add_argument("item", help="Logical file name, target path, or plugin name")
+    zsh_startup_why.add_argument("-H", "--host", help="Specific host to inspect (default: current host)")
+    zsh_startup_why.add_argument("-C", "--context", help="Specific shell context to inspect")
+
+    zsh_mode_parser = zsh_subparsers.add_parser("mode", help="Manage zsh plugin resolution mode")
+    zsh_mode_subparsers = zsh_mode_parser.add_subparsers(dest="zsh_mode_command", help="Mode commands")
+    zsh_mode_set = zsh_mode_subparsers.add_parser("set", help="Set manifest mode")
+    zsh_mode_set.add_argument("mode", choices=("groups", "individual"))
 
     zsh_hook_parser = zsh_subparsers.add_parser("hook", help="Manage the dotcli hook in ~/.zshrc")
     zsh_hook_subparsers = zsh_hook_parser.add_subparsers(dest="zsh_hook_command", help="Hook commands")
@@ -598,6 +994,7 @@ def main():
     zsh_completion_subparsers.add_parser("install", help="Install zsh completion file into the default site-functions directory")
     zsh_completion_doctor = zsh_completion_subparsers.add_parser("doctor", help="Diagnose why zsh completion is not working")
     zsh_completion_doctor.add_argument("-H", "--host", help="Specific host to inspect (default: current host)")
+    zsh_completion_doctor.add_argument("-C", "--context", help="Specific shell context to inspect")
     zsh_completion_candidates = zsh_completion_subparsers.add_parser("candidates", help=argparse.SUPPRESS)
     zsh_completion_candidates.add_argument("context", help=argparse.SUPPRESS)
     zsh_completion_candidates.add_argument("query", nargs="?", help=argparse.SUPPRESS)
@@ -607,43 +1004,115 @@ def main():
 
     zsh_plugins_list = zsh_plugins_subparsers.add_parser("list", help="List configured plugins")
     zsh_plugins_list.add_argument("-H", "--host", help="Specific host to inspect")
+    zsh_plugins_list.add_argument("-C", "--context", help="Specific shell context to inspect")
 
     for plugin_command in ("enable", "disable", "toggle", "remove"):
         plugin_parser = zsh_plugins_subparsers.add_parser(plugin_command, help=f"{plugin_command.title()} a plugin")
-        plugin_parser.add_argument("plugin", help="Plugin name to change")
+        plugin_parser.add_argument("plugin", nargs="?", help="Plugin name to change")
         plugin_parser.add_argument("-g", "--group", help="Plugin group for disambiguation")
         plugin_parser.add_argument("-H", "--host", help="Apply the change for a specific host via exclude_hosts")
+        plugin_parser.add_argument("--pattern", help="Apply the change to all plugins matching a shell-style pattern")
 
     zsh_plugins_add = zsh_plugins_subparsers.add_parser("add", help="Add a plugin")
-    zsh_plugins_add.add_argument("plugin", help="Plugin name to add")
-    zsh_plugins_add.add_argument("-g", "--group", required=True, help="Destination plugin group")
-    zsh_plugins_add.add_argument("--phase", help="Plugin phase override")
+    zsh_plugins_add.add_argument("plugin", nargs="?", help="Plugin name to add")
+    zsh_plugins_add.add_argument("-g", "--group", help="Destination plugin group")
+    zsh_plugins_add.add_argument("--phase", choices=("pre_init", "init", "post_init", "completion"), help="Plugin phase override")
     zsh_plugins_add.add_argument("-H", "--host", help="Limit plugin to a specific host via only_hosts")
+    zsh_plugins_add.add_argument("--order", type=int, help="Explicit plugin order")
+    zsh_plugins_add.add_argument("--before", help="Insert before another plugin")
+    zsh_plugins_add.add_argument("--after", help="Insert after another plugin")
+    zsh_plugins_add.add_argument("--interactive", action="store_true", help="Prompt for plugin details interactively")
+
+    zsh_plugins_checklist = zsh_plugins_subparsers.add_parser("checklist", help="Toggle multiple plugins from an fzf checklist")
+    zsh_plugins_checklist.add_argument("plugins", nargs="*", help="Optional plugin names to toggle directly")
+    zsh_plugins_checklist.add_argument("-H", "--host", help="Inspect plugin activity for a specific host")
+    zsh_plugins_checklist.add_argument("-C", "--context", help="Inspect plugin activity for a specific shell context")
 
     zsh_plugins_move = zsh_plugins_subparsers.add_parser("move", help="Move a plugin to another group")
     zsh_plugins_move.add_argument("plugin", help="Plugin name to move")
-    zsh_plugins_move.add_argument("destination_group", help="Destination group name")
+    zsh_plugins_move.add_argument("destination_group", nargs="?", help="Destination group name")
     zsh_plugins_move.add_argument("-g", "--group", help="Source group for disambiguation")
+    zsh_plugins_move.add_argument("--before", help="Insert before another plugin")
+    zsh_plugins_move.add_argument("--after", help="Insert after another plugin")
+
+    zsh_plugins_order = zsh_plugins_subparsers.add_parser("order", help="Set a plugin order")
+    zsh_plugins_order.add_argument("plugin", help="Plugin name")
+    zsh_plugins_order.add_argument("order", type=int, help="Numeric plugin order")
+    zsh_plugins_order.add_argument("-g", "--group", help="Plugin group for disambiguation")
+
+    zsh_plugins_why = zsh_plugins_subparsers.add_parser("why", help="Explain plugin resolution")
+    zsh_plugins_why.add_argument("plugin", help="Plugin name")
+    zsh_plugins_why.add_argument("-H", "--host", help="Specific host to inspect")
+    zsh_plugins_why.add_argument("-C", "--context", help="Specific shell context to inspect")
+
+    zsh_plugins_lucid = zsh_plugins_subparsers.add_parser("lucid", help="Set a plugin zinit lucid flag")
+    zsh_plugins_lucid.add_argument("plugin", help="Plugin name")
+    zsh_plugins_lucid.add_argument("state", choices=("on", "off"))
+    zsh_plugins_lucid.add_argument("-g", "--group", help="Plugin group for disambiguation")
+
+    zsh_plugins_lazy = zsh_plugins_subparsers.add_parser("lazy", help="Set a plugin zinit wait value")
+    zsh_plugins_lazy.add_argument("plugin", help="Plugin name")
+    zsh_plugins_lazy.add_argument("wait", type=int, help="zinit wait value")
+    zsh_plugins_lazy.add_argument("-g", "--group", help="Plugin group for disambiguation")
+
+    zsh_plugins_phase = zsh_plugins_subparsers.add_parser("phase", help="Set a plugin phase")
+    zsh_plugins_phase.add_argument("plugin", help="Plugin name")
+    zsh_plugins_phase.add_argument("phase", choices=("pre_init", "init", "post_init", "completion"))
+    zsh_plugins_phase.add_argument("-g", "--group", help="Plugin group for disambiguation")
 
     zsh_groups_parser = zsh_subparsers.add_parser("groups", help="Manage plugin groups")
     zsh_groups_subparsers = zsh_groups_parser.add_subparsers(dest="zsh_groups_command", help="Group commands")
 
     zsh_groups_list = zsh_groups_subparsers.add_parser("list", help="List configured groups")
     zsh_groups_list.add_argument("-H", "--host", help="Specific host to inspect")
+    zsh_groups_list.add_argument("-C", "--context", help="Specific shell context to inspect")
 
     for group_command in ("enable", "disable", "toggle", "remove"):
         group_parser = zsh_groups_subparsers.add_parser(group_command, help=f"{group_command.title()} a group")
-        group_parser.add_argument("group", help="Group name to change")
+        group_parser.add_argument("group", nargs="?", help="Group name to change")
         group_parser.add_argument("-H", "--host", help="Apply the toggle for a specific host via exclude_hosts")
 
     zsh_groups_add = zsh_groups_subparsers.add_parser("add", help="Add a group")
-    zsh_groups_add.add_argument("group", help="Group name to add")
-    zsh_groups_add.add_argument("--phase", help="Default phase for group plugins")
+    zsh_groups_add.add_argument("group", nargs="?", help="Group name to add")
+    zsh_groups_add.add_argument("--phase", choices=("pre_init", "init", "post_init", "completion"), help="Default phase for group plugins")
     zsh_groups_add.add_argument("--description", help="Optional group description")
+    zsh_groups_add.add_argument("--order", type=int, help="Group ordering number")
+    zsh_groups_add.add_argument("--interactive", action="store_true", help="Prompt for group details interactively")
+
+    zsh_groups_checklist = zsh_groups_subparsers.add_parser("checklist", help="Toggle multiple groups from an fzf checklist")
+    zsh_groups_checklist.add_argument("groups", nargs="*", help="Optional group names to toggle directly")
+    zsh_groups_checklist.add_argument("-H", "--host", help="Inspect group activity for a specific host")
+    zsh_groups_checklist.add_argument("-C", "--context", help="Inspect group activity for a specific shell context")
 
     zsh_groups_rename = zsh_groups_subparsers.add_parser("rename", help="Rename a group")
     zsh_groups_rename.add_argument("group", help="Current group name")
     zsh_groups_rename.add_argument("new_name", help="New group name")
+
+    zsh_groups_order = zsh_groups_subparsers.add_parser("order", help="Set a group order")
+    zsh_groups_order.add_argument("group", help="Group name")
+    zsh_groups_order.add_argument("order", type=int, help="Numeric group order")
+
+    zsh_groups_why = zsh_groups_subparsers.add_parser("why", help="Explain group resolution")
+    zsh_groups_why.add_argument("group", help="Group name")
+    zsh_groups_why.add_argument("-H", "--host", help="Specific host to inspect")
+    zsh_groups_why.add_argument("-C", "--context", help="Specific shell context to inspect")
+
+    zsh_zinit_parser = zsh_subparsers.add_parser("zinit", help="Explicit zinit inspection helpers")
+    zsh_zinit_subparsers = zsh_zinit_parser.add_subparsers(dest="zsh_zinit_command", help="Zinit commands")
+    zsh_zinit_doctor = zsh_zinit_subparsers.add_parser("doctor", help="Validate zinit/plugin manifest setup")
+    zsh_zinit_doctor.add_argument("-H", "--host", help="Specific host to inspect (default: current host)")
+    zsh_zinit_doctor.add_argument("-C", "--context", help="Specific shell context to inspect")
+    zsh_zinit_order = zsh_zinit_subparsers.add_parser("order", help="Show plugin load order only")
+    zsh_zinit_order.add_argument("-H", "--host", help="Specific host to inspect (default: current host)")
+    zsh_zinit_order.add_argument("-C", "--context", help="Specific shell context to inspect")
+    zsh_zinit_blocks = zsh_zinit_subparsers.add_parser("blocks", help="Show generated zinit blocks by phase")
+    zsh_zinit_blocks.add_argument("-H", "--host", help="Specific host to inspect (default: current host)")
+    zsh_zinit_blocks.add_argument("-C", "--context", help="Specific shell context to inspect")
+    zsh_zinit_why = zsh_zinit_subparsers.add_parser("why", help="Explain why a plugin is loaded")
+    zsh_zinit_why.add_argument("plugin", help="Plugin name")
+    zsh_zinit_why.add_argument("-H", "--host", help="Specific host to inspect (default: current host)")
+    zsh_zinit_why.add_argument("-C", "--context", help="Specific shell context to inspect")
+    zsh_zinit_subparsers.add_parser("completions", help="Show completion-related zinit plugins")
 
 
     # Build subcommand
@@ -1032,17 +1501,107 @@ def main():
         else:
             symlinks_parser.print_help()
 
+    elif args.command == "tool":
+        host_name = getattr(args, "host", None) or get_host()
+        context_name = getattr(args, "context", None) or "user"
+        sub = getattr(args, "tool_command", None) or "list"
+        if sub == "list":
+            table = Table(title=f"Tools ({host_name}:{context_name})")
+            table.add_column("Name")
+            table.add_column("Enabled")
+            table.add_column("Phase")
+            table.add_column("Order")
+            table.add_column("Available")
+            table.add_column("Active")
+            for row in tool_rows(host_name, context_name):
+                table.add_row(row["name"], "on" if row.get("enabled", True) else "off", row["phase"], str(row["order"]), "yes" if row["available"] else "no", "yes" if row["active_for_host"] else "no")
+            console.print(table)
+            return
+        if sub == "show":
+            info = tool_show(args.name, host_name, context_name)
+            table = Table(title=f"Tool: {args.name}")
+            table.add_column("Field", style="bold")
+            table.add_column("Value")
+            for key, value in info.items():
+                table.add_row(str(key), str(value))
+            console.print(table)
+            return
+        if sub == "add":
+            name = args.name
+            if getattr(args, "interactive", False) and not name:
+                name = input("Enter tool name: ").strip()
+            result = add_tool(name)
+            console.print(f"[green]Added tool[/green] {result['name']}")
+            return
+        if sub == "edit":
+            _open_in_editor(Path(tools_file()))
+            return
+        if sub == "remove":
+            result = remove_tool(args.name)
+            console.print(f"[green]Removed tool[/green] {result['name']}")
+            return
+        if sub in {"enable", "disable", "toggle"}:
+            result = set_tool_enabled(args.name, enabled=(sub == "enable") if sub != "toggle" else None, toggle=(sub == "toggle"), host=getattr(args, "host", None), context=getattr(args, "context", None))
+            sync_tool_init()
+            console.print(f"[green]Updated tool[/green] {result['name']}")
+            return
+        if sub in {"install", "uninstall", "update"}:
+            result = run_tool_lifecycle(args.name, sub)
+            console.print(f"[green]Ran {sub}[/green] {result['name']}")
+            return
+        if sub == "doctor":
+            rows = tool_doctor(getattr(args, "name", None), host_name, context_name)
+            table = Table(title=f"Tool Doctor ({host_name}:{context_name})")
+            table.add_column("Name")
+            table.add_column("Available")
+            table.add_column("Active")
+            table.add_column("Problems")
+            for row in rows:
+                table.add_row(row["name"], "yes" if row["available"] else "no", "yes" if row["active_for_host"] else "no", ", ".join(row["problems"]) or "")
+            console.print(table)
+            return
+        if sub == "check":
+            table = Table(title=f"Tool Availability ({host_name}:{context_name})")
+            table.add_column("Name")
+            table.add_column("Available")
+            table.add_column("Active")
+            for row in tool_rows(host_name, context_name):
+                table.add_row(row["name"], "yes" if row["available"] else "no", "yes" if row["active_for_host"] else "no")
+            console.print(table)
+            return
+        if sub == "sync-init":
+            target = sync_tool_init()
+            console.print(f"[green]Generated[/green] {target}")
+            return
+        if sub == "checklist":
+            names = list(getattr(args, "names", []) or [])
+            if not names:
+                rows = tool_rows(host_name, context_name)
+                options, mapping = _checklist_options(rows, "name")
+                names = [mapping[item] for item in run_fzf_multi(options, "Toggle tools (TAB to select): ") if item in mapping]
+            for name in names:
+                set_tool_enabled(name, toggle=True)
+            sync_tool_init()
+            console.print(f"[green]Toggled tools[/green] count={len(names)}")
+            return
+        tool_parser.print_help()
+        return
+
     elif args.command == "zsh":
         host_name = getattr(args, "host", None) or get_host()
+        context_name = getattr(args, "context", None) or "user"
         if getattr(args, "zsh_command", None) == "render":
-            outputs = render_zsh(host_name, dry_run=getattr(args, "dry_run", False))
+            render_kwargs = {"dry_run": getattr(args, "dry_run", False)}
+            if getattr(args, "context", None):
+                render_kwargs["context"] = getattr(args, "context")
+            outputs = render_zsh(host_name, **render_kwargs)
             if getattr(args, "dry_run", False) or getattr(args, "verbose", False):
                 for name, content in outputs.items():
                     console.print(f"[cyan]{name}[/cyan]")
                     console.print(content)
             return
         elif getattr(args, "zsh_command", None) == "doctor":
-            issues = zsh_doctor(host_name)
+            issues = zsh_doctor(host_name, context_name)
             if not issues:
                 console.print("[green]zsh/zinit checks passed[/green]")
             else:
@@ -1050,17 +1609,186 @@ def main():
                     console.print(f"[yellow]{issue}[/yellow]")
             return
         elif getattr(args, "zsh_command", None) == "source-order":
-            table = Table(title=f"Zsh Source Order ({host_name})")
+            table = Table(title=f"Zsh Source Order ({host_name}:{context_name})")
             table.add_column("Phase")
             table.add_column("Type")
             table.add_column("Name")
             table.add_column("Group")
-            for item in source_order(host_name):
+            for item in source_order(host_name, context_name):
                 table.add_row(item.get("phase", ""), item.get("category", ""), item.get("logical_name", ""), item.get("group", ""))
             console.print(table)
             return
+        elif getattr(args, "zsh_command", None) == "files":
+            table = Table(title=f"Zsh Files ({host_name}:{context_name})")
+            table.add_column("Phase")
+            table.add_column("Category")
+            table.add_column("Name")
+            table.add_column("Target")
+            table.add_column("Exists")
+            for item in zsh_files(host_name, context_name):
+                table.add_row(item["phase"], item["category"], item["logical_name"], item["target"], "yes" if item["exists"] else "no")
+            console.print(table)
+            return
+        elif getattr(args, "zsh_command", None) == "missing":
+            rows = zsh_missing(host_name, context_name)
+            if not rows:
+                console.print("[green]No managed zsh targets are missing[/green]")
+                return
+            table = Table(title=f"Missing Zsh Files ({host_name}:{context_name})")
+            table.add_column("Phase")
+            table.add_column("Name")
+            table.add_column("Target")
+            for item in rows:
+                table.add_row(item["phase"], item["logical_name"], item["target"])
+            console.print(table)
+            return
+        elif getattr(args, "zsh_command", None) == "unused":
+            table = Table(title=f"Zsh Unused ({host_name}:{context_name})")
+            table.add_column("Kind")
+            table.add_column("Name")
+            table.add_column("Phase")
+            table.add_column("Group")
+            table.add_column("Reason")
+            for item in zsh_unused(host_name, context_name):
+                table.add_row(item.get("kind", ""), item.get("name", ""), item.get("phase", ""), item.get("group", ""), item.get("reason", ""))
+            console.print(table)
+            return
+        elif getattr(args, "zsh_command", None) == "overrides":
+            rows = zsh_overrides(host_name, context_name)
+            if not rows:
+                console.print("[green]No host-specific overrides found[/green]")
+                return
+            table = Table(title=f"Zsh Overrides ({host_name}:{context_name})")
+            table.add_column("Name")
+            table.add_column("Common Target")
+            table.add_column("Host Target")
+            for item in rows:
+                table.add_row(item["logical_name"], item["common_target"], item["host_target"])
+            console.print(table)
+            return
+        elif getattr(args, "zsh_command", None) == "phases":
+            table = Table(title=f"Zsh Phases ({host_name}:{context_name})")
+            table.add_column("Phase")
+            table.add_column("Files")
+            table.add_column("Plugins")
+            table.add_column("Total")
+            for item in zsh_phases(host_name, context_name):
+                table.add_row(item["phase"], str(item["files"]), str(item["plugins"]), str(item["total"]))
+            console.print(table)
+            return
+        elif getattr(args, "zsh_command", None) == "why":
+            info = zsh_why(host_name, context_name, args.item)
+            table = Table(title=f"Zsh Why ({host_name}:{context_name})")
+            table.add_column("Field", style="bold")
+            table.add_column("Value")
+            for key, value in info.items():
+                table.add_row(str(key), str(value))
+            console.print(table)
+            return
+        elif getattr(args, "zsh_command", None) == "trace":
+            table = Table(title=f"Zsh Trace ({host_name}:{context_name})")
+            table.add_column("#")
+            table.add_column("Phase")
+            table.add_column("Type")
+            table.add_column("Name")
+            table.add_column("Group")
+            for item in startup_trace(host_name, context_name):
+                table.add_row(str(item["index"]), item.get("phase", ""), item.get("category", ""), item.get("logical_name", ""), item.get("group", ""))
+            console.print(table)
+            return
+        elif getattr(args, "zsh_command", None) == "sources":
+            sub = getattr(args, "zsh_sources_command", None) or "list"
+            if sub == "list":
+                table = Table(title=f"Zsh Sources ({host_name}:{context_name})")
+                table.add_column("Phase")
+                table.add_column("Category")
+                table.add_column("Name")
+                table.add_column("Order")
+                for item in source_rows(host_name, context_name):
+                    table.add_row(item.get("phase_public", item.get("phase", "")), item.get("category", ""), item.get("logical_name", ""), str(item.get("order", "")))
+                console.print(table)
+                return
+            if sub == "why":
+                info = zsh_why(host_name, context_name, args.item)
+                table = Table(title=f"Zsh Source Why ({host_name}:{context_name})")
+                table.add_column("Field", style="bold")
+                table.add_column("Value")
+                for key, value in info.items():
+                    table.add_row(str(key), str(value))
+                console.print(table)
+                return
+            if sub == "order":
+                result = set_source_order(args.item, args.order, scope_host=getattr(args, "scope_host", None))
+                console.print(f"[green]Updated source order[/green] {result['logical_name']} -> {result['order']}")
+                return
+            if sub == "phase":
+                result = set_source_phase(args.item, args.phase, scope_host=getattr(args, "scope_host", None))
+                console.print(f"[green]Updated source phase[/green] {result['logical_name']} -> {result['phase']}")
+                return
+            if sub == "move":
+                result = move_source(args.item, before=getattr(args, "before", None), after=getattr(args, "after", None), scope_host=getattr(args, "scope_host", None))
+                console.print(f"[green]Moved source[/green] {result['logical_name']} -> {result['order']}")
+                return
+            if sub == "normalize":
+                changes = normalize_sources(write_filename_prefixes=getattr(args, "write_filename_prefixes", False))
+                console.print(f"[green]Normalized sources[/green] count={len(changes)}")
+                return
+        elif getattr(args, "zsh_command", None) == "startup":
+            sub = getattr(args, "zsh_startup_command", None) or "plan"
+            if sub == "plan":
+                table = Table(title=f"Zsh Startup Plan ({host_name})")
+                table.add_column("Phase")
+                table.add_column("Type")
+                table.add_column("Name")
+                table.add_column("Group")
+                table.add_column("Order")
+                for item in startup_plan(host_name, context_name):
+                    table.add_row(
+                        item.get("phase_public", item.get("phase", "")),
+                        item.get("category", ""),
+                        item.get("logical_name", ""),
+                        item.get("group", ""),
+                        str(item.get("order", "")),
+                    )
+                console.print(table)
+                return
+            if sub == "doctor":
+                issues = startup_doctor(host_name, context_name)
+                if not issues:
+                    console.print("[green]startup checks passed[/green]")
+                else:
+                    for issue in issues:
+                        console.print(f"[yellow]{issue}[/yellow]")
+                return
+            if sub == "trace":
+                table = Table(title=f"Zsh Startup Trace ({host_name}:{context_name})")
+                table.add_column("#")
+                table.add_column("Phase")
+                table.add_column("Type")
+                table.add_column("Name")
+                table.add_column("Group")
+                for item in startup_trace(host_name, context_name):
+                    table.add_row(str(item["index"]), item.get("phase", ""), item.get("category", ""), item.get("logical_name", ""), item.get("group", ""))
+                console.print(table)
+                return
+            if sub == "why":
+                info = startup_why(host_name, context_name, args.item)
+                table = Table(title=f"Zsh Startup Why ({host_name}:{context_name})")
+                table.add_column("Field", style="bold")
+                table.add_column("Value")
+                for key, value in info.items():
+                    table.add_row(str(key), str(value))
+                console.print(table)
+                return
+        elif getattr(args, "zsh_command", None) == "mode":
+            sub = getattr(args, "zsh_mode_command", None) or "set"
+            if sub == "set":
+                result = set_mode(args.mode)
+                render_zsh(get_host(), dry_run=False)
+                console.print(f"[green]Set zsh plugin mode[/green] {result['mode']}")
+                return
         elif getattr(args, "zsh_command", None) == "hook":
-            sub = getattr(args, "zsh_hook_command", None)
+            sub = getattr(args, "zsh_hook_command", None) or "status"
             if sub == "status":
                 status = hook_status()
                 console.print(f"[cyan]{status['status']}[/cyan] {status['path']}")
@@ -1074,7 +1802,7 @@ def main():
                 console.print(f"[green]{status['status']}[/green] {status['path']}")
                 return
         elif getattr(args, "zsh_command", None) == "completion":
-            sub = getattr(args, "zsh_completion_command", None)
+            sub = getattr(args, "zsh_completion_command", None) or "script"
             if sub == "script":
                 console.print(completion_script(), end="")
                 return
@@ -1087,27 +1815,94 @@ def main():
                     console.print(item)
                 return
             if sub == "doctor":
-                issues = completion_doctor(host_name)
+                if getattr(args, "context", None):
+                    issues = completion_doctor(getattr(args, "host", None) or host_name, getattr(args, "context"))
+                else:
+                    issues = completion_doctor(getattr(args, "host", None) or host_name)
                 if not issues:
                     console.print("[green]zsh completion checks passed[/green]")
                 else:
                     for issue in issues:
                         console.print(f"[yellow]{issue}[/yellow]")
                 return
+        elif getattr(args, "zsh_command", None) == "zinit":
+            sub = getattr(args, "zsh_zinit_command", None) or "doctor"
+            if sub == "doctor":
+                issues = startup_doctor(host_name, context_name)
+                if not issues:
+                    console.print("[green]zinit checks passed[/green]")
+                else:
+                    for issue in issues:
+                        console.print(f"[yellow]{issue}[/yellow]")
+                return
+            if sub == "order":
+                table = Table(title=f"Zinit Order ({host_name}:{context_name})")
+                table.add_column("Phase")
+                table.add_column("Group")
+                table.add_column("Plugin")
+                table.add_column("Active")
+                for row in plugin_rows(host_name, context_name):
+                    table.add_row(row["phase"], row["group"], str(row["plugin"]), "yes" if row["active_for_host"] else "no")
+                console.print(table)
+                return
+            if sub == "blocks":
+                for row in zinit_blocks(host_name, context_name):
+                    console.print(f"[cyan]{row['phase']}[/cyan]")
+                    console.print(row["content"])
+                return
+            if sub == "why":
+                info = zinit_why(host_name, context_name, args.plugin)
+                table = Table(title=f"Zinit Why ({host_name}:{context_name})")
+                table.add_column("Field", style="bold")
+                table.add_column("Value")
+                for key, value in info.items():
+                    table.add_row(str(key), str(value))
+                console.print(table)
+                return
+            if sub == "completions":
+                table = Table(title=f"Zinit Completion Plugins ({host_name}:{context_name})")
+                table.add_column("Group")
+                table.add_column("Plugin")
+                table.add_column("Phase")
+                for row in plugin_rows(host_name, context_name):
+                    name = str(row["plugin"])
+                    if row["active_for_host"] and ("completion" in row["group"] or "comp" in name or "fzf-tab" in name):
+                        table.add_row(row["group"], name, row["phase"])
+                console.print(table)
+                return
         elif getattr(args, "zsh_command", None) == "plugins":
-            sub = getattr(args, "zsh_plugins_command", None)
+            sub = getattr(args, "zsh_plugins_command", None) or "list"
             if sub == "list":
                 table = Table(title="Zsh Plugins")
                 table.add_column("Group")
                 table.add_column("Plugin")
                 table.add_column("Enabled")
                 table.add_column("Phase")
+                table.add_column("Order")
                 table.add_column("Active")
-                for row in plugin_rows(getattr(args, "host", None)):
-                    table.add_row(row["group"], str(row["plugin"]), "on" if row["enabled"] else "off", row["phase"], "yes" if row["active_for_host"] else "no")
+                for row in plugin_rows(getattr(args, "host", None), getattr(args, "context", None) or "user"):
+                    table.add_row(
+                        row.get("group", ""),
+                        str(row.get("plugin", "")),
+                        "on" if row.get("enabled", True) else "off",
+                        row.get("phase", ""),
+                        str(row.get("order", "")),
+                        "yes" if row.get("active_for_host", False) else "no",
+                    )
                 console.print(table)
                 return
             elif sub in {"enable", "disable", "toggle"}:
+                pattern = getattr(args, "pattern", None)
+                if pattern:
+                    if sub == "toggle":
+                        results = set_plugins_enabled_by_pattern(pattern, toggle=True, group=getattr(args, "group", None), host=getattr(args, "host", None))
+                    elif sub == "enable":
+                        results = set_plugins_enabled_by_pattern(pattern, enabled=True, group=getattr(args, "group", None), host=getattr(args, "host", None))
+                    else:
+                        results = set_plugins_enabled_by_pattern(pattern, enabled=False, group=getattr(args, "group", None), host=getattr(args, "host", None))
+                    render_zsh(get_host(), dry_run=False)
+                    console.print(f"[green]Updated plugins[/green] pattern={pattern} count={len(results)}")
+                    return
                 if sub == "toggle":
                     result = set_plugin_enabled(args.plugin, toggle=True, group=getattr(args, "group", None), host=getattr(args, "host", None))
                 elif sub == "enable":
@@ -1118,31 +1913,111 @@ def main():
                 console.print(f"[green]Updated plugin[/green] {result['plugin']} in group {result['group']}")
                 return
             elif sub == "add":
-                result = add_plugin(args.plugin, group=args.group, phase=getattr(args, "phase", None), host=getattr(args, "host", None))
+                if getattr(args, "interactive", False):
+                    selected_group = run_fzf([row["group"] for row in group_rows()], "Select target group: ")
+                    selected_plugin = input("Enter plugin name: ").strip()
+                    if not selected_group or not selected_plugin:
+                        console.print("[yellow]Interactive plugin add cancelled[/yellow]")
+                        return
+                    args.group = args.group or selected_group
+                    args.plugin = args.plugin or selected_plugin
+                result = add_plugin(
+                    args.plugin,
+                    group=args.group,
+                    phase=getattr(args, "phase", None),
+                    host=getattr(args, "host", None),
+                    order=getattr(args, "order", None),
+                    before=getattr(args, "before", None),
+                    after=getattr(args, "after", None),
+                )
                 render_zsh(get_host(), dry_run=False)
                 console.print(f"[green]Added plugin[/green] {result['plugin']} in group {result['group']}")
                 return
+            elif sub == "checklist":
+                names = list(getattr(args, "plugins", []) or [])
+                if not names:
+                    rows = plugin_rows(getattr(args, "host", None), getattr(args, "context", None) or "user")
+                    options, mapping = _checklist_options(rows, "plugin")
+                    names = [mapping[item] for item in run_fzf_multi(options, "Toggle plugins (TAB to select): ") if item in mapping]
+                updated = []
+                for name in names:
+                    updated.append(set_plugin_enabled(name, toggle=True))
+                if updated:
+                    render_zsh(get_host(), dry_run=False)
+                    console.print(f"[green]Toggled plugins[/green] count={len(updated)}")
+                else:
+                    console.print("[yellow]No plugins selected[/yellow]")
+                return
             elif sub == "remove":
+                pattern = getattr(args, "pattern", None)
+                if pattern:
+                    removed = remove_plugins_by_pattern(pattern, group=getattr(args, "group", None))
+                    render_zsh(get_host(), dry_run=False)
+                    console.print(f"[green]Removed plugins[/green] pattern={pattern} count={len(removed)}")
+                    return
                 result = remove_plugin(args.plugin, group=getattr(args, "group", None))
                 render_zsh(get_host(), dry_run=False)
                 console.print(f"[green]Removed plugin[/green] {result['plugin']} from group {result['group']}")
                 return
             elif sub == "move":
-                result = move_plugin(args.plugin, destination_group=args.destination_group, source_group=getattr(args, "group", None))
+                result = move_plugin(
+                    args.plugin,
+                    destination_group=getattr(args, "destination_group", None),
+                    source_group=getattr(args, "group", None),
+                    before=getattr(args, "before", None),
+                    after=getattr(args, "after", None),
+                )
                 render_zsh(get_host(), dry_run=False)
                 console.print(f"[green]Moved plugin[/green] {result['plugin']} from {result['from_group']} to {result['to_group']}")
                 return
+            elif sub == "order":
+                result = set_plugin_order(args.plugin, args.order, group=getattr(args, "group", None))
+                render_zsh(get_host(), dry_run=False)
+                console.print(f"[green]Updated plugin order[/green] {result['plugin']} -> {result['order']}")
+                return
+            elif sub == "why":
+                info = zinit_why(host_name, context_name, args.plugin)
+                table = Table(title=f"Plugin Why ({host_name}:{context_name})")
+                table.add_column("Field", style="bold")
+                table.add_column("Value")
+                for key, value in info.items():
+                    table.add_row(str(key), str(value))
+                console.print(table)
+                return
+            elif sub == "lucid":
+                result = set_plugin_lucid(args.plugin, args.state == "on", group=getattr(args, "group", None))
+                render_zsh(get_host(), dry_run=False)
+                console.print(f"[green]Updated plugin lucid flag[/green] {result['plugin']}")
+                return
+            elif sub == "lazy":
+                result = set_plugin_lazy(args.plugin, args.wait, group=getattr(args, "group", None))
+                render_zsh(get_host(), dry_run=False)
+                console.print(f"[green]Updated plugin wait[/green] {result['plugin']} -> {result['wait']}")
+                return
+            elif sub == "phase":
+                result = set_plugin_phase(args.plugin, args.phase, group=getattr(args, "group", None))
+                render_zsh(get_host(), dry_run=False)
+                console.print(f"[green]Updated plugin phase[/green] {result['plugin']} -> {result['phase']}")
+                return
         elif getattr(args, "zsh_command", None) == "groups":
-            sub = getattr(args, "zsh_groups_command", None)
+            sub = getattr(args, "zsh_groups_command", None) or "list"
             if sub == "list":
                 table = Table(title="Zsh Plugin Groups")
                 table.add_column("Group")
                 table.add_column("Enabled")
                 table.add_column("Phase")
+                table.add_column("Order")
                 table.add_column("Plugins")
                 table.add_column("Active")
-                for row in group_rows(getattr(args, "host", None)):
-                    table.add_row(row["group"], "on" if row["enabled"] else "off", row["phase"], str(row["plugin_count"]), "yes" if row["active_for_host"] else "no")
+                for row in group_rows(getattr(args, "host", None), getattr(args, "context", None) or "user"):
+                    table.add_row(
+                        row.get("group", ""),
+                        "on" if row.get("enabled", True) else "off",
+                        row.get("phase", ""),
+                        str(row.get("order", "")),
+                        str(row.get("plugin_count", "")),
+                        "yes" if row.get("active_for_host", False) else "no",
+                    )
                 console.print(table)
                 return
             elif sub in {"enable", "disable", "toggle"}:
@@ -1156,8 +2031,30 @@ def main():
                 console.print(f"[green]Updated group[/green] {result['group']}")
                 return
             elif sub == "add":
-                result = add_group(args.group, phase=getattr(args, "phase", None), description=getattr(args, "description", None))
+                if getattr(args, "interactive", False):
+                    entered_group = input("Enter new group name: ").strip()
+                    if not entered_group:
+                        console.print("[yellow]Interactive group add cancelled[/yellow]")
+                        return
+                    args.group = args.group or entered_group
+                result = add_group(args.group, phase=getattr(args, "phase", None), description=getattr(args, "description", None), order=getattr(args, "order", None))
+                render_zsh(get_host(), dry_run=False)
                 console.print(f"[green]Added group[/green] {result['group']}")
+                return
+            elif sub == "checklist":
+                names = list(getattr(args, "groups", []) or [])
+                if not names:
+                    rows = group_rows(getattr(args, "host", None), getattr(args, "context", None) or "user")
+                    options, mapping = _checklist_options(rows, "group")
+                    names = [mapping[item] for item in run_fzf_multi(options, "Toggle groups (TAB to select): ") if item in mapping]
+                updated = []
+                for name in names:
+                    updated.append(set_group_enabled(name, toggle=True))
+                if updated:
+                    render_zsh(get_host(), dry_run=False)
+                    console.print(f"[green]Toggled groups[/green] count={len(updated)}")
+                else:
+                    console.print("[yellow]No groups selected[/yellow]")
                 return
             elif sub == "remove":
                 result = remove_group(args.group)
@@ -1168,6 +2065,20 @@ def main():
                 result = rename_group(args.group, args.new_name)
                 render_zsh(get_host(), dry_run=False)
                 console.print(f"[green]Renamed group[/green] {result['group']} -> {result['new_group']}")
+                return
+            elif sub == "order":
+                result = set_group_order(args.group, args.order)
+                render_zsh(get_host(), dry_run=False)
+                console.print(f"[green]Updated group order[/green] {result['group']} -> {result['order']}")
+                return
+            elif sub == "why":
+                info = group_why(host_name, context_name, args.group)
+                table = Table(title=f"Group Why ({host_name}:{context_name})")
+                table.add_column("Field", style="bold")
+                table.add_column("Value")
+                for key, value in info.items():
+                    table.add_row(str(key), str(value))
+                console.print(table)
                 return
 
         zsh_parser.print_help()
