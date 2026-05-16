@@ -58,6 +58,8 @@ common:
     type: file
     category: sourcing
     sourced: true
+    exclude_hosts:
+      - termux
     contexts:
       - user
       - chroot:debian
@@ -193,7 +195,7 @@ hosts:
         category: sourcing
         sourced: true
         phase: pre_zinit
-        order: 10
+        order: 30
       home_sourcing/autostart.sh:
         target: .autostart
         type: file
