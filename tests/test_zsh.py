@@ -448,8 +448,12 @@ def test_completion_doctor_passes_with_rendered_setup(tmp_path, monkeypatch):
     )
     generated = tmp_path / "generated"
     generated.mkdir()
-    (generated / "current.zsh").write_text("# generated current\n", encoding="utf-8")
+    (generated / "current.zsh").write_text('DOTCLI_RUNTIME_HOST="${DOTCLI_PARENT_HOST:-testhost}"\n', encoding="utf-8")
     (generated / "user.zsh").write_text('fpath+=("$HOME/.completions/common")\nautoload -Uz compinit\ncompinit\n', encoding="utf-8")
+    sourcing_dir = tmp_path / ".config" / "dotcli" / "sourcing"
+    sourcing_dir.mkdir(parents=True)
+    for name in ["10-zsh-env.zsh", "exports.sh", "aliases.sh", "functions.sh", "fzf.zsh", "config.sh", "zoxide.zsh", "rust-utils.zsh"]:
+        (sourcing_dir / name).write_text("# sourced\n", encoding="utf-8")
 
     monkeypatch.setattr(zsh, "zsh_plugins_file", lambda: manifest)
     monkeypatch.setattr(zsh, "zshrc_file", lambda: zshrc)

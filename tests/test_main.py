@@ -42,9 +42,9 @@ class TestMainFunctions:
             assert __main__.run_fzf_multi(["option1"], "Test prompt") == []
 
     @patch("dotcli.__main__.run_fzf")
-    def test_interactive_menu_build_command(self, mock_run_fzf):
-        mock_run_fzf.side_effect = ["Build Dotfiles", "Run Build Process", None]
-        assert __main__.interactive_menu() == ["build", "run"]
+    def test_interactive_menu_generate_command(self, mock_run_fzf):
+        mock_run_fzf.side_effect = ["Generate Local State", "Current Host", None]
+        assert __main__.interactive_menu() == ["generate"]
 
     @patch("dotcli.__main__.run_fzf")
     def test_interactive_menu_symlinks_command(self, mock_run_fzf):
@@ -75,30 +75,17 @@ class TestMainFunctions:
             __main__.main()
         assert mock_console.return_value.print.called
 
-    @patch("dotcli.__main__.config_file", return_value="/fake/config.yaml")
-    @patch("dotcli.__main__.Console")
-    def test_main_build_info_no_config(self, mock_console, mock_config_file):
-        with patch("pathlib.Path.exists", return_value=False), patch("sys.argv", ["dotcli", "build", "info"]):
+    @patch("dotcli.__main__.generate_main")
+    def test_main_generate(self, mock_generate_main):
+        with patch("sys.argv", ["dotcli", "generate", "--verbose"]):
             __main__.main()
-        assert mock_console.return_value.print.called
+        mock_generate_main.assert_called_once()
 
-    @patch("dotcli.__main__.get_host", return_value="testhost")
-    @patch("dotcli.__main__.config_file", return_value="/fake/config.yaml")
-    @patch("dotcli.__main__.Console")
-    def test_main_build_info_with_config(self, mock_console, mock_config_file, mock_get_host):
-        config = {
-            "common": {"file1.txt": ".target1"},
-            "hosts": {"testhost": {"files": {"file2.txt": ".target2"}}},
-        }
-        with patch("pathlib.Path.exists", return_value=True),              patch("dotcli.__main__.load_yaml_with_legacy_migration", return_value=config),              patch("sys.argv", ["dotcli", "build", "info"]):
+    @patch("dotcli.__main__.apply_main")
+    def test_main_apply(self, mock_apply_main):
+        with patch("sys.argv", ["dotcli", "apply", "--verbose"]):
             __main__.main()
-        assert mock_console.return_value.print.called
-
-    @patch("dotcli.__main__.build_main")
-    def test_main_build_run(self, mock_build_main):
-        with patch("sys.argv", ["dotcli", "build", "run", "--verbose"]):
-            __main__.main()
-        mock_build_main.assert_called_once()
+        mock_apply_main.assert_called_once()
 
     @patch("dotcli.__main__.show_symlinks_info")
     def test_main_symlinks_info(self, mock_show_info):
@@ -108,16 +95,16 @@ class TestMainFunctions:
 
     @patch("dotcli.__main__.create_symlinks")
     def test_main_symlinks_create(self, mock_create_symlinks):
-        with patch("sys.argv", ["dotcli", "symlinks", "create", "--all", "--verbose"]):
+        with patch("sys.argv", ["dotcli", "symlinks", "create", "--all-hosts", "--verbose"]):
             __main__.main()
         mock_create_symlinks.assert_called_once_with(
             host=None, all_hosts=True, dry_run=False, verbose=True, quiet=False
         )
 
     def test_main_no_args_interactive(self):
-        with patch("sys.argv", ["dotcli"]),              patch("dotcli.__main__.interactive_menu", return_value=["build", "run"]),              patch("dotcli.__main__.build_main") as mock_build_main:
+        with patch("sys.argv", ["dotcli"]),              patch("dotcli.__main__.interactive_menu", return_value=["generate"]),              patch("dotcli.__main__.generate_main") as mock_generate_main:
             __main__.main()
-        mock_build_main.assert_called_once()
+        mock_generate_main.assert_called_once()
 
     @patch("dotcli.__main__.interactive_menu", return_value=["--help"])
     def test_main_no_args_interactive_mocked(self, mock_interactive):
@@ -135,16 +122,12 @@ from unittest.mock import patch
 from dotcli import __main__ as main_module
 
 
-def test_build_info_prints_formatted_config_error(capsys):
-    with patch.object(sys, "argv", ["dotcli", "build", "info"]), \
-         patch("dotcli.__main__.config_file", return_value=Path("/tmp/dotclirc.yaml")), \
-         patch("pathlib.Path.exists", return_value=True), \
-         patch("dotcli.__main__.load_yaml_with_legacy_migration", side_effect=ValueError("bad key")):
-        main_module.main()
-
+def test_generate_help_includes_command(capsys):
+    with patch.object(sys, "argv", ["dotcli", "generate", "--help"]):
+        with pytest.raises(SystemExit):
+            main_module.main()
     captured = capsys.readouterr()
-    assert "Invalid configuration in" in captured.out
-    assert "bad key" in captured.out
+    assert "dotcli generate" in captured.out
 
 
 
@@ -159,7 +142,7 @@ def test_interactive_menu_zsh_toggle(mock_plugin_rows, mock_run_fzf):
 
 @patch("dotcli.__main__.render_zsh", return_value={"zshrc": "content"})
 def test_main_zsh_render(mock_render):
-    with patch("sys.argv", ["dotcli", "zsh", "render", "-H", "testhost"]):
+    with patch("sys.argv", ["dotcli", "zsh", "render", "--for-host", "testhost"]):
         __main__.main()
     mock_render.assert_called_once_with("testhost", dry_run=False)
 
@@ -172,7 +155,7 @@ def test_main_zsh_completion_install(mock_install):
 
 
 def test_main_zsh_completion_candidates(capsys):
-    with patch("dotcli.__main__.completion_candidates", return_value=["host", "build"]) as mock_candidates, \
+    with patch("dotcli.__main__.completion_candidates", return_value=["host", "generate"]) as mock_candidates, \
          patch("sys.argv", ["dotcli", "zsh", "completion", "candidates", "commands"]):
         __main__.main()
     out = capsys.readouterr().out
@@ -393,7 +376,7 @@ def test_rich_parser_help_output(capsys):
 
 
 def test_main_zsh_completion_doctor(capsys):
-    with patch("dotcli.__main__.completion_doctor", return_value=["missing compinit"]) as mock_doctor,          patch("sys.argv", ["dotcli", "zsh", "completion", "doctor", "-H", "testhost"]):
+    with patch("dotcli.__main__.completion_doctor", return_value=["missing compinit"]) as mock_doctor,          patch("sys.argv", ["dotcli", "zsh", "completion", "doctor", "--for-host", "testhost"]):
         __main__.main()
     out = capsys.readouterr().out
     assert "missing compinit" in out

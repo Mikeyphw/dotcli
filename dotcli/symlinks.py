@@ -21,9 +21,10 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
-from .builder import get_host, get_hosts
+from .builder import get_hosts
 from .config_io import load_validated_yaml_with_legacy_migration
 from .config_validation import format_config_error, validate_dotclirc_config
+from .host_resolution import get_host
 from .paths import DOTFILES_DIR, HOME_DIR, config_file, legacy_config_files, tracking_dir
 
 COLOR_BG = "#282a36"
@@ -82,7 +83,7 @@ def _resolve_target_hosts(config: dict[str, Any], host: str | None, all_hosts: b
     if current_host in available_hosts:
         return [current_host]
     raise ValueError(
-        f"Current host '{current_host}' not found in config. Use --host to choose a host or --all for all hosts."
+        f"Current host '{current_host}' not found in config. Use --for-host to choose a host or --all-hosts for all hosts."
     )
 
 
@@ -205,12 +206,12 @@ def create_symlinks(hosts=None, dry_run=False, verbose=False, quiet=False, host=
         if not quiet:
             console.print(
                 Panel(
-                    color(f"Config file {config_file_path} does not exist. Run build first.", COLOR_ERROR),
+                    color(f"Config file {config_file_path} does not exist. Run `dotcli generate` first.", COLOR_ERROR),
                     title=color("Error", COLOR_ERROR),
                 )
             )
         return
-
+ 
     try:
         config = _load_symlink_config()
     except ValueError as exc:

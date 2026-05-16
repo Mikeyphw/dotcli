@@ -16,7 +16,8 @@ from typing import Any
 
 from rich.console import Console
 
-from .builder import _entry_for_host, _infer_order, _infer_phase, get_host
+from .builder import _entry_for_host, _infer_order, _infer_phase
+from .host_resolution import get_host
 from .config_io import dump_yaml, load_yaml, load_validated_yaml_with_legacy_migration
 from .config_validation import (
     ZSH_PHASES,
@@ -1378,6 +1379,17 @@ def startup_why(host: str, context: str, needle: str) -> dict[str, Any]:
     return zsh_why(host, context, needle)
 
 
+def _rendered_current_host() -> str | None:
+    current = generated_shell_file("current.zsh")
+    if not current.exists():
+        return None
+    content = current.read_text(encoding="utf-8")
+    match = re.search(r'DOTCLI_RUNTIME_HOST="\$\{DOTCLI_PARENT_HOST:-(.+?)\}"', content)
+    if not match:
+        return None
+    return match.group(1)
+
+
 def startup_doctor(host: str, context: str = "user") -> list[str]:
     issues: list[str] = []
     manifest = load_zsh_plugins_manifest()
@@ -1439,9 +1451,14 @@ def startup_doctor(host: str, context: str = "user") -> list[str]:
     generated = generated_shell_file("current.zsh")
     if not generated.exists():
         issues.append("generated current.zsh is missing; run `dotcli zsh render`")
+    rendered_host = _rendered_current_host()
+    if rendered_host and rendered_host != host:
+        issues.append(f"generated current.zsh was rendered for host '{rendered_host}', not '{host}'")
     context_file = generated_shell_file(_context_filename(context))
     if not context_file.exists():
         issues.append(f"generated context file is missing for {context}: {context_file}")
+    for row in zsh_missing(host, context):
+        issues.append(f"generated shell references missing managed target: {row['target']}")
     if context in {"termux-root", "sudo", "root-login"} or context.startswith("chroot-root:"):
         completion_file = generated_shell_file(_context_filename(context))
         if completion_file.exists() and "completions disabled by default for admin/root context" not in completion_file.read_text(encoding="utf-8"):
@@ -2133,7 +2150,7 @@ def completion_script() -> str:
             "  emulate -L zsh",
             "  local cmd=\"${words[2]:-}\" sub=\"${words[3]:-}\" action=\"${words[4]:-}\" prev=\"${words[CURRENT-1]:-}\"",
             "  case \"$prev\" in",
-            "    -H|--host)",
+            "    -H|--for-host)",
             "      _dotcli_complete_candidates hosts",
             "      return",
             "      ;;",
@@ -2169,7 +2186,7 @@ def completion_script() -> str:
             "  if (( CURRENT == 3 )); then",
             "    case \"$cmd\" in",
             "      host) _dotcli_complete_candidates host_commands; return ;;",
-            "      build) compadd -Q -- info run; return ;;",
+            "      generate|apply) return ;;",
             "      symlinks) compadd -Q -- info create; return ;;",
             "      rsync) compadd -Q -- sync exec; return ;;",
             "      git) compadd -Q -- push pull status resolve; return ;;",
@@ -2280,7 +2297,8 @@ def completion_candidates(context: str, query: str | None = None) -> list[str]:
     commands = [
         "host",
         "host-info",
-        "build",
+        "generate",
+        "apply",
         "symlinks",
         "zsh",
         "tool",

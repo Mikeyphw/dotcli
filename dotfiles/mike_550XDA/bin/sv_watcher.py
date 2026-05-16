@@ -16,7 +16,6 @@ import time
 import zipfile
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Iterable
 
 LIBC = ctypes.CDLL("libc.so.6", use_errno=True)
 
@@ -344,6 +343,18 @@ def load_manifest_json_lenient(raw_text: str, source_name: str) -> dict:
     return data
 
 
+def casefold_keys(value: object) -> object:
+    if isinstance(value, dict):
+        normalized: dict[object, object] = {}
+        for key, item in value.items():
+            normalized_key = str(key).casefold() if isinstance(key, str) else key
+            normalized[normalized_key] = casefold_keys(item)
+        return normalized
+    if isinstance(value, list):
+        return [casefold_keys(item) for item in value]
+    return value
+
+
 def read_manifest_text_from_zip(path: Path) -> str | None:
     with zipfile.ZipFile(path) as zf:
         for info in zf.infolist():
@@ -432,9 +443,17 @@ def manifest_from_archive(path: Path) -> ManifestInfo | None:
         log(f"[skip] {exc}")
         return None
 
-    name = LEADING_TAG_RE.sub("", sanitize_component(str(data.get("Name", "")).strip())).strip()
-    version = normalize_version_text(str(data.get("Version", "")).strip())
-    unique_id = sanitize_component(str(data.get("UniqueID", "")).strip())
+    normalized = casefold_keys(data)
+    if not isinstance(normalized, dict):
+        log(f"[skip] invalid manifest json: {path.name} (root must be an object)")
+        return None
+
+    name = LEADING_TAG_RE.sub(
+        "",
+        sanitize_component(str(normalized.get("name", "")).strip()),
+    ).strip()
+    version = normalize_version_text(str(normalized.get("version", "")).strip())
+    unique_id = sanitize_component(str(normalized.get("uniqueid", "")).strip())
     unique_id_key = normalize_unique_id(unique_id)
 
     if not name or not version or not unique_id or not unique_id_key:

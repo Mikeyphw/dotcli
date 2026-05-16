@@ -17,8 +17,9 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 from rich.theme import Theme
-from .builder import build_main
-from .symlinks import create_symlinks, get_host, get_hosts, show_symlinks_info
+from .builder import apply_main, generate_main, get_hosts
+from .host_resolution import get_host, host_detection_details
+from .symlinks import create_symlinks, show_symlinks_info
 from .rsync import rsync_sync_main, rsync_exec_main
 from .git import git_push_main, git_pull_main, resolve_conflicts_main
 from .config_io import dump_yaml, load_yaml_with_legacy_migration
@@ -363,9 +364,9 @@ def _prompt_host_selection(include_all: bool = True) -> list[str]:
     if selected == "Current Host":
         return []
     if selected == "All Hosts":
-        return ["-a"]
+        return ["--all-hosts"]
     if selected:
-        return ["-H", selected]
+        return ["--for-host", selected]
     return []
 
 
@@ -475,7 +476,8 @@ def interactive_menu():
     command_map = {
         "Show Host Information": "host-info",
         "Manage Hosts": "host",
-        "Build Dotfiles": "build",
+        "Generate Local State": "generate",
+        "Apply Local State": "apply",
         "Manage Symlinks": "symlinks",
         "Rsync Operations": "rsync",
         "Git Operations": "git",
@@ -490,24 +492,31 @@ def interactive_menu():
     selected_command = command_map[selected_display]
     args = [selected_command]
 
-    if selected_command == "build":
-        build_sub_map = {"Show Build Information": "info", "Run Build Process": "run"}
-        selected_display_sub = run_fzf(list(build_sub_map.keys()), "Select build action: ")
-        if not selected_display_sub:
-            return ["--help"]
-        selected_sub = build_sub_map[selected_display_sub]
-        args.append(selected_sub)
-
-        if selected_sub == "run":
+    if selected_command in {"generate", "apply"}:
+        if selected_command == "generate":
+            args.extend(_prompt_host_selection(include_all=True))
             flag_map = {
                 "Verbose Output": "-v",
                 "Quiet Mode": "-q",
                 "Dry Run (no changes)": "--dry-run",
-                "Force Update": "-u",
-                "Delete Existing Configs": "-D",
+                "Force Refresh": "--refresh",
+                "Regenerate compatibility files for all hosts": "--all-hosts",
+                "Delete Existing Generated Shell Files": "--delete-generated",
             }
-            for display_flag in run_fzf_multi(list(flag_map.keys()), "Toggle build options (TAB to select): "):
-                args.append(flag_map[display_flag])
+        else:
+            args.extend(_prompt_host_selection(include_all=False))
+            flag_map = {
+                "Verbose Output": "-v",
+                "Quiet Mode": "-q",
+                "Dry Run (no changes)": "--dry-run",
+                "Force Refresh": "--refresh",
+                "Force Replace Unmanaged Targets": "-f",
+            }
+        for display_flag in run_fzf_multi(list(flag_map.keys()), f"Toggle {selected_command} options (TAB to select): "):
+            value = flag_map[display_flag]
+            if value == "--all-hosts" and "--for-host" in args:
+                continue
+            args.append(value)
 
     elif selected_command == "host":
         host_sub_map = {
@@ -587,7 +596,7 @@ def interactive_menu():
         if selected_sub == "push":
             flag_map = {"Dry Run (no changes)": "-d", "Verbose Output": "-v", "Auto-add files": "--auto-add"}
         elif selected_sub == "pull":
-            flag_map = {"Dry Run (no changes)": "-d", "Verbose Output": "-v", "Pull from all hosts": "-a"}
+            flag_map = {"Dry Run (no changes)": "-d", "Verbose Output": "-v", "Pull from all hosts": "--all-hosts"}
         else:
             flag_map = {"Dry Run (no changes)": "-d", "Verbose Output": "-v"}
         for display_flag in run_fzf_multi(list(flag_map.keys()), "Toggle git options (TAB to select): "):
@@ -859,11 +868,11 @@ def main():
     tool_parser = subparsers.add_parser("tool", help="Manage shell tool integrations")
     tool_subparsers = tool_parser.add_subparsers(dest="tool_command", help="Tool commands")
     tool_list_parser = tool_subparsers.add_parser("list", help="List tools")
-    tool_list_parser.add_argument("-H", "--host", help="Specific host to inspect")
+    tool_list_parser.add_argument("-H", "--for-host", dest="host", help="Specific host to inspect")
     tool_list_parser.add_argument("-C", "--context", help="Specific shell context to inspect")
     tool_show_parser = tool_subparsers.add_parser("show", help="Show tool metadata")
     tool_show_parser.add_argument("name", help="Tool name")
-    tool_show_parser.add_argument("-H", "--host", help="Specific host to inspect")
+    tool_show_parser.add_argument("-H", "--for-host", dest="host", help="Specific host to inspect")
     tool_show_parser.add_argument("-C", "--context", help="Specific shell context to inspect")
     tool_add_parser = tool_subparsers.add_parser("add", help="Add a tool")
     tool_add_parser.add_argument("name", nargs="?", help="Tool name")
@@ -874,17 +883,17 @@ def main():
     for command_name in ("enable", "disable", "toggle", "install", "uninstall", "update"):
         parser_item = tool_subparsers.add_parser(command_name, help=f"{command_name.title()} a tool")
         parser_item.add_argument("name", help="Tool name")
-        parser_item.add_argument("-H", "--host", help="Specific host scope")
+        parser_item.add_argument("-H", "--for-host", dest="host", help="Specific host scope")
         parser_item.add_argument("-C", "--context", help="Specific shell context scope")
     tool_doctor_parser = tool_subparsers.add_parser("doctor", help="Diagnose tool state")
     tool_doctor_parser.add_argument("name", nargs="?", help="Optional tool name")
-    tool_doctor_parser.add_argument("-H", "--host", help="Specific host to inspect")
+    tool_doctor_parser.add_argument("-H", "--for-host", dest="host", help="Specific host to inspect")
     tool_doctor_parser.add_argument("-C", "--context", help="Specific shell context to inspect")
     tool_subparsers.add_parser("check", help="List current tool availability")
     tool_subparsers.add_parser("sync-init", help="Regenerate the managed tool init sourcing file")
     tool_checklist_parser = tool_subparsers.add_parser("checklist", help="Toggle multiple tools from an fzf checklist")
     tool_checklist_parser.add_argument("names", nargs="*", help="Optional tool names to toggle directly")
-    tool_checklist_parser.add_argument("-H", "--host", help="Specific host to inspect")
+    tool_checklist_parser.add_argument("-H", "--for-host", dest="host", help="Specific host to inspect")
     tool_checklist_parser.add_argument("-C", "--context", help="Specific shell context to inspect")
 
 
@@ -892,56 +901,56 @@ def main():
     zsh_subparsers = zsh_parser.add_subparsers(dest="zsh_command", help="Zsh subcommands")
 
     zsh_render_parser = zsh_subparsers.add_parser("render", help="Render zsh and zinit generated files")
-    zsh_render_parser.add_argument("-H", "--host", help="Specific host to render for (default: current host)")
+    zsh_render_parser.add_argument("-H", "--for-host", dest="host", help="Specific host to render for (default: current host)")
     zsh_render_parser.add_argument("-C", "--context", help="Specific shell context to render/inspect")
     zsh_render_parser.add_argument("-d", "--dry-run", action="store_true", help="Print what would be written without writing")
     zsh_render_parser.add_argument("-v", "--verbose", action="store_true", help="Verbose output")
 
     zsh_doctor_parser = zsh_subparsers.add_parser("doctor", help="Validate zsh/zinit setup")
-    zsh_doctor_parser.add_argument("-H", "--host", help="Specific host to inspect (default: current host)")
+    zsh_doctor_parser.add_argument("-H", "--for-host", dest="host", help="Specific host to inspect (default: current host)")
     zsh_doctor_parser.add_argument("-C", "--context", help="Specific shell context to inspect")
 
     zsh_order_parser = zsh_subparsers.add_parser("source-order", help="Show final zsh source order")
-    zsh_order_parser.add_argument("-H", "--host", help="Specific host to inspect (default: current host)")
+    zsh_order_parser.add_argument("-H", "--for-host", dest="host", help="Specific host to inspect (default: current host)")
     zsh_order_parser.add_argument("-C", "--context", help="Specific shell context to inspect")
 
     zsh_files_parser = zsh_subparsers.add_parser("files", help="Show managed zsh source files and targets")
-    zsh_files_parser.add_argument("-H", "--host", help="Specific host to inspect (default: current host)")
+    zsh_files_parser.add_argument("-H", "--for-host", dest="host", help="Specific host to inspect (default: current host)")
     zsh_files_parser.add_argument("-C", "--context", help="Specific shell context to inspect")
 
     zsh_missing_parser = zsh_subparsers.add_parser("missing", help="Show managed zsh source files whose rendered targets are missing")
-    zsh_missing_parser.add_argument("-H", "--host", help="Specific host to inspect (default: current host)")
+    zsh_missing_parser.add_argument("-H", "--for-host", dest="host", help="Specific host to inspect (default: current host)")
     zsh_missing_parser.add_argument("-C", "--context", help="Specific shell context to inspect")
 
     zsh_unused_parser = zsh_subparsers.add_parser("unused", help="Show configured zsh items inactive for the selected host/context")
-    zsh_unused_parser.add_argument("-H", "--host", help="Specific host to inspect (default: current host)")
+    zsh_unused_parser.add_argument("-H", "--for-host", dest="host", help="Specific host to inspect (default: current host)")
     zsh_unused_parser.add_argument("-C", "--context", help="Specific shell context to inspect")
 
     zsh_overrides_parser = zsh_subparsers.add_parser("overrides", help="Show host-specific zsh file target overrides")
-    zsh_overrides_parser.add_argument("-H", "--host", help="Specific host to inspect (default: current host)")
+    zsh_overrides_parser.add_argument("-H", "--for-host", dest="host", help="Specific host to inspect (default: current host)")
     zsh_overrides_parser.add_argument("-C", "--context", help="Specific shell context to inspect")
 
     zsh_phases_parser = zsh_subparsers.add_parser("phases", help="Show zsh phase counts")
-    zsh_phases_parser.add_argument("-H", "--host", help="Specific host to inspect (default: current host)")
+    zsh_phases_parser.add_argument("-H", "--for-host", dest="host", help="Specific host to inspect (default: current host)")
     zsh_phases_parser.add_argument("-C", "--context", help="Specific shell context to inspect")
 
     zsh_why_parser = zsh_subparsers.add_parser("why", help="Explain why a zsh file, target, or plugin is loaded")
     zsh_why_parser.add_argument("item", help="Logical file name, target path, or plugin name")
-    zsh_why_parser.add_argument("-H", "--host", help="Specific host to inspect (default: current host)")
+    zsh_why_parser.add_argument("-H", "--for-host", dest="host", help="Specific host to inspect (default: current host)")
     zsh_why_parser.add_argument("-C", "--context", help="Specific shell context to inspect")
 
     zsh_trace_parser = zsh_subparsers.add_parser("trace", help="Show the resolved startup trace")
-    zsh_trace_parser.add_argument("-H", "--host", help="Specific host to inspect (default: current host)")
+    zsh_trace_parser.add_argument("-H", "--for-host", dest="host", help="Specific host to inspect (default: current host)")
     zsh_trace_parser.add_argument("-C", "--context", help="Specific shell context to inspect")
 
     zsh_sources_parser = zsh_subparsers.add_parser("sources", help="Manage sourced shell fragment order")
     zsh_sources_subparsers = zsh_sources_parser.add_subparsers(dest="zsh_sources_command", help="Sources commands")
     zsh_sources_list = zsh_sources_subparsers.add_parser("list", help="List resolved source entries")
-    zsh_sources_list.add_argument("-H", "--host", help="Specific host to inspect")
+    zsh_sources_list.add_argument("-H", "--for-host", dest="host", help="Specific host to inspect")
     zsh_sources_list.add_argument("-C", "--context", help="Specific shell context to inspect")
     zsh_sources_why = zsh_sources_subparsers.add_parser("why", help="Explain a source entry")
     zsh_sources_why.add_argument("item", help="Logical source name")
-    zsh_sources_why.add_argument("-H", "--host", help="Specific host to inspect")
+    zsh_sources_why.add_argument("-H", "--for-host", dest="host", help="Specific host to inspect")
     zsh_sources_why.add_argument("-C", "--context", help="Specific shell context to inspect")
     for common in ("order", "phase"):
         parser_item = zsh_sources_subparsers.add_parser(common, help=f"Set source {common}")
@@ -951,30 +960,30 @@ def main():
         else:
             parser_item.add_argument("phase", choices=("pre_init", "init", "post_init", "completion"))
         parser_item.add_argument("--common", action="store_true", help="Operate on common scope")
-        parser_item.add_argument("--host", dest="scope_host", help="Operate on host scope")
+        parser_item.add_argument("--for-host", dest="scope_host", help="Operate on host scope")
     zsh_sources_move = zsh_sources_subparsers.add_parser("move", help="Move a source before or after another")
     zsh_sources_move.add_argument("item", help="Logical source name")
     zsh_sources_move.add_argument("--before", help="Move before another source")
     zsh_sources_move.add_argument("--after", help="Move after another source")
     zsh_sources_move.add_argument("--common", action="store_true", help="Operate on common scope")
-    zsh_sources_move.add_argument("--host", dest="scope_host", help="Operate on host scope")
+    zsh_sources_move.add_argument("--for-host", dest="scope_host", help="Operate on host scope")
     zsh_sources_normalize = zsh_sources_subparsers.add_parser("normalize", help="Normalize source order values")
     zsh_sources_normalize.add_argument("--write-filename-prefixes", action="store_true", help="Rename source files to match normalized order")
 
     zsh_startup_parser = zsh_subparsers.add_parser("startup", help="Startup planning and diagnostics")
     zsh_startup_subparsers = zsh_startup_parser.add_subparsers(dest="zsh_startup_command", help="Startup commands")
     zsh_startup_plan = zsh_startup_subparsers.add_parser("plan", help="Show the resolved startup plan")
-    zsh_startup_plan.add_argument("-H", "--host", help="Specific host to inspect (default: current host)")
+    zsh_startup_plan.add_argument("-H", "--for-host", dest="host", help="Specific host to inspect (default: current host)")
     zsh_startup_plan.add_argument("-C", "--context", help="Specific shell context to inspect")
     zsh_startup_doctor = zsh_startup_subparsers.add_parser("doctor", help="Diagnose startup issues")
-    zsh_startup_doctor.add_argument("-H", "--host", help="Specific host to inspect (default: current host)")
+    zsh_startup_doctor.add_argument("-H", "--for-host", dest="host", help="Specific host to inspect (default: current host)")
     zsh_startup_doctor.add_argument("-C", "--context", help="Specific shell context to inspect")
     zsh_startup_trace = zsh_startup_subparsers.add_parser("trace", help="Show the resolved startup trace")
-    zsh_startup_trace.add_argument("-H", "--host", help="Specific host to inspect (default: current host)")
+    zsh_startup_trace.add_argument("-H", "--for-host", dest="host", help="Specific host to inspect (default: current host)")
     zsh_startup_trace.add_argument("-C", "--context", help="Specific shell context to inspect")
     zsh_startup_why = zsh_startup_subparsers.add_parser("why", help="Explain why a startup item is present")
     zsh_startup_why.add_argument("item", help="Logical file name, target path, or plugin name")
-    zsh_startup_why.add_argument("-H", "--host", help="Specific host to inspect (default: current host)")
+    zsh_startup_why.add_argument("-H", "--for-host", dest="host", help="Specific host to inspect (default: current host)")
     zsh_startup_why.add_argument("-C", "--context", help="Specific shell context to inspect")
 
     zsh_mode_parser = zsh_subparsers.add_parser("mode", help="Manage zsh plugin resolution mode")
@@ -993,7 +1002,7 @@ def main():
     zsh_completion_subparsers.add_parser("script", help="Print zsh completion script")
     zsh_completion_subparsers.add_parser("install", help="Install zsh completion file into the default site-functions directory")
     zsh_completion_doctor = zsh_completion_subparsers.add_parser("doctor", help="Diagnose why zsh completion is not working")
-    zsh_completion_doctor.add_argument("-H", "--host", help="Specific host to inspect (default: current host)")
+    zsh_completion_doctor.add_argument("-H", "--for-host", dest="host", help="Specific host to inspect (default: current host)")
     zsh_completion_doctor.add_argument("-C", "--context", help="Specific shell context to inspect")
     zsh_completion_candidates = zsh_completion_subparsers.add_parser("candidates", help=argparse.SUPPRESS)
     zsh_completion_candidates.add_argument("context", help=argparse.SUPPRESS)
@@ -1003,21 +1012,21 @@ def main():
     zsh_plugins_subparsers = zsh_plugins_parser.add_subparsers(dest="zsh_plugins_command", help="Plugin commands")
 
     zsh_plugins_list = zsh_plugins_subparsers.add_parser("list", help="List configured plugins")
-    zsh_plugins_list.add_argument("-H", "--host", help="Specific host to inspect")
+    zsh_plugins_list.add_argument("-H", "--for-host", dest="host", help="Specific host to inspect")
     zsh_plugins_list.add_argument("-C", "--context", help="Specific shell context to inspect")
 
     for plugin_command in ("enable", "disable", "toggle", "remove"):
         plugin_parser = zsh_plugins_subparsers.add_parser(plugin_command, help=f"{plugin_command.title()} a plugin")
         plugin_parser.add_argument("plugin", nargs="?", help="Plugin name to change")
         plugin_parser.add_argument("-g", "--group", help="Plugin group for disambiguation")
-        plugin_parser.add_argument("-H", "--host", help="Apply the change for a specific host via exclude_hosts")
+        plugin_parser.add_argument("-H", "--for-host", dest="host", help="Apply the change for a specific host via exclude_hosts")
         plugin_parser.add_argument("--pattern", help="Apply the change to all plugins matching a shell-style pattern")
 
     zsh_plugins_add = zsh_plugins_subparsers.add_parser("add", help="Add a plugin")
     zsh_plugins_add.add_argument("plugin", nargs="?", help="Plugin name to add")
     zsh_plugins_add.add_argument("-g", "--group", help="Destination plugin group")
     zsh_plugins_add.add_argument("--phase", choices=("pre_init", "init", "post_init", "completion"), help="Plugin phase override")
-    zsh_plugins_add.add_argument("-H", "--host", help="Limit plugin to a specific host via only_hosts")
+    zsh_plugins_add.add_argument("-H", "--for-host", dest="host", help="Limit plugin to a specific host via only_hosts")
     zsh_plugins_add.add_argument("--order", type=int, help="Explicit plugin order")
     zsh_plugins_add.add_argument("--before", help="Insert before another plugin")
     zsh_plugins_add.add_argument("--after", help="Insert after another plugin")
@@ -1025,7 +1034,7 @@ def main():
 
     zsh_plugins_checklist = zsh_plugins_subparsers.add_parser("checklist", help="Toggle multiple plugins from an fzf checklist")
     zsh_plugins_checklist.add_argument("plugins", nargs="*", help="Optional plugin names to toggle directly")
-    zsh_plugins_checklist.add_argument("-H", "--host", help="Inspect plugin activity for a specific host")
+    zsh_plugins_checklist.add_argument("-H", "--for-host", dest="host", help="Inspect plugin activity for a specific host")
     zsh_plugins_checklist.add_argument("-C", "--context", help="Inspect plugin activity for a specific shell context")
 
     zsh_plugins_move = zsh_plugins_subparsers.add_parser("move", help="Move a plugin to another group")
@@ -1042,7 +1051,7 @@ def main():
 
     zsh_plugins_why = zsh_plugins_subparsers.add_parser("why", help="Explain plugin resolution")
     zsh_plugins_why.add_argument("plugin", help="Plugin name")
-    zsh_plugins_why.add_argument("-H", "--host", help="Specific host to inspect")
+    zsh_plugins_why.add_argument("-H", "--for-host", dest="host", help="Specific host to inspect")
     zsh_plugins_why.add_argument("-C", "--context", help="Specific shell context to inspect")
 
     zsh_plugins_lucid = zsh_plugins_subparsers.add_parser("lucid", help="Set a plugin zinit lucid flag")
@@ -1064,13 +1073,13 @@ def main():
     zsh_groups_subparsers = zsh_groups_parser.add_subparsers(dest="zsh_groups_command", help="Group commands")
 
     zsh_groups_list = zsh_groups_subparsers.add_parser("list", help="List configured groups")
-    zsh_groups_list.add_argument("-H", "--host", help="Specific host to inspect")
+    zsh_groups_list.add_argument("-H", "--for-host", dest="host", help="Specific host to inspect")
     zsh_groups_list.add_argument("-C", "--context", help="Specific shell context to inspect")
 
     for group_command in ("enable", "disable", "toggle", "remove"):
         group_parser = zsh_groups_subparsers.add_parser(group_command, help=f"{group_command.title()} a group")
         group_parser.add_argument("group", nargs="?", help="Group name to change")
-        group_parser.add_argument("-H", "--host", help="Apply the toggle for a specific host via exclude_hosts")
+        group_parser.add_argument("-H", "--for-host", dest="host", help="Apply the toggle for a specific host via exclude_hosts")
 
     zsh_groups_add = zsh_groups_subparsers.add_parser("add", help="Add a group")
     zsh_groups_add.add_argument("group", nargs="?", help="Group name to add")
@@ -1081,7 +1090,7 @@ def main():
 
     zsh_groups_checklist = zsh_groups_subparsers.add_parser("checklist", help="Toggle multiple groups from an fzf checklist")
     zsh_groups_checklist.add_argument("groups", nargs="*", help="Optional group names to toggle directly")
-    zsh_groups_checklist.add_argument("-H", "--host", help="Inspect group activity for a specific host")
+    zsh_groups_checklist.add_argument("-H", "--for-host", dest="host", help="Inspect group activity for a specific host")
     zsh_groups_checklist.add_argument("-C", "--context", help="Inspect group activity for a specific shell context")
 
     zsh_groups_rename = zsh_groups_subparsers.add_parser("rename", help="Rename a group")
@@ -1094,67 +1103,43 @@ def main():
 
     zsh_groups_why = zsh_groups_subparsers.add_parser("why", help="Explain group resolution")
     zsh_groups_why.add_argument("group", help="Group name")
-    zsh_groups_why.add_argument("-H", "--host", help="Specific host to inspect")
+    zsh_groups_why.add_argument("-H", "--for-host", dest="host", help="Specific host to inspect")
     zsh_groups_why.add_argument("-C", "--context", help="Specific shell context to inspect")
 
     zsh_zinit_parser = zsh_subparsers.add_parser("zinit", help="Explicit zinit inspection helpers")
     zsh_zinit_subparsers = zsh_zinit_parser.add_subparsers(dest="zsh_zinit_command", help="Zinit commands")
     zsh_zinit_doctor = zsh_zinit_subparsers.add_parser("doctor", help="Validate zinit/plugin manifest setup")
-    zsh_zinit_doctor.add_argument("-H", "--host", help="Specific host to inspect (default: current host)")
+    zsh_zinit_doctor.add_argument("-H", "--for-host", dest="host", help="Specific host to inspect (default: current host)")
     zsh_zinit_doctor.add_argument("-C", "--context", help="Specific shell context to inspect")
     zsh_zinit_order = zsh_zinit_subparsers.add_parser("order", help="Show plugin load order only")
-    zsh_zinit_order.add_argument("-H", "--host", help="Specific host to inspect (default: current host)")
+    zsh_zinit_order.add_argument("-H", "--for-host", dest="host", help="Specific host to inspect (default: current host)")
     zsh_zinit_order.add_argument("-C", "--context", help="Specific shell context to inspect")
     zsh_zinit_blocks = zsh_zinit_subparsers.add_parser("blocks", help="Show generated zinit blocks by phase")
-    zsh_zinit_blocks.add_argument("-H", "--host", help="Specific host to inspect (default: current host)")
+    zsh_zinit_blocks.add_argument("-H", "--for-host", dest="host", help="Specific host to inspect (default: current host)")
     zsh_zinit_blocks.add_argument("-C", "--context", help="Specific shell context to inspect")
     zsh_zinit_why = zsh_zinit_subparsers.add_parser("why", help="Explain why a plugin is loaded")
     zsh_zinit_why.add_argument("plugin", help="Plugin name")
-    zsh_zinit_why.add_argument("-H", "--host", help="Specific host to inspect (default: current host)")
+    zsh_zinit_why.add_argument("-H", "--for-host", dest="host", help="Specific host to inspect (default: current host)")
     zsh_zinit_why.add_argument("-C", "--context", help="Specific shell context to inspect")
     zsh_zinit_subparsers.add_parser("completions", help="Show completion-related zinit plugins")
 
 
-    # Build subcommand
-    build_parser = subparsers.add_parser("build", help="Build dotfiles")
-    build_parser.add_argument(
-        "-q", "--quiet",
-        action="store_true",
-        help="No output at all"
-    )
-    build_subparsers = build_parser.add_subparsers(dest="build_command", help="Build subcommands")
+    generate_parser = subparsers.add_parser("generate", help="Generate manifests and active shell output")
+    generate_parser.add_argument("-H", "--for-host", help="Generate active output for this host")
+    generate_parser.add_argument("-a", "--all-hosts", action="store_true", help="Regenerate compatibility sourcing files for all enabled hosts")
+    generate_parser.add_argument("-v", "--verbose", "-V", action="store_true", help="Verbose output")
+    generate_parser.add_argument("-q", "--quiet", action="store_true", help="No output at all")
+    generate_parser.add_argument("-d", "--dry-run", action="store_true", help="Print what would be done without doing it")
+    generate_parser.add_argument("-r", "--refresh", action="store_true", help="Regenerate even when no input changes are detected")
+    generate_parser.add_argument("-D", "--delete-generated", action="store_true", help="Delete existing generated shell files before regenerating")
 
-    # Build info subcommand
-    build_info_parser = build_subparsers.add_parser("info", help="Show current mapped key-value pairs in the config and their status")
-
-    # Build main command
-    build_main_parser = build_subparsers.add_parser("run", help="Run the build process")
-    build_main_parser.add_argument(
-        "-v", "--verbose", "-V",
-        action="store_true",
-        help="Verbose output"
-    )
-    build_main_parser.add_argument(
-        "-q", "--quiet",
-        action="store_true",
-        help="No output at all"
-    )
-    build_main_parser.add_argument(
-        "-d", "--dry-run",
-        action="store_true",
-        help="Print what would be done without doing it"
-    )
-
-    build_main_parser.add_argument(
-        "-u", "--update",
-        action="store_true",
-        help="Rebuild everything without change detection"
-    )
-    build_main_parser.add_argument(
-        "-D", "--delete",
-        action="store_true",
-        help="Delete existing generated config files before building"
-    )
+    apply_parser = subparsers.add_parser("apply", help="Generate and apply the selected local host")
+    apply_parser.add_argument("-H", "--for-host", help="Apply the selected host to the current HOME")
+    apply_parser.add_argument("-v", "--verbose", "-V", action="store_true", help="Verbose output")
+    apply_parser.add_argument("-q", "--quiet", action="store_true", help="No output at all")
+    apply_parser.add_argument("-d", "--dry-run", action="store_true", help="Print what would be done without doing it")
+    apply_parser.add_argument("-r", "--refresh", action="store_true", help="Regenerate even when no input changes are detected")
+    apply_parser.add_argument("-f", "--force", action="store_true", help="Back up and replace unmanaged existing targets")
 
 
     # Symlinks subcommand
@@ -1167,11 +1152,13 @@ def main():
     # Symlinks create subcommand
     symlinks_create_parser = symlinks_subparsers.add_parser("create", help="Create symlinks")
     symlinks_create_parser.add_argument(
-        "-H", "--host",
+        "-H", "--for-host",
+        dest="host",
         help="Specific host to create symlinks for (default: current host)"
     )
     symlinks_create_parser.add_argument(
-        "-a", "--all",
+        "-a", "--all-hosts",
+        dest="all",
         action="store_true",
         help="Create symlinks for all hosts"
     )
@@ -1203,11 +1190,13 @@ def main():
     # Rsync sync subcommand
     rsync_sync_parser = rsync_subparsers.add_parser("sync", help="Sync dotfiles to remote hosts")
     rsync_sync_parser.add_argument(
-        "-H", "--host",
+        "-H", "--for-host",
+        dest="host",
         help="Specific host to sync to (default: current host)"
     )
     rsync_sync_parser.add_argument(
-        "-a", "--all",
+        "-a", "--all-hosts",
+        dest="all",
         action="store_true",
         help="Sync to all hosts"
     )
@@ -1225,11 +1214,13 @@ def main():
     # Rsync exec subcommand
     rsync_exec_parser = rsync_subparsers.add_parser("exec", help="Execute command on remote hosts")
     rsync_exec_parser.add_argument(
-        "-H", "--host",
+        "-H", "--for-host",
+        dest="host",
         help="Specific host to execute on (default: current host)"
     )
     rsync_exec_parser.add_argument(
-        "-a", "--all",
+        "-a", "--all-hosts",
+        dest="all",
         action="store_true",
         help="Execute on all hosts"
     )
@@ -1269,7 +1260,8 @@ def main():
     # Git pull subcommand
     git_pull_parser = git_subparsers.add_parser("pull", help="Pull changes from the remote git repository")
     git_pull_parser.add_argument(
-        "-a", "--all",
+        "-a", "--all-hosts",
+        dest="all",
         action="store_true",
         help="Pull from all enabled non-chroot hosts before local pull"
     )
@@ -1315,7 +1307,8 @@ def main():
 
     if args.command == "host-info":
         console = Console()
-        current_host = get_host()
+        details = host_detection_details()
+        current_host = details["resolved_host"]
         dotfiles_dir = DOTFILES_DIR
         host_folder = dotfiles_dir / current_host
 
@@ -1323,7 +1316,12 @@ def main():
         table.add_column("Property", style="bold")
         table.add_column("Value")
 
-        table.add_row("Current Hostname", current_host)
+        table.add_row("Resolved Host", current_host)
+        table.add_row("Detection Reason", str(details["reason"]))
+        table.add_row("DOTCLI_HOST", str(details["env_override_raw"] or "<unset>"))
+        table.add_row("HOSTNAME", str(details["hostname_env_raw"] or "<unset>"))
+        table.add_row("hostname(1)", str(details["hostname_cmd_raw"] or "<unset>"))
+        table.add_row("TERMUX_VERSION", str(details["termux_version"] or "<unset>"))
         table.add_row("Host Folder", str(host_folder))
 
         # Load metadata from hosts.yaml
@@ -1438,48 +1436,13 @@ def main():
             _open_in_editor(hosts_path)
             return
 
-    elif args.command == "build":
-        if getattr(args, "build_command", None) == "info":
-            console = Console()
-            current_host = get_host()
+    elif args.command == "generate":
+        generate_main(args)
+        return
 
-            config_path = Path(config_file())
-            if config_path.exists():
-                try:
-                    config = load_yaml_with_legacy_migration(config_path, legacy_config_files())
-                    common_files = config.get("common", {})
-                    host_files = config.get("hosts", {}).get(current_host, {})
-                    if isinstance(host_files, dict) and "files" in host_files:
-                        host_files = host_files.get("files", {})
-
-                    table = Table(title="Config Information")
-                    table.add_column("Type", style="bold")
-                    table.add_column("File")
-                    table.add_column("Target")
-                    table.add_column("Status")
-
-                    for rel_path, item in common_files.items():
-                        target = item.get("target", "N/A") if isinstance(item, dict) else item
-                        status = "Configured" if target != "N/A" else "Unconfigured"
-                        table.add_row("Common", rel_path, str(target), status)
-
-                    for rel_path, item in host_files.items():
-                        target = item.get("target", "N/A") if isinstance(item, dict) else item
-                        status = "Configured" if target != "N/A" else "Unconfigured"
-                        table.add_row("Host", rel_path, str(target), status)
-
-                    console.print(table)
-                except Exception as exc:
-                    console.print(f"[red]{format_config_error(exc, config_path)}[/red]")
-            else:
-                console.print("dotclirc.yaml not found")
-            return
-        elif getattr(args, "build_command", None) == "run" or getattr(args, "build_command", None) is None:
-            if not hasattr(args, "quiet") or args.quiet is None:
-                args.quiet = getattr(args, "quiet", False)
-            build_main(args)
-        else:
-            build_parser.print_help()
+    elif args.command == "apply":
+        apply_main(args)
+        return
 
     elif args.command == "symlinks":
         if getattr(args, 'symlinks_command', None) == "info":

@@ -16,6 +16,7 @@ import subprocess
 import sys
 from datetime import datetime
 from pathlib import Path
+from types import SimpleNamespace
 from .paths import (
     DOTFILES_DIR,
     HOME_DIR,
@@ -34,10 +35,12 @@ from .paths import (
     sourcing_dir,
     sourcing_file,
     backup_dir,
+    generated_shell_dir,
     zsh_config,
 )
 from rich.console import Console
 from typing import Dict, Any, Optional, cast
+from .host_resolution import get_host as resolve_current_host, host_detection_details
 from .config_io import (
     dump_yaml,
     dump_yaml_to_stream,
@@ -53,10 +56,8 @@ from .config_validation import (
 
 
 def get_host():
-    """Determine and normalize the host using $HOSTNAME."""
-    hostname = os.environ.get("HOSTNAME", "unknown")
-    normalized = hostname.replace(".", "_").replace("-", "_")
-    return normalized
+    """Resolve the current local host."""
+    return resolve_current_host()
 
 
 
@@ -311,7 +312,7 @@ def _tracked_input_paths() -> dict[str, Path]:
 
 def should_build_for_hosts(args, dotfiles_dir, hosts, state_file):
     """Check if build should run based on directory and config input changes."""
-    if args.update:
+    if getattr(args, "refresh", getattr(args, "update", False)):
         return True
 
     config_file_path = config_file()
@@ -759,79 +760,129 @@ def backup_files(dotfiles_dir, dry_run=False):
     return
 
 
+def _selected_host(for_host: str | None = None) -> str:
+    selected = (for_host or get_host()).strip()
+    if not selected or selected == "unknown":
+        details = host_detection_details()
+        raise ValueError(
+            "Could not resolve the current host. "
+            f"Detection reason: {details['reason']}. "
+            "Set DOTCLI_HOST or pass --for-host."
+        )
+    return selected
+
+
+def _generate_impl(args, *, apply_targets: bool = False) -> dict[str, Any]:
+    from .symlinks import create_symlinks
+    from .zsh import render_zsh, startup_doctor
+
+    dotfiles_dir = DOTFILES_DIR
+    hosts = get_hosts()
+    current_host = _selected_host(getattr(args, "for_host", None))
+    target_hosts = hosts if getattr(args, "all_hosts", False) else [current_host]
+    if current_host not in hosts:
+        raise ValueError(f"Host '{current_host}' is not enabled in hosts.yaml")
+
+    if getattr(args, "verbose", False):
+        print(f"Hosts: {hosts}")
+        print(f"Selected host: {current_host}")
+        print(f"Target hosts: {target_hosts}")
+        print(f"Dotfiles dir: {dotfiles_dir}")
+
+    state_file_path = state_file()
+    refresh = bool(getattr(args, "refresh", False))
+    if not getattr(args, "dry_run", False) and not should_build_for_hosts(args, dotfiles_dir, hosts, state_file_path) and not refresh:
+        print("Generation skipped: No changes detected")
+        return {"host": current_host, "generated": False, "applied": False}
+
+    if not getattr(args, "dry_run", False):
+        backup_files(dotfiles_dir, getattr(args, "dry_run", False))
+        if getattr(args, "delete_generated", False):
+            shutil.rmtree(generated_shell_dir(), ignore_errors=True)
+
+    all_scanned_mappings: Dict[str, Any] = {"common": {}, "hosts": {}}
+    for host in hosts:
+        scanned_mappings = scan_files(dotfiles_dir, host)
+        all_scanned_mappings["common"].update(scanned_mappings.get("common", {}))
+        all_scanned_mappings["hosts"][host] = scanned_mappings.get("hosts", {}).get(host, {})
+
+    config_file_path = config_file()
+    existing_config: Dict[str, Any] = {}
+    try:
+        existing_config = _load_dotclirc_config()
+    except ValueError as exc:
+        print(f"Warning: {exc}", file=sys.stderr)
+
+    new_config = {"common": {}, "hosts": {}}
+    for host_name in hosts:
+        host_config = generate_dotsyncrc(dotfiles_dir, all_scanned_mappings, host_name, existing_config)
+        if not new_config["common"]:
+            new_config["common"] = host_config.get("common", {})
+        new_config["hosts"][host_name] = host_config["hosts"][host_name]
+
+    if getattr(args, "dry_run", False):
+        print(f"Would write config to {config_file_path}")
+        dump_yaml_to_stream(new_config, sys.stdout)
+    else:
+        dump_yaml(config_file_path, new_config)
+
+    for host in target_hosts:
+        flat_files: Dict[str, Any] = {}
+        flat_files.update(all_scanned_mappings.get("common", {}))
+        flat_files.update(all_scanned_mappings.get("hosts", {}).get(host, {}))
+        generate_sourcing_sh(dotfiles_dir, host, flat_files, getattr(args, "dry_run", False))
+
+    render_zsh(current_host, dry_run=getattr(args, "dry_run", False))
+
+    if apply_targets:
+        create_symlinks(
+            host=current_host,
+            all_hosts=False,
+            dry_run=getattr(args, "dry_run", False),
+            verbose=getattr(args, "verbose", False),
+            quiet=getattr(args, "quiet", False),
+            force=getattr(args, "force", False),
+        )
+        issues = startup_doctor(current_host)
+        if issues:
+            for issue in issues:
+                print(f"apply doctor: {issue}")
+
+    state = {}
+    common_dir_path = common_dir()
+    if common_dir_path.exists():
+        state["common"] = get_dir_mtime(common_dir_path)
+    for host in hosts:
+        host_dir_path = host_dir(host)
+        if host_dir_path.exists():
+            state[host] = get_dir_mtime(host_dir_path)
+    for key, path in _tracked_input_paths().items():
+        state[key] = _get_path_mtime(path)
+
+    if not getattr(args, "dry_run", False):
+        with open(state_file_path, "w", encoding="utf-8") as f:
+            json.dump(state, f, indent=2)
+
+    print("Apply complete" if apply_targets else "Generate complete")
+    return {"host": current_host, "generated": True, "applied": apply_targets}
+
+
+def generate_main(args):
+    return _generate_impl(args, apply_targets=False)
+
+
+def apply_main(args):
+    return _generate_impl(args, apply_targets=True)
+
+
 def build_main(args):
-    console = Console(quiet=args.quiet)
-
-    if args.build_command == "run":
-        dotfiles_dir = DOTFILES_DIR
-        hosts = get_hosts()
-        current_host = get_host()
-        if args.verbose:
-            print(f"Hosts: {hosts}")
-            print(f"Current host: {current_host}")
-            print(f"Dotfiles dir: {dotfiles_dir}")
-
-        state_file_path = state_file()
-        if not args.dry_run and not should_build_for_hosts(args, dotfiles_dir, hosts, state_file_path) and not args.update:
-            print("Build skipped: No changes detected")
-            return
-
-        try:
-            if not args.dry_run:
-                backup_files(dotfiles_dir, args.dry_run)
-
-            all_scanned_mappings: Dict[str, Any] = {"common": {}, "hosts": {}}
-            for host in hosts:
-                scanned_mappings = scan_files(dotfiles_dir, host)
-                all_scanned_mappings["common"].update(scanned_mappings.get("common", {}))
-                all_scanned_mappings["hosts"][host] = scanned_mappings.get("hosts", {}).get(host, {})
-
-            config_file_path = config_file()
-            existing_config: Dict[str, Any] = {}
-            try:
-                existing_config = _load_dotclirc_config()
-            except ValueError as exc:
-                print(f"Warning: {exc}", file=sys.stderr)
-
-            new_config = {"common": {}, "hosts": {}}
-            for host_name in hosts:
-                host_config = generate_dotsyncrc(dotfiles_dir, all_scanned_mappings, host_name, existing_config)
-                if not new_config["common"]:
-                    new_config["common"] = host_config.get("common", {})
-                new_config["hosts"][host_name] = host_config["hosts"][host_name]
-
-            if args.dry_run:
-                print(f"Would write config to {config_file_path}")
-                dump_yaml_to_stream(new_config, sys.stdout)
-            else:
-                dump_yaml(config_file_path, new_config)
-
-            hosts_to_process = [current_host] if args.dry_run else hosts
-            for host in hosts_to_process:
-                flat_files: Dict[str, Any] = {}
-                flat_files.update(all_scanned_mappings.get("common", {}))
-                flat_files.update(all_scanned_mappings.get("hosts", {}).get(host, {}))
-                generate_sourcing_sh(dotfiles_dir, host, flat_files, args.dry_run)
-                from .zsh import render_zsh
-                render_zsh(host, dry_run=args.dry_run)
-
-            state = {}
-            common_dir_path = common_dir()
-            if common_dir_path.exists():
-                state["common"] = get_dir_mtime(common_dir_path)
-            for host in hosts:
-                host_dir_path = host_dir(host)
-                if host_dir_path.exists():
-                    state[host] = get_dir_mtime(host_dir_path)
-            for key, path in _tracked_input_paths().items():
-                state[key] = _get_path_mtime(path)
-
-            if not args.dry_run:
-                with open(state_file_path, "w", encoding="utf-8") as f:
-                    json.dump(state, f, indent=2)
-
-            print("Build complete")
-        except Exception as e:
-            print(f"Build failed: {e}")
-            sys.exit(1)
-        return
+    legacy_args = SimpleNamespace(
+        for_host=getattr(args, "for_host", None),
+        all_hosts=getattr(args, "all_hosts", False),
+        verbose=getattr(args, "verbose", False),
+        quiet=getattr(args, "quiet", False),
+        dry_run=getattr(args, "dry_run", False),
+        refresh=getattr(args, "refresh", getattr(args, "update", False)),
+        force=getattr(args, "force", False),
+    )
+    return generate_main(legacy_args)

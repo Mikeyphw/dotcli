@@ -305,7 +305,7 @@ def rsync_sync_main(args):
             return
         target_hosts = [args.host]
     else:
-        console.print("[red]Specify --host or --all[/red]")
+        console.print("[red]Specify --for-host or --all-hosts[/red]")
         return
 
     for host in target_hosts:
@@ -334,7 +334,7 @@ def rsync_exec_main(args):
             return
         target_hosts = [args.host]
     else:
-        console.print("[red]Specify --host or --all[/red]")
+        console.print("[red]Specify --for-host or --all-hosts[/red]")
         return
 
     for host in target_hosts:

@@ -10,3 +10,6 @@
 
 export DOTCLI DOTFILES HOSTFOLDER HOSTNAME REPO
 
+# >>> dotcli zsh >>>
+[[ -r "$HOME/.config/dotcli/generated/zsh/zshrc" ]] && source "$HOME/.config/dotcli/generated/zsh/zshrc"
+# <<< dotcli zsh <<<
