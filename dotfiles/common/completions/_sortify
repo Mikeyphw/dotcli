@@ -1,0 +1,9 @@
+#compdef sortify
+
+_sortify_completion() {
+  local -a candidates
+  candidates=("${(@f)$(sortify completion complete-zsh --words "${words[@]}" --index $CURRENT 2>/dev/null)}" )
+  (( ${#candidates[@]} )) && compadd -Q -a candidates
+}
+
+compdef _sortify_completion sortify
