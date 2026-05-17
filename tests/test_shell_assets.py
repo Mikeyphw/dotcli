@@ -1,0 +1,87 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+from dotcli import shell_assets
+
+
+def _patch_paths(monkeypatch, tmp_path):
+    dotfiles = tmp_path / "dotfiles"
+    (dotfiles / "common" / "sourcing").mkdir(parents=True)
+    (dotfiles / "host1" / "home_sourcing").mkdir(parents=True)
+    (dotfiles / "bin").mkdir(parents=True)
+    monkeypatch.setattr(shell_assets, "DOTFILES_DIR", dotfiles)
+    monkeypatch.setattr(shell_assets, "aliases_file", lambda: dotfiles / "bin" / "aliases.yaml")
+    monkeypatch.setattr(shell_assets, "env_file", lambda: dotfiles / "bin" / "env.yaml")
+    monkeypatch.setattr(shell_assets, "functions_file", lambda: dotfiles / "bin" / "functions.yaml")
+    monkeypatch.setattr(shell_assets, "env_secrets_file", lambda: dotfiles / "bin" / "env.secrets.yaml.openssl")
+    monkeypatch.setattr(shell_assets, "generated_shell_assets_dir", lambda: tmp_path / "generated-assets")
+    return dotfiles
+
+
+def test_add_secret_env_and_render_assets(tmp_path, monkeypatch):
+    dotfiles = _patch_paths(monkeypatch, tmp_path)
+    monkeypatch.setenv(shell_assets.SECRET_KEY_ENV, "test-passphrase")
+
+    shell_assets.add_shell_asset("env", "API_TOKEN", value="super-secret", secret=True)
+    shell_assets.add_shell_asset("alias", "ll", value="'ls -l'")
+    shell_assets.add_shell_asset("function", "mkcd", body='mkdir -p "$1"\ncd "$1"')
+
+    outputs = shell_assets.render_shell_assets("host1", "user", write=True)
+
+    assert "common-exports.sh" in outputs
+    exports_path = tmp_path / "generated-assets" / "host1" / "user" / "common-exports.sh"
+    assert exports_path.exists()
+    assert "export API_TOKEN=" in exports_path.read_text(encoding="utf-8")
+    assert "alias ll='ls -l'" in (tmp_path / "generated-assets" / "host1" / "user" / "common-aliases.sh").read_text(encoding="utf-8")
+
+
+def test_migrate_shell_assets_rewrites_stubs_and_imports_entries(tmp_path, monkeypatch):
+    dotfiles = _patch_paths(monkeypatch, tmp_path)
+    monkeypatch.setenv(shell_assets.SECRET_KEY_ENV, "test-passphrase")
+    common_aliases = dotfiles / "common" / "sourcing" / "aliases.sh"
+    common_aliases.write_text("alias gs='git status'\nfoo() {\n  echo hi\n}\n# leftover\n", encoding="utf-8")
+    common_exports = dotfiles / "common" / "sourcing" / "exports.sh"
+    common_exports.write_text('export EDITOR="nvim"\n# comment\n', encoding="utf-8")
+    common_functions = dotfiles / "common" / "sourcing" / "functions.sh"
+    common_functions.write_text('bar() {\n  echo bar\n}\n', encoding="utf-8")
+    host_aliases = dotfiles / "host1" / "home_sourcing" / "aliases.sh"
+    host_aliases.write_text("alias k='kubectl'\n", encoding="utf-8")
+    host_exports = dotfiles / "host1" / "home_sourcing" / "exports.sh"
+    host_exports.write_text("export HOST_ONLY=1\n", encoding="utf-8")
+    host_functions = dotfiles / "host1" / "home_sourcing" / "functions.sh"
+    host_functions.write_text('host_fn() {\n  echo host\n}\n', encoding="utf-8")
+
+    result = shell_assets.migrate_shell_assets()
+
+    assert result["imported"]["aliases"] >= 2
+    assert result["imported"]["functions"] >= 3
+    aliases = shell_assets.alias_rows("host1", "user")
+    assert any(row["name"] == "gs" for row in aliases)
+    functions = shell_assets.function_rows("host1", "user")
+    assert any(row["name"] == "foo" for row in functions)
+    assert "Managed by dotcli" in common_aliases.read_text(encoding="utf-8")
+    assert "common-aliases.sh" in common_aliases.read_text(encoding="utf-8")
+
+
+def test_env_doctor_reports_missing_secret_value(tmp_path, monkeypatch):
+    _patch_paths(monkeypatch, tmp_path)
+    data = {
+        "env": {
+            "API_TOKEN": {
+                "enabled": True,
+                "scope": "common",
+                "name": "API_TOKEN",
+                "secret_ref": "api_token",
+                "description": "secret",
+                "tags": ["common"],
+                "order": 10,
+                "export": True,
+            }
+        }
+    }
+    shell_assets.save_env_manifest(data)
+
+    issues = shell_assets.env_doctor("host1", "user")
+
+    assert any("missing secret value" in problem for issue in issues for problem in issue["problems"])

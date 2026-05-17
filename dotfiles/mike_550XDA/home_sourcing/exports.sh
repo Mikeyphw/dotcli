@@ -1,41 +1,22 @@
+# Managed by dotcli. Do not edit managed entries here.
+_dotcli_shell_assets_root="${XDG_CONFIG_HOME:-$HOME/.config}/dotcli/generated/shell-assets/${DOTCLI_CURRENT_HOST:-unknown}/${DOTCLI_CURRENT_CONTEXT:-user}"
+[[ -r "$_dotcli_shell_assets_root/host-exports.sh" ]] && source "$_dotcli_shell_assets_root/host-exports.sh"
+unset _dotcli_shell_assets_root
+
+# Unmanaged content below.
 # home_sourcing/exports.sh
 # Shell exports for PC. Keep secrets out of here.
 
 # ─── Paths / Folders ───────────────────────────────────────────────
-export MEDIA="/media/${USER}"
-export DESKTOP="${DESKTOP:-$HOME/Desktop}"
-export DOWNLOADS="${DOWNLOADS:-$HOME/Downloads}"
-export VIDEOS="${VIDEOS:-$HOME/Videos}"
-export DOCUMENTS="${DOCUMENTS:-$HOME/Documents}"
-export MUSIC="${MUSIC:-$HOME/Music}"
-export PICTURES="${PICTURES:-$HOME/Pictures}"
-export GIT_FOLDER="${GIT_FOLDER:-$HOME/Git}"
-export GAMES="${GAMES:-$HOME/Games}"
-export DWHELPER="${DWHELPER:-$HOME/dwhelper}"
 
 # If you mount your phone via GVFS, this path only exists when mounted.
 # Prefer setting MOBILE_MOUNT yourself (per session) instead of baking a static host here.
-export MOBILE_MOUNT="${MOBILE_MOUNT:-/run/user/1000/gvfs}"
 
 # Waydroid
-export WAYDROID_ROOT="${WAYDROID_ROOT:-$HOME/.local/share/waydroid/data}"
-export WAYDROID_SD="${WAYDROID_SD:-$WAYDROID_ROOT/media/0}"
-export WAYDROID_APP_DATA="${WAYDROID_APP_DATA:-$WAYDROID_ROOT/data}"
-export CHROOT="${CHROOT:-$WAYDROID_ROOT/local/tmp/chrootubuntu}"
 
 # Game-related
-export HOMEII="${HOMEII:-/media/mike/HomeII}"
-export AOMX="${AOMX:-$HOME/Games/age-of-mythology-extended-edition/drive_c/Program Files/Age.of.Mythology.Extended.Edition.v2.8}"
-export STARDEWMODS="${STARDEWMODS:-$HOME/.var/app/io.github.Adda0.Stardrop/config/Stardrop/Data/Selected Mods}"
-export STARDEW_SMAPI_BIN="${STARDEW_SMAPI_BIN:-$GAMES/gog/stardew-valley/game/StardewModdingAPI}"
-export FAVORITES="${FAVORITES:-$HOME/.wine/drive_c/users/${USER}/Favorites}"
-export WIN10_VDI="${WIN10_VDI:-$HOMEII/VirtualBox_VMs/Win10/Win10.vdi}"
 
 # Android dev
-export ANDROID_NDK_ROOT="${ANDROID_NDK_ROOT:-$HOME/.local/share/android-ndk/android-ndk-r25}"
-export ANDROID_API="${ANDROID_API:-21}"
-export TERMUX="${TERMUX:-/data/data/com.termux/files/home}"
-export OMP_THEME="${OMP_THEME:-craver.sweetdracula-ui.omp.json}"
 
 # ─── PATH (idempotent) ────────────────────────────────────────────
 path_prepend() {

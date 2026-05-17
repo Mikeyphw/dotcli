@@ -138,3 +138,20 @@ def test_add_binary_tracks_language(tmp_path, monkeypatch):
 
     row = bin_manager.show_binary("hello.py")["row"]
     assert row["language"] == "python"
+
+
+def test_binary_rows_excludes_completion_only_when_requested(tmp_path, monkeypatch):
+    dotfiles, manifest = _patch_paths(monkeypatch, tmp_path)
+    bin_manager.add_binary("hello", scope="common", interpreter="bash")
+    completion_path = dotfiles / "common" / "completions" / "_rg"
+    completion_path.write_text("#compdef rg\n", encoding="utf-8")
+    bin_manager.add_completion_only(
+        "completion__rg",
+        target_name="rg",
+        scope="common",
+        completion_path=completion_path.relative_to(dotfiles).as_posix(),
+    )
+
+    names = [row["name"] for row in bin_manager.binary_rows(include_completion_assets=False)]
+
+    assert names == ["hello"]

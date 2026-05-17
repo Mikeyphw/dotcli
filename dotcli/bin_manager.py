@@ -484,6 +484,7 @@ def binary_rows(
     scope: str | None = None,
     host: str | None = None,
     unmanaged: bool = False,
+    include_completion_assets: bool = True,
 ) -> list[dict[str, Any]]:
     data = load_binaries_manifest()
     rows = [
@@ -495,6 +496,8 @@ def binary_rows(
         rows = [row for row in rows if row["scope"] == scope]
     if host:
         rows = [row for row in rows if row["scope"] != "host" or row["host"] == host]
+    if not include_completion_assets:
+        rows = [row for row in rows if row.get("asset_kind") == "binary"]
     if unmanaged:
         for item in inventory_rows(kind="unmanaged", host=host, scope=scope):
             item_path = item.get("path")
@@ -949,12 +952,12 @@ def edit_binary_targets(name: str, *, completion: bool = False) -> list[Path]:
     return paths
 
 
-def binary_names() -> list[str]:
-    return [row["name"] for row in binary_rows()]
+def binary_names(*, include_completion_assets: bool = False) -> list[str]:
+    return [row["name"] for row in binary_rows(include_completion_assets=include_completion_assets)]
 
 
-def binary_tags() -> list[str]:
+def binary_tags(*, include_completion_assets: bool = False) -> list[str]:
     tags: set[str] = set()
-    for row in binary_rows():
+    for row in binary_rows(include_completion_assets=include_completion_assets):
         tags.update(str(tag) for tag in row.get("tags", []))
     return sorted(tags)

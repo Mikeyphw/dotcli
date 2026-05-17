@@ -18,6 +18,14 @@ from rich.console import Console
 
 from .builder import _entry_for_host, _infer_order, _infer_phase
 from .bin_manager import DEFAULT_COMPLETION_KINDS, DEFAULT_INTERPRETERS, binary_names, binary_tags
+from .shell_assets import (
+    alias_rows,
+    env_rows,
+    function_rows,
+    render_shell_assets,
+    shell_asset_names,
+    shell_asset_tags,
+)
 from .host_resolution import get_host
 from .config_io import dump_yaml, load_yaml, load_validated_yaml_with_legacy_migration
 from .config_validation import (
@@ -38,6 +46,7 @@ from .paths import (
     DOTCLI_DIR,
     DOTFILES_DIR,
     tools_file,
+    generated_shell_assets_dir,
     zsh_plugins_file,
     zshrc_file,
 )
@@ -962,6 +971,7 @@ def render_zsh(host: str, dry_run: bool = False, context: str | None = None) -> 
         generated_shell_dir().mkdir(parents=True, exist_ok=True)
 
     for runtime_context in contexts:
+        render_shell_assets(host, runtime_context, write=not dry_run)
         source_entries = _collect_sourceable_entries(config, host, runtime_context)
         tool_rendered = render_tools_init(host, runtime_context)
         shell_context_lines = _render_generated_shell_context(host, runtime_context, config)
@@ -1099,6 +1109,28 @@ def zsh_files(host: str, context: str = "user") -> list[dict[str, Any]]:
                 "exists": True,
             }
         )
+    has_alias_assets = bool(alias_rows())
+    has_env_assets = bool(env_rows())
+    has_function_assets = bool(function_rows())
+    for scope in ("common", "host"):
+        for kind, label, should_include in (
+            ("alias", "shell-asset", has_alias_assets),
+            ("env", "shell-asset", has_env_assets),
+            ("function", "shell-asset", has_function_assets),
+        ):
+            if not should_include:
+                continue
+            path = generated_shell_assets_dir() / host / context / f"{scope}-{'aliases' if kind == 'alias' else 'exports' if kind == 'env' else 'functions'}.sh"
+            rows.append(
+                {
+                    "phase": "pre_init" if kind == "env" else "post_init",
+                    "category": label,
+                    "logical_name": f"{scope}-{kind}",
+                    "context": context,
+                    "target": str(path),
+                    "exists": path.exists(),
+                }
+            )
     return rows
 
 
@@ -2194,6 +2226,9 @@ def completion_script() -> str:
             "      zsh) _dotcli_complete_candidates zsh_commands; return ;;",
             "      tool) _dotcli_complete_candidates tool_commands; return ;;",
             "      bin) _dotcli_complete_candidates bin_commands; return ;;",
+            "      alias) _dotcli_complete_candidates alias_commands; return ;;",
+            "      env) _dotcli_complete_candidates env_commands; return ;;",
+            "      function) _dotcli_complete_candidates function_commands; return ;;",
             "    esac",
             "  fi",
             "  if (( CURRENT == 4 )); then",
@@ -2242,6 +2277,21 @@ def completion_script() -> str:
             "        ;;",
             "      bin:show|bin:edit|bin:remove|bin:rename|bin:move|bin:enable|bin:disable|bin:toggle|bin:backup|bin:restore|bin:sync-completion|bin:generate-completion)",
             "        _dotcli_complete_candidates binaries",
+            "        return",
+            "        ;;",
+            "      alias:list|alias:doctor|alias:inventory|alias:checklist|env:list|env:doctor|env:inventory|env:checklist|function:list|function:doctor|function:inventory|function:checklist)",
+            "        return",
+            "        ;;",
+            "      alias:show|alias:remove|alias:rename|alias:move|alias:enable|alias:disable|alias:toggle)",
+            "        _dotcli_complete_candidates aliases",
+            "        return",
+            "        ;;",
+            "      env:show|env:remove|env:rename|env:move|env:enable|env:disable|env:toggle)",
+            "        _dotcli_complete_candidates env_names",
+            "        return",
+            "        ;;",
+            "      function:show|function:remove|function:rename|function:move|function:enable|function:disable|function:toggle)",
+            "        _dotcli_complete_candidates functions",
             "        return",
             "        ;;",
             "    esac",
@@ -2324,6 +2374,9 @@ def completion_candidates(context: str, query: str | None = None) -> list[str]:
         "zsh",
         "tool",
         "bin",
+        "alias",
+        "env",
+        "function",
         "prune",
         "rsync",
         "git",
@@ -2341,6 +2394,9 @@ def completion_candidates(context: str, query: str | None = None) -> list[str]:
         "zsh_mode_commands": ["set"],
         "tool_commands": ["list", "show", "add", "edit", "remove", "enable", "disable", "toggle", "install", "uninstall", "update", "doctor", "check", "sync-init", "checklist"],
         "bin_commands": ["list", "show", "add", "import", "edit", "remove", "move", "rename", "enable", "disable", "toggle", "backup", "restore", "doctor", "inventory", "orphaned", "sync-completion", "generate-completion", "checklist", "shadow-map"],
+        "alias_commands": ["list", "show", "add", "edit", "remove", "move", "rename", "enable", "disable", "toggle", "doctor", "inventory", "checklist"],
+        "env_commands": ["list", "show", "add", "edit", "remove", "move", "rename", "enable", "disable", "toggle", "doctor", "inventory", "checklist"],
+        "function_commands": ["list", "show", "add", "edit", "remove", "move", "rename", "enable", "disable", "toggle", "doctor", "inventory", "checklist"],
         "phases": list(PUBLIC_PHASES),
         "tool_init_modes": ["eval", "source_file", "export", "path", "function"],
         "bin_scopes": ["common", "host"],
@@ -2382,9 +2438,21 @@ def completion_candidates(context: str, query: str | None = None) -> list[str]:
     if context_name == "tools":
         return _filter_completion_items([str(row["name"]) for row in tool_rows()], query)
     if context_name == "binaries":
-        return _filter_completion_items(binary_names(), query)
+        return _filter_completion_items(binary_names(include_completion_assets=False), query)
     if context_name == "bin_tags":
-        return _filter_completion_items(binary_tags(), query)
+        return _filter_completion_items(binary_tags(include_completion_assets=False), query)
+    if context_name == "aliases":
+        return _filter_completion_items(shell_asset_names("alias"), query)
+    if context_name == "env_names":
+        return _filter_completion_items(shell_asset_names("env"), query)
+    if context_name == "functions":
+        return _filter_completion_items(shell_asset_names("function"), query)
+    if context_name == "alias_tags":
+        return _filter_completion_items(shell_asset_tags("alias"), query)
+    if context_name == "env_tags":
+        return _filter_completion_items(shell_asset_tags("env"), query)
+    if context_name == "function_tags":
+        return _filter_completion_items(shell_asset_tags("function"), query)
     if context_name == "source_names":
         return _filter_completion_items([str(row["logical_name"]) for row in source_rows(get_host())], query)
     if context_name == "runtime_contexts":

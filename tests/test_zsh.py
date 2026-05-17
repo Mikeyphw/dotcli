@@ -361,6 +361,22 @@ def test_completion_candidates_are_dynamic(tmp_path, monkeypatch):
     assert "checklist" in zsh.completion_candidates("zsh_group_commands")
     assert zsh.completion_candidates("zsh_zinit_commands") == ["blocks", "completions", "doctor", "order", "why"]
     assert "bin" in zsh.completion_candidates("commands")
+    assert "alias" in zsh.completion_candidates("commands")
+    assert "env" in zsh.completion_candidates("commands")
+    assert "function" in zsh.completion_candidates("commands")
+
+
+def test_completion_candidates_use_binary_names_without_completion_assets(monkeypatch):
+    calls = []
+
+    def fake_binary_names(*, include_completion_assets=False):
+        calls.append(include_completion_assets)
+        return ["hello"]
+
+    monkeypatch.setattr(zsh, "binary_names", fake_binary_names)
+
+    assert zsh.completion_candidates("binaries") == ["hello"]
+    assert calls == [False]
 
 
 def test_zsh_inspection_helpers(tmp_path, monkeypatch):

@@ -1,0 +1,745 @@
+functions:
+  compress_pdf:
+    enabled: true
+    scope: common
+    name: compress_pdf
+    body: "  [[ \"$1\" == \"--help\" ]] && {\n    echo \"Usage: compress_pdf [file.pdf]\"\
+      \n    echo \"Compress a PDF using Ghostscript and save to ~/Documents/PDF\"\n\
+      \    return 0\n  }\n  local input_pdf=\"${1:-$(find . -name \"*.pdf\" | fzf
+      --prompt=\"Select PDF to compress: \")}\"\n  [[ -z \"$input_pdf\" || ! -f \"\
+      $input_pdf\" ]] && echo \"❌ No valid PDF selected.\" && return 1\n  local output_dir=\"\
+      $HOME/Documents/PDF\"\n  mkdir -p \"$output_dir\"\n  local filename=\"${input_pdf:t}\"\
+      \n  local output_pdf=\"$output_dir/$filename\"\n  local old_size_bytes new_size_bytes
+      saved_bytes\n  local human_readable() {\n    local size=$1 units=(B KB MB GB
+      TB) i=0\n    while (( size >= 1024 && i < 4 )); do\n      size=$((size / 1024))\n\
+      \      ((i++))\n    done\n    echo \"${size}${units[i]}\"\n  }\n  old_size_bytes=$(stat
+      -c%s \"$input_pdf\")\n  gs -sDEVICE=pdfwrite -dCompatibilityLevel=1.4 -dPDFSETTINGS=/ebook
+      \\\n     -dNOPAUSE -dQUIET -dBATCH -sOutputFile=\"$output_pdf\" \"$input_pdf\"\
+      \n  if [[ $? -eq 0 ]]; then\n    new_size_bytes=$(stat -c%s \"$output_pdf\"\
+      )\n    saved_bytes=$((old_size_bytes - new_size_bytes))\n    echo \"✅ Compressed
+      PDF saved to: $output_pdf\"\n    echo \"📦 Old: $(human_readable $old_size_bytes)
+      → New: $(human_readable $new_size_bytes)\"\n    (( saved_bytes > 0 )) && echo
+      \"💾 Saved: $(human_readable $saved_bytes)\" || echo \"⚠️ No size reduction\"\
+      \n  else\n    echo \"❌ Compression failed.\"\n    return 1\n  fi"
+    style: block
+    shell: zsh
+    description: function compress_pdf (common)
+    tags:
+      - common
+    order: 10
+  mkbk:
+    enabled: true
+    scope: common
+    name: mkbk
+    body: "  [[ \"$1\" == \"--help\" ]] && {\n    echo \"Usage: mkbk [file_or_directory]\"\
+      \n    echo \"       mkbk --restore [file_or_directory.bak]\"\n    echo \"  \
+      \     mkbk --undo [file_or_directory]\"\n    return 0\n  }\n\n  if [[ \"$1\"\
+      \ == \"--restore\" ]]; then\n    local backup=\"${2:-$(find . -name \"*.bak\"\
+      \ | fzf --prompt=\"Select backup to restore: \")}\"\n    [[ -z \"$backup\" ||
+      ! -e \"$backup\" ]] && echo \"❌ Invalid backup path.\" && return 1\n    local
+      original=\"${backup%.bak}\"\n    [[ -e \"$original\" ]] && echo \"⚠️ Original
+      already exists. Overwriting...\"\n    cp -r \"$backup\" \"$original\" && echo
+      \"✅ Restored: $original\" || echo \"❌ Restore failed.\"\n    return 0\n  fi\n\
+      \n  if [[ \"$1\" == \"--undo\" ]]; then\n    local original=\"${2:-$(find .
+      -name \"*.bak\" | sed \"s/\\.bak$//\" | fzf --prompt=\"Select original to undo
+      backup: \")}\"\n    local backup=\"${original}.bak\"\n    [[ -e \"$backup\"\
+      \ ]] && rm -r \"$backup\" && echo \"🗑️ Removed backup: $backup\" || echo \"\
+      ❌ No backup found for: $original\"\n    return 0\n  fi\n\n  local input=\"${1:-$(fzf
+      --prompt=\"Select file or directory to back up: \")}\"\n  [[ -z \"$input\" ||
+      ! -e \"$input\" ]] && echo \"❌ Invalid path.\" && return 1\n  local backup=\"\
+      ${input}.bak\"\n  [[ -e \"$backup\" ]] && echo \"⚠️ Backup already exists. Overwriting...\"\
+      \n  cp -r \"$input\" \"$backup\" && echo \"✅ Backup created: $backup\" || echo
+      \"❌ Backup failed.\""
+    style: block
+    shell: zsh
+    description: function mkbk (common)
+    tags:
+      - common
+    order: 11
+  nanox:
+    enabled: true
+    scope: common
+    name: nanox
+    body: "  [[ \"$1\" == \"--help\" ]] && {\n    echo \"Usage: nanox [options] [file1
+      file2 ...]\"\n    echo \"       nanox --undo [file]\"\n    echo \"Options: -n,
+      --no-backup  Skip creating backup\"\n    return 0\n  }\n\n  if [[ \"$1\" ==
+      \"--undo\" ]]; then\n    local file=\"${2:-$(find . -name \"*.nanox.bak\" |
+      fzf --prompt=\"Select file to restore: \")}\"\n    [[ -z \"$file\" || ! -e \"\
+      $file\" ]] && echo \"❌ No backup found.\" && return 1\n    local original=\"\
+      ${file%.nanox.bak}\"\n    mv \"$file\" \"$original\" && echo \"✅ Restored: $original\"\
+      \ || echo \"❌ Restore failed.\"\n    return 0\n  fi\n\n  local no_backup=false\n\
+      \  if [[ \"$1\" == \"--no-backup\" ]] || [[ \"$1\" == \"-n\" ]]; then\n    no_backup=true\n\
+      \    shift\n  fi\n\n  local files=(\"${@}\")\n  (( $# == 0 )) && files=(\"${(@f)$(fzf
+      --multi --prompt=\"Select files to edit: \")}\")\n  local editor=\"nano\"\n\
+      \  command -v micro >/dev/null && editor=\"micro\"\n  for file in \"${files[@]}\"\
+      ; do\n    if ! $no_backup && [[ -e \"$file\" ]]; then\n      cp \"$file\" \"\
+      ${file}.nanox.bak\"\n    fi\n    touch \"$file\"\n    if [[ \"$editor\" == \"\
+      micro\" ]]; then\n      micro \"$file\"\n    else\n      nano -mlc \"$file\"\
+      \n    fi\n    [[ -s \"$file\" ]] && chmod +x \"$file\" && echo \"✅ Made executable:
+      $file\" || echo \"⚠️ File is empty or unchanged: $file\"\n  done"
+    style: block
+    shell: zsh
+    description: function nanox (common)
+    tags:
+      - common
+    order: 12
+  rplc:
+    enabled: true
+    scope: common
+    name: rplc
+    body: "  [[ \"$1\" == \"--help\" ]] && {\n    echo \"Usage: rplc [options] [file]\"\
+      \n    echo \"       rplc --undo [file]\"\n    echo \"Options: -n, --no-backup\
+      \  Skip creating backup\"\n    return 0\n  }\n\n  if [[ \"$1\" == \"--undo\"\
+      \ ]]; then\n    local file=\"${2:-$(find . -name \"*.rplc.bak\" | fzf --prompt=\"\
+      Select file to restore: \")}\"\n    [[ -z \"$file\" || ! -e \"$file\" ]] &&
+      echo \"❌ No backup found.\" && return 1\n    local original=\"${file%.rplc.bak}\"\
+      \n    mv \"$file\" \"$original\" && echo \"✅ Restored: $original\" || echo \"\
+      ❌ Restore failed.\"\n    return 0\n  fi\n\n  local no_backup=false\n  if [[
+      \"$1\" == \"--no-backup\" ]] || [[ \"$1\" == \"-n\" ]]; then\n    no_backup=true\n\
+      \    shift\n  fi\n\n  local file=\"${1:-$(fzf --prompt=\"Select file to replace:
+      \")}\"\n  [[ -z \"$file\" ]] && echo \"❌ No file selected.\" && return 1\n \
+      \ if ! $no_backup && [[ -e \"$file\" ]]; then\n    cp \"$file\" \"${file}.rplc.bak\"\
+      \n  fi\n  [[ -e \"$file\" ]] && rm -f \"$file\" && echo \"🗑️ Deleted: $file\"\
+      \n  nanox \"$file\""
+    style: block
+    shell: zsh
+    description: function rplc (common)
+    tags:
+      - common
+    order: 13
+  cliprun:
+    enabled: true
+    scope: common
+    name: cliprun
+    body: "  [[ \"$1\" == \"--help\" ]] && {\n    echo \"Usage: cliprun [-a|--append]
+      '<command>'\"\n    return 0\n  }\n  local append=false cmd=\"\"\n  while ((
+      $# > 0 )); do\n    case \"$1\" in\n      -a|--append) append=true ;;\n     \
+      \ *) cmd+=\"$1 \" ;;\n    esac\n    shift\n  done\n  [[ -z \"$cmd\" ]] && cmd=\"\
+      $(fzf --prompt=\"Type or select command to run: \" --preview=\"echo {}\")\"\n\
+      \  [[ -z \"$cmd\" ]] && echo \"❌ No command provided.\" && return 1\n  local
+      output=\"$(eval \"$cmd\" 2>&1)\"\n  local clipboard=\"\"\n  if $append; then\n\
+      \    clipboard=\"$(command -v termux-clipboard-get >/dev/null && termux-clipboard-get
+      || xclip -selection clipboard -o 2>/dev/null)\"\n    output=\"${clipboard}\"\
+      $'\\n'\"${output}\"\n  fi\n  if command -v termux-clipboard-set >/dev/null;
+      then\n    echo \"$output\" | termux-clipboard-set\n  else\n    echo \"$output\"\
+      \ | xclip -selection clipboard\n  fi\n  echo \"📋 Output copied to clipboard\""
+    style: block
+    shell: zsh
+    description: function cliprun (common)
+    tags:
+      - common
+      - termux
+    order: 14
+  mycli:
+    enabled: true
+    scope: common
+    name: mycli
+    body: "  local cmd=\"$1\"; shift\n  case \"$cmd\" in\n    compress) compress_pdf
+      \"$@\" ;;\n    backup) mkbk \"$@\" ;;\n    edit) nanox \"$@\" ;;\n    replace)
+      rplc \"$@\" ;;\n    cliprun) cliprun \"$@\" ;;\n    help|\"\")\n      echo \"\
+      Usage: mycli <subcommand> [options]\"\n      echo \"Subcommands: compress, backup,
+      edit, replace, cliprun, help\"\n      ;;\n    *) echo \"❌ Unknown subcommand:
+      $cmd\"; return 1 ;;\n  esac"
+    style: block
+    shell: zsh
+    description: function mycli (common)
+    tags:
+      - common
+    order: 15
+  tmx:
+    enabled: true
+    scope: common
+    name: tmx
+    body: "        [[ -z \"$1\" ]] && {\n                echo \"Usage: tm <session>\"\
+      \n                SESSIONS=$(tmux ls -F \"* #{session_name}\" 2>/dev/null)\n\
+      \                if [[ -n $SESSIONS ]]\n                then\n             \
+      \           echo \"Active tmux sessions:\"\n                        echo \"\
+      $SESSIONS\"\n                else\n                        echo \"No tmux server
+      running\"\n                fi\n                return\n        }\n        if
+      [[ -n \"$TMUX\" ]]\n        then\n                change=\"switch-client\"\n\
+      \        else\n                change=\"attach-session\"\n        fi\n     \
+      \   $(tmux has -t=\"$1\" 2> /dev/null)\n        TMUX_SESSION_EXIST_CHECK=\"\
+      $?\"\n        if [[ \"$TMUX_SESSION_EXIST_CHECK\" != 0 ]]\n        then\n  \
+      \              tmux new -d -s \"$1\"\n        fi\n        tmux -u $change -t
+      \"$1\""
+    style: block
+    shell: zsh
+    description: function tmx (common)
+    tags:
+      - common
+    order: 16
+  rcu:
+    enabled: true
+    scope: common
+    name: rcu
+    body: "  if [[ -f \"$HOME/.cargo/bin/coreutils\" ]]; then\n    \"$HOME/.cargo/bin/coreutils\"\
+      \ \"$@\"\n  elif command -v coreutils >/dev/null; then\n    coreutils \"$@\"\
+      \n  else\n    echo \"coreutils not found\" >&2\n    return 1\n  fi"
+    style: block
+    shell: zsh
+    description: function rcu (common)
+    tags:
+      - common
+    order: 17
+  dth:
+    enabled: true
+    scope: common
+    name: dth
+    body: '  dotcli host-info "$@"'
+    style: block
+    shell: zsh
+    description: function dth (common)
+    tags:
+      - common
+    order: 18
+  dtzw:
+    enabled: true
+    scope: common
+    name: dtzw
+    body: '  dotcli zsh why "$@"'
+    style: block
+    shell: zsh
+    description: function dtzw (common)
+    tags:
+      - common
+      - zsh
+    order: 19
+  dtbw:
+    enabled: true
+    scope: common
+    name: dtbw
+    body: '  dotcli bin show "$@"'
+    style: block
+    shell: zsh
+    description: function dtbw (common)
+    tags:
+      - common
+    order: 20
+  dttw:
+    enabled: true
+    scope: common
+    name: dttw
+    body: '  dotcli tool show "$@"'
+    style: block
+    shell: zsh
+    description: function dttw (common)
+    tags:
+      - common
+    order: 21
+  adbhost:
+    enabled: true
+    scope: common
+    name: adbhost
+    body: "  local host_name=\"${1:-}\"\n  [[ -n \"$host_name\" ]] || { print -u2
+      -- \"Usage: adbhost <host> [adb args...]\"; return 2; }\n  shift || true\n \
+      \ local ip=\"$(_dotcli_host_value \"$host_name\" IP)\"\n  [[ -n \"$ip\" ]] ||
+      { print -u2 -- \"No IP configured for host: $host_name\"; return 1; }\n  command
+      adb -s \"${ip}:5555\" \"$@\""
+    style: block
+    shell: zsh
+    description: function adbhost (common)
+    tags:
+      - common
+    order: 22
+  adbtermux:
+    enabled: true
+    scope: common
+    name: adbtermux
+    body: '  adbhost termux "$@"'
+    style: block
+    shell: zsh
+    description: function adbtermux (common)
+    tags:
+      - common
+      - termux
+    order: 23
+  mike_550XDA__mkcd:
+    enabled: true
+    scope: host
+    name: mkcd
+    body: "  # Ensure at least one argument (the directory name)\n  if [[ $# -lt 1
+      ]]; then\n    echo \"Usage: mcd [mkdir options] <directory>\"\n    return 1\n\
+      \  fi\n\n  # Extract the last argument as the directory name\n  local dir=\"\
+      ${@: -1}\"\n\n  # Run mkdir with all arguments\n  mkdir \"$@\"\n\n  # If mkdir
+      succeeded, change into the directory\n  if [[ $? -eq 0 ]]; then\n    if command
+      -v z >/dev/null 2>&1; then\n      z \"$dir\"\n    else\n      cd \"$dir\" ||
+      return\n    fi\n  fi"
+    style: block
+    shell: zsh
+    description: function mkcd (host:mike_550XDA)
+    tags:
+      - host
+      - mike_550XDA
+    order: 10
+    host: mike_550XDA
+  mike_550XDA__ya:
+    enabled: true
+    scope: host
+    name: ya
+    body: "  if [[ \"$1\" == \"pack\" ]]; then\n    shift\n    command ya pkg \"$@\"\
+      \n  else\n    command ya \"$@\"\n  fi"
+    style: block
+    shell: zsh
+    description: function ya (host:mike_550XDA)
+    tags:
+      - host
+      - mike_550XDA
+    order: 11
+    host: mike_550XDA
+  mike_550XDA__vdi_mount_tool:
+    enabled: true
+    scope: host
+    name: vdi_mount_tool
+    body: "  emulate -L zsh\n  setopt pipefail\n\n  local vdi_path=\"\"\n  local mount_point=\"\
+      \"\n  local do_umount=false\n  local device=\"\"\n  local part=\"\"\n  local
+      readonly=false\n\n  while [[ $# -gt 0 ]]; do\n    case \"$1\" in\n      --umount|-u)
+      do_umount=true; shift ;;\n      --vdi|-v) vdi_path=\"$2\"; shift 2 ;;\n    \
+      \  --mountpoint|-m) mount_point=\"$2\"; shift 2 ;;\n      --device|-d) device=\"\
+      $2\"; shift 2 ;;\n      --part|-p) part=\"$2\"; shift 2 ;;          # e.g. nbd0p2
+      (or full /dev/nbd0p2)\n      --readonly|-r) readonly=true; shift ;;\n      *)
+      print -u2 -- \"Unknown option: $1\"; return 1 ;;\n    esac\n  done\n\n  [[ -n
+      \"$vdi_path\" ]] || { print -u2 -- \"Error: --vdi <path> required\"; return
+      1; }\n  command -v qemu-nbd >/dev/null 2>&1 || { print -u2 -- \"Missing: qemu-nbd\"\
+      ; return 127; }\n  command -v mountpoint >/dev/null 2>&1 || { print -u2 -- \"\
+      Missing: mountpoint\"; return 127; }\n\n  # Pick a free nbd device if not specified\n\
+      \  if [[ -z \"$device\" ]]; then\n    local i cand\n    for i in {0..15}; do\n\
+      \      cand=\"/dev/nbd${i}\"\n      [[ -b \"$cand\" ]] || continue\n      if
+      ! lsblk -n \"$cand\" >/dev/null 2>&1; then\n        device=\"$cand\"\n     \
+      \   break\n      fi\n      # If lsblk works, ensure it's not connected (no partitions)\n\
+      \      if [[ -z \"$(lsblk -n -o NAME \"$cand\" 2>/dev/null | tail -n +2)\" ]];
+      then\n        device=\"$cand\"\n        break\n      fi\n    done\n  fi\n\n\
+      \  [[ -n \"$device\" ]] || { print -u2 -- \"Error: no free /dev/nbdX found (try
+      --device)\"; return 1; }\n\n  if $do_umount; then\n    [[ -n \"$mount_point\"\
+      \ ]] || { print -u2 -- \"Error: --mountpoint required for unmount\"; return
+      1; }\n\n    if mountpoint -q \"$mount_point\"; then\n      sudo umount \"$mount_point\"\
+      \ || return 1\n      print -- \"Unmounted $mount_point\"\n    else\n      print
+      -- \"Mount point not mounted: $mount_point\"\n    fi\n\n    sudo qemu-nbd --disconnect
+      \"$device\" >/dev/null 2>&1 || true\n    print -- \"Disconnected $device\"\n\
+      \    return 0\n  fi\n\n  [[ -n \"$mount_point\" ]] || { print -u2 -- \"Error:
+      --mountpoint <path> required\"; return 1; }\n\n  local ro_flag=()\n  $readonly
+      && ro_flag=(--read-only)\n\n  sudo modprobe nbd max_part=16 >/dev/null 2>&1
+      || true\n  sudo qemu-nbd \"${ro_flag[@]}\" --connect=\"$device\" \"$vdi_path\"\
+      \ || return 1\n\n  # Best effort: settle partitions\n  sudo partprobe \"$device\"\
+      \ >/dev/null 2>&1 || true\n  command -v udevadm >/dev/null 2>&1 && sudo udevadm
+      settle >/dev/null 2>&1 || true\n\n  # Determine partition\n  local part_path=\"\
+      \"\n  if [[ -n \"$part\" ]]; then\n    part_path=\"$part\"\n    [[ \"$part_path\"\
+      \ == /dev/* ]] || part_path=\"/dev/$part_path\"\n  else\n    part_path=\"$(ls
+      \"${device}\"p* 2>/dev/null | head -n 1)\"\n  fi\n\n  if [[ -z \"$part_path\"\
+      \ || ! -b \"$part_path\" ]]; then\n    print -u2 -- \"Error: no partition found
+      on $device (try --part nbdXpY)\"\n    sudo qemu-nbd --disconnect \"$device\"\
+      \ >/dev/null 2>&1 || true\n    return 1\n  fi\n\n  sudo mkdir -p \"$mount_point\"\
+      \ || { sudo qemu-nbd --disconnect \"$device\" >/dev/null 2>&1 || true; return
+      1; }\n  sudo mount \"$part_path\" \"$mount_point\" || { sudo qemu-nbd --disconnect
+      \"$device\" >/dev/null 2>&1 || true; return 1; }\n\n  print -- \"Mounted: $vdi_path
+      -> $part_path at $mount_point (device=$device)\""
+    style: block
+    shell: zsh
+    description: function vdi_mount_tool (host:mike_550XDA)
+    tags:
+      - host
+      - mike_550XDA
+      - zsh
+    order: 12
+    host: mike_550XDA
+  mike_550XDA__remove_hiberfile:
+    enabled: true
+    scope: host
+    name: remove_hiberfile
+    body: "  emulate -L zsh\n  setopt pipefail\n\n  local ntfs_part=\"${1:-}\"\n \
+      \ local mnt=\"${2:-/mnt}\"\n  [[ -n \"$ntfs_part\" ]] || { print -u2 -- \"Usage:
+      remove_hiberfile /dev/sdXY [/mntpoint]\"; return 2; }\n\n  command -v ntfsfix
+      >/dev/null 2>&1 || { print -u2 -- \"Missing: ntfsfix\"; return 127; }\n  command
+      -v ntfs-3g >/dev/null 2>&1 || { print -u2 -- \"Missing: ntfs-3g\"; return 127;
+      }\n\n  sudo mkdir -p \"$mnt\" || return 1\n  sudo ntfsfix \"$ntfs_part\" ||
+      return 1\n  sudo ntfs-3g -o remove_hiberfile \"$ntfs_part\" \"$mnt\" || { print
+      -u2 -- \"Failed to remove hiberfile\"; return 1; }\n  sudo umount \"$mnt\" >/dev/null
+      2>&1 || true\n  print -- \"Hibernation file removed from $ntfs_part\""
+    style: block
+    shell: zsh
+    description: function remove_hiberfile (host:mike_550XDA)
+    tags:
+      - host
+      - mike_550XDA
+      - zsh
+    order: 13
+    host: mike_550XDA
+  mike_550XDA__gitcl:
+    enabled: true
+    scope: host
+    name: gitcl
+    body: "  local url=\"${1:-}\"\n  [[ -n \"$url\" ]] || { print -u2 -- \"Usage:
+      gitcl <repo-url> [git args...]\"; return 2; }\n  mkdir -p \"$HOME/Git\" && cd
+      \"$HOME/Git\" || return 1\n  shift || true\n  git clone \"$url\" \"$@\""
+    style: block
+    shell: zsh
+    description: function gitcl (host:mike_550XDA)
+    tags:
+      - git
+      - host
+      - mike_550XDA
+    order: 14
+    host: mike_550XDA
+  mike_550XDA__clean_cache:
+    enabled: true
+    scope: host
+    name: clean_cache
+    body: "  emulate -L zsh\n  setopt nullglob\n\n  local cache_dirs=(\n    \"$HOME/.cache\"\
+      \n    \"$HOME/.wine/drive_c/users/mike/.thumbnails\"\n    \"$HOME/.wine/drive_c/users/mike/Temp\"\
+      \n    \"$HOME/Games/the-sims-3/drive_c/users/mike/.thumbnails\"\n    \"$HOME/Games/the-sims-3/drive_c/users/mike/Temp\"\
+      \n  )\n\n  local dir\n  for dir in \"${cache_dirs[@]}\"; do\n    if [[ -d \"\
+      $dir\" ]]; then\n      print -- \"Cleaning: $dir\"\n      rm -rf -- \"${dir:?}/\"\
+      * 2>/dev/null || true\n    fi\n  done"
+    style: block
+    shell: zsh
+    description: function clean_cache (host:mike_550XDA)
+    tags:
+      - host
+      - mike_550XDA
+      - zsh
+    order: 15
+    host: mike_550XDA
+  mike_550XDA__create_project_folder:
+    enabled: true
+    scope: host
+    name: create_project_folder
+    body: "  emulate -L zsh\n  local name=\"${1:-}\"\n  [[ -n \"$name\" ]] || { print
+      -u2 -- \"Usage: create_project_folder <folderName>\"; return 2; }\n\n  local
+      folder_path=\"$HOME/Documents/Projects/$name\"\n  mkdir -p \"$folder_path\"\
+      \ || return 1\n\n  command -v winepath >/dev/null 2>&1 || { print -u2 -- \"\
+      Missing: winepath\"; return 127; }\n  local win_path\n  win_path=\"$(winepath
+      --windows \"$folder_path\")\" || return 1\n\n  if [[ \"${XDG_SESSION_TYPE:-}\"\
+      \ == \"wayland\" ]] && command -v wl-copy >/dev/null 2>&1; then\n    print -r
+      -- \"$win_path\" | wl-copy\n  elif command -v xsel >/dev/null 2>&1; then\n \
+      \   print -r -- \"${win_path}\\\\\" | xsel -b -i\n  else\n    print -r -- \"\
+      $win_path\"\n  fi"
+    style: block
+    shell: zsh
+    description: function create_project_folder (host:mike_550XDA)
+    tags:
+      - host
+      - mike_550XDA
+      - zsh
+    order: 16
+    host: mike_550XDA
+  mike_550XDA__alias_if_have:
+    enabled: true
+    scope: host
+    name: alias_if_have
+    body: "  local name=\"$1\"; shift\n  local bin=\"${1%% *}\"\n  have \"$bin\" ||
+      return 0\n  alias \"${name}=$*\""
+    style: block
+    shell: zsh
+    description: function alias_if_have (host:mike_550XDA)
+    tags:
+      - host
+      - mike_550XDA
+    order: 17
+    host: mike_550XDA
+  mike_550XDA___need_var:
+    enabled: true
+    scope: host
+    name: _need_var
+    body: "  local var=\"$1\"\n  if [[ -z \"${(P)var:-}\" ]]; then\n    print -u2
+      -- \"${var} is not set.\"\n    return 1\n  fi"
+    style: block
+    shell: zsh
+    description: function _need_var (host:mike_550XDA)
+    tags:
+      - host
+      - mike_550XDA
+    order: 18
+    host: mike_550XDA
+  mike_550XDA__svgview:
+    enabled: true
+    scope: host
+    name: svgview
+    body: "  local in=\"${1:-}\"\n  [[ -n \"$in\" ]] || { print -u2 -- \"Usage: svgview
+      file.svg\"; return 2; }\n  have convert || { print -u2 -- \"Missing: imagemagick
+      (convert)\"; return 127; }\n  have kitty || { print -u2 -- \"Missing: kitty\"\
+      ; return 127; }\n  convert \"$in\" png:- | kitty +kitten icat"
+    style: block
+    shell: zsh
+    description: function svgview (host:mike_550XDA)
+    tags:
+      - host
+      - mike_550XDA
+    order: 19
+    host: mike_550XDA
+  mike_550XDA__fuy:
+    enabled: true
+    scope: host
+    name: fuy
+    body: "  have nala || { print -u2 -- \"Missing: nala\"; return 127; }\n  sudo
+      nala update && sudo nala upgrade -y\n  have flatpak && flatpak update -y"
+    style: block
+    shell: zsh
+    description: function fuy (host:mike_550XDA)
+    tags:
+      - host
+      - mike_550XDA
+    order: 20
+    host: mike_550XDA
+  mike_550XDA__fullupdate:
+    enabled: true
+    scope: host
+    name: fullupdate
+    body: "  have nala || { print -u2 -- \"Missing: nala\"; return 127; }\n  sudo
+      nala update && sudo nala upgrade\n  have flatpak && flatpak update"
+    style: block
+    shell: zsh
+    description: function fullupdate (host:mike_550XDA)
+    tags:
+      - host
+      - mike_550XDA
+    order: 21
+    host: mike_550XDA
+  mike_550XDA__hi:
+    enabled: true
+    scope: host
+    name: hi
+    body: "  fuy || return\n  (( $+functions[delCache] )) && delCache"
+    style: block
+    shell: zsh
+    description: function hi (host:mike_550XDA)
+    tags:
+      - host
+      - mike_550XDA
+    order: 22
+    host: mike_550XDA
+  mike_550XDA__encoded:
+    enabled: true
+    scope: host
+    name: encoded
+    body: "  local res=\"${1:-480p30}\"\n  python3 \"$HOME/.local/bin/common/encode.py\"\
+      \ \"$DWHELPER\" \"$VIDEOS\" \"$res\" d --live-stats"
+    style: block
+    shell: zsh
+    description: function encoded (host:mike_550XDA)
+    tags:
+      - host
+      - mike_550XDA
+      - python
+      - video
+    order: 23
+    host: mike_550XDA
+  mike_550XDA__encodea:
+    enabled: true
+    scope: host
+    name: encodea
+    body: "  local res=\"${1:-480p30}\"\n  python3 \"$HOME/.local/bin/common/encode.py\"\
+      \ \"$DWHELPER\" \"$VIDEOS\" \"$res\" a --live-stats"
+    style: block
+    shell: zsh
+    description: function encodea (host:mike_550XDA)
+    tags:
+      - host
+      - mike_550XDA
+      - python
+      - video
+    order: 24
+    host: mike_550XDA
+  mike_550XDA__sv:
+    enabled: true
+    scope: host
+    name: sv
+    body: "  local bin=\"${STARDEW_SMAPI_BIN:-$GAMES/gog/stardew-valley/game/StardewModdingAPI}\"\
+      \n  [[ -x \"$bin\" ]] || { print -u2 -- \"Missing: $bin\"; return 1; }\n  SMAPI_MODS_PATH=\"\
+      $STARDEWMODS\" \"$bin\" \"$@\""
+    style: block
+    shell: zsh
+    description: function sv (host:mike_550XDA)
+    tags:
+      - host
+      - mike_550XDA
+    order: 25
+    host: mike_550XDA
+  mike_550XDA___need_host_value:
+    enabled: true
+    scope: host
+    name: _need_host_value
+    body: "  local host_name=\"$1\" field=\"$2\"\n  local value=\"$(_dotcli_host_value
+      \"$host_name\" \"$field\")\"\n  [[ -n \"$value\" ]] || { print -u2 -- \"Missing
+      ${field} for host ${host_name}.\"; return 1; }\n  print -r -- \"$value\""
+    style: block
+    shell: zsh
+    description: function _need_host_value (host:mike_550XDA)
+    tags:
+      - host
+      - mike_550XDA
+    order: 26
+    host: mike_550XDA
+  mike_550XDA__pjct_send:
+    enabled: true
+    scope: host
+    name: pjct_send
+    body: |
+      local target_host="termux"
+      local ssh_target
+      local port
+      ssh_target="$(dotcli_host_ssh_target "$target_host")" || return 1
+      port="$(_need_host_value "$target_host" PORT)" || return 1
+      rsync -avz --delete -e "ssh -p ${port}" "$DOCUMENTS/Projects/Inventory" "${ssh_target}:/sdcard"
+    style: block
+    shell: zsh
+    description: function pjct_send (host:mike_550XDA)
+    tags:
+      - host
+      - mike_550XDA
+      - sync
+      - termux
+    order: 27
+    host: mike_550XDA
+  mike_550XDA__send_dtf:
+    enabled: true
+    scope: host
+    name: send_dtf
+    body: |
+      local target_host="termux"
+      local ssh_target
+      local port
+      local remote_repo_root
+      ssh_target="$(dotcli_host_ssh_target "$target_host")" || return 1
+      port="$(_need_host_value "$target_host" PORT)" || return 1
+      remote_repo_root="$(_need_host_value "$target_host" REPO_ROOT)" || return 1
+      rsync -avz --delete -e "ssh -p ${port}" "$DOTCLI_REPO_ROOT/" "${ssh_target}:${remote_repo_root}/"
+    style: block
+    shell: zsh
+    description: function send_dtf (host:mike_550XDA)
+    tags:
+      - host
+      - mike_550XDA
+      - sync
+      - termux
+    order: 28
+    host: mike_550XDA
+  mike_550XDA__get_dtf:
+    enabled: true
+    scope: host
+    name: get_dtf
+    body: |
+      local target_host="termux"
+      local ssh_target
+      local port
+      local remote_repo_root
+      ssh_target="$(dotcli_host_ssh_target "$target_host")" || return 1
+      port="$(_need_host_value "$target_host" PORT)" || return 1
+      remote_repo_root="$(_need_host_value "$target_host" REPO_ROOT)" || return 1
+      rsync -avz --delete -e "ssh -p ${port}" "${ssh_target}:${remote_repo_root}/" "$DOTCLI_REPO_ROOT/"
+    style: block
+    shell: zsh
+    description: function get_dtf (host:mike_550XDA)
+    tags:
+      - host
+      - mike_550XDA
+      - sync
+      - termux
+    order: 29
+    host: mike_550XDA
+  termux__alias_if_have:
+    enabled: true
+    scope: host
+    name: alias_if_have
+    body: "  local name=\"$1\"; shift\n  local bin=\"${1%% *}\"\n  have \"$bin\" ||
+      return 0\n  alias \"${name}=$*\""
+    style: block
+    shell: zsh
+    description: function alias_if_have (host:termux)
+    tags:
+      - host
+      - termux
+    order: 10
+    host: termux
+  termux__alias_if_file:
+    enabled: true
+    scope: host
+    name: alias_if_file
+    body: "  local name=\"$1\" file=\"$2\"\n  [[ -x \"$file\" ]] || return 0\n  alias
+      \"${name}=$file\""
+    style: block
+    shell: zsh
+    description: function alias_if_file (host:termux)
+    tags:
+      - host
+      - termux
+    order: 11
+    host: termux
+  termux__alias_cd:
+    enabled: true
+    scope: host
+    name: alias_cd
+    body: "  local name=\"$1\" dir=\"$2\"\n  [[ -d \"$dir\" ]] || return 0\n  alias
+      \"${name}=cd ${dir}\""
+    style: block
+    shell: zsh
+    description: function alias_cd (host:termux)
+    tags:
+      - host
+      - termux
+    order: 12
+    host: termux
+  termux___need_pc_value:
+    enabled: true
+    scope: host
+    name: _need_pc_value
+    body: "  local field=\"$1\"\n  local value=\"$(_dotcli_host_value \"mike_550XDA\"\
+      \ \"$field\")\"\n  [[ -n \"$value\" ]] || { print -u2 -- \"Missing ${field}
+      for host mike_550XDA.\"; return 1; }\n  print -r -- \"$value\""
+    style: block
+    shell: zsh
+    description: function _need_pc_value (host:termux)
+    tags:
+      - host
+      - termux
+    order: 13
+    host: termux
+  termux__pjct_send:
+    enabled: true
+    scope: host
+    name: pjct_send
+    body: "  local ssh_target\n  local port\n  ssh_target=\"$(dotcli_host_ssh_target
+      \"mike_550XDA\")\" || return 1\n  port=\"$(_need_pc_value PORT)\" || return
+      1\n  rsync -avz --delete -e \"ssh -p ${port}\" \"/sdcard/Inventory/\" \"${ssh_target}:Documents/Projects\""
+    style: block
+    shell: zsh
+    description: function pjct_send (host:termux)
+    tags:
+      - host
+      - sync
+      - termux
+    order: 14
+    host: termux
+  termux__send_dtf:
+    enabled: true
+    scope: host
+    name: send_dtf
+    body: "  local ssh_target\n  local port\n  local remote_repo_root\n  ssh_target=\"\
+      $(dotcli_host_ssh_target \"mike_550XDA\")\" || return 1\n  port=\"$(_need_pc_value
+      PORT)\" || return 1\n  remote_repo_root=\"$(_need_pc_value REPO_ROOT)\" || return
+      1\n  rsync -avz --delete -e \"ssh -p ${port}\" \"$DOTCLI_REPO_ROOT/\" \"${ssh_target}:${remote_repo_root}/\""
+    style: block
+    shell: zsh
+    description: function send_dtf (host:termux)
+    tags:
+      - host
+      - sync
+      - termux
+    order: 15
+    host: termux
+  termux__get_dtf:
+    enabled: true
+    scope: host
+    name: get_dtf
+    body: "  local ssh_target\n  local port\n  local remote_repo_root\n  ssh_target=\"\
+      $(dotcli_host_ssh_target \"mike_550XDA\")\" || return 1\n  port=\"$(_need_pc_value
+      PORT)\" || return 1\n  remote_repo_root=\"$(_need_pc_value REPO_ROOT)\" || return
+      1\n  rsync -avz --delete -e \"ssh -p ${port}\" \"${ssh_target}:${remote_repo_root}/\"\
+      \ \"$DOTCLI_REPO_ROOT/\""
+    style: block
+    shell: zsh
+    description: function get_dtf (host:termux)
+    tags:
+      - host
+      - sync
+      - termux
+    order: 16
+    host: termux

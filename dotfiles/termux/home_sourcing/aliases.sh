@@ -1,60 +1,20 @@
+# Managed by dotcli. Do not edit managed entries here.
+_dotcli_shell_assets_root="${XDG_CONFIG_HOME:-$HOME/.config}/dotcli/generated/shell-assets/${DOTCLI_CURRENT_HOST:-unknown}/${DOTCLI_CURRENT_CONTEXT:-user}"
+[[ -r "$_dotcli_shell_assets_root/host-functions.sh" ]] && source "$_dotcli_shell_assets_root/host-functions.sh"
+[[ -r "$_dotcli_shell_assets_root/host-aliases.sh" ]] && source "$_dotcli_shell_assets_root/host-aliases.sh"
+unset _dotcli_shell_assets_root
+
+# Unmanaged content below.
 # home_sourcing/aliases.sh
 # Zsh-focused (uses [[ ]], print, etc). Source from zsh.
 
 have() { command -v "$1" >/dev/null 2>&1; }
 
-alias_if_have() {
-  local name="$1"; shift
-  local bin="${1%% *}"
-  have "$bin" || return 0
-  alias "${name}=$*"
-}
 
-alias_if_file() {
-  local name="$1" file="$2"
-  [[ -x "$file" ]] || return 0
-  alias "${name}=$file"
-}
 
-alias_cd() {
-  local name="$1" dir="$2"
-  [[ -d "$dir" ]] || return 0
-  alias "${name}=cd ${dir}"
-}
 
-_need_pc_value() {
-  local field="$1"
-  local value="$(_dotcli_host_value "mike_550XDA" "$field")"
-  [[ -n "$value" ]] || { print -u2 -- "Missing ${field} for host mike_550XDA."; return 1; }
-  print -r -- "$value"
-}
 
 # ─── Rsync helpers (functions, not aliases) ───────────────────────
-pjct_send() {
-  local ssh_target
-  local port
-  ssh_target="$(dotcli_host_ssh_target "mike_550XDA")" || return 1
-  port="$(_need_pc_value PORT)" || return 1
-  rsync -avz --delete -e "ssh -p ${port}" "/sdcard/Inventory/" "${ssh_target}:Documents/Projects"
-}
-send_dtf() {
-  local ssh_target
-  local port
-  local remote_repo_root
-  ssh_target="$(dotcli_host_ssh_target "mike_550XDA")" || return 1
-  port="$(_need_pc_value PORT)" || return 1
-  remote_repo_root="$(_need_pc_value REPO_ROOT)" || return 1
-  rsync -avz --delete -e "ssh -p ${port}" "$DOTCLI_REPO_ROOT/" "${ssh_target}:${remote_repo_root}/"
-}
-get_dtf() {
-  local ssh_target
-  local port
-  local remote_repo_root
-  ssh_target="$(dotcli_host_ssh_target "mike_550XDA")" || return 1
-  port="$(_need_pc_value PORT)" || return 1
-  remote_repo_root="$(_need_pc_value REPO_ROOT)" || return 1
-  rsync -avz --delete -e "ssh -p ${port}" "${ssh_target}:${remote_repo_root}/" "$DOTCLI_REPO_ROOT/"
-}
 
 # ─── Termux / Android integrations (lazy) ─────────────────────────
 alias_if_have copy termux-clipboard-set
@@ -62,19 +22,10 @@ alias_if_have xcv termux-clipboard-get
 alias_if_have termuxx11 ~/.local/bin/launch-termux-x11.sh
 alias_if_file dotsync "$DOTFILES/bin/dotsync"
 
-alias sypython="/usr/bin/python3"
-alias sypython3="/usr/bin/python3"
-alias sypip="/usr/bin/python3 -m pip"
-alias sypip3="/usr/bin/python3 -m pip"
-alias ssypython="su -c /usr/bin/python3"
-alias ssypython3="su -c /usr/bin/python3"
-alias ssypip="su -c /usr/bin/python3 -m pip"
-alias ssypip3="su -c /usr/bin/python3 -m pip"
 
 # ─── Privilege helpers (only if they exist) ───────────────────────
 alias_if_have td tudo-wrapper
 alias_if_have sd sudo-wrapper
-alias sus='sudo -E zsh'
 
 # Optional: wrap sudo only if it exists + opt-in
 if have sudo && [[ "${TERMUX_WRAP_SUDO:-0}" == "1" ]]; then
@@ -92,10 +43,6 @@ alias_cd ds /sdcard/Documents
 
 # ─── Ubuntu shortcuts (lazy) ──────────────────────────────────────
 if have start-ubuntu; then
-  alias ubntc='start-ubuntu -c'
-  alias ubntg='start-ubuntu -g'
-  alias ubntl='start-ubuntu -l'
-  alias ubntr='start-ubuntu -r'
 fi
 
 # ─── System info helpers (functions; args-safe) ───────────────────
@@ -114,8 +61,6 @@ alias_if_have pacupg 'pkg upgrade'
 alias_if_have pacupd 'pkg update'
 
 if have nala; then
-  alias ni='nala install'
-  alias hi='nala update && nala upgrade && start-ubuntu -c "sudo nala update && sudo nala upgrade"'
 fi
 
 # ─── Toys & visuals (only if scripts exist) ───────────────────────

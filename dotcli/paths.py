@@ -119,6 +119,26 @@ def binaries_file() -> Path:
     return DOTFILES_DIR / "bin" / "binaries.yaml"
 
 
+def aliases_file() -> Path:
+    """Return the YAML manifest path for managed shell aliases."""
+    return DOTFILES_DIR / "bin" / "aliases.yaml"
+
+
+def env_file() -> Path:
+    """Return the YAML manifest path for managed shell environment entries."""
+    return DOTFILES_DIR / "bin" / "env.yaml"
+
+
+def functions_file() -> Path:
+    """Return the YAML manifest path for managed shell functions."""
+    return DOTFILES_DIR / "bin" / "functions.yaml"
+
+
+def env_secrets_file() -> Path:
+    """Return the encrypted YAML manifest path for secret-backed env values."""
+    return DOTFILES_DIR / "bin" / "env.secrets.yaml.openssl"
+
+
 def generated_shell_dir() -> Path:
     """Return the directory for generated shell artifacts."""
     return HOME_DIR / ".config" / "dotcli" / "generated" / "zsh"
@@ -132,3 +152,8 @@ def generated_shell_file(name: str) -> Path:
 def zshrc_file() -> Path:
     """Return the path to the user zshrc file."""
     return HOME_DIR / ".zshrc"
+
+
+def generated_shell_assets_dir() -> Path:
+    """Return the directory for generated shell asset artifacts."""
+    return HOME_DIR / ".config" / "dotcli" / "generated" / "shell-assets"

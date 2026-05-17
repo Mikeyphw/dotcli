@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from rich import box
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
@@ -45,6 +46,26 @@ from .bin_manager import (
     set_binary_enabled,
     show_binary,
     sync_completion as sync_binary_completion,
+)
+from .shell_assets import (
+    add_shell_asset,
+    alias_doctor,
+    alias_inventory,
+    alias_rows,
+    env_doctor,
+    env_inventory,
+    env_rows,
+    function_doctor,
+    function_inventory,
+    function_rows,
+    migrate_shell_assets,
+    move_shell_asset,
+    remove_shell_asset,
+    rename_shell_asset,
+    set_shell_asset_enabled,
+    shell_asset_names,
+    shell_asset_tags,
+    show_shell_asset,
 )
 from .zsh import (
     add_group,
@@ -93,6 +114,7 @@ from .zsh import (
     tool_doctor,
     tool_rows,
     tool_show,
+    resolve_runtime,
     run_tool_lifecycle,
     normalize_sources,
     zsh_unused,
@@ -131,6 +153,65 @@ dracula_theme = Theme({
 })
 
 console = Console(theme=dracula_theme)
+NARROW_TABLE_WIDTH = 100
+
+
+def _is_narrow_terminal() -> bool:
+    return console.width <= NARROW_TABLE_WIDTH
+
+
+def _make_table(title: str, columns: list[dict[str, object]], *, narrow_headers: set[str] | None = None) -> tuple[Table, list[dict[str, object]]]:
+    narrow = _is_narrow_terminal()
+    active = columns
+    if narrow and narrow_headers:
+        active = [column for column in columns if str(column["header"]) in narrow_headers]
+    table = Table(
+        title=title,
+        expand=False,
+        pad_edge=not narrow,
+        box=box.SIMPLE if narrow else box.ROUNDED,
+        show_edge=not narrow,
+    )
+    for column in active:
+        header = str(column["header"])
+        kwargs = {key: value for key, value in column.items() if key not in {"header", "key", "render"}}
+        kwargs.setdefault("overflow", "ellipsis")
+        table.add_column(header, **kwargs)
+    return table, active
+
+
+def _render_table(title: str, columns: list[dict[str, object]], rows: list[object], *, narrow_headers: set[str] | None = None) -> None:
+    table, active = _make_table(title, columns, narrow_headers=narrow_headers)
+    for row in rows:
+        rendered = []
+        for column in active:
+            if callable(column.get("render")):
+                value = column["render"](row)
+            else:
+                key = str(column.get("key", ""))
+                value = row.get(key, "") if isinstance(row, dict) else ""
+            rendered.append(str(value))
+        table.add_row(*rendered)
+    console.print(table)
+
+
+def _render_kv_table(title: str, items: list[tuple[str, object]]) -> None:
+    table, active = _make_table(
+        title,
+        [
+            {"header": "Field", "style": "bold", "no_wrap": True, "max_width": 18},
+            {"header": "Value", "overflow": "fold"},
+        ],
+        narrow_headers={"Field", "Value"},
+    )
+    del active
+    for key, value in items:
+        table.add_row(str(key), str(value))
+    console.print(table)
+
+
+def _resolve_cli_runtime(host: str | None = None, context: str | None = None) -> dict[str, str]:
+    return resolve_runtime(host, context)
 
 
 class RichArgumentParser(argparse.ArgumentParser):
@@ -506,6 +587,9 @@ def interactive_menu():
         "Zsh / Zinit": "zsh",
         "Manage Tools": "tool",
         "Manage Binaries": "bin",
+        "Manage Aliases": "alias",
+        "Manage Environment Variables": "env",
+        "Manage Functions": "function",
     }
     selected_display = run_fzf(list(command_map.keys()), "Select a command: ")
     if not selected_display:
@@ -912,7 +996,7 @@ def interactive_menu():
             if import_path:
                 args.append(import_path)
         elif args[1] == "checklist":
-            rows = binary_rows()
+            rows = binary_rows(host=get_host(), include_completion_assets=False)
             options, mapping = _checklist_options(
                 [
                     {
@@ -928,6 +1012,73 @@ def interactive_menu():
                 binary_name = mapping.get(selected)
                 if binary_name:
                     args.extend([binary_name])
+
+    elif selected_command in {"alias", "env", "function"}:
+        display_label = {"alias": "Alias", "env": "Environment Variable", "function": "Function"}[selected_command]
+        sub_map = {
+            f"List {display_label}s": ["list"],
+            f"Show {display_label}": ["show"],
+            f"Add {display_label}": ["add"],
+            f"Edit {display_label}s File": ["edit"],
+            f"Remove {display_label}": ["remove"],
+            f"Move {display_label}": ["move"],
+            f"Rename {display_label}": ["rename"],
+            f"Toggle {display_label}": ["toggle"],
+            f"Enable {display_label}": ["enable"],
+            f"Disable {display_label}": ["disable"],
+            f"{display_label} Doctor": ["doctor"],
+            f"{display_label} Inventory": ["inventory"],
+            f"Checklist Toggle {display_label}s": ["checklist"],
+        }
+        selected_display_sub = run_fzf(list(sub_map.keys()), f"Select {selected_command} action: ")
+        if not selected_display_sub:
+            return ["--help"]
+        args.extend(sub_map[selected_display_sub])
+        row_map = {"alias": alias_rows, "env": env_rows, "function": function_rows}
+        if args[1] in {"list", "doctor", "checklist"}:
+            args.extend(_prompt_host_selection(include_all=False))
+            args.extend(_prompt_context_selection())
+        if args[1] in {"show", "remove", "rename", "move", "toggle", "enable", "disable"}:
+            rows = row_map[selected_command]()
+            selected_name = run_fzf([row["name"] for row in rows if row.get("name")], f"Select {selected_command}: ")
+            if selected_name:
+                args.append(selected_name)
+            if args[1] == "rename" and selected_name:
+                new_name = input(f"Enter new {selected_command} name: ").strip()
+                if new_name:
+                    args.append(new_name)
+            elif args[1] == "move" and selected_name:
+                target_scope = run_fzf(["common", "host"], "Move to scope: ")
+                if target_scope:
+                    args.extend(["--to", target_scope])
+                    if target_scope == "host":
+                        args.extend(_prompt_host_selection(include_all=False))
+        elif args[1] == "add":
+            entry_name = input(f"Enter {selected_command} name: ").strip()
+            if entry_name:
+                args.append(entry_name)
+            scope = run_fzf(["common", "host"], "Select scope: ")
+            if scope:
+                args.extend(["--scope", scope])
+                if scope == "host":
+                    args.extend(_prompt_host_selection(include_all=False))
+            if selected_command == "function":
+                body = input("Enter function body: ").strip()
+                if body:
+                    args.extend(["--body", body])
+            else:
+                value = input("Enter value: ").strip()
+                if value:
+                    args.extend(["--value", value])
+                if selected_command == "env" and run_fzf(["No", "Yes"], "Store as encrypted secret? ") == "Yes":
+                    args.append("--secret")
+        elif args[1] == "checklist":
+            rows = row_map[selected_command](get_host(), "user")
+            options, mapping = _checklist_options(rows, "name")
+            for selected in run_fzf_multi(options, f"Toggle {selected_command}s (TAB to select): "):
+                name = mapping.get(selected)
+                if name:
+                    args.extend([name])
 
     return args
 
@@ -987,8 +1138,9 @@ def main():
     bin_list_parser = bin_subparsers.add_parser("list", help="List managed binaries")
     bin_list_parser.add_argument("--detailed", action="store_true", help="Show detailed binary metadata")
     bin_list_parser.add_argument("--scope", choices=("common", "host"), help="Filter by scope")
-    bin_list_parser.add_argument("-H", "--for-host", dest="host", help="Filter host-scoped entries by host")
+    bin_list_parser.add_argument("-H", "--for-host", dest="host", help="Filter host-scoped entries by host (default: current host)")
     bin_list_parser.add_argument("--unmanaged", action="store_true", help="Include unmanaged bin assets in the output")
+    bin_list_parser.add_argument("--include-completion-assets", action="store_true", help="Include completion-only managed assets")
 
     bin_show_parser = bin_subparsers.add_parser("show", help="Show a managed binary entry")
     bin_show_parser.add_argument("name", help="Binary name")
@@ -996,7 +1148,7 @@ def main():
     bin_add_parser = bin_subparsers.add_parser("add", help="Add a managed binary entry")
     bin_add_parser.add_argument("name", nargs="?", help="Binary name")
     bin_add_parser.add_argument("--scope", choices=("common", "host"), default="common", help="Binary scope")
-    bin_add_parser.add_argument("-H", "--for-host", dest="host", help="Host when using host scope")
+    bin_add_parser.add_argument("-H", "--for-host", dest="host", help="Host when using host scope (default: current host)")
     bin_add_parser.add_argument("--description", default="", help="Optional description")
     bin_add_parser.add_argument("--kind", choices=("script", "binary", "wrapper", "symlink"), default="script", help="Binary kind")
     bin_add_parser.add_argument("--interpreter", help="Interpreter hint")
@@ -1022,7 +1174,7 @@ def main():
     bin_move_parser = bin_subparsers.add_parser("move", help="Move a binary between common and host scope")
     bin_move_parser.add_argument("name", help="Binary name")
     bin_move_parser.add_argument("--to", required=True, choices=("common", "host"), help="Destination scope")
-    bin_move_parser.add_argument("-H", "--for-host", dest="host", help="Destination host when moving to host scope")
+    bin_move_parser.add_argument("-H", "--for-host", dest="host", help="Destination host when moving to host scope (default: current host)")
 
     bin_rename_parser = bin_subparsers.add_parser("rename", help="Rename a managed binary")
     bin_rename_parser.add_argument("name", help="Current binary name")
@@ -1039,16 +1191,64 @@ def main():
 
     bin_inventory_parser = bin_subparsers.add_parser("inventory", help="Scan managed and unmanaged bin assets")
     bin_inventory_parser.add_argument("--scope", choices=("common", "host"), help="Filter by scope")
-    bin_inventory_parser.add_argument("-H", "--for-host", dest="host", help="Filter host-scoped entries by host")
+    bin_inventory_parser.add_argument("-H", "--for-host", dest="host", help="Filter host-scoped entries by host (default: current host)")
 
     bin_orphaned_parser = bin_subparsers.add_parser("orphaned", help="Show orphaned completion files")
     bin_orphaned_parser.add_argument("--scope", choices=("common", "host"), help="Filter by scope")
-    bin_orphaned_parser.add_argument("-H", "--for-host", dest="host", help="Filter host-scoped entries by host")
+    bin_orphaned_parser.add_argument("-H", "--for-host", dest="host", help="Filter host-scoped entries by host (default: current host)")
 
     bin_subparsers.add_parser("shadow-map", help="Show common-vs-host command shadowing")
 
     bin_checklist_parser = bin_subparsers.add_parser("checklist", help="Toggle multiple binaries from an fzf checklist")
     bin_checklist_parser.add_argument("names", nargs="*", help="Optional binary names to toggle directly")
+    bin_checklist_parser.add_argument("--include-completion-assets", action="store_true", help="Include completion-only managed assets")
+
+    def _add_shell_asset_parsers(command_name: str, help_text: str):
+        parser = subparsers.add_parser(command_name, help=help_text)
+        sub = parser.add_subparsers(dest=f"{command_name}_command", help=f"{command_name.title()} commands")
+        list_parser = sub.add_parser("list", help=f"List managed {command_name} entries")
+        list_parser.add_argument("-H", "--for-host", dest="host", help="Specific host to inspect (default: current host)")
+        list_parser.add_argument("-C", "--context", help="Specific shell context to inspect (default: current context)")
+        show_parser = sub.add_parser("show", help=f"Show a managed {command_name} entry")
+        show_parser.add_argument("name", help=f"{command_name.title()} name")
+        add_parser = sub.add_parser("add", help=f"Add a managed {command_name} entry")
+        add_parser.add_argument("name", help=f"{command_name.title()} name")
+        add_parser.add_argument("--value", default="", help="Value for alias/env entries")
+        add_parser.add_argument("--body", default="", help="Body for function entries")
+        add_parser.add_argument("--scope", choices=("common", "host"), default="common", help="Entry scope")
+        add_parser.add_argument("-H", "--for-host", dest="host", help="Host when using host scope (default: current host)")
+        add_parser.add_argument("-C", "--context", dest="contexts", action="append", help="Restrict entry to one or more shell contexts")
+        add_parser.add_argument("--description", default="", help="Optional description")
+        add_parser.add_argument("--tags", nargs="*", default=[], help="Optional tags")
+        if command_name == "env":
+            add_parser.add_argument("--secret", action="store_true", help="Store the value in the encrypted secret registry")
+            add_parser.add_argument("--secret-ref", help="Explicit secret reference key")
+        sub.add_parser("edit", help=f"Open {command_name} manifest in $EDITOR")
+        remove_parser = sub.add_parser("remove", help=f"Remove a managed {command_name} entry")
+        remove_parser.add_argument("name", help=f"{command_name.title()} name")
+        move_parser = sub.add_parser("move", help=f"Move a managed {command_name} entry between scopes")
+        move_parser.add_argument("name", help=f"{command_name.title()} name")
+        move_parser.add_argument("--to", required=True, choices=("common", "host"), help="Destination scope")
+        move_parser.add_argument("-H", "--for-host", dest="host", help="Destination host when moving to host scope (default: current host)")
+        rename_parser = sub.add_parser("rename", help=f"Rename a managed {command_name} entry")
+        rename_parser.add_argument("name", help=f"Current {command_name} name")
+        rename_parser.add_argument("new_name", help="New name")
+        for action_name in ("enable", "disable", "toggle"):
+            action_parser = sub.add_parser(action_name, help=f"{action_name.title()} a managed {command_name} entry")
+            action_parser.add_argument("name", help=f"{command_name.title()} name")
+        doctor_parser = sub.add_parser("doctor", help=f"Diagnose managed {command_name} entries")
+        doctor_parser.add_argument("-H", "--for-host", dest="host", help="Specific host to inspect (default: current host)")
+        doctor_parser.add_argument("-C", "--context", help="Specific shell context to inspect (default: current context)")
+        sub.add_parser("inventory", help=f"Show unmanaged leftover {command_name} blocks")
+        checklist_parser = sub.add_parser("checklist", help=f"Toggle multiple {command_name} entries from an fzf checklist")
+        checklist_parser.add_argument("names", nargs="*", help=f"Optional {command_name} names to toggle directly")
+        checklist_parser.add_argument("-H", "--for-host", dest="host", help="Specific host to inspect (default: current host)")
+        checklist_parser.add_argument("-C", "--context", help="Specific shell context to inspect (default: current context)")
+        return parser
+
+    alias_parser = _add_shell_asset_parsers("alias", "Manage shell aliases")
+    env_parser = _add_shell_asset_parsers("env", "Manage shell environment variables")
+    function_parser = _add_shell_asset_parsers("function", "Manage shell functions")
 
     tool_parser = subparsers.add_parser("tool", help="Manage shell tool integrations")
     tool_subparsers = tool_parser.add_subparsers(dest="tool_command", help="Tool commands")
@@ -1649,30 +1849,150 @@ def main():
         else:
             symlinks_parser.print_help()
 
+    elif args.command in {"alias", "env", "function"}:
+        command_name = args.command
+        title_map = {"alias": "Aliases", "env": "Environment Variables", "function": "Functions"}
+        runtime = _resolve_cli_runtime(getattr(args, "host", None), getattr(args, "context", None))
+        host_name = runtime["host"]
+        context_name = runtime["context"]
+        sub = getattr(args, f"{command_name}_command", None) or "list"
+        row_fn = {"alias": alias_rows, "env": env_rows, "function": function_rows}[command_name]
+        doctor_fn = {"alias": alias_doctor, "env": env_doctor, "function": function_doctor}[command_name]
+        inventory_fn = {"alias": alias_inventory, "env": env_inventory, "function": function_inventory}[command_name]
+        manifest_path = {
+            "alias": DOTFILES_DIR / "bin" / "aliases.yaml",
+            "env": DOTFILES_DIR / "bin" / "env.yaml",
+            "function": DOTFILES_DIR / "bin" / "functions.yaml",
+        }[command_name]
+        if sub == "list":
+            rows = row_fn(host_name, context_name)
+            _render_table(
+                f"{title_map[command_name]} ({host_name}:{context_name})",
+                [
+                    {"header": "Name", "key": "name", "style": "cyan"},
+                    {"header": "Scope", "key": "scope", "no_wrap": True},
+                    {"header": "Host", "key": "host", "no_wrap": True},
+                    {"header": "Enabled", "render": lambda row: "on" if row.get("enabled", True) else "off", "no_wrap": True},
+                    {"header": "Active", "render": lambda row: "yes" if row.get("active_for_runtime", False) else "no", "no_wrap": True},
+                    {"header": "Details", "render": (lambda row: row.get("value", "")) if command_name == "alias" else (lambda row: ("secret:" + row.get("secret_ref", "")) if row.get("is_secret") else row.get("value", "")) if command_name == "env" else (lambda row: row.get("body", "").splitlines()[0] if row.get("body") else ""), "overflow": "ellipsis"},
+                ],
+                rows,
+                narrow_headers={"Name", "Enabled", "Active", "Details"},
+            )
+            return
+        if sub == "show":
+            info = show_shell_asset(command_name, args.name)
+            entry = info["entry"]
+            if command_name == "env" and entry.get("secret_ref"):
+                entry = dict(entry)
+                entry.pop("value", None)
+            _render_kv_table(f"{command_name.title()}: {args.name}", list(entry.items()))
+            return
+        if sub == "add":
+            result = add_shell_asset(
+                command_name,
+                args.name,
+                value=getattr(args, "value", ""),
+                body=getattr(args, "body", ""),
+                scope=getattr(args, "scope", "common"),
+                host=host_name if getattr(args, "scope", "common") == "host" else getattr(args, "host", None),
+                description=getattr(args, "description", ""),
+                tags=list(getattr(args, "tags", []) or []),
+                contexts=list(getattr(args, "contexts", []) or []),
+                secret=bool(getattr(args, "secret", False)),
+                secret_ref=getattr(args, "secret_ref", None),
+            )
+            render_zsh(host_name, dry_run=False, context=context_name)
+            console.print(f"[green]Added {command_name}[/green] {result['name']}")
+            return
+        if sub == "edit":
+            _open_in_editor(manifest_path)
+            return
+        if sub == "remove":
+            result = remove_shell_asset(command_name, args.name)
+            render_zsh(host_name, dry_run=False, context=context_name)
+            console.print(f"[green]Removed {command_name}[/green] {result['name']}")
+            return
+        if sub == "move":
+            result = move_shell_asset(command_name, args.name, scope=args.to, host=host_name if args.to == "host" else getattr(args, "host", None))
+            render_zsh(host_name, dry_run=False, context=context_name)
+            console.print(f"[green]Moved {command_name}[/green] {result['name']}")
+            return
+        if sub == "rename":
+            result = rename_shell_asset(command_name, args.name, args.new_name)
+            render_zsh(host_name, dry_run=False, context=context_name)
+            console.print(f"[green]Renamed {command_name}[/green] {args.name} -> {result['name']}")
+            return
+        if sub in {"enable", "disable", "toggle"}:
+            result = set_shell_asset_enabled(command_name, args.name, enabled=(sub == "enable") if sub != "toggle" else None, toggle=(sub == "toggle"))
+            render_zsh(host_name, dry_run=False, context=context_name)
+            console.print(f"[green]Updated {command_name}[/green] {result['name']} enabled={result['enabled']}")
+            return
+        if sub == "doctor":
+            rows = doctor_fn(host_name, context_name)
+            _render_table(
+                f"{command_name.title()} Doctor ({host_name}:{context_name})",
+                [
+                    {"header": "Name", "key": "name", "style": "cyan"},
+                    {"header": "Scope", "key": "scope", "no_wrap": True},
+                    {"header": "Host", "key": "host", "no_wrap": True},
+                    {"header": "Problems", "render": lambda row: ", ".join(row["problems"]) or "ok", "overflow": "fold"},
+                ],
+                rows,
+                narrow_headers={"Name", "Problems"},
+            )
+            return
+        if sub == "inventory":
+            rows = inventory_fn()
+            _render_table(
+                f"{command_name.title()} Inventory",
+                [
+                    {"header": "Scope", "key": "scope", "no_wrap": True},
+                    {"header": "Host", "key": "host", "no_wrap": True},
+                    {"header": "Path", "render": lambda row: str(row.get("path", "")), "overflow": "ellipsis"},
+                    {"header": "Leftover", "render": lambda row: row.get("leftover", ""), "overflow": "fold"},
+                ],
+                rows,
+                narrow_headers={"Scope", "Host", "Leftover"},
+            )
+            return
+        if sub == "checklist":
+            names = list(getattr(args, "names", []) or [])
+            if not names:
+                rows = row_fn(host_name, context_name)
+                options, mapping = _checklist_options(rows, "name")
+                names = [mapping[item] for item in run_fzf_multi(options, f"Toggle {command_name}s (TAB to select): ") if item in mapping]
+            for name in names:
+                set_shell_asset_enabled(command_name, name, toggle=True)
+            render_zsh(host_name, dry_run=False, context=context_name)
+            console.print(f"[green]Toggled {command_name}s[/green] count={len(names)}")
+            return
+        {"alias": alias_parser, "env": env_parser, "function": function_parser}[command_name].print_help()
+        return
+
     elif args.command == "tool":
-        host_name = getattr(args, "host", None) or get_host()
-        context_name = getattr(args, "context", None) or "user"
+        runtime = _resolve_cli_runtime(getattr(args, "host", None), getattr(args, "context", None))
+        host_name = runtime["host"]
+        context_name = runtime["context"]
         sub = getattr(args, "tool_command", None) or "list"
         if sub == "list":
-            table = Table(title=f"Tools ({host_name}:{context_name})")
-            table.add_column("Name")
-            table.add_column("Enabled")
-            table.add_column("Phase")
-            table.add_column("Order")
-            table.add_column("Available")
-            table.add_column("Active")
-            for row in tool_rows(host_name, context_name):
-                table.add_row(row["name"], "on" if row.get("enabled", True) else "off", row["phase"], str(row["order"]), "yes" if row["available"] else "no", "yes" if row["active_for_host"] else "no")
-            console.print(table)
+            _render_table(
+                f"Tools ({host_name}:{context_name})",
+                [
+                    {"header": "Name", "key": "name", "style": "cyan"},
+                    {"header": "Enabled", "render": lambda row: "on" if row.get("enabled", True) else "off", "no_wrap": True},
+                    {"header": "Phase", "key": "phase", "no_wrap": True},
+                    {"header": "Order", "render": lambda row: row["order"], "justify": "right", "no_wrap": True},
+                    {"header": "Available", "render": lambda row: "yes" if row["available"] else "no", "no_wrap": True},
+                    {"header": "Active", "render": lambda row: "yes" if row["active_for_host"] else "no", "no_wrap": True},
+                ],
+                tool_rows(host_name, context_name),
+                narrow_headers={"Name", "Enabled", "Available", "Active"},
+            )
             return
         if sub == "show":
             info = tool_show(args.name, host_name, context_name)
-            table = Table(title=f"Tool: {args.name}")
-            table.add_column("Field", style="bold")
-            table.add_column("Value")
-            for key, value in info.items():
-                table.add_row(str(key), str(value))
-            console.print(table)
+            _render_kv_table(f"Tool: {args.name}", list(info.items()))
             return
         if sub == "add":
             name = args.name
@@ -1689,7 +2009,7 @@ def main():
             console.print(f"[green]Removed tool[/green] {result['name']}")
             return
         if sub in {"enable", "disable", "toggle"}:
-            result = set_tool_enabled(args.name, enabled=(sub == "enable") if sub != "toggle" else None, toggle=(sub == "toggle"), host=getattr(args, "host", None), context=getattr(args, "context", None))
+            result = set_tool_enabled(args.name, enabled=(sub == "enable") if sub != "toggle" else None, toggle=(sub == "toggle"), host=host_name, context=context_name)
             sync_tool_init()
             console.print(f"[green]Updated tool[/green] {result['name']}")
             return
@@ -1699,23 +2019,29 @@ def main():
             return
         if sub == "doctor":
             rows = tool_doctor(getattr(args, "name", None), host_name, context_name)
-            table = Table(title=f"Tool Doctor ({host_name}:{context_name})")
-            table.add_column("Name")
-            table.add_column("Available")
-            table.add_column("Active")
-            table.add_column("Problems")
-            for row in rows:
-                table.add_row(row["name"], "yes" if row["available"] else "no", "yes" if row["active_for_host"] else "no", ", ".join(row["problems"]) or "")
-            console.print(table)
+            _render_table(
+                f"Tool Doctor ({host_name}:{context_name})",
+                [
+                    {"header": "Name", "key": "name", "style": "cyan"},
+                    {"header": "Available", "render": lambda row: "yes" if row["available"] else "no", "no_wrap": True},
+                    {"header": "Active", "render": lambda row: "yes" if row["active_for_host"] else "no", "no_wrap": True},
+                    {"header": "Problems", "render": lambda row: ", ".join(row["problems"]) or "ok", "overflow": "fold"},
+                ],
+                rows,
+                narrow_headers={"Name", "Available", "Active", "Problems"},
+            )
             return
         if sub == "check":
-            table = Table(title=f"Tool Availability ({host_name}:{context_name})")
-            table.add_column("Name")
-            table.add_column("Available")
-            table.add_column("Active")
-            for row in tool_rows(host_name, context_name):
-                table.add_row(row["name"], "yes" if row["available"] else "no", "yes" if row["active_for_host"] else "no")
-            console.print(table)
+            _render_table(
+                f"Tool Availability ({host_name}:{context_name})",
+                [
+                    {"header": "Name", "key": "name", "style": "cyan"},
+                    {"header": "Available", "render": lambda row: "yes" if row["available"] else "no", "no_wrap": True},
+                    {"header": "Active", "render": lambda row: "yes" if row["active_for_host"] else "no", "no_wrap": True},
+                ],
+                tool_rows(host_name, context_name),
+                narrow_headers={"Name", "Available", "Active"},
+            )
             return
         if sub == "sync-init":
             target = sync_tool_init()
@@ -1728,7 +2054,7 @@ def main():
                 options, mapping = _checklist_options(rows, "name")
                 names = [mapping[item] for item in run_fzf_multi(options, "Toggle tools (TAB to select): ") if item in mapping]
             for name in names:
-                set_tool_enabled(name, toggle=True)
+                set_tool_enabled(name, toggle=True, host=host_name, context=context_name)
             sync_tool_init()
             console.print(f"[green]Toggled tools[/green] count={len(names)}")
             return
@@ -1736,12 +2062,11 @@ def main():
         return
 
     elif args.command == "zsh":
-        host_name = getattr(args, "host", None) or get_host()
-        context_name = getattr(args, "context", None) or "user"
+        runtime = _resolve_cli_runtime(getattr(args, "host", None), getattr(args, "context", None))
+        host_name = runtime["host"]
+        context_name = runtime["context"]
         if getattr(args, "zsh_command", None) == "render":
-            render_kwargs = {"dry_run": getattr(args, "dry_run", False)}
-            if getattr(args, "context", None):
-                render_kwargs["context"] = getattr(args, "context")
+            render_kwargs = {"dry_run": getattr(args, "dry_run", False), "context": context_name}
             outputs = render_zsh(host_name, **render_kwargs)
             if getattr(args, "dry_run", False) or getattr(args, "verbose", False):
                 for name, content in outputs.items():
@@ -1757,113 +2082,127 @@ def main():
                     console.print(f"[yellow]{issue}[/yellow]")
             return
         elif getattr(args, "zsh_command", None) == "source-order":
-            table = Table(title=f"Zsh Source Order ({host_name}:{context_name})")
-            table.add_column("Phase")
-            table.add_column("Type")
-            table.add_column("Name")
-            table.add_column("Group")
-            for item in source_order(host_name, context_name):
-                table.add_row(item.get("phase", ""), item.get("category", ""), item.get("logical_name", ""), item.get("group", ""))
-            console.print(table)
+            _render_table(
+                f"Zsh Source Order ({host_name}:{context_name})",
+                [
+                    {"header": "Phase", "key": "phase", "no_wrap": True},
+                    {"header": "Type", "key": "category", "no_wrap": True},
+                    {"header": "Name", "key": "logical_name", "style": "cyan"},
+                    {"header": "Group", "key": "group", "no_wrap": True},
+                ],
+                source_order(host_name, context_name),
+                narrow_headers={"Phase", "Type", "Name"},
+            )
             return
         elif getattr(args, "zsh_command", None) == "files":
-            table = Table(title=f"Zsh Files ({host_name}:{context_name})")
-            table.add_column("Phase")
-            table.add_column("Category")
-            table.add_column("Name")
-            table.add_column("Target")
-            table.add_column("Exists")
-            for item in zsh_files(host_name, context_name):
-                table.add_row(item["phase"], item["category"], item["logical_name"], item["target"], "yes" if item["exists"] else "no")
-            console.print(table)
+            _render_table(
+                f"Zsh Files ({host_name}:{context_name})",
+                [
+                    {"header": "Phase", "key": "phase", "no_wrap": True},
+                    {"header": "Category", "key": "category", "no_wrap": True},
+                    {"header": "Name", "key": "logical_name", "style": "cyan"},
+                    {"header": "Target", "key": "target", "overflow": "ellipsis"},
+                    {"header": "Exists", "render": lambda row: "yes" if row["exists"] else "no", "no_wrap": True},
+                ],
+                zsh_files(host_name, context_name),
+                narrow_headers={"Phase", "Name", "Exists"},
+            )
             return
         elif getattr(args, "zsh_command", None) == "missing":
             rows = zsh_missing(host_name, context_name)
             if not rows:
                 console.print("[green]No managed zsh targets are missing[/green]")
                 return
-            table = Table(title=f"Missing Zsh Files ({host_name}:{context_name})")
-            table.add_column("Phase")
-            table.add_column("Name")
-            table.add_column("Target")
-            for item in rows:
-                table.add_row(item["phase"], item["logical_name"], item["target"])
-            console.print(table)
+            _render_table(
+                f"Missing Zsh Files ({host_name}:{context_name})",
+                [
+                    {"header": "Phase", "key": "phase", "no_wrap": True},
+                    {"header": "Name", "key": "logical_name", "style": "cyan"},
+                    {"header": "Target", "key": "target", "overflow": "ellipsis"},
+                ],
+                rows,
+                narrow_headers={"Phase", "Name"},
+            )
             return
         elif getattr(args, "zsh_command", None) == "unused":
-            table = Table(title=f"Zsh Unused ({host_name}:{context_name})")
-            table.add_column("Kind")
-            table.add_column("Name")
-            table.add_column("Phase")
-            table.add_column("Group")
-            table.add_column("Reason")
-            for item in zsh_unused(host_name, context_name):
-                table.add_row(item.get("kind", ""), item.get("name", ""), item.get("phase", ""), item.get("group", ""), item.get("reason", ""))
-            console.print(table)
+            _render_table(
+                f"Zsh Unused ({host_name}:{context_name})",
+                [
+                    {"header": "Kind", "key": "kind", "no_wrap": True},
+                    {"header": "Name", "key": "name", "style": "cyan"},
+                    {"header": "Phase", "key": "phase", "no_wrap": True},
+                    {"header": "Group", "key": "group", "no_wrap": True},
+                    {"header": "Reason", "key": "reason", "overflow": "fold"},
+                ],
+                zsh_unused(host_name, context_name),
+                narrow_headers={"Kind", "Name", "Reason"},
+            )
             return
         elif getattr(args, "zsh_command", None) == "overrides":
             rows = zsh_overrides(host_name, context_name)
             if not rows:
                 console.print("[green]No host-specific overrides found[/green]")
                 return
-            table = Table(title=f"Zsh Overrides ({host_name}:{context_name})")
-            table.add_column("Name")
-            table.add_column("Common Target")
-            table.add_column("Host Target")
-            for item in rows:
-                table.add_row(item["logical_name"], item["common_target"], item["host_target"])
-            console.print(table)
+            _render_table(
+                f"Zsh Overrides ({host_name}:{context_name})",
+                [
+                    {"header": "Name", "key": "logical_name", "style": "cyan"},
+                    {"header": "Common Target", "key": "common_target", "overflow": "ellipsis"},
+                    {"header": "Host Target", "key": "host_target", "overflow": "ellipsis"},
+                ],
+                rows,
+                narrow_headers={"Name", "Host Target"},
+            )
             return
         elif getattr(args, "zsh_command", None) == "phases":
-            table = Table(title=f"Zsh Phases ({host_name}:{context_name})")
-            table.add_column("Phase")
-            table.add_column("Files")
-            table.add_column("Plugins")
-            table.add_column("Total")
-            for item in zsh_phases(host_name, context_name):
-                table.add_row(item["phase"], str(item["files"]), str(item["plugins"]), str(item["total"]))
-            console.print(table)
+            _render_table(
+                f"Zsh Phases ({host_name}:{context_name})",
+                [
+                    {"header": "Phase", "key": "phase", "no_wrap": True},
+                    {"header": "Files", "render": lambda row: row["files"], "justify": "right", "no_wrap": True},
+                    {"header": "Plugins", "render": lambda row: row["plugins"], "justify": "right", "no_wrap": True},
+                    {"header": "Total", "render": lambda row: row["total"], "justify": "right", "no_wrap": True},
+                ],
+                zsh_phases(host_name, context_name),
+                narrow_headers={"Phase", "Total"},
+            )
             return
         elif getattr(args, "zsh_command", None) == "why":
             info = zsh_why(host_name, context_name, args.item)
-            table = Table(title=f"Zsh Why ({host_name}:{context_name})")
-            table.add_column("Field", style="bold")
-            table.add_column("Value")
-            for key, value in info.items():
-                table.add_row(str(key), str(value))
-            console.print(table)
+            _render_kv_table(f"Zsh Why ({host_name}:{context_name})", list(info.items()))
             return
         elif getattr(args, "zsh_command", None) == "trace":
-            table = Table(title=f"Zsh Trace ({host_name}:{context_name})")
-            table.add_column("#")
-            table.add_column("Phase")
-            table.add_column("Type")
-            table.add_column("Name")
-            table.add_column("Group")
-            for item in startup_trace(host_name, context_name):
-                table.add_row(str(item["index"]), item.get("phase", ""), item.get("category", ""), item.get("logical_name", ""), item.get("group", ""))
-            console.print(table)
+            _render_table(
+                f"Zsh Trace ({host_name}:{context_name})",
+                [
+                    {"header": "#", "render": lambda row: row["index"], "justify": "right", "no_wrap": True},
+                    {"header": "Phase", "key": "phase", "no_wrap": True},
+                    {"header": "Type", "key": "category", "no_wrap": True},
+                    {"header": "Name", "key": "logical_name", "style": "cyan"},
+                    {"header": "Group", "key": "group", "no_wrap": True},
+                ],
+                startup_trace(host_name, context_name),
+                narrow_headers={"#", "Phase", "Name"},
+            )
             return
         elif getattr(args, "zsh_command", None) == "sources":
             sub = getattr(args, "zsh_sources_command", None) or "list"
             if sub == "list":
-                table = Table(title=f"Zsh Sources ({host_name}:{context_name})")
-                table.add_column("Phase")
-                table.add_column("Category")
-                table.add_column("Name")
-                table.add_column("Order")
-                for item in source_rows(host_name, context_name):
-                    table.add_row(item.get("phase_public", item.get("phase", "")), item.get("category", ""), item.get("logical_name", ""), str(item.get("order", "")))
-                console.print(table)
+                _render_table(
+                    f"Zsh Sources ({host_name}:{context_name})",
+                    [
+                        {"header": "Phase", "render": lambda row: row.get("phase_public", row.get("phase", "")), "no_wrap": True},
+                        {"header": "Category", "key": "category", "no_wrap": True},
+                        {"header": "Name", "key": "logical_name", "style": "cyan"},
+                        {"header": "Order", "render": lambda row: row.get("order", ""), "justify": "right", "no_wrap": True},
+                    ],
+                    source_rows(host_name, context_name),
+                    narrow_headers={"Phase", "Name", "Order"},
+                )
                 return
             if sub == "why":
                 info = zsh_why(host_name, context_name, args.item)
-                table = Table(title=f"Zsh Source Why ({host_name}:{context_name})")
-                table.add_column("Field", style="bold")
-                table.add_column("Value")
-                for key, value in info.items():
-                    table.add_row(str(key), str(value))
-                console.print(table)
+                _render_kv_table(f"Zsh Source Why ({host_name}:{context_name})", list(info.items()))
                 return
             if sub == "order":
                 result = set_source_order(args.item, args.order, scope_host=getattr(args, "scope_host", None))
@@ -1884,21 +2223,18 @@ def main():
         elif getattr(args, "zsh_command", None) == "startup":
             sub = getattr(args, "zsh_startup_command", None) or "plan"
             if sub == "plan":
-                table = Table(title=f"Zsh Startup Plan ({host_name})")
-                table.add_column("Phase")
-                table.add_column("Type")
-                table.add_column("Name")
-                table.add_column("Group")
-                table.add_column("Order")
-                for item in startup_plan(host_name, context_name):
-                    table.add_row(
-                        item.get("phase_public", item.get("phase", "")),
-                        item.get("category", ""),
-                        item.get("logical_name", ""),
-                        item.get("group", ""),
-                        str(item.get("order", "")),
-                    )
-                console.print(table)
+                _render_table(
+                    f"Zsh Startup Plan ({host_name}:{context_name})",
+                    [
+                        {"header": "Phase", "render": lambda row: row.get("phase_public", row.get("phase", "")), "no_wrap": True},
+                        {"header": "Type", "key": "category", "no_wrap": True},
+                        {"header": "Name", "key": "logical_name", "style": "cyan"},
+                        {"header": "Group", "key": "group", "no_wrap": True},
+                        {"header": "Order", "render": lambda row: row.get("order", ""), "justify": "right", "no_wrap": True},
+                    ],
+                    startup_plan(host_name, context_name),
+                    narrow_headers={"Phase", "Name", "Order"},
+                )
                 return
             if sub == "doctor":
                 issues = startup_doctor(host_name, context_name)
@@ -1909,24 +2245,22 @@ def main():
                         console.print(f"[yellow]{issue}[/yellow]")
                 return
             if sub == "trace":
-                table = Table(title=f"Zsh Startup Trace ({host_name}:{context_name})")
-                table.add_column("#")
-                table.add_column("Phase")
-                table.add_column("Type")
-                table.add_column("Name")
-                table.add_column("Group")
-                for item in startup_trace(host_name, context_name):
-                    table.add_row(str(item["index"]), item.get("phase", ""), item.get("category", ""), item.get("logical_name", ""), item.get("group", ""))
-                console.print(table)
+                _render_table(
+                    f"Zsh Startup Trace ({host_name}:{context_name})",
+                    [
+                        {"header": "#", "render": lambda row: row["index"], "justify": "right", "no_wrap": True},
+                        {"header": "Phase", "key": "phase", "no_wrap": True},
+                        {"header": "Type", "key": "category", "no_wrap": True},
+                        {"header": "Name", "key": "logical_name", "style": "cyan"},
+                        {"header": "Group", "key": "group", "no_wrap": True},
+                    ],
+                    startup_trace(host_name, context_name),
+                    narrow_headers={"#", "Phase", "Name"},
+                )
                 return
             if sub == "why":
                 info = startup_why(host_name, context_name, args.item)
-                table = Table(title=f"Zsh Startup Why ({host_name}:{context_name})")
-                table.add_column("Field", style="bold")
-                table.add_column("Value")
-                for key, value in info.items():
-                    table.add_row(str(key), str(value))
-                console.print(table)
+                _render_kv_table(f"Zsh Startup Why ({host_name}:{context_name})", list(info.items()))
                 return
         elif getattr(args, "zsh_command", None) == "mode":
             sub = getattr(args, "zsh_mode_command", None) or "set"
@@ -2021,43 +2355,39 @@ def main():
         elif getattr(args, "zsh_command", None) == "plugins":
             sub = getattr(args, "zsh_plugins_command", None) or "list"
             if sub == "list":
-                table = Table(title="Zsh Plugins")
-                table.add_column("Group")
-                table.add_column("Plugin")
-                table.add_column("Enabled")
-                table.add_column("Phase")
-                table.add_column("Order")
-                table.add_column("Active")
-                for row in plugin_rows(getattr(args, "host", None), getattr(args, "context", None) or "user"):
-                    table.add_row(
-                        row.get("group", ""),
-                        str(row.get("plugin", "")),
-                        "on" if row.get("enabled", True) else "off",
-                        row.get("phase", ""),
-                        str(row.get("order", "")),
-                        "yes" if row.get("active_for_host", False) else "no",
-                    )
-                console.print(table)
+                _render_table(
+                    "Zsh Plugins",
+                    [
+                        {"header": "Group", "key": "group", "no_wrap": True},
+                        {"header": "Plugin", "render": lambda row: str(row.get("plugin", "")), "style": "cyan"},
+                        {"header": "Enabled", "render": lambda row: "on" if row.get("enabled", True) else "off", "no_wrap": True},
+                        {"header": "Phase", "key": "phase", "no_wrap": True},
+                        {"header": "Order", "render": lambda row: row.get("order", ""), "justify": "right", "no_wrap": True},
+                        {"header": "Active", "render": lambda row: "yes" if row.get("active_for_host", False) else "no", "no_wrap": True},
+                    ],
+                    plugin_rows(host_name, context_name),
+                    narrow_headers={"Plugin", "Enabled", "Phase", "Active"},
+                )
                 return
             elif sub in {"enable", "disable", "toggle"}:
                 pattern = getattr(args, "pattern", None)
                 if pattern:
                     if sub == "toggle":
-                        results = set_plugins_enabled_by_pattern(pattern, toggle=True, group=getattr(args, "group", None), host=getattr(args, "host", None))
+                        results = set_plugins_enabled_by_pattern(pattern, toggle=True, group=getattr(args, "group", None), host=host_name)
                     elif sub == "enable":
-                        results = set_plugins_enabled_by_pattern(pattern, enabled=True, group=getattr(args, "group", None), host=getattr(args, "host", None))
+                        results = set_plugins_enabled_by_pattern(pattern, enabled=True, group=getattr(args, "group", None), host=host_name)
                     else:
-                        results = set_plugins_enabled_by_pattern(pattern, enabled=False, group=getattr(args, "group", None), host=getattr(args, "host", None))
-                    render_zsh(get_host(), dry_run=False)
+                        results = set_plugins_enabled_by_pattern(pattern, enabled=False, group=getattr(args, "group", None), host=host_name)
+                    render_zsh(host_name, dry_run=False, context=context_name)
                     console.print(f"[green]Updated plugins[/green] pattern={pattern} count={len(results)}")
                     return
                 if sub == "toggle":
-                    result = set_plugin_enabled(args.plugin, toggle=True, group=getattr(args, "group", None), host=getattr(args, "host", None))
+                    result = set_plugin_enabled(args.plugin, toggle=True, group=getattr(args, "group", None), host=host_name)
                 elif sub == "enable":
-                    result = set_plugin_enabled(args.plugin, enabled=True, group=getattr(args, "group", None), host=getattr(args, "host", None))
+                    result = set_plugin_enabled(args.plugin, enabled=True, group=getattr(args, "group", None), host=host_name)
                 else:
-                    result = set_plugin_enabled(args.plugin, enabled=False, group=getattr(args, "group", None), host=getattr(args, "host", None))
-                render_zsh(get_host(), dry_run=False)
+                    result = set_plugin_enabled(args.plugin, enabled=False, group=getattr(args, "group", None), host=host_name)
+                render_zsh(host_name, dry_run=False, context=context_name)
                 console.print(f"[green]Updated plugin[/green] {result['plugin']} in group {result['group']}")
                 return
             elif sub == "add":
@@ -2073,25 +2403,25 @@ def main():
                     args.plugin,
                     group=args.group,
                     phase=getattr(args, "phase", None),
-                    host=getattr(args, "host", None),
+                    host=host_name,
                     order=getattr(args, "order", None),
                     before=getattr(args, "before", None),
                     after=getattr(args, "after", None),
                 )
-                render_zsh(get_host(), dry_run=False)
+                render_zsh(host_name, dry_run=False, context=context_name)
                 console.print(f"[green]Added plugin[/green] {result['plugin']} in group {result['group']}")
                 return
             elif sub == "checklist":
                 names = list(getattr(args, "plugins", []) or [])
                 if not names:
-                    rows = plugin_rows(getattr(args, "host", None), getattr(args, "context", None) or "user")
+                    rows = plugin_rows(host_name, context_name)
                     options, mapping = _checklist_options(rows, "plugin")
                     names = [mapping[item] for item in run_fzf_multi(options, "Toggle plugins (TAB to select): ") if item in mapping]
                 updated = []
                 for name in names:
-                    updated.append(set_plugin_enabled(name, toggle=True))
+                    updated.append(set_plugin_enabled(name, toggle=True, host=host_name))
                 if updated:
-                    render_zsh(get_host(), dry_run=False)
+                    render_zsh(host_name, dry_run=False, context=context_name)
                     console.print(f"[green]Toggled plugins[/green] count={len(updated)}")
                 else:
                     console.print("[yellow]No plugins selected[/yellow]")
@@ -2100,11 +2430,11 @@ def main():
                 pattern = getattr(args, "pattern", None)
                 if pattern:
                     removed = remove_plugins_by_pattern(pattern, group=getattr(args, "group", None))
-                    render_zsh(get_host(), dry_run=False)
+                    render_zsh(host_name, dry_run=False, context=context_name)
                     console.print(f"[green]Removed plugins[/green] pattern={pattern} count={len(removed)}")
                     return
                 result = remove_plugin(args.plugin, group=getattr(args, "group", None))
-                render_zsh(get_host(), dry_run=False)
+                render_zsh(host_name, dry_run=False, context=context_name)
                 console.print(f"[green]Removed plugin[/green] {result['plugin']} from group {result['group']}")
                 return
             elif sub == "move":
@@ -2115,67 +2445,58 @@ def main():
                     before=getattr(args, "before", None),
                     after=getattr(args, "after", None),
                 )
-                render_zsh(get_host(), dry_run=False)
+                render_zsh(host_name, dry_run=False, context=context_name)
                 console.print(f"[green]Moved plugin[/green] {result['plugin']} from {result['from_group']} to {result['to_group']}")
                 return
             elif sub == "order":
                 result = set_plugin_order(args.plugin, args.order, group=getattr(args, "group", None))
-                render_zsh(get_host(), dry_run=False)
+                render_zsh(host_name, dry_run=False, context=context_name)
                 console.print(f"[green]Updated plugin order[/green] {result['plugin']} -> {result['order']}")
                 return
             elif sub == "why":
                 info = zinit_why(host_name, context_name, args.plugin)
-                table = Table(title=f"Plugin Why ({host_name}:{context_name})")
-                table.add_column("Field", style="bold")
-                table.add_column("Value")
-                for key, value in info.items():
-                    table.add_row(str(key), str(value))
-                console.print(table)
+                _render_kv_table(f"Plugin Why ({host_name}:{context_name})", list(info.items()))
                 return
             elif sub == "lucid":
                 result = set_plugin_lucid(args.plugin, args.state == "on", group=getattr(args, "group", None))
-                render_zsh(get_host(), dry_run=False)
+                render_zsh(host_name, dry_run=False, context=context_name)
                 console.print(f"[green]Updated plugin lucid flag[/green] {result['plugin']}")
                 return
             elif sub == "lazy":
                 result = set_plugin_lazy(args.plugin, args.wait, group=getattr(args, "group", None))
-                render_zsh(get_host(), dry_run=False)
+                render_zsh(host_name, dry_run=False, context=context_name)
                 console.print(f"[green]Updated plugin wait[/green] {result['plugin']} -> {result['wait']}")
                 return
             elif sub == "phase":
                 result = set_plugin_phase(args.plugin, args.phase, group=getattr(args, "group", None))
-                render_zsh(get_host(), dry_run=False)
+                render_zsh(host_name, dry_run=False, context=context_name)
                 console.print(f"[green]Updated plugin phase[/green] {result['plugin']} -> {result['phase']}")
                 return
         elif getattr(args, "zsh_command", None) == "groups":
             sub = getattr(args, "zsh_groups_command", None) or "list"
             if sub == "list":
-                table = Table(title="Zsh Plugin Groups")
-                table.add_column("Group")
-                table.add_column("Enabled")
-                table.add_column("Phase")
-                table.add_column("Order")
-                table.add_column("Plugins")
-                table.add_column("Active")
-                for row in group_rows(getattr(args, "host", None), getattr(args, "context", None) or "user"):
-                    table.add_row(
-                        row.get("group", ""),
-                        "on" if row.get("enabled", True) else "off",
-                        row.get("phase", ""),
-                        str(row.get("order", "")),
-                        str(row.get("plugin_count", "")),
-                        "yes" if row.get("active_for_host", False) else "no",
-                    )
-                console.print(table)
+                _render_table(
+                    "Zsh Plugin Groups",
+                    [
+                        {"header": "Group", "key": "group", "style": "cyan"},
+                        {"header": "Enabled", "render": lambda row: "on" if row.get("enabled", True) else "off", "no_wrap": True},
+                        {"header": "Phase", "key": "phase", "no_wrap": True},
+                        {"header": "Order", "render": lambda row: row.get("order", ""), "justify": "right", "no_wrap": True},
+                        {"header": "Plugins", "render": lambda row: row.get("plugin_count", ""), "justify": "right", "no_wrap": True},
+                        {"header": "Active", "render": lambda row: "yes" if row.get("active_for_host", False) else "no", "no_wrap": True},
+                    ],
+                    group_rows(host_name, context_name),
+                    narrow_headers={"Group", "Enabled", "Phase", "Active"},
+                )
                 return
             elif sub in {"enable", "disable", "toggle"}:
                 if sub == "toggle":
-                    result = set_group_enabled(args.group, toggle=True, host=getattr(args, "host", None))
+                    result = set_group_enabled(args.group, toggle=True, host=host_name)
                 elif sub == "enable":
-                    result = set_group_enabled(args.group, enabled=True, host=getattr(args, "host", None))
+                    result = set_group_enabled(args.group, enabled=True, host=host_name)
                 else:
-                    result = set_group_enabled(args.group, enabled=False, host=getattr(args, "host", None))
-                render_zsh(get_host(), dry_run=False)
+                    result = set_group_enabled(args.group, enabled=False, host=host_name)
+                render_zsh(host_name, dry_run=False, context=context_name)
                 console.print(f"[green]Updated group[/green] {result['group']}")
                 return
             elif sub == "add":
@@ -2186,47 +2507,42 @@ def main():
                         return
                     args.group = args.group or entered_group
                 result = add_group(args.group, phase=getattr(args, "phase", None), description=getattr(args, "description", None), order=getattr(args, "order", None))
-                render_zsh(get_host(), dry_run=False)
+                render_zsh(host_name, dry_run=False, context=context_name)
                 console.print(f"[green]Added group[/green] {result['group']}")
                 return
             elif sub == "checklist":
                 names = list(getattr(args, "groups", []) or [])
                 if not names:
-                    rows = group_rows(getattr(args, "host", None), getattr(args, "context", None) or "user")
+                    rows = group_rows(host_name, context_name)
                     options, mapping = _checklist_options(rows, "group")
                     names = [mapping[item] for item in run_fzf_multi(options, "Toggle groups (TAB to select): ") if item in mapping]
                 updated = []
                 for name in names:
-                    updated.append(set_group_enabled(name, toggle=True))
+                    updated.append(set_group_enabled(name, toggle=True, host=host_name))
                 if updated:
-                    render_zsh(get_host(), dry_run=False)
+                    render_zsh(host_name, dry_run=False, context=context_name)
                     console.print(f"[green]Toggled groups[/green] count={len(updated)}")
                 else:
                     console.print("[yellow]No groups selected[/yellow]")
                 return
             elif sub == "remove":
                 result = remove_group(args.group)
-                render_zsh(get_host(), dry_run=False)
+                render_zsh(host_name, dry_run=False, context=context_name)
                 console.print(f"[green]Removed group[/green] {result['group']}")
                 return
             elif sub == "rename":
                 result = rename_group(args.group, args.new_name)
-                render_zsh(get_host(), dry_run=False)
+                render_zsh(host_name, dry_run=False, context=context_name)
                 console.print(f"[green]Renamed group[/green] {result['group']} -> {result['new_group']}")
                 return
             elif sub == "order":
                 result = set_group_order(args.group, args.order)
-                render_zsh(get_host(), dry_run=False)
+                render_zsh(host_name, dry_run=False, context=context_name)
                 console.print(f"[green]Updated group order[/green] {result['group']} -> {result['order']}")
                 return
             elif sub == "why":
                 info = group_why(host_name, context_name, args.group)
-                table = Table(title=f"Group Why ({host_name}:{context_name})")
-                table.add_column("Field", style="bold")
-                table.add_column("Value")
-                for key, value in info.items():
-                    table.add_row(str(key), str(value))
-                console.print(table)
+                _render_kv_table(f"Group Why ({host_name}:{context_name})", list(info.items()))
                 return
 
         zsh_parser.print_help()
@@ -2238,62 +2554,62 @@ def main():
         return
 
     elif args.command == "bin":
+        runtime = _resolve_cli_runtime(getattr(args, "host", None), None)
+        host_name = runtime["host"]
         sub = getattr(args, "bin_command", None) or "list"
         if sub == "list":
-            rows = binary_rows(scope=getattr(args, "scope", None), host=getattr(args, "host", None), unmanaged=getattr(args, "unmanaged", False))
-            table = Table(title="Managed Binaries")
-            table.add_column("Name")
-            table.add_column("Scope")
-            table.add_column("Host")
-            table.add_column("Enabled")
+            rows = binary_rows(
+                scope=getattr(args, "scope", None),
+                host=host_name,
+                unmanaged=getattr(args, "unmanaged", False),
+                include_completion_assets=getattr(args, "include_completion_assets", False),
+            )
+            columns = [
+                {"header": "Name", "key": "name", "style": "cyan"},
+                {"header": "Scope", "key": "scope", "no_wrap": True},
+                {"header": "Host", "key": "host", "no_wrap": True},
+                {"header": "Enabled", "render": lambda row: "on" if row.get("enabled", True) else "off", "no_wrap": True},
+            ]
+            narrow_headers = {"Name", "Enabled"}
             if getattr(args, "detailed", False):
-                table.add_column("Type")
-                table.add_column("Path")
-                table.add_column("Exec")
-                table.add_column("Language")
-                table.add_column("Interpreter")
-                table.add_column("Completion")
-                table.add_column("Completion Path")
-                table.add_column("Backup")
-                table.add_column("Git")
-            for row in rows:
-                base = [
-                    row.get("name", ""),
-                    row.get("scope", ""),
-                    row.get("host", ""),
-                    "on" if row.get("enabled", True) else "off",
-                ]
-                if getattr(args, "detailed", False):
-                    base.extend(
-                        [
-                            row.get("asset_kind", ""),
-                            str(row.get("path", "")),
-                            "yes" if row.get("executable", False) else "no",
-                            row.get("language", ""),
-                            row.get("interpreter", ""),
-                            row.get("completion_status", ""),
-                            str(row.get("completion_path") or ""),
-                            "yes" if row.get("backup_local") else "no",
-                            row.get("git_status", ""),
-                        ]
-                    )
-                table.add_row(*[str(item) for item in base])
-            console.print(table)
+                columns.extend(
+                    [
+                        {"header": "Type", "key": "asset_kind", "no_wrap": True},
+                        {"header": "Path", "render": lambda row: str(row.get("path") or ""), "overflow": "ellipsis"},
+                        {"header": "Exec", "render": lambda row: "yes" if row.get("executable", False) else "no", "no_wrap": True},
+                        {"header": "Language", "key": "language", "no_wrap": True},
+                        {"header": "Interpreter", "key": "interpreter", "overflow": "ellipsis"},
+                        {"header": "Completion", "key": "completion_status", "no_wrap": True},
+                        {"header": "Completion Path", "render": lambda row: str(row.get("completion_path") or ""), "overflow": "ellipsis"},
+                        {"header": "Backup", "render": lambda row: "yes" if row.get("backup_local") else "no", "no_wrap": True},
+                        {"header": "Git", "key": "git_status", "overflow": "ellipsis"},
+                    ]
+                )
+                narrow_headers = {"Name", "Enabled", "Type", "Language", "Completion"}
+            else:
+                columns.extend(
+                    [
+                        {"header": "Language", "key": "language", "no_wrap": True},
+                        {"header": "Completion", "key": "completion_status", "no_wrap": True},
+                    ]
+                )
+                narrow_headers = {"Name", "Enabled", "Language", "Completion"}
+            _render_table("Managed Binaries", columns, rows, narrow_headers=narrow_headers)
             return
         if sub == "show":
             info = show_binary(args.name)
-            table = Table(title=f"Binary: {args.name}")
-            table.add_column("Field", style="bold")
-            table.add_column("Value")
             row = info["row"]
-            for key in ("name", "scope", "host", "target_name", "description", "kind", "interpreter", "completion_status", "backup_local", "backup_git_safety_ref", "git_status"):
-                table.add_row(key, str(row.get(key, "")))
-            table.add_row("asset_kind", str(row.get("asset_kind", "")))
-            table.add_row("language", str(row.get("language", "")))
-            table.add_row("aliases", ", ".join(row.get("aliases", [])))
-            table.add_row("path", str(row.get("path") or ""))
-            table.add_row("completion_path", str(row.get("completion_path") or ""))
-            console.print(table)
+            items = [(key, row.get(key, "")) for key in ("name", "scope", "host", "target_name", "description", "kind", "interpreter", "completion_status", "backup_local", "backup_git_safety_ref", "git_status")]
+            items.extend(
+                [
+                    ("asset_kind", row.get("asset_kind", "")),
+                    ("language", row.get("language", "")),
+                    ("aliases", ", ".join(row.get("aliases", []))),
+                    ("path", row.get("path") or ""),
+                    ("completion_path", row.get("completion_path") or ""),
+                ]
+            )
+            _render_kv_table(f"Binary: {args.name}", items)
             return
         if sub == "add":
             if getattr(args, "interactive", False):
@@ -2309,7 +2625,7 @@ def main():
             result = add_binary(
                 args.name,
                 scope=args.scope,
-                host=getattr(args, "host", None),
+                host=host_name if args.scope == "host" else getattr(args, "host", None),
                 description=getattr(args, "description", ""),
                 kind=getattr(args, "kind", "script"),
                 interpreter=getattr(args, "interpreter", "") or "",
@@ -2335,7 +2651,7 @@ def main():
                 console.print(f"[cyan]Git safety ref[/cyan] {result['git_safety_ref']}")
             return
         if sub == "move":
-            result = move_binary(args.name, scope=args.to, host=getattr(args, "host", None))
+            result = move_binary(args.name, scope=args.to, host=host_name if args.to == "host" else getattr(args, "host", None))
             console.print(f"[green]Moved binary[/green] {result['name']} -> {result['scope']} {result['host']}")
             return
         if sub == "rename":
@@ -2363,44 +2679,47 @@ def main():
             return
         if sub == "doctor":
             issues = binary_doctor(getattr(args, "name", None))
-            table = Table(title="Binary Doctor")
-            table.add_column("Name")
-            table.add_column("Type")
-            table.add_column("Scope")
-            table.add_column("Host")
-            table.add_column("Problems")
-            for issue in issues:
-                table.add_row(
-                    issue["name"],
-                    issue["asset_kind"],
-                    issue["scope"],
-                    issue["host"],
-                    ", ".join(issue["problems"]) or "ok",
-                )
-            console.print(table)
+            _render_table(
+                "Binary Doctor",
+                [
+                    {"header": "Name", "key": "name", "style": "cyan"},
+                    {"header": "Type", "key": "asset_kind", "no_wrap": True},
+                    {"header": "Scope", "key": "scope", "no_wrap": True},
+                    {"header": "Host", "key": "host", "no_wrap": True},
+                    {"header": "Problems", "render": lambda row: ", ".join(row["problems"]) or "ok", "overflow": "fold"},
+                ],
+                issues,
+                narrow_headers={"Name", "Type", "Problems"},
+            )
             return
         if sub == "inventory":
-            rows = inventory_rows(kind="all", scope=getattr(args, "scope", None), host=getattr(args, "host", None))
-            table = Table(title="Binary Inventory")
-            table.add_column("Kind")
-            table.add_column("Name")
-            table.add_column("Scope")
-            table.add_column("Host")
-            table.add_column("Path")
-            for row in rows:
-                table.add_row(row["kind"], row["name"], row["scope"], row["host"], str(row["path"] or ""))
-            console.print(table)
+            rows = inventory_rows(kind="all", scope=getattr(args, "scope", None), host=host_name)
+            _render_table(
+                "Binary Inventory",
+                [
+                    {"header": "Kind", "key": "kind", "no_wrap": True},
+                    {"header": "Name", "key": "name", "style": "cyan"},
+                    {"header": "Scope", "key": "scope", "no_wrap": True},
+                    {"header": "Host", "key": "host", "no_wrap": True},
+                    {"header": "Path", "render": lambda row: str(row["path"] or ""), "overflow": "ellipsis"},
+                ],
+                rows,
+                narrow_headers={"Kind", "Name"},
+            )
             return
         if sub == "orphaned":
-            rows = inventory_rows(kind="orphaned", scope=getattr(args, "scope", None), host=getattr(args, "host", None))
-            table = Table(title="Orphaned Completions")
-            table.add_column("Name")
-            table.add_column("Scope")
-            table.add_column("Host")
-            table.add_column("Path")
-            for row in rows:
-                table.add_row(row["name"], row["scope"], row["host"], str(row["path"]))
-            console.print(table)
+            rows = inventory_rows(kind="orphaned", scope=getattr(args, "scope", None), host=host_name)
+            _render_table(
+                "Orphaned Completions",
+                [
+                    {"header": "Name", "key": "name", "style": "cyan"},
+                    {"header": "Scope", "key": "scope", "no_wrap": True},
+                    {"header": "Host", "key": "host", "no_wrap": True},
+                    {"header": "Path", "render": lambda row: str(row["path"]), "overflow": "ellipsis"},
+                ],
+                rows,
+                narrow_headers={"Name", "Scope"},
+            )
             return
         if sub == "sync-completion":
             result = sync_binary_completion(args.name, write_stub=getattr(args, "write_stub", False))
@@ -2413,7 +2732,7 @@ def main():
         if sub == "checklist":
             names = list(getattr(args, "names", []) or [])
             if not names:
-                rows = binary_rows()
+                rows = binary_rows(host=host_name, include_completion_assets=getattr(args, "include_completion_assets", False))
                 options = []
                 mapping = {}
                 for row in rows:
@@ -2429,12 +2748,15 @@ def main():
             return
         if sub == "shadow-map":
             rows = inventory_rows(kind="shadow-map")
-            table = Table(title="Binary Shadow Map")
-            table.add_column("Command")
-            table.add_column("Providers")
-            for row in rows:
-                table.add_row(row["name"], ", ".join(row.get("providers", [])))
-            console.print(table)
+            _render_table(
+                "Binary Shadow Map",
+                [
+                    {"header": "Command", "key": "name", "style": "cyan"},
+                    {"header": "Providers", "render": lambda row: ", ".join(row.get("providers", [])), "overflow": "fold"},
+                ],
+                rows,
+                narrow_headers={"Command", "Providers"},
+            )
             return
         bin_parser.print_help()
         return

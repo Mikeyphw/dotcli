@@ -227,6 +227,25 @@ BINARIES_KIND_VALUES = {"script", "binary", "wrapper", "symlink", "completion"}
 BINARIES_COMPLETION_KEYS = {"enabled", "path", "kind", "generated_by"}
 BINARIES_BACKUP_KEYS = {"local", "git_safety_ref"}
 BINARIES_COMMAND_KEYS = {"command"}
+SHELL_ASSET_SCOPE_VALUES = {"common", "host"}
+SHELL_ASSET_COMMON_KEYS = {
+    "enabled",
+    "scope",
+    "host",
+    "contexts",
+    "exclude_contexts",
+    "description",
+    "tags",
+    "order",
+}
+ALIASES_TOP_LEVEL_KEYS = {"aliases"}
+ALIASES_ENTRY_KEYS = SHELL_ASSET_COMMON_KEYS | {"name", "value"}
+ENV_TOP_LEVEL_KEYS = {"env"}
+ENV_ENTRY_KEYS = SHELL_ASSET_COMMON_KEYS | {"name", "value", "secret_ref", "export"}
+FUNCTIONS_TOP_LEVEL_KEYS = {"functions"}
+FUNCTIONS_ENTRY_KEYS = SHELL_ASSET_COMMON_KEYS | {"name", "body", "style", "shell"}
+FUNCTION_STYLE_VALUES = {"inline", "block"}
+ENV_SECRETS_TOP_LEVEL_KEYS = {"secrets"}
 
 
 def _optional_phase(value: Any, where: str) -> None:
@@ -431,4 +450,84 @@ def validate_binaries_config(data: MappingLike, path: Path) -> MappingLike:
                 backup_mapping.get("git_safety_ref"),
                 f"{path}:binaries.{binary_name}.backup.git_safety_ref",
             )
+    return data
+
+
+def _validate_shell_asset_common(entry: MappingLike, where: str) -> None:
+    _optional_bool(entry.get("enabled"), f"{where}.enabled")
+    scope = entry.get("scope")
+    if not isinstance(scope, str) or scope not in SHELL_ASSET_SCOPE_VALUES:
+        raise ValueError(f"{where}.scope must be one of: {', '.join(sorted(SHELL_ASSET_SCOPE_VALUES))}")
+    _optional_string(entry.get("host"), f"{where}.host")
+    _string_list(entry.get("contexts"), f"{where}.contexts")
+    _string_list(entry.get("exclude_contexts"), f"{where}.exclude_contexts")
+    _optional_string(entry.get("description"), f"{where}.description")
+    _string_list(entry.get("tags"), f"{where}.tags")
+    _optional_int(entry.get("order"), f"{where}.order")
+
+
+def validate_aliases_config(data: MappingLike, path: Path) -> MappingLike:
+    _reject_unknown_keys(data, ALIASES_TOP_LEVEL_KEYS, str(path))
+    aliases = _optional_mapping(data.get("aliases"), f"{path}:aliases")
+    for entry_name, entry_value in aliases.items():
+        entry = _mapping(entry_value, f"{path}:aliases.{entry_name}")
+        _reject_unknown_keys(entry, ALIASES_ENTRY_KEYS, f"{path}:aliases.{entry_name}")
+        _validate_shell_asset_common(entry, f"{path}:aliases.{entry_name}")
+        name = entry.get("name")
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError(f"{path}:aliases.{entry_name}.name must be a non-empty string")
+        value = entry.get("value")
+        if not isinstance(value, str):
+            raise ValueError(f"{path}:aliases.{entry_name}.value must be a string")
+    return data
+
+
+def validate_env_config(data: MappingLike, path: Path) -> MappingLike:
+    _reject_unknown_keys(data, ENV_TOP_LEVEL_KEYS, str(path))
+    entries = _optional_mapping(data.get("env"), f"{path}:env")
+    for entry_name, entry_value in entries.items():
+        entry = _mapping(entry_value, f"{path}:env.{entry_name}")
+        _reject_unknown_keys(entry, ENV_ENTRY_KEYS, f"{path}:env.{entry_name}")
+        _validate_shell_asset_common(entry, f"{path}:env.{entry_name}")
+        name = entry.get("name")
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError(f"{path}:env.{entry_name}.name must be a non-empty string")
+        has_value = isinstance(entry.get("value"), str)
+        has_secret_ref = isinstance(entry.get("secret_ref"), str) and str(entry.get("secret_ref")).strip()
+        if has_value == bool(has_secret_ref):
+            raise ValueError(f"{path}:env.{entry_name} must define exactly one of value or secret_ref")
+        _optional_bool(entry.get("export"), f"{path}:env.{entry_name}.export")
+    return data
+
+
+def validate_functions_config(data: MappingLike, path: Path) -> MappingLike:
+    _reject_unknown_keys(data, FUNCTIONS_TOP_LEVEL_KEYS, str(path))
+    entries = _optional_mapping(data.get("functions"), f"{path}:functions")
+    for entry_name, entry_value in entries.items():
+        entry = _mapping(entry_value, f"{path}:functions.{entry_name}")
+        _reject_unknown_keys(entry, FUNCTIONS_ENTRY_KEYS, f"{path}:functions.{entry_name}")
+        _validate_shell_asset_common(entry, f"{path}:functions.{entry_name}")
+        name = entry.get("name")
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError(f"{path}:functions.{entry_name}.name must be a non-empty string")
+        body = entry.get("body")
+        if not isinstance(body, str):
+            raise ValueError(f"{path}:functions.{entry_name}.body must be a string")
+        style = entry.get("style")
+        if style is not None and (not isinstance(style, str) or style not in FUNCTION_STYLE_VALUES):
+            raise ValueError(f"{path}:functions.{entry_name}.style must be one of: {', '.join(sorted(FUNCTION_STYLE_VALUES))}")
+        shell = entry.get("shell")
+        if shell is not None and not isinstance(shell, str):
+            raise ValueError(f"{path}:functions.{entry_name}.shell must be a string")
+    return data
+
+
+def validate_env_secrets_config(data: MappingLike, path: Path) -> MappingLike:
+    _reject_unknown_keys(data, ENV_SECRETS_TOP_LEVEL_KEYS, str(path))
+    secrets = _optional_mapping(data.get("secrets"), f"{path}:secrets")
+    for key, value in secrets.items():
+        if not isinstance(key, str) or not key.strip():
+            raise ValueError(f"{path}:secrets keys must be non-empty strings")
+        if not isinstance(value, str):
+            raise ValueError(f"{path}:secrets.{key} must be a string")
     return data

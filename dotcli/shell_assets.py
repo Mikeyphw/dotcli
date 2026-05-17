@@ -1,0 +1,865 @@
+from __future__ import annotations
+
+import io
+import os
+import re
+import shlex
+import subprocess
+from copy import deepcopy
+from pathlib import Path
+from typing import Any
+
+from .config_io import dump_yaml, dump_yaml_to_stream, load_yaml
+from .config_validation import (
+    format_config_error,
+    validate_aliases_config,
+    validate_env_config,
+    validate_env_secrets_config,
+    validate_functions_config,
+)
+from .host_resolution import get_host
+from .paths import (
+    DOTFILES_DIR,
+    aliases_file,
+    env_file,
+    env_secrets_file,
+    functions_file,
+    generated_shell_assets_dir,
+)
+
+SECRET_KEY_ENV = "DOTCLI_SECRET_KEY"
+SECRET_NAME_RE = re.compile(r"(secret|token|password|passwd|api[_-]?key|private[_-]?key|access[_-]?key|auth)", re.I)
+SHELL_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+FUNCTION_START_RE = re.compile(r"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*\(\)\s*\{\s*$")
+ASSET_KINDS = ("alias", "env", "function")
+MANAGED_STUB_HEADER = "# Managed by dotcli. Do not edit managed entries here."
+
+
+def _empty_alias_manifest() -> dict[str, Any]:
+    return {"aliases": {}}
+
+
+def _empty_env_manifest() -> dict[str, Any]:
+    return {"env": {}}
+
+
+def _empty_functions_manifest() -> dict[str, Any]:
+    return {"functions": {}}
+
+
+def _empty_secret_manifest() -> dict[str, Any]:
+    return {"secrets": {}}
+
+
+def _load_manifest(path: Path, validator: Any, empty_factory: Any) -> dict[str, Any]:
+    if not path.exists():
+        return empty_factory()
+    try:
+        data = load_yaml(path)
+        validator(data, path)
+    except (OSError, RuntimeError, TypeError, ValueError) as exc:
+        raise ValueError(format_config_error(exc, path)) from exc
+    return dict(data) if isinstance(data, dict) else empty_factory()
+
+
+def _save_manifest(path: Path, validator: Any, data: dict[str, Any]) -> None:
+    validator(data, path)
+    dump_yaml(path, data)
+
+
+def load_aliases_manifest(path: Path | None = None) -> dict[str, Any]:
+    return _load_manifest(path or aliases_file(), validate_aliases_config, _empty_alias_manifest)
+
+
+def save_aliases_manifest(data: dict[str, Any], path: Path | None = None) -> None:
+    _save_manifest(path or aliases_file(), validate_aliases_config, data)
+
+
+def load_env_manifest(path: Path | None = None) -> dict[str, Any]:
+    return _load_manifest(path or env_file(), validate_env_config, _empty_env_manifest)
+
+
+def save_env_manifest(data: dict[str, Any], path: Path | None = None) -> None:
+    _save_manifest(path or env_file(), validate_env_config, data)
+
+
+def load_functions_manifest(path: Path | None = None) -> dict[str, Any]:
+    return _load_manifest(path or functions_file(), validate_functions_config, _empty_functions_manifest)
+
+
+def save_functions_manifest(data: dict[str, Any], path: Path | None = None) -> None:
+    _save_manifest(path or functions_file(), validate_functions_config, data)
+
+
+def _secret_passphrase_available() -> bool:
+    return bool(os.environ.get(SECRET_KEY_ENV, "").strip())
+
+
+def load_env_secrets(path: Path | None = None) -> dict[str, str]:
+    target = path or env_secrets_file()
+    if not target.exists():
+        return {}
+    if not _secret_passphrase_available():
+        raise ValueError(f"{SECRET_KEY_ENV} is required to decrypt {target}")
+    result = subprocess.run(
+        ["openssl", "enc", "-aes-256-cbc", "-d", "-pbkdf2", "-pass", f"env:{SECRET_KEY_ENV}", "-in", str(target)],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        raise ValueError(f"Failed to decrypt {target}: {result.stderr.strip() or 'openssl error'}")
+    data = load_yaml_from_string(result.stdout)
+    validate_env_secrets_config(data, target)
+    secrets = dict((data.get("secrets", {}) or {}))
+    return {str(key): str(value) for key, value in secrets.items()}
+
+
+def save_env_secrets(secrets: dict[str, str], path: Path | None = None) -> None:
+    target = path or env_secrets_file()
+    if not _secret_passphrase_available():
+        raise ValueError(f"{SECRET_KEY_ENV} is required to encrypt {target}")
+    data = {"secrets": dict(secrets)}
+    validate_env_secrets_config(data, target)
+    buffer = io.StringIO()
+    dump_yaml_to_stream(data, buffer)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    result = subprocess.run(
+        ["openssl", "enc", "-aes-256-cbc", "-pbkdf2", "-salt", "-pass", f"env:{SECRET_KEY_ENV}", "-out", str(target)],
+        check=False,
+        input=buffer.getvalue(),
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        raise ValueError(f"Failed to encrypt {target}: {result.stderr.strip() or 'openssl error'}")
+
+
+def load_yaml_from_string(text: str) -> dict[str, Any]:
+    from .config_io import _yaml  # type: ignore[attr-defined]
+
+    data = _yaml.load(io.StringIO(text))  # noqa: SLF001
+    if data is None:
+        return {}
+    if not isinstance(data, dict):
+        raise TypeError("Expected decrypted secret payload to be a mapping")
+    return dict(data)
+
+
+def _entry_key(name: str, scope: str, host: str | None = None) -> str:
+    if scope == "host" and host:
+        return f"{host}__{name}"
+    return name
+
+
+def _resolve_runtime(host: str | None = None, context: str | None = None) -> dict[str, str]:
+    resolved_host = host or os.environ.get("DOTCLI_PARENT_HOST") or get_host()
+    explicit_context = context or os.environ.get("DOTCLI_SHELL_CONTEXT", "").strip()
+    if explicit_context:
+        resolved_context = explicit_context
+    elif os.geteuid() == 0 and os.environ.get("TERMUX_VERSION"):
+        resolved_context = "termux-root"
+    elif os.geteuid() == 0 and os.environ.get("SUDO_USER"):
+        resolved_context = "sudo"
+    elif os.geteuid() == 0:
+        resolved_context = "root-login"
+    else:
+        resolved_context = "user"
+    return {"host": resolved_host, "context": resolved_context}
+
+
+def _host_matches(entry: dict[str, Any], host: str) -> bool:
+    scope = str(entry.get("scope", "common"))
+    if scope == "host" and str(entry.get("host", "") or "") != host:
+        return False
+    return True
+
+
+def _context_matches(entry: dict[str, Any], context: str) -> bool:
+    only_contexts = set(entry.get("contexts", []) or [])
+    exclude_contexts = set(entry.get("exclude_contexts", []) or [])
+    if only_contexts and context not in only_contexts:
+        return False
+    if context in exclude_contexts:
+        return False
+    return True
+
+
+def _entry_matches(entry: dict[str, Any], host: str, context: str) -> bool:
+    return bool(entry.get("enabled", True)) and _host_matches(entry, host) and _context_matches(entry, context)
+
+
+def _scope_sort_key(entry: dict[str, Any]) -> tuple[int, str]:
+    scope = str(entry.get("scope", "common"))
+    return (0 if scope == "common" else 1, str(entry.get("host", "") or ""))
+
+
+def _entry_sort_key(name: str, entry: dict[str, Any]) -> tuple[int, tuple[int, str], str]:
+    return (int(entry.get("order", 50) or 50), _scope_sort_key(entry), name)
+
+
+def _manifest_section(kind: str) -> str:
+    return {"alias": "aliases", "env": "env", "function": "functions"}[kind]
+
+
+def _load_manifest_for_kind(kind: str) -> dict[str, Any]:
+    if kind == "alias":
+        return load_aliases_manifest()
+    if kind == "env":
+        return load_env_manifest()
+    return load_functions_manifest()
+
+
+def _save_manifest_for_kind(kind: str, data: dict[str, Any]) -> None:
+    if kind == "alias":
+        save_aliases_manifest(data)
+    elif kind == "env":
+        save_env_manifest(data)
+    else:
+        save_functions_manifest(data)
+
+
+def _source_file_for(kind: str, scope: str, host: str | None = None) -> Path:
+    if scope == "common":
+        return DOTFILES_DIR / "common" / "sourcing" / f"{'aliases' if kind == 'alias' else 'exports' if kind == 'env' else 'functions'}.sh"
+    if not host:
+        raise ValueError("host-scoped source files require host")
+    return DOTFILES_DIR / host / "home_sourcing" / f"{'aliases' if kind == 'alias' else 'exports' if kind == 'env' else 'functions'}.sh"
+
+
+def _generated_asset_file(host: str, context: str, scope: str, kind: str) -> Path:
+    suffix = {"alias": "aliases", "env": "exports", "function": "functions"}[kind]
+    return generated_shell_assets_dir() / host / context / f"{scope}-{suffix}.sh"
+
+
+def _rendered_asset_relative(scope: str, kind: str) -> str:
+    base = {"alias": "aliases", "env": "exports", "function": "functions"}[kind]
+    return f"{scope}-{base}.sh"
+
+
+def _shell_quote(value: str) -> str:
+    return shlex.quote(value)
+
+
+def _secret_like(name: str) -> bool:
+    return bool(SECRET_NAME_RE.search(name))
+
+
+def _alias_entries() -> list[tuple[str, dict[str, Any]]]:
+    data = load_aliases_manifest()
+    return sorted(((data.get("aliases", {}) or {}).items()), key=lambda item: _entry_sort_key(item[0], item[1]))
+
+
+def _env_entries() -> list[tuple[str, dict[str, Any]]]:
+    data = load_env_manifest()
+    return sorted(((data.get("env", {}) or {}).items()), key=lambda item: _entry_sort_key(item[0], item[1]))
+
+
+def _function_entries() -> list[tuple[str, dict[str, Any]]]:
+    data = load_functions_manifest()
+    return sorted(((data.get("functions", {}) or {}).items()), key=lambda item: _entry_sort_key(item[0], item[1]))
+
+
+def alias_rows(host: str | None = None, context: str | None = None) -> list[dict[str, Any]]:
+    runtime = _resolve_runtime(host, context)
+    rows: list[dict[str, Any]] = []
+    for key, entry in _alias_entries():
+        rows.append(
+            {
+                "key": key,
+                "name": str(entry.get("name", "")),
+                "value": str(entry.get("value", "")),
+                "enabled": bool(entry.get("enabled", True)),
+                "scope": str(entry.get("scope", "common")),
+                "host": str(entry.get("host", "") or ""),
+                "description": str(entry.get("description", "") or ""),
+                "tags": list(entry.get("tags", []) or []),
+                "order": int(entry.get("order", 50) or 50),
+                "contexts": list(entry.get("contexts", []) or []),
+                "exclude_contexts": list(entry.get("exclude_contexts", []) or []),
+                "active_for_runtime": _entry_matches(entry, runtime["host"], runtime["context"]),
+                "entry": deepcopy(entry),
+            }
+        )
+    return rows
+
+
+def env_rows(host: str | None = None, context: str | None = None) -> list[dict[str, Any]]:
+    runtime = _resolve_runtime(host, context)
+    rows: list[dict[str, Any]] = []
+    for key, entry in _env_entries():
+        rows.append(
+            {
+                "key": key,
+                "name": str(entry.get("name", "")),
+                "is_secret": bool(entry.get("secret_ref")),
+                "secret_ref": str(entry.get("secret_ref", "") or ""),
+                "value": "" if entry.get("secret_ref") else str(entry.get("value", "")),
+                "enabled": bool(entry.get("enabled", True)),
+                "scope": str(entry.get("scope", "common")),
+                "host": str(entry.get("host", "") or ""),
+                "description": str(entry.get("description", "") or ""),
+                "tags": list(entry.get("tags", []) or []),
+                "order": int(entry.get("order", 50) or 50),
+                "contexts": list(entry.get("contexts", []) or []),
+                "exclude_contexts": list(entry.get("exclude_contexts", []) or []),
+                "active_for_runtime": _entry_matches(entry, runtime["host"], runtime["context"]),
+                "entry": deepcopy(entry),
+            }
+        )
+    return rows
+
+
+def function_rows(host: str | None = None, context: str | None = None) -> list[dict[str, Any]]:
+    runtime = _resolve_runtime(host, context)
+    rows: list[dict[str, Any]] = []
+    for key, entry in _function_entries():
+        rows.append(
+            {
+                "key": key,
+                "name": str(entry.get("name", "")),
+                "body": str(entry.get("body", "")),
+                "enabled": bool(entry.get("enabled", True)),
+                "scope": str(entry.get("scope", "common")),
+                "host": str(entry.get("host", "") or ""),
+                "description": str(entry.get("description", "") or ""),
+                "tags": list(entry.get("tags", []) or []),
+                "order": int(entry.get("order", 50) or 50),
+                "contexts": list(entry.get("contexts", []) or []),
+                "exclude_contexts": list(entry.get("exclude_contexts", []) or []),
+                "style": str(entry.get("style", "block") or "block"),
+                "active_for_runtime": _entry_matches(entry, runtime["host"], runtime["context"]),
+                "entry": deepcopy(entry),
+            }
+        )
+    return rows
+
+
+def _render_alias_lines(entries: list[tuple[str, dict[str, Any]]], host: str, context: str, scope: str) -> list[str]:
+    lines = ["# Generated by dotcli. Do not edit.", ""]
+    for _, entry in entries:
+        if str(entry.get("scope", "common")) != scope:
+            continue
+        if not _entry_matches(entry, host, context):
+            continue
+        lines.append(f"alias {entry['name']}={entry['value']}")
+    return lines + [""]
+
+
+def _render_env_lines(entries: list[tuple[str, dict[str, Any]]], host: str, context: str, scope: str, secrets: dict[str, str]) -> list[str]:
+    lines = ["# Generated by dotcli. Do not edit.", ""]
+    for _, entry in entries:
+        if str(entry.get("scope", "common")) != scope:
+            continue
+        if not _entry_matches(entry, host, context):
+            continue
+        name = str(entry["name"])
+        if entry.get("secret_ref"):
+            secret_ref = str(entry["secret_ref"])
+            if secret_ref not in secrets:
+                raise ValueError(f"Missing secret value for ref '{secret_ref}'")
+            value = secrets[secret_ref]
+        else:
+            value = str(entry.get("value", ""))
+        lines.append(f"export {name}={_shell_quote(value)}")
+    return lines + [""]
+
+
+def _render_function_lines(entries: list[tuple[str, dict[str, Any]]], host: str, context: str, scope: str) -> list[str]:
+    lines = ["# Generated by dotcli. Do not edit.", ""]
+    for _, entry in entries:
+        if str(entry.get("scope", "common")) != scope:
+            continue
+        if not _entry_matches(entry, host, context):
+            continue
+        name = str(entry["name"])
+        body = str(entry.get("body", "")).rstrip()
+        style = str(entry.get("style", "block") or "block")
+        if style == "inline" and "\n" not in body:
+            lines.append(f"{name}() {{ {body} }}")
+        else:
+            lines.append(f"{name}() {{")
+            if body:
+                for line in body.splitlines():
+                    lines.append(f"  {line}" if line else "")
+            lines.append("}")
+        lines.append("")
+    return lines
+
+
+def render_shell_assets(host: str, context: str, *, write: bool = True) -> dict[str, str]:
+    alias_entries = _alias_entries()
+    env_entries = _env_entries()
+    function_entries = _function_entries()
+    secrets = load_env_secrets() if env_entries and any(entry.get("secret_ref") for _, entry in env_entries) else {}
+    outputs: dict[str, str] = {}
+    for scope in ("common", "host"):
+        outputs[_rendered_asset_relative(scope, "alias")] = "\n".join(_render_alias_lines(alias_entries, host, context, scope)).rstrip() + "\n"
+        outputs[_rendered_asset_relative(scope, "env")] = "\n".join(_render_env_lines(env_entries, host, context, scope, secrets)).rstrip() + "\n"
+        outputs[_rendered_asset_relative(scope, "function")] = "\n".join(_render_function_lines(function_entries, host, context, scope)).rstrip() + "\n"
+    if write:
+        for relative_name, content in outputs.items():
+            scope, _, file_name = relative_name.partition("-")
+            kind = "alias" if "aliases" in file_name else "env" if "exports" in file_name else "function"
+            target = _generated_asset_file(host, context, scope, kind)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(content, encoding="utf-8")
+    return outputs
+
+
+def _stub_content(scope: str, kind: str, leftovers: str) -> str:
+    rel_name = _rendered_asset_relative(scope, kind)
+    unmanaged = leftovers.strip("\n")
+    lines = ["# Managed by dotcli. Do not edit managed entries here."]
+    if kind == "alias":
+        lines.extend(
+            [
+                '_dotcli_shell_assets_root="${XDG_CONFIG_HOME:-$HOME/.config}/dotcli/generated/shell-assets/${DOTCLI_CURRENT_HOST:-unknown}/${DOTCLI_CURRENT_CONTEXT:-user}"',
+                f'[[ -r "$_dotcli_shell_assets_root/{_rendered_asset_relative(scope, "function")}" ]] && source "$_dotcli_shell_assets_root/{_rendered_asset_relative(scope, "function")}"',
+                f'[[ -r "$_dotcli_shell_assets_root/{rel_name}" ]] && source "$_dotcli_shell_assets_root/{rel_name}"',
+                "unset _dotcli_shell_assets_root",
+            ]
+        )
+    else:
+        lines.extend(
+            [
+                '_dotcli_shell_assets_root="${XDG_CONFIG_HOME:-$HOME/.config}/dotcli/generated/shell-assets/${DOTCLI_CURRENT_HOST:-unknown}/${DOTCLI_CURRENT_CONTEXT:-user}"',
+                f'[[ -r "$_dotcli_shell_assets_root/{rel_name}" ]] && source "$_dotcli_shell_assets_root/{rel_name}"',
+                "unset _dotcli_shell_assets_root",
+            ]
+        )
+    if unmanaged:
+        lines.extend(["", "# Unmanaged content below.", unmanaged])
+    else:
+        lines.extend(["", "# No unmanaged content."])
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def _parse_alias_file(path: Path) -> tuple[list[dict[str, Any]], list[dict[str, Any]], str]:
+    text = _strip_managed_stub(path.read_text(encoding="utf-8") if path.exists() else "")
+    aliases: list[dict[str, Any]] = []
+    functions: list[dict[str, Any]] = []
+    leftovers: list[str] = []
+    lines = text.splitlines()
+    index = 0
+    while index < len(lines):
+        line = lines[index]
+        match = re.match(r"^\s*alias\s+([A-Za-z_][A-Za-z0-9_]*)=(.+)$", line)
+        if match:
+            aliases.append({"name": match.group(1), "value": match.group(2).strip()})
+            index += 1
+            continue
+        fn_match = FUNCTION_START_RE.match(line)
+        if fn_match:
+            name = fn_match.group(1)
+            brace_count = line.count("{") - line.count("}")
+            block = [line]
+            index += 1
+            while index < len(lines) and brace_count > 0:
+                current = lines[index]
+                block.append(current)
+                brace_count += current.count("{") - current.count("}")
+                index += 1
+            body = "\n".join(block[1:-1]).rstrip()
+            functions.append({"name": name, "body": body})
+            continue
+        leftovers.append(line)
+        index += 1
+    return aliases, functions, "\n".join(leftovers).strip() + ("\n" if any(line.strip() for line in leftovers) else "")
+
+
+def _parse_env_file(path: Path) -> tuple[list[dict[str, Any]], str]:
+    text = _strip_managed_stub(path.read_text(encoding="utf-8") if path.exists() else "")
+    entries: list[dict[str, Any]] = []
+    leftovers: list[str] = []
+    for line in text.splitlines():
+        match = re.match(r"^\s*export\s+([A-Za-z_][A-Za-z0-9_]*)=(.+)$", line)
+        if match:
+            entries.append({"name": match.group(1), "value": match.group(2).strip()})
+        else:
+            leftovers.append(line)
+    return entries, "\n".join(leftovers).strip() + ("\n" if any(line.strip() for line in leftovers) else "")
+
+
+def _parse_function_file(path: Path) -> tuple[list[dict[str, Any]], str]:
+    text = _strip_managed_stub(path.read_text(encoding="utf-8") if path.exists() else "")
+    functions: list[dict[str, Any]] = []
+    leftovers: list[str] = []
+    lines = text.splitlines()
+    index = 0
+    while index < len(lines):
+        line = lines[index]
+        fn_match = FUNCTION_START_RE.match(line)
+        if not fn_match:
+            leftovers.append(line)
+            index += 1
+            continue
+        name = fn_match.group(1)
+        brace_count = line.count("{") - line.count("}")
+        block = [line]
+        index += 1
+        while index < len(lines) and brace_count > 0:
+            current = lines[index]
+            block.append(current)
+            brace_count += current.count("{") - current.count("}")
+            index += 1
+        body = "\n".join(block[1:-1]).rstrip()
+        functions.append({"name": name, "body": body})
+    return functions, "\n".join(leftovers).strip() + ("\n" if any(line.strip() for line in leftovers) else "")
+
+
+def _derive_tags(name: str, scope: str, host: str | None = None, body: str = "") -> list[str]:
+    tags = [scope]
+    if host:
+        tags.append(host)
+    lowered = f"{name} {body}".lower()
+    for candidate in ("git", "media", "network", "termux", "crypto", "sync", "video", "archive", "python", "bash", "zsh"):
+        if candidate in lowered:
+            tags.append(candidate)
+    return sorted(dict.fromkeys(tags))
+
+
+def _strip_managed_stub(text: str) -> str:
+    current = text
+    while current.lstrip().startswith(MANAGED_STUB_HEADER):
+        lines = current.splitlines()
+        try:
+            marker_index = lines.index("# Unmanaged content below.")
+        except ValueError:
+            return ""
+        current = "\n".join(lines[marker_index + 1 :]).lstrip("\n")
+    return current
+
+
+def _default_description(kind: str, name: str, scope: str, host: str | None = None) -> str:
+    location = scope if scope == "common" else f"host:{host}"
+    return f"{kind} {name} ({location})"
+
+
+def migrate_shell_assets() -> dict[str, Any]:
+    aliases_data = load_aliases_manifest()
+    env_data = load_env_manifest()
+    functions_data = load_functions_manifest()
+    aliases_section = aliases_data.setdefault("aliases", {})
+    env_section = env_data.setdefault("env", {})
+    functions_section = functions_data.setdefault("functions", {})
+    secrets: dict[str, str] = {}
+    if env_secrets_file().exists():
+        try:
+            secrets = load_env_secrets()
+        except ValueError:
+            secrets = {}
+    hosts = [path.name for path in DOTFILES_DIR.iterdir() if path.is_dir() and (path / "home_sourcing").exists() and path.name not in {"common", "bin"}]
+    changed_files: list[Path] = []
+    imported = {"aliases": 0, "env": 0, "functions": 0, "secret_refs": 0}
+
+    scopes = [("common", None)] + [("host", host) for host in sorted(hosts)]
+    for scope, host in scopes:
+        alias_file = _source_file_for("alias", scope, host)
+        env_file_path = _source_file_for("env", scope, host)
+        function_file = _source_file_for("function", scope, host)
+        parsed_aliases, alias_functions, alias_leftovers = _parse_alias_file(alias_file)
+        parsed_env, env_leftovers = _parse_env_file(env_file_path)
+        parsed_functions, function_leftovers = _parse_function_file(function_file)
+
+        for order, alias in enumerate(parsed_aliases, start=10):
+            key = _entry_key(alias["name"], scope, host)
+            if key in aliases_section:
+                continue
+            aliases_section[key] = {
+                "enabled": True,
+                "scope": scope,
+                "name": alias["name"],
+                "value": alias["value"],
+                "description": _default_description("alias", alias["name"], scope, host),
+                "tags": _derive_tags(alias["name"], scope, host, alias["value"]),
+                "order": order,
+            }
+            if host:
+                aliases_section[key]["host"] = host
+            imported["aliases"] += 1
+
+        for order, env_entry in enumerate(parsed_env, start=10):
+            key = _entry_key(env_entry["name"], scope, host)
+            if key in env_section:
+                continue
+            record: dict[str, Any] = {
+                "enabled": True,
+                "scope": scope,
+                "name": env_entry["name"],
+                "description": _default_description("env", env_entry["name"], scope, host),
+                "tags": _derive_tags(env_entry["name"], scope, host, env_entry["value"]),
+                "order": order,
+                "export": True,
+            }
+            if host:
+                record["host"] = host
+            if _secret_like(env_entry["name"]) and _secret_passphrase_available():
+                secret_ref = env_entry["name"].lower()
+                record["secret_ref"] = secret_ref
+                secrets.setdefault(secret_ref, env_entry["value"].strip("'\""))
+                imported["secret_refs"] += 1
+            elif not _secret_like(env_entry["name"]):
+                record["value"] = env_entry["value"].strip()
+            else:
+                continue
+            env_section[key] = record
+            imported["env"] += 1
+
+        combined_functions = parsed_functions + alias_functions
+        for order, fn in enumerate(combined_functions, start=10):
+            key = _entry_key(fn["name"], scope, host)
+            if key in functions_section:
+                continue
+            functions_section[key] = {
+                "enabled": True,
+                "scope": scope,
+                "name": fn["name"],
+                "body": fn["body"],
+                "style": "block",
+                "shell": "zsh",
+                "description": _default_description("function", fn["name"], scope, host),
+                "tags": _derive_tags(fn["name"], scope, host, fn["body"]),
+                "order": order,
+            }
+            if host:
+                functions_section[key]["host"] = host
+            imported["functions"] += 1
+
+        alias_file.write_text(_stub_content(scope, "alias", alias_leftovers), encoding="utf-8")
+        env_file_path.write_text(_stub_content(scope, "env", env_leftovers), encoding="utf-8")
+        function_file.write_text(_stub_content(scope, "function", function_leftovers), encoding="utf-8")
+        changed_files.extend([alias_file, env_file_path, function_file])
+
+    save_aliases_manifest(aliases_data)
+    save_env_manifest(env_data)
+    save_functions_manifest(functions_data)
+    if secrets and _secret_passphrase_available():
+        save_env_secrets(secrets)
+    return {"imported": imported, "changed_files": changed_files}
+
+
+def _find_entry(kind: str, key_or_name: str) -> tuple[str, dict[str, Any]]:
+    data = _load_manifest_for_kind(kind)
+    section_name = _manifest_section(kind)
+    section = data.setdefault(section_name, {})
+    if key_or_name in section and isinstance(section[key_or_name], dict):
+        return key_or_name, section[key_or_name]
+    matches = [(key, entry) for key, entry in section.items() if isinstance(entry, dict) and str(entry.get("name", "")) == key_or_name]
+    if not matches:
+        raise ValueError(f"{kind} '{key_or_name}' not found")
+    if len(matches) > 1:
+        raise ValueError(f"{kind} '{key_or_name}' is ambiguous")
+    return matches[0]
+
+
+def show_shell_asset(kind: str, key_or_name: str) -> dict[str, Any]:
+    key, entry = _find_entry(kind, key_or_name)
+    return {"key": key, "entry": deepcopy(entry)}
+
+
+def add_shell_asset(kind: str, name: str, *, value: str = "", body: str = "", scope: str = "common", host: str | None = None, description: str = "", tags: list[str] | None = None, contexts: list[str] | None = None, export: bool = True, secret: bool = False, secret_ref: str | None = None) -> dict[str, Any]:
+    data = _load_manifest_for_kind(kind)
+    section_name = _manifest_section(kind)
+    section = data.setdefault(section_name, {})
+    if scope == "host" and not host:
+        host = get_host()
+    key = _entry_key(name, scope, host)
+    if key in section:
+        raise ValueError(f"{kind} '{key}' already exists")
+    entry: dict[str, Any] = {
+        "enabled": True,
+        "scope": scope,
+        "name": name,
+        "description": description or _default_description(kind, name, scope, host),
+        "tags": list(tags or _derive_tags(name, scope, host, value or body)),
+        "order": 50,
+    }
+    if host:
+        entry["host"] = host
+    if contexts:
+        entry["contexts"] = list(contexts)
+    if kind == "alias":
+        entry["value"] = value
+    elif kind == "env":
+        entry["export"] = bool(export)
+        if secret:
+            ref = secret_ref or name.lower()
+            entry["secret_ref"] = ref
+            secrets = load_env_secrets() if env_secrets_file().exists() else {}
+            secrets[ref] = value
+            save_env_secrets(secrets)
+        else:
+            entry["value"] = value
+    else:
+        entry["body"] = body
+        entry["style"] = "block"
+        entry["shell"] = "zsh"
+    section[key] = entry
+    _save_manifest_for_kind(kind, data)
+    return {"key": key, "name": name}
+
+
+def remove_shell_asset(kind: str, key_or_name: str) -> dict[str, Any]:
+    data = _load_manifest_for_kind(kind)
+    key, entry = _find_entry(kind, key_or_name)
+    data[_manifest_section(kind)].pop(key, None)
+    _save_manifest_for_kind(kind, data)
+    return {"key": key, "name": str(entry.get("name", key))}
+
+
+def rename_shell_asset(kind: str, key_or_name: str, new_name: str) -> dict[str, Any]:
+    data = _load_manifest_for_kind(kind)
+    section_name = _manifest_section(kind)
+    section = data[section_name]
+    key, entry = _find_entry(kind, key_or_name)
+    scope = str(entry.get("scope", "common"))
+    host = str(entry.get("host", "") or "") or None
+    new_key = _entry_key(new_name, scope, host)
+    if new_key in section and new_key != key:
+        raise ValueError(f"{kind} '{new_name}' already exists")
+    section.pop(key)
+    entry["name"] = new_name
+    section[new_key] = entry
+    _save_manifest_for_kind(kind, data)
+    return {"key": new_key, "name": new_name}
+
+
+def move_shell_asset(kind: str, key_or_name: str, *, scope: str, host: str | None = None) -> dict[str, Any]:
+    data = _load_manifest_for_kind(kind)
+    section_name = _manifest_section(kind)
+    section = data[section_name]
+    key, entry = _find_entry(kind, key_or_name)
+    old_name = str(entry.get("name", key))
+    if scope == "host" and not host:
+        host = get_host()
+    new_key = _entry_key(old_name, scope, host)
+    if new_key in section and new_key != key:
+        raise ValueError(f"{kind} target key '{new_key}' already exists")
+    section.pop(key)
+    entry["scope"] = scope
+    if host:
+        entry["host"] = host
+    else:
+        entry.pop("host", None)
+    section[new_key] = entry
+    _save_manifest_for_kind(kind, data)
+    return {"key": new_key, "name": old_name}
+
+
+def set_shell_asset_enabled(kind: str, key_or_name: str, *, enabled: bool | None = None, toggle: bool = False) -> dict[str, Any]:
+    data = _load_manifest_for_kind(kind)
+    key, entry = _find_entry(kind, key_or_name)
+    current = bool(entry.get("enabled", True))
+    entry["enabled"] = (not current) if toggle else bool(enabled)
+    _save_manifest_for_kind(kind, data)
+    return {"key": key, "name": str(entry.get("name", key)), "enabled": bool(entry["enabled"])}
+
+
+def shell_asset_names(kind: str) -> list[str]:
+    rows = {"alias": alias_rows, "env": env_rows, "function": function_rows}[kind]()
+    return sorted({str(row["name"]) for row in rows})
+
+
+def shell_asset_tags(kind: str) -> list[str]:
+    rows = {"alias": alias_rows, "env": env_rows, "function": function_rows}[kind]()
+    tags: set[str] = set()
+    for row in rows:
+        tags.update(str(tag) for tag in row.get("tags", []))
+    return sorted(tags)
+
+
+def _inventory_for_kind(kind: str) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    scopes = [("common", None)] + [("host", path.name) for path in DOTFILES_DIR.iterdir() if path.is_dir() and (path / "home_sourcing").exists() and path.name not in {"common", "bin"}]
+    for scope, host in scopes:
+        path = _source_file_for(kind, scope, host)
+        if not path.exists():
+            continue
+        if kind == "alias":
+            _, _, leftovers = _parse_alias_file(path)
+        elif kind == "env":
+            _, leftovers = _parse_env_file(path)
+        else:
+            _, leftovers = _parse_function_file(path)
+        if leftovers.strip():
+            rows.append({"scope": scope, "host": host or "", "path": path, "kind": "unmanaged-shell-block", "leftover": leftovers.strip()})
+    return rows
+
+
+def alias_inventory() -> list[dict[str, Any]]:
+    return _inventory_for_kind("alias")
+
+
+def env_inventory() -> list[dict[str, Any]]:
+    return _inventory_for_kind("env")
+
+
+def function_inventory() -> list[dict[str, Any]]:
+    return _inventory_for_kind("function")
+
+
+def alias_doctor(host: str | None = None, context: str | None = None) -> list[dict[str, Any]]:
+    issues: list[dict[str, Any]] = []
+    seen: dict[str, list[str]] = {}
+    for row in alias_rows(host, context):
+        problems: list[str] = []
+        if not SHELL_NAME_RE.match(row["name"]):
+            problems.append("invalid alias name")
+        seen.setdefault(row["name"], []).append(row["key"])
+        issues.append({"name": row["name"], "scope": row["scope"], "host": row["host"], "problems": problems})
+    for name, keys in seen.items():
+        if len(keys) > 1:
+            for issue in issues:
+                if issue["name"] == name:
+                    issue["problems"].append("duplicate alias name")
+    return issues
+
+
+def env_doctor(host: str | None = None, context: str | None = None) -> list[dict[str, Any]]:
+    issues: list[dict[str, Any]] = []
+    secrets: dict[str, str] = {}
+    secret_error = ""
+    try:
+        if env_secrets_file().exists():
+            secrets = load_env_secrets()
+    except ValueError as exc:
+        secret_error = str(exc)
+    seen: dict[str, list[str]] = {}
+    for row in env_rows(host, context):
+        problems: list[str] = []
+        if not SHELL_NAME_RE.match(row["name"]):
+            problems.append("invalid variable name")
+        if row["is_secret"] and secret_error:
+            problems.append(secret_error)
+        if row["is_secret"] and row["secret_ref"] not in secrets:
+            problems.append("missing secret value")
+        if (not row["is_secret"]) and _secret_like(row["name"]):
+            problems.append("secret-looking variable stored in plaintext manifest")
+        seen.setdefault(row["name"], []).append(row["key"])
+        issues.append({"name": row["name"], "scope": row["scope"], "host": row["host"], "secret": row["is_secret"], "problems": problems})
+    for name, keys in seen.items():
+        if len(keys) > 1:
+            for issue in issues:
+                if issue["name"] == name:
+                    issue["problems"].append("duplicate env name")
+    return issues
+
+
+def function_doctor(host: str | None = None, context: str | None = None) -> list[dict[str, Any]]:
+    issues: list[dict[str, Any]] = []
+    seen: dict[str, list[str]] = {}
+    for row in function_rows(host, context):
+        problems: list[str] = []
+        if not SHELL_NAME_RE.match(row["name"]):
+            problems.append("invalid function name")
+        if not str(row["body"]).strip():
+            problems.append("empty function body")
+        seen.setdefault(row["name"], []).append(row["key"])
+        issues.append({"name": row["name"], "scope": row["scope"], "host": row["host"], "problems": problems})
+    for name, keys in seen.items():
+        if len(keys) > 1:
+            for issue in issues:
+                if issue["name"] == name:
+                    issue["problems"].append("duplicate function name")
+    return issues

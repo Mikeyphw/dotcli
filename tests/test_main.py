@@ -142,9 +142,10 @@ def test_interactive_menu_zsh_toggle(mock_plugin_rows, mock_run_fzf):
 
 @patch("dotcli.__main__.render_zsh", return_value={"zshrc": "content"})
 def test_main_zsh_render(mock_render):
-    with patch("sys.argv", ["dotcli", "zsh", "render", "--for-host", "testhost"]):
+    with patch("dotcli.__main__.resolve_runtime", return_value={"host": "testhost", "context": "termux-root"}), \
+         patch("sys.argv", ["dotcli", "zsh", "render", "--for-host", "testhost"]):
         __main__.main()
-    mock_render.assert_called_once_with("testhost", dry_run=False)
+    mock_render.assert_called_once_with("testhost", dry_run=False, context="termux-root")
 
 
 @patch("dotcli.__main__.completion_install", return_value={"status": "installed", "path": Path("/tmp/_dotcli")})
@@ -381,6 +382,29 @@ def test_main_zsh_completion_doctor(capsys):
     out = capsys.readouterr().out
     assert "missing compinit" in out
     mock_doctor.assert_called_once_with("testhost")
+
+
+def test_main_bin_list_excludes_completion_assets_by_default(capsys):
+    rows = [
+        {"name": "hello", "scope": "common", "host": "", "enabled": True, "language": "bash", "completion_status": "matched"},
+    ]
+    with patch("dotcli.__main__.resolve_runtime", return_value={"host": "termux", "context": "user"}), \
+         patch("dotcli.__main__.binary_rows", return_value=rows) as mock_rows, \
+         patch("sys.argv", ["dotcli", "bin", "list"]):
+        __main__.main()
+    out = capsys.readouterr().out
+    assert "hello" in out
+    mock_rows.assert_called_once_with(scope=None, host="termux", unmanaged=False, include_completion_assets=False)
+
+
+def test_main_tool_list_defaults_to_current_runtime(capsys):
+    with patch("dotcli.__main__.resolve_runtime", return_value={"host": "termux", "context": "termux-root"}), \
+         patch("dotcli.__main__.tool_rows", return_value=[{"name": "mise", "enabled": True, "phase": "post_init", "order": 10, "available": True, "active_for_host": True}]) as mock_rows, \
+         patch("sys.argv", ["dotcli", "tool", "list"]):
+        __main__.main()
+    out = capsys.readouterr().out
+    assert "mise" in out
+    mock_rows.assert_called_once_with("termux", "termux-root")
 
 
 @patch("dotcli.__main__.run_fzf")

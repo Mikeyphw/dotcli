@@ -1,0 +1,921 @@
+aliases:
+  n:
+    enabled: true
+    scope: common
+    name: n
+    value: "'nano'"
+    description: alias n (common)
+    tags:
+      - common
+    order: 10
+  m:
+    enabled: true
+    scope: common
+    name: m
+    value: "'micro'"
+    description: alias m (common)
+    tags:
+      - common
+    order: 11
+  gtpl:
+    enabled: true
+    scope: common
+    name: gtpl
+    value: "'git pull'"
+    description: alias gtpl (common)
+    tags:
+      - common
+      - git
+    order: 12
+  gtph:
+    enabled: true
+    scope: common
+    name: gtph
+    value: "'git push'"
+    description: alias gtph (common)
+    tags:
+      - common
+      - git
+    order: 13
+  snano:
+    enabled: true
+    scope: common
+    name: snano
+    value: '"sudo nano --rcfile=~/.nanorc"'
+    description: alias snano (common)
+    tags:
+      - common
+    order: 14
+  qedit:
+    enabled: true
+    scope: common
+    name: qedit
+    value: '"nano --tempfile --backup"'
+    description: alias qedit (common)
+    tags:
+      - common
+    order: 15
+  sqedit:
+    enabled: true
+    scope: common
+    name: sqedit
+    value: '"sudo nano --rcfile=~/.nanorc --tempfile --backup"'
+    description: alias sqedit (common)
+    tags:
+      - common
+    order: 16
+  empty:
+    enabled: true
+    scope: common
+    name: empty
+    value: "'rcu rm ./* -rv'"
+    description: alias empty (common)
+    tags:
+      - common
+    order: 17
+  now:
+    enabled: true
+    scope: common
+    name: now
+    value: "'rcu date +\"%T\"'"
+    description: alias now (common)
+    tags:
+      - common
+    order: 18
+  nowdate:
+    enabled: true
+    scope: common
+    name: nowdate
+    value: "'rcu date +\"%d-%m-%Y\"'"
+    description: alias nowdate (common)
+    tags:
+      - common
+    order: 19
+  nowtime:
+    enabled: true
+    scope: common
+    name: nowtime
+    value: "'rcu date +\"%T\"'"
+    description: alias nowtime (common)
+    tags:
+      - common
+    order: 20
+  path:
+    enabled: true
+    scope: common
+    name: path
+    value: "'echo -e ${PATH//:/\\\\n}'"
+    description: alias path (common)
+    tags:
+      - common
+    order: 21
+  fpath:
+    enabled: true
+    scope: common
+    name: fpath
+    value: "'echo -e ${fpath//\\s/\\\\n}'"
+    description: alias fpath (common)
+    tags:
+      - common
+    order: 22
+  py:
+    enabled: true
+    scope: common
+    name: py
+    value: "'python3'"
+    description: alias py (common)
+    tags:
+      - common
+      - python
+    order: 23
+  tmuxd:
+    enabled: true
+    scope: common
+    name: tmuxd
+    value: "'tmux new-session -d -s'"
+    description: alias tmuxd (common)
+    tags:
+      - common
+    order: 24
+  refresh:
+    enabled: true
+    scope: common
+    name: refresh
+    value: '"source $HOME/.zshrc"'
+    description: alias refresh (common)
+    tags:
+      - common
+      - zsh
+    order: 25
+  tre:
+    enabled: true
+    scope: common
+    name: tre
+    value: "'erd -I -d physical -y inverted --truncate -H --hidden'"
+    description: alias tre (common)
+    tags:
+      - common
+    order: 26
+  dta:
+    enabled: true
+    scope: common
+    name: dta
+    value: "'dotcli apply'"
+    description: alias dta (common)
+    tags:
+      - common
+    order: 27
+  dtg:
+    enabled: true
+    scope: common
+    name: dtg
+    value: "'dotcli generate'"
+    description: alias dtg (common)
+    tags:
+      - common
+    order: 28
+  dtz:
+    enabled: true
+    scope: common
+    name: dtz
+    value: "'dotcli zsh startup plan'"
+    description: alias dtz (common)
+    tags:
+      - common
+      - zsh
+    order: 29
+  dtzd:
+    enabled: true
+    scope: common
+    name: dtzd
+    value: "'dotcli zsh startup doctor'"
+    description: alias dtzd (common)
+    tags:
+      - common
+      - zsh
+    order: 30
+  dtc:
+    enabled: true
+    scope: common
+    name: dtc
+    value: "'dotcli zsh completion doctor'"
+    description: alias dtc (common)
+    tags:
+      - common
+      - zsh
+    order: 31
+  dtb:
+    enabled: true
+    scope: common
+    name: dtb
+    value: "'dotcli bin list'"
+    description: alias dtb (common)
+    tags:
+      - common
+    order: 32
+  dtbd:
+    enabled: true
+    scope: common
+    name: dtbd
+    value: "'dotcli bin list --detailed'"
+    description: alias dtbd (common)
+    tags:
+      - common
+    order: 33
+  dtbi:
+    enabled: true
+    scope: common
+    name: dtbi
+    value: "'dotcli bin inventory'"
+    description: alias dtbi (common)
+    tags:
+      - common
+    order: 34
+  dtt:
+    enabled: true
+    scope: common
+    name: dtt
+    value: "'dotcli tool list'"
+    description: alias dtt (common)
+    tags:
+      - common
+    order: 35
+  dttd:
+    enabled: true
+    scope: common
+    name: dttd
+    value: "'dotcli tool doctor'"
+    description: alias dttd (common)
+    tags:
+      - common
+    order: 36
+  chmod:
+    enabled: true
+    scope: common
+    name: chmod
+    value: "'chmod --preserve-root'"
+    description: alias chmod (common)
+    tags:
+      - common
+    order: 37
+  chx:
+    enabled: true
+    scope: common
+    name: chx
+    value: "'chmod +x'"
+    description: alias chx (common)
+    tags:
+      - common
+    order: 38
+  chgrp:
+    enabled: true
+    scope: common
+    name: chgrp
+    value: "'chgrp --preserve-root'"
+    description: alias chgrp (common)
+    tags:
+      - common
+    order: 39
+  chown:
+    enabled: true
+    scope: common
+    name: chown
+    value: "'chown --preserve-root'"
+    description: alias chown (common)
+    tags:
+      - common
+    order: 40
+  cp:
+    enabled: true
+    scope: common
+    name: cp
+    value: "'rcu cp -i'"
+    description: alias cp (common)
+    tags:
+      - common
+    order: 41
+  ln:
+    enabled: true
+    scope: common
+    name: ln
+    value: "'rcu ln -i'"
+    description: alias ln (common)
+    tags:
+      - common
+    order: 42
+  mkdir:
+    enabled: true
+    scope: common
+    name: mkdir
+    value: "'rcu mkdir -pv'"
+    description: alias mkdir (common)
+    tags:
+      - common
+    order: 43
+  mv:
+    enabled: true
+    scope: common
+    name: mv
+    value: "'rcu mv -i'"
+    description: alias mv (common)
+    tags:
+      - common
+    order: 44
+  rm:
+    enabled: true
+    scope: common
+    name: rm
+    value: "'rcu rm -I --preserve-root'"
+    description: alias rm (common)
+    tags:
+      - common
+    order: 45
+  cd:
+    enabled: true
+    scope: common
+    name: cd
+    value: z
+    description: alias cd (common)
+    tags:
+      - common
+    order: 46
+  cat:
+    enabled: true
+    scope: common
+    name: cat
+    value: "'bat --paging=never'"
+    description: alias cat (common)
+    tags:
+      - common
+    order: 47
+  ps:
+    enabled: true
+    scope: common
+    name: ps
+    value: "'procs'"
+    description: alias ps (common)
+    tags:
+      - common
+    order: 48
+  top:
+    enabled: true
+    scope: common
+    name: top
+    value: "'btm'         # bottom: terminal monitor"
+    description: alias top (common)
+    tags:
+      - common
+    order: 49
+  rg:
+    enabled: true
+    scope: common
+    name: rg
+    value: "'rg --smart-case --line-number --color=always'"
+    description: alias rg (common)
+    tags:
+      - common
+    order: 50
+  rgi:
+    enabled: true
+    scope: common
+    name: rgi
+    value: "'rg --ignore-case --line-number --color=always'"
+    description: alias rgi (common)
+    tags:
+      - common
+    order: 51
+  rgf:
+    enabled: true
+    scope: common
+    name: rgf
+    value: "'rg --files'"
+    description: alias rgf (common)
+    tags:
+      - common
+    order: 52
+  rgc:
+    enabled: true
+    scope: common
+    name: rgc
+    value: "'rg --count'"
+    description: alias rgc (common)
+    tags:
+      - common
+    order: 53
+  rge:
+    enabled: true
+    scope: common
+    name: rge
+    value: "'rg --regexp'"
+    description: alias rge (common)
+    tags:
+      - common
+    order: 54
+  rgl:
+    enabled: true
+    scope: common
+    name: rgl
+    value: "'rg --line-number'"
+    description: alias rgl (common)
+    tags:
+      - common
+    order: 55
+  rgt:
+    enabled: true
+    scope: common
+    name: rgt
+    value: "'rg --type'"
+    description: alias rgt (common)
+    tags:
+      - common
+    order: 56
+  sshpc:
+    enabled: true
+    scope: common
+    name: sshpc
+    value: "'ssh_tmux pc'"
+    description: alias sshpc (common)
+    tags:
+      - common
+    order: 57
+  sshmobile:
+    enabled: true
+    scope: common
+    name: sshmobile
+    value: "'ssh_tmux mobile'"
+    description: alias sshmobile (common)
+    tags:
+      - common
+    order: 58
+  sshtv:
+    enabled: true
+    scope: common
+    name: sshtv
+    value: "'ssh_tmux tv'"
+    description: alias sshtv (common)
+    tags:
+      - common
+    order: 59
+  rclone:
+    enabled: true
+    scope: common
+    name: rclone
+    value: "'$HOME/.local/bin/common/rcw'"
+    description: alias rclone (common)
+    tags:
+      - common
+    order: 60
+  rcp:
+    enabled: true
+    scope: common
+    name: rcp
+    value: "'rcw copy'"
+    description: alias rcp (common)
+    tags:
+      - common
+    order: 61
+  rls:
+    enabled: true
+    scope: common
+    name: rls
+    value: "'rcw ls'"
+    description: alias rls (common)
+    tags:
+      - common
+    order: 62
+  rlsd:
+    enabled: true
+    scope: common
+    name: rlsd
+    value: "'rcw lsd'"
+    description: alias rlsd (common)
+    tags:
+      - common
+    order: 63
+  rrm:
+    enabled: true
+    scope: common
+    name: rrm
+    value: "'rcw delete'"
+    description: alias rrm (common)
+    tags:
+      - common
+    order: 64
+  rmv:
+    enabled: true
+    scope: common
+    name: rmv
+    value: "'rcw move'"
+    description: alias rmv (common)
+    tags:
+      - common
+    order: 65
+  rmvt:
+    enabled: true
+    scope: common
+    name: rmvt
+    value: "'rcw moveto'"
+    description: alias rmvt (common)
+    tags:
+      - common
+    order: 66
+  rtree:
+    enabled: true
+    scope: common
+    name: rtree
+    value: "'rcw tree'"
+    description: alias rtree (common)
+    tags:
+      - common
+    order: 67
+  bye:
+    enabled: true
+    scope: common
+    name: bye
+    value: '"exit"'
+    description: alias bye (common)
+    tags:
+      - common
+    order: 68
+  die:
+    enabled: true
+    scope: common
+    name: die
+    value: '"exit"'
+    description: alias die (common)
+    tags:
+      - common
+    order: 69
+  ext:
+    enabled: true
+    scope: common
+    name: ext
+    value: '"exit"'
+    description: alias ext (common)
+    tags:
+      - common
+    order: 70
+  quit:
+    enabled: true
+    scope: common
+    name: quit
+    value: '"exit"'
+    description: alias quit (common)
+    tags:
+      - common
+    order: 71
+  xt:
+    enabled: true
+    scope: common
+    name: xt
+    value: '"exit"'
+    description: alias xt (common)
+    tags:
+      - common
+    order: 72
+  by:
+    enabled: true
+    scope: common
+    name: by
+    value: '"exit"'
+    description: alias by (common)
+    tags:
+      - common
+    order: 73
+  egrep:
+    enabled: true
+    scope: common
+    name: egrep
+    value: "'egrep --color=auto'"
+    description: alias egrep (common)
+    tags:
+      - common
+    order: 74
+  fgrep:
+    enabled: true
+    scope: common
+    name: fgrep
+    value: "'fgrep --color=auto'"
+    description: alias fgrep (common)
+    tags:
+      - common
+    order: 75
+  grep:
+    enabled: true
+    scope: common
+    name: grep
+    value: "'grep --color=auto'"
+    description: alias grep (common)
+    tags:
+      - common
+    order: 76
+  mike_550XDA__smapi_log_scout:
+    enabled: true
+    scope: host
+    name: smapi_log_scout
+    value: "'$ZIP2GIT_REPO/tools/smapi_log_scout'"
+    description: alias smapi_log_scout (host:mike_550XDA)
+    tags:
+      - git
+      - host
+      - mike_550XDA
+    order: 10
+    host: mike_550XDA
+  mike_550XDA__dev_dtbuild:
+    enabled: true
+    scope: host
+    name: dev_dtbuild
+    value: "'dotnet build -c Dev '"
+    description: alias dev_dtbuild (host:mike_550XDA)
+    tags:
+      - host
+      - mike_550XDA
+    order: 11
+    host: mike_550XDA
+  mike_550XDA__dtbuild:
+    enabled: true
+    scope: host
+    name: dtbuild
+    value: "'dotnet build '"
+    description: alias dtbuild (host:mike_550XDA)
+    tags:
+      - host
+      - mike_550XDA
+    order: 12
+    host: mike_550XDA
+  mike_550XDA__stardrop:
+    enabled: true
+    scope: host
+    name: stardrop
+    value: "'$HOMEII/mike/Downloads/Stardrop-linux-x64/Stardrop/Internal'"
+    description: alias stardrop (host:mike_550XDA)
+    tags:
+      - host
+      - mike_550XDA
+    order: 13
+    host: mike_550XDA
+  mike_550XDA__tar2git:
+    enabled: true
+    scope: host
+    name: tar2git
+    value: "'patch2git '"
+    description: alias tar2git (host:mike_550XDA)
+    tags:
+      - git
+      - host
+      - mike_550XDA
+    order: 14
+    host: mike_550XDA
+  mike_550XDA__zip2git:
+    enabled: true
+    scope: host
+    name: zip2git
+    value: "'patch2git '"
+    description: alias zip2git (host:mike_550XDA)
+    tags:
+      - git
+      - host
+      - mike_550XDA
+    order: 15
+    host: mike_550XDA
+  mike_550XDA__ni:
+    enabled: true
+    scope: host
+    name: ni
+    value: "'sudo nala install'"
+    description: alias ni (host:mike_550XDA)
+    tags:
+      - host
+      - mike_550XDA
+    order: 16
+    host: mike_550XDA
+  mike_550XDA__apt:
+    enabled: true
+    scope: host
+    name: apt
+    value: "'nala'"
+    description: alias apt (host:mike_550XDA)
+    tags:
+      - host
+      - mike_550XDA
+    order: 17
+    host: mike_550XDA
+  mike_550XDA__fk:
+    enabled: true
+    scope: host
+    name: fk
+    value: "'flatpak'"
+    description: alias fk (host:mike_550XDA)
+    tags:
+      - host
+      - mike_550XDA
+    order: 18
+    host: mike_550XDA
+  mike_550XDA__fki:
+    enabled: true
+    scope: host
+    name: fki
+    value: "'flatpak install'"
+    description: alias fki (host:mike_550XDA)
+    tags:
+      - host
+      - mike_550XDA
+    order: 19
+    host: mike_550XDA
+  mike_550XDA__fkr:
+    enabled: true
+    scope: host
+    name: fkr
+    value: "'flatpak run'"
+    description: alias fkr (host:mike_550XDA)
+    tags:
+      - host
+      - mike_550XDA
+    order: 20
+    host: mike_550XDA
+  mike_550XDA__w32:
+    enabled: true
+    scope: host
+    name: w32
+    value: "'WINEPREFIX=$HOME/.wine32'"
+    description: alias w32 (host:mike_550XDA)
+    tags:
+      - host
+      - mike_550XDA
+    order: 21
+    host: mike_550XDA
+  termux__sypython:
+    enabled: true
+    scope: host
+    name: sypython
+    value: '"/usr/bin/python3"'
+    description: alias sypython (host:termux)
+    tags:
+      - host
+      - python
+      - termux
+    order: 10
+    host: termux
+  termux__sypython3:
+    enabled: true
+    scope: host
+    name: sypython3
+    value: '"/usr/bin/python3"'
+    description: alias sypython3 (host:termux)
+    tags:
+      - host
+      - python
+      - termux
+    order: 11
+    host: termux
+  termux__sypip:
+    enabled: true
+    scope: host
+    name: sypip
+    value: '"/usr/bin/python3 -m pip"'
+    description: alias sypip (host:termux)
+    tags:
+      - host
+      - python
+      - termux
+    order: 12
+    host: termux
+  termux__sypip3:
+    enabled: true
+    scope: host
+    name: sypip3
+    value: '"/usr/bin/python3 -m pip"'
+    description: alias sypip3 (host:termux)
+    tags:
+      - host
+      - python
+      - termux
+    order: 13
+    host: termux
+  termux__ssypython:
+    enabled: true
+    scope: host
+    name: ssypython
+    value: '"su -c /usr/bin/python3"'
+    description: alias ssypython (host:termux)
+    tags:
+      - host
+      - python
+      - termux
+    order: 14
+    host: termux
+  termux__ssypython3:
+    enabled: true
+    scope: host
+    name: ssypython3
+    value: '"su -c /usr/bin/python3"'
+    description: alias ssypython3 (host:termux)
+    tags:
+      - host
+      - python
+      - termux
+    order: 15
+    host: termux
+  termux__ssypip:
+    enabled: true
+    scope: host
+    name: ssypip
+    value: '"su -c /usr/bin/python3 -m pip"'
+    description: alias ssypip (host:termux)
+    tags:
+      - host
+      - python
+      - termux
+    order: 16
+    host: termux
+  termux__ssypip3:
+    enabled: true
+    scope: host
+    name: ssypip3
+    value: '"su -c /usr/bin/python3 -m pip"'
+    description: alias ssypip3 (host:termux)
+    tags:
+      - host
+      - python
+      - termux
+    order: 17
+    host: termux
+  termux__sus:
+    enabled: true
+    scope: host
+    name: sus
+    value: "'sudo -E zsh'"
+    description: alias sus (host:termux)
+    tags:
+      - host
+      - termux
+      - zsh
+    order: 18
+    host: termux
+  termux__ubntc:
+    enabled: true
+    scope: host
+    name: ubntc
+    value: "'start-ubuntu -c'"
+    description: alias ubntc (host:termux)
+    tags:
+      - host
+      - termux
+    order: 19
+    host: termux
+  termux__ubntg:
+    enabled: true
+    scope: host
+    name: ubntg
+    value: "'start-ubuntu -g'"
+    description: alias ubntg (host:termux)
+    tags:
+      - host
+      - termux
+    order: 20
+    host: termux
+  termux__ubntl:
+    enabled: true
+    scope: host
+    name: ubntl
+    value: "'start-ubuntu -l'"
+    description: alias ubntl (host:termux)
+    tags:
+      - host
+      - termux
+    order: 21
+    host: termux
+  termux__ubntr:
+    enabled: true
+    scope: host
+    name: ubntr
+    value: "'start-ubuntu -r'"
+    description: alias ubntr (host:termux)
+    tags:
+      - host
+      - termux
+    order: 22
+    host: termux
+  termux__ni:
+    enabled: true
+    scope: host
+    name: ni
+    value: "'nala install'"
+    description: alias ni (host:termux)
+    tags:
+      - host
+      - termux
+    order: 23
+    host: termux
+  termux__hi:
+    enabled: true
+    scope: host
+    name: hi
+    value: "'nala update && nala upgrade && start-ubuntu -c \"sudo nala update &&
+      sudo nala upgrade\"'"
+    description: alias hi (host:termux)
+    tags:
+      - host
+      - termux
+    order: 24
+    host: termux
