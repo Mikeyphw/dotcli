@@ -1,0 +1,745 @@
+# /home/mike/.local/bin/common/repln
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import pwd
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Iterable
+
+from rich.console import Console
+from rich.prompt import Confirm
+
+console = Console()
+
+EXIT_OK = 0
+EXIT_JOB_FAILED = 1
+EXIT_INVALID_ARGS = 2
+EXIT_VERIFY_FAILED = 3
+EXIT_PRIVILEGE_FAILED = 4
+EXIT_INTERRUPTED = 130
+
+
+class ReplnError(Exception):
+    exit_code = EXIT_JOB_FAILED
+
+
+class UsageError(ReplnError):
+    exit_code = EXIT_INVALID_ARGS
+
+
+class VerificationError(ReplnError):
+    exit_code = EXIT_VERIFY_FAILED
+
+
+class PrivilegeError(ReplnError):
+    exit_code = EXIT_PRIVILEGE_FAILED
+
+
+class InterruptedError(ReplnError):
+    exit_code = EXIT_INTERRUPTED
+
+
+class OperationAborted(ReplnError):
+    exit_code = EXIT_JOB_FAILED
+
+
+@dataclass
+class OperationContext:
+    interrupted: bool = False
+
+    def install_signal_handlers(self) -> None:
+        def handler(signum: int, _frame: Any) -> None:
+            self.interrupted = True
+            raise InterruptedError(f"interrupted by signal {signum}")
+
+        signal.signal(signal.SIGINT, handler)
+        signal.signal(signal.SIGTERM, handler)
+
+
+@dataclass
+class CommandResult:
+    cmd: list[str]
+    rc: int
+    stdout: str = ""
+    stderr: str = ""
+    used_sudo: bool = False
+
+
+@dataclass
+class JobReport:
+    raw_pair: str
+    src: str
+    dest: str
+    source_kind: str = ""
+    dest_exists_before: bool = False
+    dest_mode: str = ""
+    verify_mode: str = ""
+    copied: bool = False
+    verified: bool = False
+    linked: bool = False
+    backup_restored: bool = False
+    repaired_wrong_dest: bool = False
+    sudo_used: bool = False
+    commands: list[dict[str, Any]] = field(default_factory=list)
+    error: str | None = None
+    exit_code: int = EXIT_OK
+
+    def command_log(self, result: CommandResult) -> None:
+        self.commands.append(
+            {
+                "cmd": result.cmd,
+                "rc": result.rc,
+                "sudo": result.used_sudo,
+                "stdout": result.stdout,
+                "stderr": result.stderr,
+            }
+        )
+        self.sudo_used = self.sudo_used or result.used_sudo
+
+
+@dataclass
+class Job:
+    raw_pair: str
+    src: Path
+    dest: Path
+
+
+def get_effective_env() -> dict[str, str]:
+    env = dict(os.environ)
+    sudo_user = env.get("SUDO_USER")
+    if sudo_user:
+        try:
+            env["HOME"] = pwd.getpwnam(sudo_user).pw_dir
+        except KeyError:
+            pass
+    return env
+
+
+def strip_outer_quotes(value: str) -> str:
+    value = value.strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in {"'", '"'}:
+        return value[1:-1]
+    return value
+
+
+_VAR_DEFAULT_RE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)[:-](.*?)\}")
+_VAR_BRACED_RE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
+_VAR_PLAIN_RE = re.compile(r"\$([A-Za-z_][A-Za-z0-9_]*)\}")
+
+
+def _expand_var_default(text: str, env: dict[str, str]) -> str:
+    def repl(match: re.Match[str]) -> str:
+        name, default = match.group(1), match.group(2)
+        current = env.get(name)
+        return current if current not in (None, "") else default
+
+    return _VAR_DEFAULT_RE.sub(repl, text)
+
+
+def _expand_var_braced(text: str, env: dict[str, str]) -> str:
+    return _VAR_BRACED_RE.sub(lambda m: env.get(m.group(1), ""), text)
+
+
+def _expand_var_plain(text: str, env: dict[str, str]) -> str:
+    # Avoid matching `${VAR}`; handle plain `$VAR` only.
+    return re.sub(r"\$([A-Za-z_][A-Za-z0-9_]*)", lambda m: env.get(m.group(1), ""), text)
+
+
+def expand_shell_path(raw: str, env: dict[str, str]) -> Path:
+    value = strip_outer_quotes(raw)
+    value = _expand_var_default(value, env)
+    value = _expand_var_braced(value, env)
+    value = _expand_var_plain(value, env)
+
+    home = env.get("HOME", str(Path.home()))
+    if value == "~":
+        value = home
+    elif value.startswith("~/"):
+        value = str(Path(home) / value[2:])
+
+    return Path(value).expanduser().resolve(strict=False)
+
+
+def parse_pair(raw: str, env: dict[str, str]) -> Job:
+    if ":" not in raw:
+        raise UsageError(f"invalid pair: {raw!r} (expected src:dest)")
+    raw_src, raw_dest = raw.split(":", 1)
+    src = expand_shell_path(raw_src, env)
+    dest = expand_shell_path(raw_dest, env)
+    return Job(raw_pair=raw, src=src, dest=dest)
+
+
+def is_relative_to(path: Path, base: Path) -> bool:
+    try:
+        path.relative_to(base)
+        return True
+    except ValueError:
+        return False
+
+
+def closest_existing_path(path: Path) -> Path:
+    cur = path
+    while not cur.exists() and cur != cur.parent:
+        cur = cur.parent
+    return cur
+
+
+def path_kind(path: Path) -> str:
+    if path.is_symlink():
+        return "symlink"
+    if path.is_dir():
+        return "directory"
+    if path.is_file():
+        return "file"
+    return "missing"
+
+
+def can_read(path: Path) -> bool:
+    return os.access(path, os.R_OK)
+
+
+def can_write_in_parent(path: Path) -> bool:
+    target = path.parent if path.parent != path else path
+    existing = closest_existing_path(target)
+    return os.access(existing, os.W_OK | os.X_OK)
+
+
+def same_device(a: Path, b_parent: Path) -> bool:
+    try:
+        return a.stat().st_dev == closest_existing_path(b_parent).stat().st_dev
+    except FileNotFoundError:
+        return False
+
+
+def build_wrong_literal_candidates(raw_dest: str, env: dict[str, str]) -> list[Path]:
+    raw_dest = strip_outer_quotes(raw_dest)
+    current_home = env.get("HOME", str(Path.home()))
+    candidates: list[Path] = []
+
+    if not raw_dest:
+        return candidates
+
+    if not raw_dest.startswith("/"):
+        candidates.append((Path(current_home) / raw_dest).resolve(strict=False))
+
+    candidates.append(Path(raw_dest).resolve(strict=False))
+
+    unique: list[Path] = []
+    seen: set[str] = set()
+    for item in candidates:
+        key = str(item)
+        if key not in seen:
+            seen.add(key)
+            unique.append(item)
+    return unique
+
+
+def needs_sudo_for_command(cmd: list[str]) -> bool:
+    # Best-effort fallback: commands are retried with sudo on permission failures.
+    return False
+
+
+def run_command(
+    cmd: list[str],
+    *,
+    capture_output: bool = False,
+    check: bool = True,
+    allow_sudo_retry: bool = True,
+    report: JobReport | None = None,
+) -> CommandResult:
+    def _run(command: list[str], use_sudo: bool) -> CommandResult:
+        full_cmd = ["sudo"] + command if use_sudo and os.geteuid() != 0 else command
+        completed = subprocess.run(
+            full_cmd,
+            text=True,
+            stdout=subprocess.PIPE if capture_output else None,
+            stderr=subprocess.PIPE if capture_output else None,
+        )
+        result = CommandResult(
+            cmd=full_cmd,
+            rc=completed.returncode,
+            stdout=completed.stdout or "",
+            stderr=completed.stderr or "",
+            used_sudo=use_sudo and os.geteuid() != 0,
+        )
+        if report is not None:
+            report.command_log(result)
+        return result
+
+    result = _run(cmd, use_sudo=False)
+    if result.rc == 0:
+        return result
+
+    stderr_lower = result.stderr.lower()
+    stdout_lower = result.stdout.lower()
+    permission_related = any(
+        token in stderr_lower or token in stdout_lower
+        for token in ("permission denied", "operation not permitted", "access denied")
+    )
+
+    if allow_sudo_retry and os.geteuid() != 0 and permission_related:
+        result = _run(cmd, use_sudo=True)
+        if result.rc == 0:
+            return result
+
+    if check and result.rc != 0:
+        if result.used_sudo and "sudo:" in result.stderr.lower():
+            raise PrivilegeError(result.stderr.strip() or f"command failed: {' '.join(result.cmd)}")
+        raise ReplnError(result.stderr.strip() or result.stdout.strip() or f"command failed: {' '.join(result.cmd)}")
+    return result
+
+
+def rsync_base_args(progress: bool, verbose: bool) -> list[str]:
+    args = ["rsync", "-aHAX", "--human-readable"]
+    if verbose:
+        args.append("-v")
+    if progress:
+        args += ["--info=progress2,stats2"]
+    else:
+        args += ["--info=stats2"]
+    return args
+
+
+def rsync_copy_args(src: Path, dest: Path, progress: bool, verbose: bool) -> list[str]:
+    args = rsync_base_args(progress, verbose)
+    if src.is_dir():
+        return args + [f"{src}/", f"{dest}/"]
+    return args + [str(src), str(dest)]
+
+
+def rsync_verify_args(src: Path, dest: Path, mode: str) -> list[str]:
+    args = ["rsync", "-n", "-i"]
+    if mode == "fast":
+        args += ["-rltD"]
+    elif mode == "safe":
+        args += ["-aHAX"]
+    elif mode == "exact":
+        args += ["-aHAX", "-c"]
+    else:
+        raise UsageError(f"unsupported verify mode: {mode}")
+
+    if src.is_dir():
+        return args + ["--delete", f"{src}/", f"{dest}/"]
+    return args + [str(src), str(dest)]
+
+
+def verify_with_rsync(src: Path, dest: Path, mode: str, report: JobReport) -> None:
+    result = run_command(rsync_verify_args(src, dest, mode), capture_output=True, report=report)
+    significant = [
+        line
+        for line in result.stdout.splitlines()
+        if line.strip() and not line.startswith(("sending incremental file list", "sent ", "total size is "))
+    ]
+    if significant:
+        raise VerificationError("\n".join(significant))
+
+
+def ensure_parent(path: Path, report: JobReport) -> None:
+    run_command(["mkdir", "-p", str(path.parent)], report=report)
+
+
+def remove_path(path: Path, report: JobReport) -> None:
+    if path.is_dir() and not path.is_symlink():
+        run_command(["rm", "-rf", str(path)], report=report)
+    else:
+        run_command(["rm", "-f", str(path)], report=report)
+
+
+def move_path(src: Path, dest: Path, report: JobReport) -> None:
+    run_command(["mv", str(src), str(dest)], report=report)
+
+
+def create_link(src: Path, dest: Path, hard: bool, report: JobReport) -> None:
+    if hard:
+        if dest.is_dir():
+            raise UsageError("hard links are only supported for files")
+        run_command(["ln", "-f", str(dest), str(src)], report=report)
+    else:
+        run_command(["ln", "-sfn", str(dest), str(src)], report=report)
+
+
+def choose_progress_mode(args_progress: bool | None) -> bool:
+    if args_progress is not None:
+        return args_progress
+    return sys.stdout.isatty()
+
+
+def generate_staging_path(dest: Path) -> Path:
+    suffix = f".repln.tmp.{int(time.time())}.{uuid.uuid4().hex[:8]}"
+    return dest.with_name(dest.name + suffix)
+
+
+def generate_backup_path(src: Path) -> Path:
+    suffix = f".repln.bak.{int(time.time())}.{uuid.uuid4().hex[:8]}"
+    return src.with_name(src.name + suffix)
+
+
+def should_stage(dest: Path, dest_mode: str) -> bool:
+    return dest_mode in {"replace", "fail"} and not dest.exists()
+
+
+def validate_job(job: Job, hard: bool, dest_mode: str) -> dict[str, Any]:
+    src = job.src
+    dest = job.dest
+
+    if not src.exists():
+        raise UsageError(f"source does not exist: {src}")
+    if not can_read(src) and os.geteuid() != 0:
+        raise PrivilegeError(f"source is not readable without elevation: {src}")
+    if src == dest:
+        raise UsageError(f"source and destination are identical: {src}")
+    if is_relative_to(dest, src):
+        raise UsageError(f"destination is inside source: {dest} inside {src}")
+    if is_relative_to(src, dest):
+        raise UsageError(f"source is inside destination: {src} inside {dest}")
+    if hard:
+        if src.is_dir():
+            raise UsageError("hard links are only supported for files")
+        if dest.exists() and dest.is_dir():
+            raise UsageError("hard-link destination cannot be a directory")
+        if not same_device(src, dest.parent):
+            raise UsageError("hard link requires source and destination parent on the same filesystem")
+
+    if dest_mode not in {"fail", "merge", "replace"}:
+        raise UsageError(f"unsupported destination mode: {dest_mode}")
+
+    info = {
+        "source_kind": path_kind(src),
+        "dest_exists_before": dest.exists(),
+    }
+
+    if dest.exists():
+        if dest_mode == "fail":
+            raise UsageError(f"destination already exists: {dest}")
+        if src.is_file() and dest.is_dir():
+            raise UsageError(f"file source cannot use directory destination in current semantics: {dest}")
+        if src.is_dir() and dest.is_file():
+            raise UsageError(f"directory source cannot replace file destination: {dest}")
+
+    return info
+
+
+def repair_wrong_dest(job: Job, raw_dest: str, env: dict[str, str], report: JobReport) -> bool:
+    repaired = False
+    for candidate in build_wrong_literal_candidates(raw_dest, env):
+        if candidate == job.dest:
+            continue
+        if candidate.exists():
+            if candidate.is_symlink() and candidate.resolve(strict=False) == job.dest:
+                remove_path(candidate, report=report)
+                repaired = True
+                continue
+            if candidate.is_file() or candidate.is_dir():
+                remove_path(candidate, report=report)
+                repaired = True
+    return repaired
+
+
+def copy_to_destination(
+    src: Path,
+    dest: Path,
+    dest_mode: str,
+    progress: bool,
+    verbose: bool,
+    report: JobReport,
+) -> tuple[Path, bool]:
+    ensure_parent(dest, report=report)
+
+    publish_from_staging = False
+    target = dest
+
+    if should_stage(dest, dest_mode) or (dest_mode == "replace" and dest.exists()):
+        target = generate_staging_path(dest)
+        publish_from_staging = True
+        if target.exists():
+            remove_path(target, report=report)
+
+    if dest_mode == "replace" and dest.exists():
+        # Copy into staging, publish later.
+        pass
+    elif dest_mode == "fail" and dest.exists():
+        raise UsageError(f"destination already exists: {dest}")
+
+    run_command(rsync_copy_args(src, target, progress, verbose), report=report)
+    return target, publish_from_staging
+
+
+def publish_staged_destination(staged: Path, dest: Path, report: JobReport, dest_mode: str) -> None:
+    if staged == dest:
+        return
+    if dest.exists():
+        if dest_mode != "replace":
+            raise UsageError(f"cannot publish staging over existing destination in mode={dest_mode}")
+        remove_path(dest, report=report)
+    move_path(staged, dest, report=report)
+
+
+def confirm_replacement(src: Path, dest: Path, hard: bool, yes: bool) -> None:
+    if yes:
+        return
+    label = "hard link" if hard else "symlink"
+    if not Confirm.ask(f"Replace {src} with {label} to {dest}?"):
+        raise OperationAborted("user aborted")
+
+
+def apply_source_replacement(
+    src: Path,
+    dest: Path,
+    hard: bool,
+    report: JobReport,
+) -> bool:
+    backup = generate_backup_path(src)
+    restored = False
+    move_path(src, backup, report=report)
+    try:
+        create_link(src, dest, hard=hard, report=report)
+        remove_path(backup, report=report)
+        return restored
+    except Exception:
+        if not src.exists() and backup.exists():
+            move_path(backup, src, report=report)
+            restored = True
+        raise
+    finally:
+        report.backup_restored = restored
+
+
+def process_one_job(
+    job: Job,
+    *,
+    yes: bool,
+    verbose: bool,
+    dry_run: bool,
+    hard: bool,
+    verify_mode: str,
+    no_verify: bool,
+    dest_mode: str,
+    repair_wrong_dest_enabled: bool,
+    progress: bool,
+    env: dict[str, str],
+    ctx: OperationContext,
+) -> JobReport:
+    report = JobReport(raw_pair=job.raw_pair, src=str(job.src), dest=str(job.dest))
+    report.verify_mode = verify_mode
+    report.dest_mode = dest_mode
+
+    raw_src, raw_dest = job.raw_pair.split(":", 1)
+
+    info = validate_job(job, hard=hard, dest_mode=dest_mode)
+    report.source_kind = info["source_kind"]
+    report.dest_exists_before = info["dest_exists_before"]
+
+    if repair_wrong_dest_enabled:
+        report.repaired_wrong_dest = repair_wrong_dest(job, raw_dest, env, report)
+
+    if dry_run:
+        if verbose:
+            console.log(f"Source: {job.src}")
+            console.log(f"Destination: {job.dest}")
+        console.print(f"[cyan]Dry-run:[/cyan] would copy {job.src} -> {job.dest} using rsync")
+        if not no_verify:
+            console.print(f"[cyan]Dry-run:[/cyan] would verify using mode={verify_mode}")
+        console.print(f"[cyan]Dry-run:[/cyan] would replace {job.src} with {'hard link' if hard else 'symlink'}")
+        report.exit_code = EXIT_OK
+        return report
+
+    if verbose:
+        console.log(f"Source: {job.src}")
+        console.log(f"Destination: {job.dest}")
+
+    staged_target = None
+    publish_needed = False
+
+    try:
+        if ctx.interrupted:
+            raise InterruptedError("interrupted before copy")
+
+        staged_target, publish_needed = copy_to_destination(
+            job.src, job.dest, dest_mode, progress, verbose, report
+        )
+        report.copied = True
+
+        verify_target = staged_target or job.dest
+        if not no_verify:
+            verify_with_rsync(job.src, verify_target, verify_mode, report)
+            report.verified = True
+
+        confirm_replacement(job.src, job.dest, hard, yes)
+
+        if publish_needed and staged_target is not None:
+            publish_staged_destination(staged_target, job.dest, report, dest_mode)
+
+        apply_source_replacement(job.src, job.dest, hard, report)
+        report.linked = True
+        report.exit_code = EXIT_OK
+        return report
+
+    except ReplnError as exc:
+        report.error = str(exc)
+        report.exit_code = exc.exit_code
+        if staged_target is not None and staged_target.exists() and staged_target != job.dest:
+            try:
+                remove_path(staged_target, report=report)
+            except Exception:
+                pass
+        return report
+    except Exception as exc:
+        report.error = str(exc)
+        report.exit_code = EXIT_JOB_FAILED
+        if staged_target is not None and staged_target.exists() and staged_target != job.dest:
+            try:
+                remove_path(staged_target, report=report)
+            except Exception:
+                pass
+        return report
+
+
+def process_jobs(
+    jobs: Iterable[Job],
+    *,
+    yes: bool,
+    verbose: bool,
+    dry_run: bool,
+    hard: bool,
+    verify_mode: str,
+    no_verify: bool,
+    dest_mode: str,
+    repair_wrong_dest_enabled: bool,
+    progress: bool,
+    json_output: bool,
+    env: dict[str, str],
+    ctx: OperationContext,
+) -> int:
+    overall_exit = EXIT_OK
+    reports: list[JobReport] = []
+
+    for job in jobs:
+        console.rule(f"[bold blue]Processing {job.src} -> {job.dest}")
+        report = process_one_job(
+            job,
+            yes=yes,
+            verbose=verbose,
+            dry_run=dry_run,
+            hard=hard,
+            verify_mode=verify_mode,
+            no_verify=no_verify,
+            dest_mode=dest_mode,
+            repair_wrong_dest_enabled=repair_wrong_dest_enabled,
+            progress=progress,
+            env=env,
+            ctx=ctx,
+        )
+        reports.append(report)
+
+        if report.error:
+            console.print(f"[red]Failed:[/red] {report.error}")
+        else:
+            console.print(f"[green]Success:[/green] {report.src} -> {report.dest}")
+
+        if report.exit_code != EXIT_OK:
+            overall_exit = max(overall_exit, report.exit_code)
+
+    if json_output:
+        payload = {
+            "ok": overall_exit == EXIT_OK,
+            "exit_code": overall_exit,
+            "results": [report.__dict__ for report in reports],
+        }
+        print(json.dumps(payload, indent=2))
+
+    return overall_exit
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        description="repln: copy with rsync, verify, then replace source with symlink or hard link."
+    )
+    parser.add_argument("pairs", nargs="+", help="Pairs of src:dest")
+    parser.add_argument("-y", "--yes", action="store_true", help="Skip confirmation")
+    parser.add_argument("-v", "--verbose", action="store_true", help="Verbose output")
+    parser.add_argument("-n", "--dry-run", action="store_true", help="Show actions without changing anything")
+    parser.add_argument("-d", "--hard", action="store_true", help="Use hard link instead of symlink")
+    parser.add_argument(
+        "--verify-mode",
+        choices=("fast", "safe", "exact"),
+        default="safe",
+        help="Verification mode for rsync dry-run comparison",
+    )
+    parser.add_argument("--no-verify", action="store_true", help="Skip verification pass")
+    parser.add_argument(
+        "--dest-mode",
+        choices=("fail", "merge", "replace"),
+        default="fail",
+        help="How to handle existing destination",
+    )
+    parser.add_argument(
+        "--repair-wrong-dest",
+        action="store_true",
+        help="Remove wrong literal destination paths built from unexpanded variables",
+    )
+    parser.add_argument(
+        "--progress",
+        dest="progress",
+        action="store_true",
+        default=None,
+        help="Force progress output",
+    )
+    parser.add_argument(
+        "--no-progress",
+        dest="progress",
+        action="store_false",
+        help="Disable progress output",
+    )
+    parser.add_argument("--json", action="store_true", help="Emit machine-readable JSON result")
+    return parser
+
+
+def main() -> int:
+    parser = build_parser()
+    args = parser.parse_args()
+    env = get_effective_env()
+
+    try:
+        jobs = [parse_pair(raw, env) for raw in args.pairs]
+    except ReplnError as exc:
+        console.print(f"[red]Error:[/red] {exc}")
+        return exc.exit_code
+
+    ctx = OperationContext()
+    try:
+        ctx.install_signal_handlers()
+        return process_jobs(
+            jobs,
+            yes=args.yes,
+            verbose=args.verbose,
+            dry_run=args.dry_run,
+            hard=args.hard,
+            verify_mode=args.verify_mode,
+            no_verify=args.no_verify,
+            dest_mode=args.dest_mode,
+            repair_wrong_dest_enabled=args.repair_wrong_dest,
+            progress=choose_progress_mode(args.progress),
+            json_output=args.json,
+            env=env,
+            ctx=ctx,
+        )
+    except InterruptedError as exc:
+        console.print(f"[red]Interrupted:[/red] {exc}")
+        return EXIT_INTERRUPTED
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+    

@@ -11,6 +11,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from rich import box
 from rich.console import Console
@@ -24,7 +25,7 @@ from .symlinks import create_symlinks, show_symlinks_info
 from .rsync import rsync_sync_main, rsync_exec_main
 from .git import git_push_main, git_pull_main, resolve_conflicts_main
 from .config_io import dump_yaml, load_yaml_with_legacy_migration
-from .paths import DOTFILES_DIR, config_file, legacy_config_files, hosts_file, legacy_hosts_files, tools_file
+from .paths import DOTFILES_DIR, completions_file, config_file, legacy_config_files, hosts_file, legacy_hosts_files, tools_file
 from .config_validation import format_config_error, validate_dotclirc_config, validate_hosts_config
 from .bin_manager import (
     DEFAULT_COMPLETION_KINDS,
@@ -36,7 +37,6 @@ from .bin_manager import (
     binary_rows,
     binary_tags,
     edit_binary_targets,
-    generate_completion as generate_binary_completion,
     import_binary,
     inventory_rows,
     move_binary,
@@ -45,7 +45,20 @@ from .bin_manager import (
     restore_binary,
     set_binary_enabled,
     show_binary,
-    sync_completion as sync_binary_completion,
+)
+from .completion_manager import (
+    add_completion,
+    completion_doctor as managed_completion_doctor,
+    completion_inventory,
+    completion_names,
+    completion_rows as managed_completion_rows,
+    edit_completion_targets,
+    generate_completion as generate_managed_completion,
+    move_completion,
+    remove_completion,
+    rename_completion,
+    set_completion_enabled,
+    show_completion,
 )
 from .shell_assets import (
     add_shell_asset,
@@ -58,14 +71,17 @@ from .shell_assets import (
     function_doctor,
     function_inventory,
     function_rows,
+    manifest_path_for_kind,
     migrate_shell_assets,
     move_shell_asset,
     remove_shell_asset,
     rename_shell_asset,
+    shell_asset_editor_state,
     set_shell_asset_enabled,
     shell_asset_names,
     shell_asset_tags,
     show_shell_asset,
+    update_shell_asset_content,
 )
 from .zsh import (
     add_group,
@@ -222,6 +238,18 @@ class RichArgumentParser(argparse.ArgumentParser):
     def _rich_console(self, file=None) -> Console:
         return Console(file=file or sys.stdout, theme=dracula_theme)
 
+    def _should_use_plain_help(self, file=None) -> bool:
+        stream = file or sys.stdout
+        if os.environ.get("TERMUX_VERSION"):
+            return True
+        if not getattr(stream, "isatty", lambda: False)():
+            return True
+        try:
+            width = shutil.get_terminal_size(fallback=(80, 24)).columns
+        except OSError:
+            width = 80
+        return width <= 80
+
     def _iter_positionals(self):
         for action in self._actions:
             if isinstance(action, argparse._HelpAction):
@@ -249,12 +277,16 @@ class RichArgumentParser(argparse.ArgumentParser):
                     yield choice_action.dest, choice_action.help or ""
 
     def print_usage(self, file=None):
+        if self._should_use_plain_help(file):
+            return super().print_usage(file)
         rich_console = self._rich_console(file)
         usage = self.format_usage().strip().replace("usage: ", "", 1)
         rich_console.print(Text("Usage", style="bold magenta"))
         rich_console.print(Text(usage, style="cyan"))
 
     def print_help(self, file=None):
+        if self._should_use_plain_help(file):
+            return super().print_help(file)
         rich_console = self._rich_console(file)
         usage = self.format_usage().strip().replace("usage: ", "", 1)
         rich_console.print(
@@ -302,7 +334,10 @@ class RichArgumentParser(argparse.ArgumentParser):
 
     def error(self, message):
         self.print_usage(sys.stderr)
-        self._rich_console(sys.stderr).print(f"[bold red]error:[/bold red] {message}")
+        if self._should_use_plain_help(sys.stderr):
+            sys.stderr.write(f"{self.prog}: error: {message}\n")
+        else:
+            self._rich_console(sys.stderr).print(f"[bold red]error:[/bold red] {message}")
         self.exit(2)
 
 HOST_SCAFFOLD_FILES = {
@@ -454,6 +489,25 @@ def _open_in_editor(path: Path) -> None:
     subprocess.run([*command, str(path)], check=True)
 
 
+def _edit_text_buffer(initial: str, *, suffix: str = ".txt") -> str:
+    with tempfile.NamedTemporaryFile("w+", encoding="utf-8", suffix=suffix, delete=False) as handle:
+        handle.write(initial)
+        handle.flush()
+        temp_path = Path(handle.name)
+    try:
+        _open_in_editor(temp_path)
+        return temp_path.read_text(encoding="utf-8")
+    finally:
+        temp_path.unlink(missing_ok=True)
+
+
+def _edit_shell_asset_entry(kind: str, key_or_name: str) -> dict[str, str]:
+    state = shell_asset_editor_state(kind, key_or_name)
+    updated = _edit_text_buffer(str(state["content"]), suffix=str(state["suffix"]))
+    result = update_shell_asset_content(kind, key_or_name, updated.rstrip("\n"))
+    return {"name": result["name"], "key": result["key"]}
+
+
 def _prompt_host_selection(include_all: bool = True) -> list[str]:
     hosts = get_hosts()
     if not hosts:
@@ -587,6 +641,7 @@ def interactive_menu():
         "Zsh / Zinit": "zsh",
         "Manage Tools": "tool",
         "Manage Binaries": "bin",
+        "Manage Completions": "completion",
         "Manage Aliases": "alias",
         "Manage Environment Variables": "env",
         "Manage Functions": "function",
@@ -939,8 +994,6 @@ def interactive_menu():
             "Binary Doctor": ["doctor"],
             "Inventory": ["inventory"],
             "Orphaned Completions": ["orphaned"],
-            "Sync Completion": ["sync-completion"],
-            "Generate Completion": ["generate-completion"],
             "Checklist Toggle Binaries": ["checklist"],
             "Shadow Map": ["shadow-map"],
         }
@@ -959,7 +1012,7 @@ def interactive_menu():
                     args.extend(host_args)
             elif args[1] == "list" and "--detailed" not in args:
                 pass
-        if args[1] in {"show", "edit", "rename", "move", "remove", "enable", "disable", "toggle", "backup", "restore", "sync-completion", "generate-completion"}:
+        if args[1] in {"show", "edit", "rename", "move", "remove", "enable", "disable", "toggle", "backup", "restore"}:
             selected_binary = run_fzf(binary_names(), "Select binary: ")
             if selected_binary:
                 args.append(selected_binary)
@@ -976,9 +1029,6 @@ def interactive_menu():
             elif args[1] == "edit":
                 if run_fzf(["Binary Only", "Binary + Completion"], "Edit what: ") == "Binary + Completion":
                     args.append("--completion")
-            elif args[1] == "sync-completion":
-                if run_fzf(["No Stub", "Write Stub"], "Completion sync mode: ") == "Write Stub":
-                    args.append("--write-stub")
         elif args[1] == "add":
             if "--interactive" not in args:
                 name = input("Enter binary name: ").strip()
@@ -990,7 +1040,7 @@ def interactive_menu():
                     if scope == "host":
                         args.extend(_prompt_host_selection(include_all=False))
                 if run_fzf(["No Completion", "Create Completion Stub"], "Completion setup: ") == "Create Completion Stub":
-                    args.append("--completion")
+                    args.append("--with-completion")
         elif args[1] == "import":
             import_path = input("Enter path to adopt: ").strip()
             if import_path:
@@ -1012,6 +1062,73 @@ def interactive_menu():
                 binary_name = mapping.get(selected)
                 if binary_name:
                     args.extend([binary_name])
+
+    elif selected_command == "completion":
+        completion_sub_map = {
+            "List Completions": ["list"],
+            "Show Completion": ["show"],
+            "Add Completion": ["add"],
+            "Add Completion (Interactive)": ["add", "--interactive"],
+            "Edit Completion": ["edit"],
+            "Rename Completion": ["rename"],
+            "Move Completion": ["move"],
+            "Remove Completion": ["remove"],
+            "Enable Completion": ["enable"],
+            "Disable Completion": ["disable"],
+            "Toggle Completion": ["toggle"],
+            "Generate Completion": ["generate"],
+            "Completion Doctor": ["doctor"],
+            "Completion Inventory": ["inventory"],
+            "Checklist Toggle Completions": ["checklist"],
+        }
+        selected_display_sub = run_fzf(list(completion_sub_map.keys()), "Select completion action: ")
+        if not selected_display_sub:
+            return ["--help"]
+        args.extend(completion_sub_map[selected_display_sub])
+        if args[1] in {"list", "doctor", "inventory", "checklist"}:
+            scope = run_fzf(["Any Scope", "common", "host"], "Select completion scope: ")
+            if scope == "common":
+                args.extend(["--scope", "common"])
+            elif scope == "host":
+                args.extend(["--scope", "host"])
+                host_args = _prompt_host_selection(include_all=False)
+                if host_args:
+                    args.extend(host_args)
+            args.extend(_prompt_context_selection() if args[1] in {"list", "doctor", "checklist"} else [])
+        if args[1] in {"show", "edit", "rename", "move", "remove", "enable", "disable", "toggle", "generate"}:
+            selected_completion = run_fzf(completion_names(), "Select completion: ")
+            if selected_completion:
+                args.append(selected_completion)
+            if args[1] == "rename" and selected_completion:
+                new_name = input("Enter new completion name: ").strip()
+                if new_name:
+                    args.append(new_name)
+            elif args[1] == "move" and selected_completion:
+                target_scope = run_fzf(["common", "host"], "Move to scope: ")
+                if target_scope:
+                    args.extend(["--to", target_scope])
+                    if target_scope == "host":
+                        args.extend(_prompt_host_selection(include_all=False))
+        elif args[1] == "add":
+            if "--interactive" not in args:
+                name = input("Enter completion name: ").strip()
+                if name:
+                    args.append(name)
+                target_name = input("Enter command target name: ").strip()
+                if target_name:
+                    args.extend(["--target-name", target_name])
+                scope = run_fzf(["common", "host"], "Select completion scope: ")
+                if scope:
+                    args.extend(["--scope", scope])
+                    if scope == "host":
+                        args.extend(_prompt_host_selection(include_all=False))
+        elif args[1] == "checklist":
+            rows = managed_completion_rows(host=get_host(), context="user")
+            options, mapping = _checklist_options(rows, "name")
+            for selected in run_fzf_multi(options, "Toggle completions (TAB to select): "):
+                completion_name = mapping.get(selected)
+                if completion_name:
+                    args.extend([completion_name])
 
     elif selected_command in {"alias", "env", "function"}:
         display_label = {"alias": "Alias", "env": "Environment Variable", "function": "Function"}[selected_command]
@@ -1152,11 +1269,11 @@ def main():
     bin_add_parser.add_argument("--description", default="", help="Optional description")
     bin_add_parser.add_argument("--kind", choices=("script", "binary", "wrapper", "symlink"), default="script", help="Binary kind")
     bin_add_parser.add_argument("--interpreter", help="Interpreter hint")
-    bin_add_parser.add_argument("--completion", action="store_true", help="Create completion metadata and a zsh stub")
+    bin_add_parser.add_argument("--with-completion", action="store_true", dest="with_completion", help="Create a paired completion asset and open it after the binary")
     bin_add_parser.add_argument("--completion-kind", choices=tuple(DEFAULT_COMPLETION_KINDS), default="zsh", help="Completion script kind")
     bin_add_parser.add_argument("--generated-by", help="Shell command that emits the completion script")
     bin_add_parser.add_argument("--tags", nargs="*", default=[], help="Optional tags")
-    bin_add_parser.add_argument("--interactive", action="store_true", help="Prompt for binary details interactively")
+    bin_add_parser.add_argument("--interactive", action="store_true", help="Prompt for binary details interactively; required when omitting name")
 
     bin_import_parser = bin_subparsers.add_parser("import", help="Adopt an existing bin file into the manifest")
     bin_import_parser.add_argument("path", help="Path to a file under dotfiles/*/bin")
@@ -1180,11 +1297,9 @@ def main():
     bin_rename_parser.add_argument("name", help="Current binary name")
     bin_rename_parser.add_argument("new_name", help="New binary name")
 
-    for command_name in ("enable", "disable", "toggle", "backup", "restore", "sync-completion", "generate-completion"):
+    for command_name in ("enable", "disable", "toggle", "backup", "restore"):
         parser_item = bin_subparsers.add_parser(command_name, help=f"{command_name.replace('-', ' ').title()} a binary")
         parser_item.add_argument("name", help="Binary name")
-        if command_name == "sync-completion":
-            parser_item.add_argument("--write-stub", action="store_true", help="Write a zsh completion stub when missing")
 
     bin_doctor_parser = bin_subparsers.add_parser("doctor", help="Diagnose managed binaries")
     bin_doctor_parser.add_argument("name", nargs="?", help="Optional binary name")
@@ -1223,7 +1338,8 @@ def main():
         if command_name == "env":
             add_parser.add_argument("--secret", action="store_true", help="Store the value in the encrypted secret registry")
             add_parser.add_argument("--secret-ref", help="Explicit secret reference key")
-        sub.add_parser("edit", help=f"Open {command_name} manifest in $EDITOR")
+        edit_parser = sub.add_parser("edit", help=f"Edit a managed {command_name} entry or open the manifest")
+        edit_parser.add_argument("name", nargs="?", help=f"Optional {command_name.title()} name")
         remove_parser = sub.add_parser("remove", help=f"Remove a managed {command_name} entry")
         remove_parser.add_argument("name", help=f"{command_name.title()} name")
         move_parser = sub.add_parser("move", help=f"Move a managed {command_name} entry between scopes")
@@ -1249,6 +1365,55 @@ def main():
     alias_parser = _add_shell_asset_parsers("alias", "Manage shell aliases")
     env_parser = _add_shell_asset_parsers("env", "Manage shell environment variables")
     function_parser = _add_shell_asset_parsers("function", "Manage shell functions")
+
+    completion_parser = subparsers.add_parser("completion", help="Manage repo-tracked shell completion assets")
+    completion_subparsers = completion_parser.add_subparsers(dest="completion_command", help="Completion commands")
+    completion_list_parser = completion_subparsers.add_parser("list", help="List managed completions")
+    completion_list_parser.add_argument("--scope", choices=("common", "host"), help="Filter by scope")
+    completion_list_parser.add_argument("-H", "--for-host", dest="host", help="Filter host-scoped entries by host (default: current host)")
+    completion_list_parser.add_argument("-C", "--context", help="Specific shell context to inspect (default: current context)")
+    completion_show_parser = completion_subparsers.add_parser("show", help="Show a managed completion entry")
+    completion_show_parser.add_argument("name", help="Completion name")
+    completion_add_parser = completion_subparsers.add_parser("add", help="Add a managed completion entry")
+    completion_add_parser.add_argument("name", nargs="?", help="Completion name")
+    completion_add_parser.add_argument("--target-name", required=True, help="Command name completed by this file")
+    completion_add_parser.add_argument("--scope", choices=("common", "host"), default="common", help="Completion scope")
+    completion_add_parser.add_argument("-H", "--for-host", dest="host", help="Host when using host scope (default: current host)")
+    completion_add_parser.add_argument("-C", "--context", dest="contexts", action="append", help="Restrict entry to one or more shell contexts")
+    completion_add_parser.add_argument("--description", default="", help="Optional description")
+    completion_add_parser.add_argument("--kind", choices=tuple(DEFAULT_COMPLETION_KINDS), default="zsh", help="Completion script kind")
+    completion_add_parser.add_argument("--generated-by", help="Shell command that emits the completion script")
+    completion_add_parser.add_argument("--binary", help="Optional managed binary name this completion belongs to")
+    completion_add_parser.add_argument("--aliases", nargs="*", default=[], help="Optional extra #compdef targets")
+    completion_add_parser.add_argument("--tags", nargs="*", default=[], help="Optional tags")
+    completion_add_parser.add_argument("--interactive", action="store_true", help="Prompt for completion details interactively; required when omitting name")
+    completion_edit_parser = completion_subparsers.add_parser("edit", help="Open the managed completion in $EDITOR")
+    completion_edit_parser.add_argument("name", help="Completion name")
+    completion_remove_parser = completion_subparsers.add_parser("remove", help="Remove a managed completion")
+    completion_remove_parser.add_argument("name", help="Completion name")
+    completion_move_parser = completion_subparsers.add_parser("move", help="Move a completion between common and host scope")
+    completion_move_parser.add_argument("name", help="Completion name")
+    completion_move_parser.add_argument("--to", required=True, choices=("common", "host"), help="Destination scope")
+    completion_move_parser.add_argument("-H", "--for-host", dest="host", help="Destination host when moving to host scope (default: current host)")
+    completion_rename_parser = completion_subparsers.add_parser("rename", help="Rename a managed completion")
+    completion_rename_parser.add_argument("name", help="Current completion name")
+    completion_rename_parser.add_argument("new_name", help="New completion name")
+    for command_name in ("enable", "disable", "toggle", "generate"):
+        parser_item = completion_subparsers.add_parser(command_name, help=f"{command_name.title()} a managed completion")
+        parser_item.add_argument("name", help="Completion name")
+    completion_doctor_parser = completion_subparsers.add_parser("doctor", help="Diagnose managed completions")
+    completion_doctor_parser.add_argument("name", nargs="?", help="Optional completion name")
+    completion_doctor_parser.add_argument("--scope", choices=("common", "host"), help="Filter by scope")
+    completion_doctor_parser.add_argument("-H", "--for-host", dest="host", help="Filter host-scoped entries by host (default: current host)")
+    completion_doctor_parser.add_argument("-C", "--context", help="Specific shell context to inspect (default: current context)")
+    completion_inventory_parser = completion_subparsers.add_parser("inventory", help="Show orphaned completion files")
+    completion_inventory_parser.add_argument("--scope", choices=("common", "host"), help="Filter by scope")
+    completion_inventory_parser.add_argument("-H", "--for-host", dest="host", help="Filter host-scoped entries by host (default: current host)")
+    completion_checklist_parser = completion_subparsers.add_parser("checklist", help="Toggle multiple completions from an fzf checklist")
+    completion_checklist_parser.add_argument("names", nargs="*", help="Optional completion names to toggle directly")
+    completion_checklist_parser.add_argument("--scope", choices=("common", "host"), help="Filter by scope")
+    completion_checklist_parser.add_argument("-H", "--for-host", dest="host", help="Filter host-scoped entries by host (default: current host)")
+    completion_checklist_parser.add_argument("-C", "--context", help="Specific shell context to inspect (default: current context)")
 
     tool_parser = subparsers.add_parser("tool", help="Manage shell tool integrations")
     tool_subparsers = tool_parser.add_subparsers(dest="tool_command", help="Tool commands")
@@ -1859,11 +2024,7 @@ def main():
         row_fn = {"alias": alias_rows, "env": env_rows, "function": function_rows}[command_name]
         doctor_fn = {"alias": alias_doctor, "env": env_doctor, "function": function_doctor}[command_name]
         inventory_fn = {"alias": alias_inventory, "env": env_inventory, "function": function_inventory}[command_name]
-        manifest_path = {
-            "alias": DOTFILES_DIR / "bin" / "aliases.yaml",
-            "env": DOTFILES_DIR / "bin" / "env.yaml",
-            "function": DOTFILES_DIR / "bin" / "functions.yaml",
-        }[command_name]
+        manifest_path = manifest_path_for_kind(command_name)
         if sub == "list":
             rows = row_fn(host_name, context_name)
             _render_table(
@@ -1902,11 +2063,17 @@ def main():
                 secret=bool(getattr(args, "secret", False)),
                 secret_ref=getattr(args, "secret_ref", None),
             )
+            _edit_shell_asset_entry(command_name, result["key"])
             render_zsh(host_name, dry_run=False, context=context_name)
             console.print(f"[green]Added {command_name}[/green] {result['name']}")
             return
         if sub == "edit":
-            _open_in_editor(manifest_path)
+            if getattr(args, "name", None):
+                result = _edit_shell_asset_entry(command_name, args.name)
+                render_zsh(host_name, dry_run=False, context=context_name)
+                console.print(f"[green]Updated {command_name}[/green] {result['name']}")
+            else:
+                _open_in_editor(manifest_path)
             return
         if sub == "remove":
             result = remove_shell_asset(command_name, args.name)
@@ -1968,6 +2135,132 @@ def main():
             console.print(f"[green]Toggled {command_name}s[/green] count={len(names)}")
             return
         {"alias": alias_parser, "env": env_parser, "function": function_parser}[command_name].print_help()
+        return
+
+    elif args.command == "completion":
+        runtime = _resolve_cli_runtime(getattr(args, "host", None), getattr(args, "context", None))
+        host_name = runtime["host"]
+        context_name = runtime["context"]
+        sub = getattr(args, "completion_command", None) or "list"
+        if sub == "list":
+            rows = managed_completion_rows(scope=getattr(args, "scope", None), host=host_name, context=context_name)
+            _render_table(
+                f"Managed Completions ({host_name}:{context_name})",
+                [
+                    {"header": "Name", "key": "name", "style": "cyan"},
+                    {"header": "Target", "key": "target_name", "no_wrap": True},
+                    {"header": "Scope", "key": "scope", "no_wrap": True},
+                    {"header": "Host", "key": "host", "no_wrap": True},
+                    {"header": "Enabled", "render": lambda row: "on" if row.get("enabled", True) else "off", "no_wrap": True},
+                    {"header": "Kind", "key": "kind", "no_wrap": True},
+                    {"header": "Binary", "key": "binary", "no_wrap": True},
+                ],
+                rows,
+                narrow_headers={"Name", "Target", "Enabled", "Kind"},
+            )
+            return
+        if sub == "show":
+            row = show_completion(args.name)["row"]
+            _render_kv_table(f"Completion: {args.name}", list(row.items()))
+            return
+        if sub == "add":
+            if not getattr(args, "interactive", False) and not getattr(args, "name", None):
+                completion_parser.error("completion add requires NAME unless --interactive is used")
+            if getattr(args, "interactive", False):
+                if not args.name:
+                    args.name = input("Enter completion name: ").strip()
+                if not args.target_name:
+                    args.target_name = input("Enter command target name: ").strip()
+                if not args.kind:
+                    args.kind = "zsh"
+                if not args.name or not args.target_name:
+                    console.print("[yellow]Interactive completion add cancelled[/yellow]")
+                    return
+            result = add_completion(
+                args.name,
+                target_name=args.target_name,
+                scope=args.scope,
+                host=host_name if args.scope == "host" else getattr(args, "host", None),
+                kind=args.kind,
+                description=getattr(args, "description", ""),
+                tags=list(getattr(args, "tags", []) or []),
+                generated_by=getattr(args, "generated_by", "") or "",
+                binary=getattr(args, "binary", None),
+                aliases=list(getattr(args, "aliases", []) or []),
+                contexts=list(getattr(args, "contexts", []) or []),
+            )
+            _open_in_editor(result["path"])
+            console.print(f"[green]Added completion[/green] {result['name']} -> {result['path']}")
+            return
+        if sub == "edit":
+            for path in edit_completion_targets(args.name):
+                _open_in_editor(path)
+            return
+        if sub == "remove":
+            result = remove_completion(args.name)
+            console.print(f"[green]Removed completion[/green] {result['name']}")
+            return
+        if sub == "move":
+            result = move_completion(args.name, scope=args.to, host=host_name if args.to == "host" else getattr(args, "host", None))
+            console.print(f"[green]Moved completion[/green] {result['name']} -> {result['scope']} {result['host']}")
+            return
+        if sub == "rename":
+            result = rename_completion(args.name, args.new_name)
+            console.print(f"[green]Renamed completion[/green] {result['name']} -> {result['new_name']}")
+            return
+        if sub in {"enable", "disable", "toggle"}:
+            if sub == "toggle":
+                result = set_completion_enabled(args.name, toggle=True)
+            elif sub == "enable":
+                result = set_completion_enabled(args.name, enabled=True)
+            else:
+                result = set_completion_enabled(args.name, enabled=False)
+            console.print(f"[green]Updated completion[/green] {result['name']} enabled={result['enabled']}")
+            return
+        if sub == "generate":
+            result = generate_managed_completion(args.name)
+            console.print(f"[green]Generated completion[/green] {result['name']} -> {result['path']}")
+            return
+        if sub == "doctor":
+            issues = managed_completion_doctor(getattr(args, "name", None), host=host_name, context=context_name)
+            _render_table(
+                f"Completion Doctor ({host_name}:{context_name})",
+                [
+                    {"header": "Name", "key": "name", "style": "cyan"},
+                    {"header": "Target", "key": "target_name", "no_wrap": True},
+                    {"header": "Binary", "key": "binary", "no_wrap": True},
+                    {"header": "Problems", "render": lambda row: ", ".join(row["problems"]) or "ok", "overflow": "fold"},
+                ],
+                issues,
+                narrow_headers={"Name", "Target", "Problems"},
+            )
+            return
+        if sub == "inventory":
+            rows = completion_inventory(scope=getattr(args, "scope", None), host=host_name)
+            _render_table(
+                "Completion Inventory",
+                [
+                    {"header": "Kind", "key": "kind", "no_wrap": True},
+                    {"header": "Name", "key": "name", "style": "cyan"},
+                    {"header": "Scope", "key": "scope", "no_wrap": True},
+                    {"header": "Host", "key": "host", "no_wrap": True},
+                    {"header": "Path", "render": lambda row: str(row["path"]), "overflow": "ellipsis"},
+                ],
+                rows,
+                narrow_headers={"Kind", "Name", "Path"},
+            )
+            return
+        if sub == "checklist":
+            names = list(getattr(args, "names", []) or [])
+            if not names:
+                rows = managed_completion_rows(scope=getattr(args, "scope", None), host=host_name, context=context_name)
+                options, mapping = _checklist_options(rows, "name")
+                names = [mapping[item] for item in run_fzf_multi(options, "Toggle completions (TAB to select): ") if item in mapping]
+            for name in names:
+                set_completion_enabled(name, toggle=True)
+            console.print(f"[green]Toggled completions[/green] count={len(names)}")
+            return
+        completion_parser.print_help()
         return
 
     elif args.command == "tool":
@@ -2612,6 +2905,8 @@ def main():
             _render_kv_table(f"Binary: {args.name}", items)
             return
         if sub == "add":
+            if not getattr(args, "interactive", False) and not getattr(args, "name", None):
+                bin_parser.error("bin add requires NAME unless --interactive is used")
             if getattr(args, "interactive", False):
                 if not args.name:
                     args.name = input("Enter binary name: ").strip()
@@ -2629,11 +2924,14 @@ def main():
                 description=getattr(args, "description", ""),
                 kind=getattr(args, "kind", "script"),
                 interpreter=getattr(args, "interpreter", "") or "",
-                with_completion=getattr(args, "completion", False),
+                with_completion=getattr(args, "with_completion", False),
                 completion_kind=getattr(args, "completion_kind", "zsh"),
                 generated_by=getattr(args, "generated_by", "") or "",
                 tags=list(getattr(args, "tags", []) or []),
             )
+            _open_in_editor(result["path"])
+            if result.get("completion_path"):
+                _open_in_editor(result["completion_path"])
             console.print(f"[green]Added binary[/green] {result['name']} -> {result['path']}")
             return
         if sub == "import":
@@ -2708,7 +3006,7 @@ def main():
             )
             return
         if sub == "orphaned":
-            rows = inventory_rows(kind="orphaned", scope=getattr(args, "scope", None), host=host_name)
+            rows = completion_inventory(scope=getattr(args, "scope", None), host=host_name)
             _render_table(
                 "Orphaned Completions",
                 [
@@ -2720,14 +3018,6 @@ def main():
                 rows,
                 narrow_headers={"Name", "Scope"},
             )
-            return
-        if sub == "sync-completion":
-            result = sync_binary_completion(args.name, write_stub=getattr(args, "write_stub", False))
-            console.print(f"[green]Synced completion[/green] {result['name']} -> {result['path']}")
-            return
-        if sub == "generate-completion":
-            result = generate_binary_completion(args.name)
-            console.print(f"[green]Generated completion[/green] {result['name']} -> {result['path']}")
             return
         if sub == "checklist":
             names = list(getattr(args, "names", []) or [])

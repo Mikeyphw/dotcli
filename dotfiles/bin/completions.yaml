@@ -1,0 +1,575 @@
+completions:
+  cam_cutter:
+    enabled: true
+    scope: host
+    host: mike_550XDA
+    target_name: cam_cutter
+    source_path: mike_550XDA/completions/_cam_cutter
+    kind: zsh
+    description: Host (mike_550XDA) python script for cam_cutter
+    tags:
+      - host
+      - mike_550XDA
+      - python
+      - media
+    aliases: []
+    generated_by: ''
+    binary: cam_cutter
+  cb2f:
+    enabled: true
+    scope: common
+    target_name: cb2f
+    source_path: common/completions/_cb2f
+    kind: zsh
+    description: Common python script for cb2f
+    tags:
+      - common
+      - python
+    aliases: []
+    generated_by: ''
+    binary: cb2f
+  chroot_manjaro:
+    enabled: true
+    scope: host
+    host: mike_550XDA
+    target_name: chroot_manjaro
+    source_path: mike_550XDA/completions/_chroot_manjaro
+    kind: zsh
+    description: Host (mike_550XDA) zsh script for chroot_manjaro
+    tags:
+      - host
+      - mike_550XDA
+      - zsh
+      - termux
+    aliases: []
+    generated_by: ''
+    binary: chroot_manjaro
+  count:
+    enabled: true
+    scope: common
+    target_name: count
+    source_path: common/completions/_count
+    kind: zsh
+    description: Common bash script for count
+    tags:
+      - common
+      - bash
+    aliases: []
+    generated_by: ''
+    binary: count
+  encode.py:
+    enabled: true
+    scope: common
+    target_name: encode.py
+    source_path: common/completions/_encode
+    kind: zsh
+    description: Common python script for encode.py
+    tags:
+      - common
+      - python
+    aliases:
+      - encode
+    generated_by: ''
+    binary: encode.py
+  encryptor.py:
+    enabled: true
+    scope: common
+    target_name: encryptor.py
+    source_path: common/completions/_encryptor
+    kind: zsh
+    description: Common python script for encryptor.py
+    tags:
+      - common
+      - python
+      - crypto
+    aliases: []
+    generated_by: ''
+    binary: encryptor.py
+  newScript:
+    enabled: true
+    scope: common
+    target_name: newScript
+    source_path: common/completions/_newScript
+    kind: zsh
+    description: Common bash script for newScript
+    tags:
+      - common
+      - bash
+    aliases: []
+    generated_by: ''
+    binary: newScript
+  patch2git:
+    enabled: true
+    scope: common
+    target_name: patch2git
+    source_path: common/completions/_patch2git
+    kind: zsh
+    description: Common python script for patch2git
+    tags:
+      - common
+      - python
+      - git
+    aliases:
+      - tar2git
+      - zip2git
+    generated_by: ''
+    binary: patch2git
+  rc-grab.py:
+    enabled: true
+    scope: common
+    target_name: rc-grab.py
+    source_path: common/completions/_rc-grab
+    kind: zsh
+    description: Common python script for rc-grab.py
+    tags:
+      - common
+      - python
+    aliases:
+      - rc-grab
+    generated_by: ''
+    binary: rc-grab.py
+  rc_fd:
+    enabled: true
+    scope: common
+    target_name: rc_fd
+    source_path: common/completions/_rc_fd
+    kind: zsh
+    description: Common python script for rc_fd
+    tags:
+      - common
+      - python
+    aliases:
+      - rcsearch.py
+    generated_by: ''
+    binary: rc_fd
+  rcw:
+    enabled: true
+    scope: common
+    target_name: rcw
+    source_path: common/completions/_rcw
+    kind: zsh
+    description: Common bash script for rcw
+    tags:
+      - common
+      - bash
+    aliases: []
+    generated_by: ''
+    binary: rcw
+  send_command:
+    enabled: true
+    scope: common
+    target_name: send_command
+    source_path: common/completions/_send_command
+    kind: zsh
+    description: Common bash script for send_command
+    tags:
+      - common
+      - bash
+    aliases: []
+    generated_by: ''
+    binary: send_command
+  sshhelper:
+    enabled: true
+    scope: common
+    target_name: sshhelper
+    source_path: common/completions/_sshhelper
+    kind: zsh
+    description: Common python script for sshhelper
+    tags:
+      - common
+      - python
+      - network
+    aliases:
+      - ssh_helper.py
+    generated_by: ''
+    binary: sshhelper
+  startubuntu.zsh:
+    enabled: true
+    scope: host
+    host: termux
+    target_name: startubuntu.zsh
+    source_path: termux/completions/_startubuntu.zsh
+    kind: zsh
+    description: Host (termux) zsh script for startubuntu.zsh
+    tags:
+      - host
+      - termux
+      - zsh
+      - archive
+    aliases:
+      - ./startubuntu.zsh
+    generated_by: ''
+    binary: startubuntu.zsh
+  yt-dlp:
+    enabled: true
+    scope: common
+    target_name: yt-dlp
+    source_path: common/completions/_yt-dlp
+    kind: zsh
+    description: Common python script for yt-dlp
+    tags:
+      - common
+      - python
+      - media
+    aliases: []
+    generated_by: ''
+    binary: yt-dlp
+  zip_code:
+    enabled: true
+    scope: common
+    target_name: zip_code
+    source_path: common/completions/_zip_code
+    kind: zsh
+    description: Common python script for zip_code
+    tags:
+      - common
+      - python
+      - archive
+    aliases: []
+    generated_by: ''
+    binary: zip_code
+  completion__app:
+    enabled: true
+    scope: common
+    target_name: app
+    source_path: common/completions/_app
+    kind: zsh
+    description: Common zsh completion for app
+    tags:
+      - common
+      - zsh
+      - completion
+    aliases: []
+    generated_by: ''
+  completion__apply_verify:
+    enabled: true
+    scope: common
+    target_name: apply_verify
+    source_path: common/completions/_apply_verify
+    kind: zsh
+    description: Common zsh completion for apply_verify
+    tags:
+      - common
+      - zsh
+      - completion
+    aliases: []
+    generated_by: ''
+  completion__asdf.zsh:
+    enabled: true
+    scope: common
+    target_name: asdf
+    source_path: common/completions/_asdf.zsh
+    kind: zsh
+    description: Common zsh completion for asdf
+    tags:
+      - common
+      - zsh
+      - completion
+    aliases: []
+    generated_by: ''
+  completion__diff2git:
+    enabled: true
+    scope: common
+    target_name: diff2git
+    source_path: common/completions/_diff2git
+    kind: zsh
+    description: Common zsh completion for diff2git
+    tags:
+      - common
+      - zsh
+      - completion
+      - git
+    aliases:
+      - diff2git-legacy
+    generated_by: ''
+  completion__erd:
+    enabled: true
+    scope: common
+    target_name: erd
+    source_path: common/completions/_erd
+    kind: zsh
+    description: Common zsh completion for erd
+    tags:
+      - common
+      - zsh
+      - completion
+    aliases: []
+    generated_by: ''
+  completion__fd:
+    enabled: true
+    scope: common
+    target_name: fd
+    source_path: common/completions/_fd
+    kind: zsh
+    description: Common zsh completion for fd
+    tags:
+      - common
+      - zsh
+      - completion
+    aliases: []
+    generated_by: ''
+  completion__lsd:
+    enabled: true
+    scope: common
+    target_name: lsd
+    source_path: common/completions/_lsd
+    kind: zsh
+    description: Common zsh completion for lsd
+    tags:
+      - common
+      - zsh
+      - completion
+    aliases:
+      - ls
+    generated_by: ''
+  completion__mycli:
+    enabled: true
+    scope: common
+    target_name: mycli
+    source_path: common/completions/_mycli
+    kind: zsh
+    description: Common zsh completion for mycli
+    tags:
+      - common
+      - zsh
+      - completion
+    aliases: []
+    generated_by: ''
+  completion__mycli_backup:
+    enabled: true
+    scope: common
+    target_name: mycli
+    source_path: common/completions/_mycli_backup
+    kind: zsh
+    description: Common zsh completion for mycli
+    tags:
+      - common
+      - zsh
+      - completion
+      - sync
+    aliases:
+      - backup
+    generated_by: ''
+  completion__mycli_cliprun:
+    enabled: true
+    scope: common
+    target_name: mycli
+    source_path: common/completions/_mycli_cliprun
+    kind: zsh
+    description: Common zsh completion for mycli
+    tags:
+      - common
+      - zsh
+      - completion
+    aliases:
+      - cliprun
+    generated_by: ''
+  completion__mycli_compress:
+    enabled: true
+    scope: common
+    target_name: mycli
+    source_path: common/completions/_mycli_compress
+    kind: zsh
+    description: Common zsh completion for mycli
+    tags:
+      - common
+      - zsh
+      - completion
+      - archive
+    aliases:
+      - compress
+    generated_by: ''
+  completion__mycli_edit:
+    enabled: true
+    scope: common
+    target_name: mycli
+    source_path: common/completions/_mycli_edit
+    kind: zsh
+    description: Common zsh completion for mycli
+    tags:
+      - common
+      - zsh
+      - completion
+    aliases:
+      - edit
+    generated_by: ''
+  completion__mycli_replace:
+    enabled: true
+    scope: common
+    target_name: mycli
+    source_path: common/completions/_mycli_replace
+    kind: zsh
+    description: Common zsh completion for mycli
+    tags:
+      - common
+      - zsh
+      - completion
+    aliases:
+      - replace
+    generated_by: ''
+  completion__poetry:
+    enabled: true
+    scope: common
+    target_name: poetry
+    source_path: common/completions/_poetry
+    kind: zsh
+    description: Common zsh completion for poetry
+    tags:
+      - common
+      - zsh
+      - completion
+    aliases: []
+    generated_by: ''
+  completion__rg:
+    enabled: true
+    scope: common
+    target_name: rg
+    source_path: common/completions/_rg
+    kind: zsh
+    description: Common zsh completion for rg
+    tags:
+      - common
+      - zsh
+      - completion
+    aliases: []
+    generated_by: ''
+  completion__rsync:
+    enabled: true
+    scope: common
+    target_name: rsync
+    source_path: common/completions/_rsync
+    kind: zsh
+    description: Common zsh completion for rsync
+    tags:
+      - common
+      - zsh
+      - completion
+      - sync
+    aliases: []
+    generated_by: ''
+  completion__semail:
+    enabled: true
+    scope: common
+    target_name: semail
+    source_path: common/completions/_semail
+    kind: zsh
+    description: Common zsh completion for semail
+    tags:
+      - common
+      - zsh
+      - completion
+    aliases:
+      - semail.py
+    generated_by: ''
+  completion__smapi_log_scout:
+    enabled: true
+    scope: common
+    target_name: smapi_log_scout
+    source_path: common/completions/_smapi_log_scout
+    kind: zsh
+    description: Common zsh completion for smapi_log_scout
+    tags:
+      - common
+      - zsh
+      - completion
+    aliases:
+      - smapi_log_scout.py
+    generated_by: ''
+  completion__sortify:
+    enabled: true
+    scope: common
+    target_name: sortify
+    source_path: common/completions/_sortify
+    kind: zsh
+    description: Common zsh completion for sortify
+    tags:
+      - common
+      - zsh
+      - completion
+    aliases: []
+    generated_by: ''
+  completion__split_compress:
+    enabled: true
+    scope: common
+    target_name: split_compress
+    source_path: common/completions/_split_compress
+    kind: zsh
+    description: Common zsh completion for split_compress
+    tags:
+      - common
+      - zsh
+      - completion
+      - archive
+    aliases: []
+    generated_by: ''
+  completion__sv-zip2git:
+    enabled: true
+    scope: common
+    target_name: sv-zip2git
+    source_path: common/completions/_sv-zip2git
+    kind: zsh
+    description: Common zsh completion for sv-zip2git
+    tags:
+      - common
+      - zsh
+      - completion
+      - git
+      - archive
+    aliases: []
+    generated_by: ''
+  completion__tmx:
+    enabled: true
+    scope: common
+    target_name: tmx
+    source_path: common/completions/_tmx
+    kind: zsh
+    description: Common zsh completion for tmx
+    tags:
+      - common
+      - zsh
+      - completion
+    aliases: []
+    generated_by: ''
+  mike_550XDA__completion__apply_and_verify:
+    enabled: true
+    scope: host
+    host: mike_550XDA
+    target_name: apply_and_verify.py
+    source_path: mike_550XDA/completions/_apply_and_verify
+    kind: zsh
+    description: Host (mike_550XDA) zsh completion for apply_and_verify.py
+    tags:
+      - host
+      - mike_550XDA
+      - zsh
+      - completion
+    aliases:
+      - apply_diff
+    generated_by: ''
+  termux__completion__rclone:
+    enabled: true
+    scope: host
+    host: termux
+    target_name: rclone
+    source_path: termux/completions/_rclone
+    kind: zsh
+    description: Host (termux) zsh completion for rclone
+    tags:
+      - host
+      - termux
+      - zsh
+      - completion
+      - network
+    aliases: []
+    generated_by: ''
+  repln:
+    enabled: true
+    scope: common
+    target_name: repln
+    source_path: common/completions/_repln
+    kind: zsh
+    description: ''
+    tags: []
+    aliases: []
+    generated_by: ''
+    binary: repln

@@ -364,16 +364,73 @@ def test_main_zsh_groups_add_interactive(capsys):
     mock_add.assert_called_once()
 
 
-def test_rich_parser_help_output(capsys):
+def test_rich_parser_help_output(capsys, monkeypatch):
     parser = __main__.RichArgumentParser(prog="dotcli", description="Dotfile Build System CLI")
     parser.add_argument("--verbose", action="store_true", help="Verbose output")
     subparsers = parser.add_subparsers(dest="command", help="Commands")
     subparsers.add_parser("zsh", help="Zsh helpers")
+    monkeypatch.setattr(parser, "_should_use_plain_help", lambda file=None: False)
     parser.print_help()
     out = capsys.readouterr().out
     assert "Usage" in out
     assert "Options" in out
     assert "Subcommands" in out
+
+
+def test_rich_parser_help_falls_back_to_plain_on_termux(capsys, monkeypatch):
+    parser = __main__.RichArgumentParser(prog="dotcli", description="Dotfile Build System CLI")
+    parser.add_argument("--verbose", action="store_true", help="Verbose output")
+    subparsers = parser.add_subparsers(dest="command", help="Commands")
+    subparsers.add_parser("bin", help="Binary helpers")
+    monkeypatch.setenv("TERMUX_VERSION", "0.119.0")
+    parser.print_help()
+    out = capsys.readouterr().out
+    assert "usage: dotcli" in out
+    assert "Subcommands" not in out
+
+
+def test_bin_add_without_name_errors_cleanly(monkeypatch, capsys):
+    monkeypatch.setattr(sys, "argv", ["dotcli", "bin", "add"])
+    with pytest.raises(SystemExit) as exc:
+        __main__.main()
+    err = capsys.readouterr().err
+    assert exc.value.code == 2
+    assert "bin add requires NAME unless --interactive is used" in err
+
+
+def test_main_bin_add_opens_editor(monkeypatch, capsys):
+    with patch("dotcli.__main__.add_binary", return_value={"name": "hello", "path": Path("/tmp/hello"), "completion_path": None}) as mock_add, \
+         patch("dotcli.__main__._open_in_editor") as mock_open, \
+         patch("sys.argv", ["dotcli", "bin", "add", "hello"]):
+        __main__.main()
+    out = capsys.readouterr().out
+    assert "Added binary" in out
+    mock_add.assert_called_once()
+    mock_open.assert_called_once_with(Path("/tmp/hello"))
+
+
+def test_main_completion_add_opens_editor(monkeypatch, capsys):
+    with patch("dotcli.__main__.add_completion", return_value={"name": "hello_completion", "path": Path("/tmp/_hello")}) as mock_add, \
+         patch("dotcli.__main__._open_in_editor") as mock_open, \
+         patch("sys.argv", ["dotcli", "completion", "add", "hello_completion", "--target-name", "hello"]):
+        __main__.main()
+    out = capsys.readouterr().out
+    assert "Added completion" in out
+    mock_add.assert_called_once()
+    mock_open.assert_called_once_with(Path("/tmp/_hello"))
+
+
+def test_main_alias_add_uses_focused_editor(capsys):
+    with patch("dotcli.__main__._resolve_cli_runtime", return_value={"host": "termux", "context": "user"}), \
+         patch("dotcli.__main__.add_shell_asset", return_value={"name": "ll", "key": "ll"}) as mock_add, \
+         patch("dotcli.__main__._edit_shell_asset_entry", return_value={"name": "ll", "key": "ll"}) as mock_edit, \
+         patch("dotcli.__main__.render_zsh"), \
+         patch("sys.argv", ["dotcli", "alias", "add", "ll", "--value", "'ls -l'"]):
+        __main__.main()
+    out = capsys.readouterr().out
+    assert "Added alias" in out
+    mock_add.assert_called_once()
+    mock_edit.assert_called_once_with("alias", "ll")
 
 
 def test_main_zsh_completion_doctor(capsys):

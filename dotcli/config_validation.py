@@ -220,6 +220,7 @@ BINARIES_ENTRY_KEYS = {
     "backup",
     "tags",
     "aliases",
+    "completion_name",
 }
 BINARIES_ASSET_KIND_VALUES = {"binary", "completion_only"}
 BINARIES_SCOPE_VALUES = {"common", "host"}
@@ -227,6 +228,24 @@ BINARIES_KIND_VALUES = {"script", "binary", "wrapper", "symlink", "completion"}
 BINARIES_COMPLETION_KEYS = {"enabled", "path", "kind", "generated_by"}
 BINARIES_BACKUP_KEYS = {"local", "git_safety_ref"}
 BINARIES_COMMAND_KEYS = {"command"}
+COMPLETIONS_TOP_LEVEL_KEYS = {"completions"}
+COMPLETIONS_SCOPE_VALUES = {"common", "host"}
+COMPLETIONS_KIND_VALUES = {"zsh", "bash", "fish", "generated"}
+COMPLETIONS_ENTRY_KEYS = {
+    "enabled",
+    "scope",
+    "host",
+    "target_name",
+    "source_path",
+    "kind",
+    "description",
+    "tags",
+    "aliases",
+    "generated_by",
+    "binary",
+    "contexts",
+    "exclude_contexts",
+}
 SHELL_ASSET_SCOPE_VALUES = {"common", "host"}
 SHELL_ASSET_COMMON_KEYS = {
     "enabled",
@@ -410,6 +429,7 @@ def validate_binaries_config(data: MappingLike, path: Path) -> MappingLike:
         _optional_string(binary.get("interpreter"), f"{path}:binaries.{binary_name}.interpreter")
         _string_list(binary.get("tags"), f"{path}:binaries.{binary_name}.tags")
         _string_list(binary.get("aliases"), f"{path}:binaries.{binary_name}.aliases")
+        _optional_string(binary.get("completion_name"), f"{path}:binaries.{binary_name}.completion_name")
 
         completion = binary.get("completion")
         if completion is not None:
@@ -450,6 +470,36 @@ def validate_binaries_config(data: MappingLike, path: Path) -> MappingLike:
                 backup_mapping.get("git_safety_ref"),
                 f"{path}:binaries.{binary_name}.backup.git_safety_ref",
             )
+    return data
+
+
+def validate_completions_config(data: MappingLike, path: Path) -> MappingLike:
+    _reject_unknown_keys(data, COMPLETIONS_TOP_LEVEL_KEYS, str(path))
+    completions = _optional_mapping(data.get("completions"), f"{path}:completions")
+    for entry_name, entry_value in completions.items():
+        entry = _mapping(entry_value, f"{path}:completions.{entry_name}")
+        _reject_unknown_keys(entry, COMPLETIONS_ENTRY_KEYS, f"{path}:completions.{entry_name}")
+        _optional_bool(entry.get("enabled"), f"{path}:completions.{entry_name}.enabled")
+        scope = entry.get("scope")
+        if not isinstance(scope, str) or scope not in COMPLETIONS_SCOPE_VALUES:
+            raise ValueError(f"{path}:completions.{entry_name}.scope must be one of: {', '.join(sorted(COMPLETIONS_SCOPE_VALUES))}")
+        _optional_string(entry.get("host"), f"{path}:completions.{entry_name}.host")
+        target_name = entry.get("target_name")
+        if not isinstance(target_name, str) or not target_name.strip():
+            raise ValueError(f"{path}:completions.{entry_name}.target_name must be a non-empty string")
+        source_path = entry.get("source_path")
+        if not isinstance(source_path, str) or not source_path.strip():
+            raise ValueError(f"{path}:completions.{entry_name}.source_path must be a non-empty string")
+        kind = entry.get("kind")
+        if not isinstance(kind, str) or kind not in COMPLETIONS_KIND_VALUES:
+            raise ValueError(f"{path}:completions.{entry_name}.kind must be one of: {', '.join(sorted(COMPLETIONS_KIND_VALUES))}")
+        _optional_string(entry.get("description"), f"{path}:completions.{entry_name}.description")
+        _string_list(entry.get("tags"), f"{path}:completions.{entry_name}.tags")
+        _string_list(entry.get("aliases"), f"{path}:completions.{entry_name}.aliases")
+        _optional_string(entry.get("generated_by"), f"{path}:completions.{entry_name}.generated_by")
+        _optional_string(entry.get("binary"), f"{path}:completions.{entry_name}.binary")
+        _string_list(entry.get("contexts"), f"{path}:completions.{entry_name}.contexts")
+        _string_list(entry.get("exclude_contexts"), f"{path}:completions.{entry_name}.exclude_contexts")
     return data
 
 

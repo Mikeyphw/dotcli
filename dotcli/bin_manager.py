@@ -13,6 +13,20 @@ from typing import Any
 
 from .config_io import dump_yaml, load_yaml
 from .config_validation import format_config_error, validate_binaries_config
+from .completion_manager import (
+    add_completion,
+    completion_doctor as completion_asset_doctor,
+    completion_inventory,
+    completion_rows as managed_completion_rows,
+    edit_completion_targets,
+    find_completion_for_binary,
+    generate_completion as generate_managed_completion,
+    move_completion,
+    remove_completion,
+    rename_completion,
+    relink_completion,
+    set_completion_enabled,
+)
 from .host_resolution import get_host
 from .paths import DOTCLI_DIR, DOTFILES_DIR, HOME_DIR, backup_dir, binaries_file
 
@@ -288,23 +302,28 @@ def _write_completion_stub(path: Path, command_name: str) -> None:
     )
 
 
-def _completion_status(entry: dict[str, Any], binary_path: Path) -> tuple[str, Path | None]:
-    completion = dict(entry.get("completion", {}) or {})
+def _completion_status(name: str, entry: dict[str, Any], binary_path: Path) -> tuple[str, Path | None]:
     target_name = str(entry.get("target_name") or binary_path.name)
     scope = str(entry.get("scope", "common"))
     host = str(entry.get("host", "") or "")
+    paired = find_completion_for_binary(
+        name,
+        target_name=target_name,
+        scope=scope,
+        host=host or None,
+    )
     default_root = _completion_root(scope, host or None)
-    completion_path = _resolve_completion_path(entry)
     candidates = _scan_completion_candidates(default_root, target_name)
-    if completion_path and completion_path.exists():
-        if completion.get("generated_by"):
-            return "generated", completion_path
-        return "matched", completion_path
-    if completion_path and not completion_path.exists():
+    if paired:
+        completion_path = paired["path"]
+        if completion_path.exists():
+            if paired.get("generated_by"):
+                return "generated", completion_path
+            return "matched", completion_path
         return "missing", completion_path
     if candidates:
         return "orphaned", candidates[0]
-    return "missing", completion_path
+    return "missing", None
 
 
 def _completion_only_row(name: str, entry: dict[str, Any]) -> dict[str, Any]:
@@ -380,7 +399,13 @@ def backup_binary(name: str, *, include_git_safety: bool = False) -> dict[str, A
     backup_path = _backup_root_for_name(name) / timestamp
     backup_path.mkdir(parents=True, exist_ok=True)
     binary_path = None if _asset_kind(entry) == "completion_only" else _resolve_entry_path(entry)
-    completion_path = _resolve_completion_path(entry)
+    completion_name = str(entry.get("completion_name", "") or "")
+    completion_path = None
+    if completion_name:
+        try:
+            completion_path = edit_completion_targets(completion_name)[0]
+        except (ValueError, IndexError):
+            completion_path = None
     if binary_path is not None:
         _safe_copy(binary_path, backup_path / "bin" / binary_path.name)
     if completion_path is not None:
@@ -430,7 +455,13 @@ def restore_binary(name: str, backup_path: Path | None = None) -> dict[str, Any]
             save_binaries_manifest(current)
     entry = show_binary(name)["entry"]
     binary_path = None if _asset_kind(entry) == "completion_only" else _resolve_entry_path(entry)
-    completion_path = _resolve_completion_path(entry)
+    completion_name = str(entry.get("completion_name", "") or "")
+    completion_path = None
+    if completion_name:
+        try:
+            completion_path = edit_completion_targets(completion_name)[0]
+        except (ValueError, IndexError):
+            completion_path = None
     backed_bin = source_backup / "bin" / Path(str(metadata.get("source_path", binary_path.name if binary_path else ""))).name
     if binary_path is not None and backed_bin.exists():
         _ensure_target_parent(binary_path)
@@ -448,7 +479,13 @@ def _entry_row(name: str, entry: dict[str, Any]) -> dict[str, Any]:
         return _completion_only_row(name, entry)
     binary_path = _resolve_entry_path(entry)
     target_name = str(entry.get("target_name") or binary_path.name)
-    completion_status, completion_path = _completion_status(entry, binary_path)
+    completion_status, completion_path = _completion_status(name, entry, binary_path)
+    paired = find_completion_for_binary(
+        name,
+        target_name=target_name,
+        scope=str(entry.get("scope", "common")),
+        host=str(entry.get("host", "") or "") or None,
+    )
     executable = binary_path.exists() and os.access(binary_path, os.X_OK)
     interpreter = str(entry.get("interpreter", "")).strip() or _infer_interpreter(binary_path)
     backup = dict(entry.get("backup", {}) or {})
@@ -467,7 +504,8 @@ def _entry_row(name: str, entry: dict[str, Any]) -> dict[str, Any]:
         "interpreter": interpreter,
         "executable": executable,
         "exists": binary_path.exists(),
-        "completion_enabled": bool(dict(entry.get("completion", {}) or {}).get("enabled", False)),
+        "completion_enabled": bool(paired and paired.get("enabled", True)),
+        "completion_name": str(entry.get("completion_name", "") or (paired["name"] if paired else "")),
         "completion_path": completion_path,
         "completion_status": completion_status,
         "backup_local": str(backup.get("local", "")),
@@ -539,6 +577,8 @@ def _inventory_managed_paths() -> set[Path]:
             managed.add(row["path"])
         if row["completion_path"] is not None:
             managed.add(row["completion_path"])
+    for row in managed_completion_rows():
+        managed.add(row["path"])
     return managed
 
 
@@ -652,6 +692,8 @@ def add_binary(
     generated_by: str = "",
     tags: list[str] | None = None,
 ) -> dict[str, Any]:
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError("Binary name is required unless --interactive is used")
     data = load_binaries_manifest()
     binaries = data.setdefault("binaries", {})
     if name in binaries:
@@ -665,19 +707,39 @@ def add_binary(
         description=description,
         kind=kind,
         interpreter=interpreter,
-        with_completion=with_completion,
+        with_completion=False,
         completion_kind=completion_kind,
-        generated_by=generated_by,
+        generated_by="",
         tags=tags,
     )
     binaries[name] = entry
     save_binaries_manifest(data)
     binary_path = _resolve_entry_path(entry)
     _write_script_template(binary_path, interpreter=interpreter)
-    completion_path = _resolve_completion_path(entry)
-    if completion_path is not None and not generated_by:
-        _write_completion_stub(completion_path, name)
-    return {"name": name, "path": binary_path}
+    completion_path = None
+    completion_name = ""
+    if with_completion or generated_by:
+        completion_name = name
+        completion_result = add_completion(
+            completion_name,
+            target_name=str(entry.get("target_name", name)),
+            scope=scope,
+            host=host,
+            kind=completion_kind,
+            description=description,
+            tags=list(tags or []),
+            generated_by=generated_by,
+            binary=name,
+            aliases=list(entry.get("aliases", []) or []),
+        )
+        completion_path = completion_result["path"]
+        data = load_binaries_manifest()
+        binary_entry = dict((data.get("binaries", {}) or {}).get(name) or {})
+        if binary_entry:
+            binary_entry["completion_name"] = completion_name
+            data.setdefault("binaries", {})[name] = binary_entry
+            save_binaries_manifest(data)
+    return {"name": name, "path": binary_path, "completion_name": completion_name, "completion_path": completion_path}
 
 
 def add_completion_only(
@@ -692,32 +754,17 @@ def add_completion_only(
     tags: list[str] | None = None,
     completion_kind: str = "zsh",
 ) -> dict[str, Any]:
-    data = load_binaries_manifest()
-    binaries = data.setdefault("binaries", {})
-    if name in binaries:
-        raise ValueError(f"Binary '{name}' already exists")
-    entry: dict[str, Any] = {
-        "asset_kind": "completion_only",
-        "enabled": True,
-        "scope": scope,
-        "target_name": target_name,
-        "description": description,
-        "kind": "script",
-        "language": completion_kind,
-        "tags": list(tags or []),
-        "aliases": list(aliases or []),
-        "backup": {},
-        "completion": {
-            "enabled": True,
-            "path": completion_path,
-            "kind": completion_kind,
-        },
-    }
-    if scope == "host" and host:
-        entry["host"] = host
-    binaries[name] = entry
-    save_binaries_manifest(data)
-    return {"name": name}
+    return add_completion(
+        name,
+        target_name=target_name,
+        scope=scope,
+        host=host,
+        kind=completion_kind,
+        description=description,
+        tags=tags,
+        aliases=aliases,
+        source_path=completion_path,
+    )
 
 
 def import_binary(path: Path, *, name: str | None = None, description: str = "", tags: list[str] | None = None) -> dict[str, Any]:
@@ -759,11 +806,16 @@ def import_binary(path: Path, *, name: str | None = None, description: str = "",
 
 def _remove_paths(entry: dict[str, Any]) -> dict[str, Path | None]:
     binary_path = None if _asset_kind(entry) == "completion_only" else _resolve_entry_path(entry)
-    completion_path = _resolve_completion_path(entry)
+    completion_name = str(entry.get("completion_name", "") or "")
+    completion_path = None
     if binary_path is not None and binary_path.exists():
         binary_path.unlink()
-    if completion_path is not None and completion_path.exists():
-        completion_path.unlink()
+    if completion_name:
+        try:
+            completion_result = remove_completion(completion_name)
+            completion_path = completion_result["path"]
+        except ValueError:
+            completion_path = None
     return {"binary_path": binary_path, "completion_path": completion_path}
 
 
@@ -793,14 +845,9 @@ def rename_binary(name: str, new_name: str) -> dict[str, Any]:
     new_binary_path = binary_path.with_name(new_name)
     if binary_path.exists():
         binary_path.rename(new_binary_path)
-    completion_path = _resolve_completion_path(entry)
-    if completion_path is not None:
-        completion_kind = str(dict(entry.get("completion", {}) or {}).get("kind") or "zsh")
-        new_completion_path = completion_path.with_name(_completion_file_name(new_name, completion_kind))
-        if completion_path.exists():
-            completion_path.rename(new_completion_path)
-        entry.setdefault("completion", {})
-        entry["completion"]["path"] = str(new_completion_path.relative_to(DOTFILES_DIR))
+    completion_name = str(entry.get("completion_name", "") or "")
+    if completion_name:
+        relink_completion(completion_name, target_name=new_name, binary=new_name)
     source_rel = Path(str(entry.get("source_path", "")))
     entry["source_path"] = str(source_rel.with_name(new_name))
     entry["target_name"] = new_name
@@ -820,31 +867,19 @@ def move_binary(name: str, *, scope: str, host: str | None = None) -> dict[str, 
         raise ValueError("moving to host scope requires --for-host")
     backup = backup_binary(name, include_git_safety=True)
     current_binary_path = _resolve_entry_path(entry)
-    current_completion_path = _resolve_completion_path(entry)
     target_binary_path = _binary_root(scope, host) / Path(str(entry.get("target_name", name))).name
-    target_completion_path = None
-    if current_completion_path is not None:
-        completion_kind = str(dict(entry.get("completion", {}) or {}).get("kind") or "zsh")
-        target_completion_path = _completion_root(scope, host) / _completion_file_name(
-            str(entry.get("target_name", name)),
-            completion_kind,
-        )
     _ensure_target_parent(target_binary_path)
     if current_binary_path.exists():
         shutil.move(str(current_binary_path), str(target_binary_path))
-    if current_completion_path is not None and target_completion_path is not None:
-        _ensure_target_parent(target_completion_path)
-        if current_completion_path.exists():
-            shutil.move(str(current_completion_path), str(target_completion_path))
     entry["scope"] = scope
     if scope == "host":
         entry["host"] = host
     else:
         entry.pop("host", None)
     entry["source_path"] = str(target_binary_path.relative_to(DOTFILES_DIR))
-    if target_completion_path is not None:
-        entry.setdefault("completion", {})
-        entry["completion"]["path"] = str(target_completion_path.relative_to(DOTFILES_DIR))
+    completion_name = str(entry.get("completion_name", "") or "")
+    if completion_name:
+        move_completion(completion_name, scope=scope, host=host)
     binaries[name] = entry
     save_binaries_manifest(data)
     return {"name": name, "scope": scope, "host": host or "", **backup}
@@ -863,43 +898,14 @@ def set_binary_enabled(name: str, enabled: bool | None = None, toggle: bool = Fa
 
 
 def sync_completion(name: str, *, write_stub: bool = False) -> dict[str, Any]:
-    data = load_binaries_manifest()
-    binaries = data.setdefault("binaries", {})
-    entry = binaries.get(name)
-    if not isinstance(entry, dict):
-        raise ValueError(f"Binary '{name}' not found")
-    target_name = str(entry.get("target_name", name))
-    scope = str(entry.get("scope", "common"))
-    host = str(entry.get("host", "") or "") or None
-    desired = _completion_root(scope, host) / _completion_file_name(target_name, "zsh")
-    current = _resolve_completion_path(entry)
-    entry.setdefault("completion", {})
-    entry["completion"].setdefault("enabled", True)
-    entry["completion"].setdefault("kind", "zsh")
-    if current is not None and current.exists() and current != desired:
-        _ensure_target_parent(desired)
-        shutil.move(str(current), str(desired))
-    entry["completion"]["path"] = str(desired.relative_to(DOTFILES_DIR))
-    save_binaries_manifest(data)
-    if write_stub:
-        _write_completion_stub(desired, target_name)
-    return {"name": name, "path": desired}
+    raise ValueError("bin sync-completion was replaced by `dotcli completion add|edit|move`")
 
 
 def generate_completion(name: str) -> dict[str, Any]:
     info = show_binary(name)
     entry = info["entry"]
-    completion = dict(entry.get("completion", {}) or {})
-    generated_by = str(completion.get("generated_by", "")).strip()
-    if not generated_by:
-        raise ValueError(f"Binary '{name}' does not define completion.generated_by")
-    completion_path = _resolve_completion_path(entry)
-    if completion_path is None:
-        raise ValueError(f"Binary '{name}' does not define completion.path")
-    _ensure_target_parent(completion_path)
-    result = subprocess.run(generated_by, shell=True, text=True, capture_output=True, check=True)
-    completion_path.write_text(result.stdout, encoding="utf-8")
-    return {"name": name, "path": completion_path}
+    completion_name = str(entry.get("completion_name", "") or name)
+    return generate_managed_completion(completion_name)
 
 
 def binary_doctor(name: str | None = None) -> list[dict[str, Any]]:
@@ -946,9 +952,9 @@ def edit_binary_targets(name: str, *, completion: bool = False) -> list[Path]:
     if _asset_kind(entry) == "binary":
         paths.append(_resolve_entry_path(entry))
     if completion:
-        completion_path = _resolve_completion_path(entry)
-        if completion_path is not None:
-            paths.append(completion_path)
+        completion_name = str(entry.get("completion_name", "") or "")
+        if completion_name:
+            paths.extend(edit_completion_targets(completion_name))
     return paths
 
 

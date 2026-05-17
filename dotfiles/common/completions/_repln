@@ -1,0 +1,45 @@
+#compdef repln
+
+_repln() {
+  local -a opts
+  opts=(
+    '-f[Bypass confirmation]'
+    '-v[Enable verbose output]'
+    '-n[Dry-run mode]'
+    '-h[Use hard link instead of symlink]'
+  )
+
+  # Complete src:dest pairs
+  _arguments \
+    $opts \
+    '*:src:->src' \
+    '*:dest:->dest'
+
+  case $state in
+    src)
+      if command -v zoxide >/dev/null 2>&1; then
+        # Use zoxide for smarter directory suggestions
+        compadd -- $(zoxide query -l)
+      else
+        _files
+      fi
+      ;;
+    dest)
+      if command -v lsd >/dev/null 2>&1; then
+        compadd -- $(lsd -1)
+      else
+        _files
+      fi
+      ;;
+  esac
+}
+
+# Optional fzf integration
+if command -v fzf >/dev/null 2>&1; then
+  _fzf_complete_repln() {
+    local src dest
+    src=$(find . -type f -o -type d | fzf --prompt="Select source: ")
+    dest=$(find . -type d | fzf --prompt="Select destination: ")
+    compadd "${src}:${dest}"
+  }
+fi

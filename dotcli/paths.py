@@ -119,6 +119,11 @@ def binaries_file() -> Path:
     return DOTFILES_DIR / "bin" / "binaries.yaml"
 
 
+def completions_file() -> Path:
+    """Return the YAML manifest path for managed shell completions."""
+    return DOTFILES_DIR / "bin" / "completions.yaml"
+
+
 def aliases_file() -> Path:
     """Return the YAML manifest path for managed shell aliases."""
     return DOTFILES_DIR / "bin" / "aliases.yaml"

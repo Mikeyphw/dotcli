@@ -40,6 +40,7 @@ import pytest
 
 from dotcli.config_validation import (
     validate_binaries_config,
+    validate_completions_config,
     validate_dotclirc_config,
     validate_dotignore_config,
     validate_hosts_config,
@@ -184,3 +185,25 @@ def test_validate_binaries_config_rejects_completion_only_without_completion(tmp
     data = load_yaml(path)
     with pytest.raises(ValueError, match="required for completion_only entries"):
         validate_binaries_config(data, path)
+
+
+def test_validate_completions_config_accepts_managed_completion(tmp_path):
+    path = tmp_path / "completions.yaml"
+    path.write_text(
+        "completions:\n"
+        "  hello_completion:\n"
+        "    enabled: true\n"
+        "    scope: common\n"
+        "    target_name: hello\n"
+        "    source_path: common/completions/_hello\n"
+        "    kind: zsh\n"
+        "    description: hello completion\n"
+        "    tags:\n"
+        "      - common\n"
+        "    aliases:\n"
+        "      - hi\n"
+        "    binary: hello\n"
+    )
+    data = load_yaml(path)
+    validated = validate_completions_config(data, path)
+    assert validated["completions"]["hello_completion"]["target_name"] == "hello"

@@ -210,6 +210,14 @@ def _load_manifest_for_kind(kind: str) -> dict[str, Any]:
     return load_functions_manifest()
 
 
+def manifest_path_for_kind(kind: str) -> Path:
+    if kind == "alias":
+        return Path(aliases_file())
+    if kind == "env":
+        return Path(env_file())
+    return Path(functions_file())
+
+
 def _save_manifest_for_kind(kind: str, data: dict[str, Any]) -> None:
     if kind == "alias":
         save_aliases_manifest(data)
@@ -656,6 +664,52 @@ def _find_entry(kind: str, key_or_name: str) -> tuple[str, dict[str, Any]]:
 def show_shell_asset(kind: str, key_or_name: str) -> dict[str, Any]:
     key, entry = _find_entry(kind, key_or_name)
     return {"key": key, "entry": deepcopy(entry)}
+
+
+def shell_asset_editor_state(kind: str, key_or_name: str) -> dict[str, Any]:
+    key, entry = _find_entry(kind, key_or_name)
+    if kind == "alias":
+        content = str(entry.get("value", ""))
+        suffix = ".alias"
+    elif kind == "env":
+        suffix = ".env"
+        if entry.get("secret_ref"):
+            secret_ref = str(entry.get("secret_ref"))
+            secrets = load_env_secrets() if env_secrets_file().exists() else {}
+            content = str(secrets.get(secret_ref, ""))
+        else:
+            content = str(entry.get("value", ""))
+    else:
+        content = str(entry.get("body", ""))
+        suffix = ".zsh"
+    return {
+        "key": key,
+        "name": str(entry.get("name", key)),
+        "content": content,
+        "suffix": suffix,
+        "is_secret": bool(entry.get("secret_ref")),
+        "secret_ref": str(entry.get("secret_ref", "") or ""),
+    }
+
+
+def update_shell_asset_content(kind: str, key_or_name: str, content: str) -> dict[str, Any]:
+    data = _load_manifest_for_kind(kind)
+    key, entry = _find_entry(kind, key_or_name)
+    if kind == "alias":
+        entry["value"] = content
+    elif kind == "env":
+        if entry.get("secret_ref"):
+            secret_ref = str(entry.get("secret_ref"))
+            secrets = load_env_secrets() if env_secrets_file().exists() else {}
+            secrets[secret_ref] = content
+            save_env_secrets(secrets)
+        else:
+            entry["value"] = content
+    else:
+        entry["body"] = content
+    data[_manifest_section(kind)][key] = entry
+    _save_manifest_for_kind(kind, data)
+    return {"key": key, "name": str(entry.get("name", key))}
 
 
 def add_shell_asset(kind: str, name: str, *, value: str = "", body: str = "", scope: str = "common", host: str | None = None, description: str = "", tags: list[str] | None = None, contexts: list[str] | None = None, export: bool = True, secret: bool = False, secret_ref: str | None = None) -> dict[str, Any]:

@@ -1,6 +1,9 @@
 from pathlib import Path
 
+import pytest
+
 from dotcli import bin_manager
+from dotcli import completion_manager
 
 
 def _patch_paths(monkeypatch, tmp_path):
@@ -8,12 +11,18 @@ def _patch_paths(monkeypatch, tmp_path):
     (dotfiles / "common" / "bin").mkdir(parents=True)
     (dotfiles / "common" / "completions").mkdir(parents=True)
     manifest = dotfiles / "bin" / "binaries.yaml"
+    completions_manifest = dotfiles / "bin" / "completions.yaml"
     manifest.parent.mkdir(parents=True, exist_ok=True)
     manifest.write_text("binaries: {}\n", encoding="utf-8")
+    completions_manifest.write_text("completions: {}\n", encoding="utf-8")
     monkeypatch.setattr(bin_manager, "DOTFILES_DIR", dotfiles)
     monkeypatch.setattr(bin_manager, "DOTCLI_DIR", tmp_path)
     monkeypatch.setattr(bin_manager, "binaries_file", lambda: manifest)
     monkeypatch.setattr(bin_manager, "backup_dir", lambda stamp: tmp_path / "backups" / stamp)
+    monkeypatch.setattr(completion_manager, "DOTFILES_DIR", dotfiles)
+    monkeypatch.setattr(completion_manager, "DOTCLI_DIR", tmp_path)
+    monkeypatch.setattr(completion_manager, "binaries_file", lambda: manifest)
+    monkeypatch.setattr(completion_manager, "completions_file", lambda: completions_manifest)
     return dotfiles, manifest
 
 
@@ -72,12 +81,8 @@ def test_sync_completion_writes_stub(tmp_path, monkeypatch):
     dotfiles, manifest = _patch_paths(monkeypatch, tmp_path)
     bin_manager.add_binary("syncme", scope="common", interpreter="bash")
 
-    result = bin_manager.sync_completion("syncme", write_stub=True)
-
-    completion_path = dotfiles / "common" / "completions" / "_syncme"
-    assert result["path"] == completion_path
-    assert completion_path.exists()
-    assert "#compdef syncme" in completion_path.read_text(encoding="utf-8")
+    with pytest.raises(ValueError, match="replaced by `dotcli completion"):
+        bin_manager.sync_completion("syncme", write_stub=True)
 
 
 def test_add_completion_only_entry_appears_in_rows_and_not_orphaned(tmp_path, monkeypatch):
@@ -93,12 +98,11 @@ def test_add_completion_only_entry_appears_in_rows_and_not_orphaned(tmp_path, mo
         aliases=["ripgrep"],
     )
 
-    row = bin_manager.show_binary("completion__rg")["row"]
     assert result["name"] == "completion__rg"
-    assert row["asset_kind"] == "completion_only"
-    assert row["language"] == "zsh"
-    assert row["aliases"] == ["ripgrep"]
-    assert bin_manager.inventory_rows(kind="orphaned") == []
+    completion_row = completion_manager.show_completion("completion__rg")["row"]
+    assert completion_row["target_name"] == "rg"
+    assert completion_row["aliases"] == ["ripgrep"]
+    assert completion_manager.completion_inventory() == []
 
 
 def test_inventory_reports_ignored_non_binary_markdown(tmp_path, monkeypatch):
@@ -155,3 +159,13 @@ def test_binary_rows_excludes_completion_only_when_requested(tmp_path, monkeypat
     names = [row["name"] for row in bin_manager.binary_rows(include_completion_assets=False)]
 
     assert names == ["hello"]
+
+
+def test_add_binary_rejects_missing_name(tmp_path, monkeypatch):
+    _patch_paths(monkeypatch, tmp_path)
+
+    with pytest.raises(ValueError, match="Binary name is required"):
+        bin_manager.add_binary(None)  # type: ignore[arg-type]
+
+    with pytest.raises(ValueError, match="Binary name is required"):
+        bin_manager.add_binary("")

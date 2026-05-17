@@ -286,12 +286,9 @@ binaries:
       - python
       - media
     host: mike_550XDA
-    completion:
-      enabled: true
-      path: mike_550XDA/completions/_cam_cutter
-      kind: zsh
     asset_kind: binary
     language: python
+    completion_name: cam_cutter
   cb2f:
     enabled: true
     scope: common
@@ -304,12 +301,9 @@ binaries:
     tags:
       - common
       - python
-    completion:
-      enabled: true
-      path: common/completions/_cb2f
-      kind: zsh
     asset_kind: binary
     language: python
+    completion_name: cb2f
   cedt:
     enabled: true
     scope: common
@@ -400,12 +394,9 @@ binaries:
       - zsh
       - termux
     host: mike_550XDA
-    completion:
-      enabled: true
-      path: mike_550XDA/completions/_chroot_manjaro
-      kind: zsh
     asset_kind: binary
     language: zsh
+    completion_name: chroot_manjaro
   chthm:
     enabled: true
     scope: host
@@ -527,12 +518,9 @@ binaries:
     tags:
       - common
       - bash
-    completion:
-      enabled: true
-      path: common/completions/_count
-      kind: zsh
     asset_kind: binary
     language: bash
+    completion_name: count
   cp2rc:
     enabled: true
     scope: host
@@ -713,14 +701,11 @@ binaries:
     tags:
       - common
       - python
-    completion:
-      enabled: true
-      path: common/completions/_encode
-      kind: zsh
     asset_kind: binary
     language: python
     aliases:
       - encode
+    completion_name: encode.py
   encode2.py:
     enabled: true
     scope: common
@@ -748,12 +733,9 @@ binaries:
       - common
       - python
       - crypto
-    completion:
-      enabled: true
-      path: common/completions/_encryptor
-      kind: zsh
     asset_kind: binary
     language: python
+    completion_name: encryptor.py
   extractPageUrls.py:
     enabled: true
     scope: host
@@ -1198,12 +1180,9 @@ binaries:
     tags:
       - common
       - bash
-    completion:
-      enabled: true
-      path: common/completions/_newScript
-      kind: zsh
     asset_kind: binary
     language: bash
+    completion_name: newScript
   normalizer:
     enabled: true
     scope: host
@@ -1324,15 +1303,12 @@ binaries:
       - common
       - python
       - git
-    completion:
-      enabled: true
-      path: common/completions/_patch2git
-      kind: zsh
     asset_kind: binary
     language: python
     aliases:
       - tar2git
       - zip2git
+    completion_name: patch2git
   pkg_wrapper:
     enabled: true
     scope: host
@@ -1474,14 +1450,11 @@ binaries:
     tags:
       - common
       - python
-    completion:
-      enabled: true
-      path: common/completions/_rc-grab
-      kind: zsh
     asset_kind: binary
     language: python
     aliases:
       - rc-grab
+    completion_name: rc-grab.py
   rc_fd:
     enabled: true
     scope: common
@@ -1494,14 +1467,11 @@ binaries:
     tags:
       - common
       - python
-    completion:
-      enabled: true
-      path: common/completions/_rc_fd
-      kind: zsh
     asset_kind: binary
     language: python
     aliases:
       - rcsearch.py
+    completion_name: rc_fd
   rclone-webdav-servers.sh:
     enabled: true
     scope: host
@@ -1566,12 +1536,9 @@ binaries:
     tags:
       - common
       - bash
-    completion:
-      enabled: true
-      path: common/completions/_rcw
-      kind: zsh
     asset_kind: binary
     language: bash
+    completion_name: rcw
   ren_style:
     enabled: true
     scope: common
@@ -1741,12 +1708,9 @@ binaries:
     tags:
       - common
       - bash
-    completion:
-      enabled: true
-      path: common/completions/_send_command
-      kind: zsh
     asset_kind: binary
     language: bash
+    completion_name: send_command
   set_wallpaper.sh:
     enabled: true
     scope: host
@@ -1808,14 +1772,11 @@ binaries:
       - common
       - python
       - network
-    completion:
-      enabled: true
-      path: common/completions/_sshhelper
-      kind: zsh
     asset_kind: binary
     language: python
     aliases:
       - ssh_helper.py
+    completion_name: sshhelper
   start-ubuntu:
     enabled: true
     scope: host
@@ -1848,14 +1809,11 @@ binaries:
       - zsh
       - archive
     host: termux
-    completion:
-      enabled: true
-      path: termux/completions/_startubuntu.zsh
-      kind: zsh
     asset_kind: binary
     language: zsh
     aliases:
       - ./startubuntu.zsh
+    completion_name: startubuntu.zsh
   sv_watcher.py:
     enabled: true
     scope: host
@@ -2076,12 +2034,9 @@ binaries:
       - common
       - python
       - media
-    completion:
-      enabled: true
-      path: common/completions/_yt-dlp
-      kind: zsh
     asset_kind: binary
     language: python
+    completion_name: yt-dlp
   yt-dlp_updater:
     enabled: true
     scope: host
@@ -2141,12 +2096,9 @@ binaries:
       - common
       - python
       - archive
-    completion:
-      enabled: true
-      path: common/completions/_zip_code
-      kind: zsh
     asset_kind: binary
     language: python
+    completion_name: zip_code
   zrun:
     enabled: true
     scope: common
@@ -2161,443 +2113,16 @@ binaries:
       - python
     asset_kind: binary
     language: python
-  completion__app:
-    asset_kind: completion_only
+  repln:
+    asset_kind: binary
     enabled: true
     scope: common
-    target_name: app
-    description: Common zsh completion for app
-    kind: completion
-    language: zsh
-    completion:
-      enabled: true
-      path: common/completions/_app
-      kind: zsh
-    tags:
-      - common
-      - zsh
-      - completion
+    source_path: common/bin/repln
+    target_name: repln
+    description: ''
+    kind: script
+    language: unknown
+    interpreter: ''
+    tags: []
     backup: {}
-  completion__apply_verify:
-    asset_kind: completion_only
-    enabled: true
-    scope: common
-    target_name: apply_verify
-    description: Common zsh completion for apply_verify
-    kind: completion
-    language: zsh
-    completion:
-      enabled: true
-      path: common/completions/_apply_verify
-      kind: zsh
-    tags:
-      - common
-      - zsh
-      - completion
-    backup: {}
-  completion__asdf.zsh:
-    asset_kind: completion_only
-    enabled: true
-    scope: common
-    target_name: asdf
-    description: Common zsh completion for asdf
-    kind: completion
-    language: zsh
-    completion:
-      enabled: true
-      path: common/completions/_asdf.zsh
-      kind: zsh
-    tags:
-      - common
-      - zsh
-      - completion
-    backup: {}
-  completion__diff2git:
-    asset_kind: completion_only
-    enabled: true
-    scope: common
-    target_name: diff2git
-    description: Common zsh completion for diff2git
-    kind: completion
-    language: zsh
-    completion:
-      enabled: true
-      path: common/completions/_diff2git
-      kind: zsh
-    tags:
-      - common
-      - zsh
-      - completion
-      - git
-    backup: {}
-    aliases:
-      - diff2git-legacy
-  completion__erd:
-    asset_kind: completion_only
-    enabled: true
-    scope: common
-    target_name: erd
-    description: Common zsh completion for erd
-    kind: completion
-    language: zsh
-    completion:
-      enabled: true
-      path: common/completions/_erd
-      kind: zsh
-    tags:
-      - common
-      - zsh
-      - completion
-    backup: {}
-  completion__fd:
-    asset_kind: completion_only
-    enabled: true
-    scope: common
-    target_name: fd
-    description: Common zsh completion for fd
-    kind: completion
-    language: zsh
-    completion:
-      enabled: true
-      path: common/completions/_fd
-      kind: zsh
-    tags:
-      - common
-      - zsh
-      - completion
-    backup: {}
-  completion__lsd:
-    asset_kind: completion_only
-    enabled: true
-    scope: common
-    target_name: lsd
-    description: Common zsh completion for lsd
-    kind: completion
-    language: zsh
-    completion:
-      enabled: true
-      path: common/completions/_lsd
-      kind: zsh
-    tags:
-      - common
-      - zsh
-      - completion
-    backup: {}
-    aliases:
-      - ls
-  completion__mycli:
-    asset_kind: completion_only
-    enabled: true
-    scope: common
-    target_name: mycli
-    description: Common zsh completion for mycli
-    kind: completion
-    language: zsh
-    completion:
-      enabled: true
-      path: common/completions/_mycli
-      kind: zsh
-    tags:
-      - common
-      - zsh
-      - completion
-    backup: {}
-  completion__mycli_backup:
-    asset_kind: completion_only
-    enabled: true
-    scope: common
-    target_name: mycli
-    description: Common zsh completion for mycli
-    kind: completion
-    language: zsh
-    completion:
-      enabled: true
-      path: common/completions/_mycli_backup
-      kind: zsh
-    tags:
-      - common
-      - zsh
-      - completion
-      - sync
-    backup: {}
-    aliases:
-      - backup
-  completion__mycli_cliprun:
-    asset_kind: completion_only
-    enabled: true
-    scope: common
-    target_name: mycli
-    description: Common zsh completion for mycli
-    kind: completion
-    language: zsh
-    completion:
-      enabled: true
-      path: common/completions/_mycli_cliprun
-      kind: zsh
-    tags:
-      - common
-      - zsh
-      - completion
-    backup: {}
-    aliases:
-      - cliprun
-  completion__mycli_compress:
-    asset_kind: completion_only
-    enabled: true
-    scope: common
-    target_name: mycli
-    description: Common zsh completion for mycli
-    kind: completion
-    language: zsh
-    completion:
-      enabled: true
-      path: common/completions/_mycli_compress
-      kind: zsh
-    tags:
-      - common
-      - zsh
-      - completion
-      - archive
-    backup: {}
-    aliases:
-      - compress
-  completion__mycli_edit:
-    asset_kind: completion_only
-    enabled: true
-    scope: common
-    target_name: mycli
-    description: Common zsh completion for mycli
-    kind: completion
-    language: zsh
-    completion:
-      enabled: true
-      path: common/completions/_mycli_edit
-      kind: zsh
-    tags:
-      - common
-      - zsh
-      - completion
-    backup: {}
-    aliases:
-      - edit
-  completion__mycli_replace:
-    asset_kind: completion_only
-    enabled: true
-    scope: common
-    target_name: mycli
-    description: Common zsh completion for mycli
-    kind: completion
-    language: zsh
-    completion:
-      enabled: true
-      path: common/completions/_mycli_replace
-      kind: zsh
-    tags:
-      - common
-      - zsh
-      - completion
-    backup: {}
-    aliases:
-      - replace
-  completion__poetry:
-    asset_kind: completion_only
-    enabled: true
-    scope: common
-    target_name: poetry
-    description: Common zsh completion for poetry
-    kind: completion
-    language: zsh
-    completion:
-      enabled: true
-      path: common/completions/_poetry
-      kind: zsh
-    tags:
-      - common
-      - zsh
-      - completion
-    backup: {}
-  completion__rg:
-    asset_kind: completion_only
-    enabled: true
-    scope: common
-    target_name: rg
-    description: Common zsh completion for rg
-    kind: completion
-    language: zsh
-    completion:
-      enabled: true
-      path: common/completions/_rg
-      kind: zsh
-    tags:
-      - common
-      - zsh
-      - completion
-    backup: {}
-  completion__rsync:
-    asset_kind: completion_only
-    enabled: true
-    scope: common
-    target_name: rsync
-    description: Common zsh completion for rsync
-    kind: completion
-    language: zsh
-    completion:
-      enabled: true
-      path: common/completions/_rsync
-      kind: zsh
-    tags:
-      - common
-      - zsh
-      - completion
-      - sync
-    backup: {}
-  completion__semail:
-    asset_kind: completion_only
-    enabled: true
-    scope: common
-    target_name: semail
-    description: Common zsh completion for semail
-    kind: completion
-    language: zsh
-    completion:
-      enabled: true
-      path: common/completions/_semail
-      kind: zsh
-    tags:
-      - common
-      - zsh
-      - completion
-    backup: {}
-    aliases:
-      - semail.py
-  completion__smapi_log_scout:
-    asset_kind: completion_only
-    enabled: true
-    scope: common
-    target_name: smapi_log_scout
-    description: Common zsh completion for smapi_log_scout
-    kind: completion
-    language: zsh
-    completion:
-      enabled: true
-      path: common/completions/_smapi_log_scout
-      kind: zsh
-    tags:
-      - common
-      - zsh
-      - completion
-    backup: {}
-    aliases:
-      - smapi_log_scout.py
-  completion__sortify:
-    asset_kind: completion_only
-    enabled: true
-    scope: common
-    target_name: sortify
-    description: Common zsh completion for sortify
-    kind: completion
-    language: zsh
-    completion:
-      enabled: true
-      path: common/completions/_sortify
-      kind: zsh
-    tags:
-      - common
-      - zsh
-      - completion
-    backup: {}
-  completion__split_compress:
-    asset_kind: completion_only
-    enabled: true
-    scope: common
-    target_name: split_compress
-    description: Common zsh completion for split_compress
-    kind: completion
-    language: zsh
-    completion:
-      enabled: true
-      path: common/completions/_split_compress
-      kind: zsh
-    tags:
-      - common
-      - zsh
-      - completion
-      - archive
-    backup: {}
-  completion__sv-zip2git:
-    asset_kind: completion_only
-    enabled: true
-    scope: common
-    target_name: sv-zip2git
-    description: Common zsh completion for sv-zip2git
-    kind: completion
-    language: zsh
-    completion:
-      enabled: true
-      path: common/completions/_sv-zip2git
-      kind: zsh
-    tags:
-      - common
-      - zsh
-      - completion
-      - git
-      - archive
-    backup: {}
-  completion__tmx:
-    asset_kind: completion_only
-    enabled: true
-    scope: common
-    target_name: tmx
-    description: Common zsh completion for tmx
-    kind: completion
-    language: zsh
-    completion:
-      enabled: true
-      path: common/completions/_tmx
-      kind: zsh
-    tags:
-      - common
-      - zsh
-      - completion
-    backup: {}
-  mike_550XDA__completion__apply_and_verify:
-    asset_kind: completion_only
-    enabled: true
-    scope: host
-    target_name: apply_and_verify.py
-    description: Host (mike_550XDA) zsh completion for apply_and_verify.py
-    kind: completion
-    language: zsh
-    completion:
-      enabled: true
-      path: mike_550XDA/completions/_apply_and_verify
-      kind: zsh
-    tags:
-      - host
-      - mike_550XDA
-      - zsh
-      - completion
-    backup: {}
-    host: mike_550XDA
-    aliases:
-      - apply_diff
-  termux__completion__rclone:
-    asset_kind: completion_only
-    enabled: true
-    scope: host
-    target_name: rclone
-    description: Host (termux) zsh completion for rclone
-    kind: completion
-    language: zsh
-    completion:
-      enabled: true
-      path: termux/completions/_rclone
-      kind: zsh
-    tags:
-      - host
-      - termux
-      - zsh
-      - completion
-      - network
-    backup: {}
-    host: termux
+    completion_name: repln

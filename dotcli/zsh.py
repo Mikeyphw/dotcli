@@ -18,6 +18,7 @@ from rich.console import Console
 
 from .builder import _entry_for_host, _infer_order, _infer_phase
 from .bin_manager import DEFAULT_COMPLETION_KINDS, DEFAULT_INTERPRETERS, binary_names, binary_tags
+from .completion_manager import completion_names
 from .shell_assets import (
     alias_rows,
     env_rows,
@@ -2226,6 +2227,7 @@ def completion_script() -> str:
             "      zsh) _dotcli_complete_candidates zsh_commands; return ;;",
             "      tool) _dotcli_complete_candidates tool_commands; return ;;",
             "      bin) _dotcli_complete_candidates bin_commands; return ;;",
+            "      completion) _dotcli_complete_candidates completion_commands; return ;;",
             "      alias) _dotcli_complete_candidates alias_commands; return ;;",
             "      env) _dotcli_complete_candidates env_commands; return ;;",
             "      function) _dotcli_complete_candidates function_commands; return ;;",
@@ -2272,10 +2274,17 @@ def completion_script() -> str:
             "        _dotcli_complete_candidates tools",
             "        return",
             "        ;;",
+            "      completion:list|completion:doctor|completion:inventory|completion:checklist)",
+            "        return",
+            "        ;;",
+            "      completion:show|completion:edit|completion:remove|completion:rename|completion:move|completion:enable|completion:disable|completion:toggle|completion:generate)",
+            "        _dotcli_complete_candidates completions",
+            "        return",
+            "        ;;",
             "      bin:list|bin:doctor|bin:inventory|bin:orphaned|bin:checklist|bin:shadow-map)",
             "        return",
             "        ;;",
-            "      bin:show|bin:edit|bin:remove|bin:rename|bin:move|bin:enable|bin:disable|bin:toggle|bin:backup|bin:restore|bin:sync-completion|bin:generate-completion)",
+            "      bin:show|bin:edit|bin:remove|bin:rename|bin:move|bin:enable|bin:disable|bin:toggle|bin:backup|bin:restore)",
             "        _dotcli_complete_candidates binaries",
             "        return",
             "        ;;",
@@ -2333,6 +2342,12 @@ def completion_script() -> str:
             "        return",
             "      fi",
             "      ;;",
+            "    completion:add)",
+            "      if (( CURRENT == 5 )); then",
+            "        _dotcli_complete_candidates bin_scopes",
+            "        return",
+            "      fi",
+            "      ;;",
             "    bin:move)",
             "      if (( CURRENT == 6 )); then",
             "        _dotcli_complete_candidates bin_scopes",
@@ -2374,6 +2389,7 @@ def completion_candidates(context: str, query: str | None = None) -> list[str]:
         "zsh",
         "tool",
         "bin",
+        "completion",
         "alias",
         "env",
         "function",
@@ -2393,7 +2409,8 @@ def completion_candidates(context: str, query: str | None = None) -> list[str]:
         "zsh_sources_commands": ["list", "why", "order", "move", "phase", "normalize"],
         "zsh_mode_commands": ["set"],
         "tool_commands": ["list", "show", "add", "edit", "remove", "enable", "disable", "toggle", "install", "uninstall", "update", "doctor", "check", "sync-init", "checklist"],
-        "bin_commands": ["list", "show", "add", "import", "edit", "remove", "move", "rename", "enable", "disable", "toggle", "backup", "restore", "doctor", "inventory", "orphaned", "sync-completion", "generate-completion", "checklist", "shadow-map"],
+        "bin_commands": ["list", "show", "add", "import", "edit", "remove", "move", "rename", "enable", "disable", "toggle", "backup", "restore", "doctor", "inventory", "orphaned", "checklist", "shadow-map"],
+        "completion_commands": ["list", "show", "add", "edit", "remove", "move", "rename", "enable", "disable", "toggle", "generate", "doctor", "inventory", "checklist"],
         "alias_commands": ["list", "show", "add", "edit", "remove", "move", "rename", "enable", "disable", "toggle", "doctor", "inventory", "checklist"],
         "env_commands": ["list", "show", "add", "edit", "remove", "move", "rename", "enable", "disable", "toggle", "doctor", "inventory", "checklist"],
         "function_commands": ["list", "show", "add", "edit", "remove", "move", "rename", "enable", "disable", "toggle", "doctor", "inventory", "checklist"],
@@ -2439,6 +2456,8 @@ def completion_candidates(context: str, query: str | None = None) -> list[str]:
         return _filter_completion_items([str(row["name"]) for row in tool_rows()], query)
     if context_name == "binaries":
         return _filter_completion_items(binary_names(include_completion_assets=False), query)
+    if context_name == "completions":
+        return _filter_completion_items(completion_names(), query)
     if context_name == "bin_tags":
         return _filter_completion_items(binary_tags(include_completion_assets=False), query)
     if context_name == "aliases":
