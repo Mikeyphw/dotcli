@@ -1,0 +1,160 @@
+.TH DOTCLI 1 "May 2026" "dotcli 0.1.0" "User Commands"
+.SH NAME
+dotcli \- manage dotfiles, shell assets, and host-specific generated config
+.SH SYNOPSIS
+.B dotcli
+[\fIglobal-options\fR] \fIcommand\fR [\fIargs\fR]
+.SH DESCRIPTION
+.B dotcli
+is a host-aware dotfile management CLI. It manages repo-tracked binaries,
+shell completions, aliases, environment variables, shell functions, shell tool
+integrations, and generated zsh startup files.
+.PP
+The command is designed around a local repo checkout and a generated/apply
+workflow:
+.IP \(bu 2
+\fBdotcli generate\fR writes generated manifests and active shell output
+.IP \(bu 2
+\fBdotcli apply\fR generates and applies the selected local host
+.IP \(bu 2
+\fBdotcli zsh\fR provides rendering, diagnostics, startup tracing, and
+completion-install helpers for the zsh integration layer
+.SH COMMANDS
+.TP
+.B host-info
+Show the resolved current host and metadata.
+.TP
+.B host
+Manage host registrations and scaffolds.
+.TP
+.B prune
+Delete migration and backup files under the managed dotfiles tree.
+.TP
+.B bin
+Manage repo-tracked binaries and scripts.
+.TP
+.B completion
+Manage repo-tracked shell completion assets.
+.TP
+.B alias
+Manage shell aliases.
+.TP
+.B env
+Manage shell environment variables.
+.TP
+.B function
+Manage shell functions.
+.TP
+.B tool
+Manage shell tool integrations.
+.TP
+.B zsh
+Manage rendered zsh startup files, completion helpers, plugin/group inspection,
+and startup diagnostics.
+.TP
+.B generate
+Generate manifests and active shell output for the current or selected host.
+.TP
+.B apply
+Generate and apply the selected local host.
+.TP
+.B symlinks
+Inspect or create managed symlink targets.
+.TP
+.B rsync
+Run rsync-based sync and remote command helpers.
+.TP
+.B git
+Run repo-oriented git helpers.
+.SH ZSH INTEGRATION
+The managed zsh bootstrap is sourced from:
+.PP
+.RS
+\fI$HOME/.config/dotcli/generated/zsh/current.zsh\fR
+.RE
+.PP
+Useful zsh commands include:
+.IP \(bu 2
+\fBdotcli zsh render\fR
+.IP \(bu 2
+\fBdotcli zsh doctor\fR
+.IP \(bu 2
+\fBdotcli zsh startup plan\fR
+.IP \(bu 2
+\fBdotcli zsh startup doctor\fR
+.IP \(bu 2
+\fBdotcli zsh completion install\fR
+.IP \(bu 2
+\fBdotcli zsh completion doctor\fR
+.SH FILES
+.TP
+.I ~/.config/dotcli/generated/zsh/current.zsh
+Managed zsh dispatcher sourced by the local shell bootstrap.
+.TP
+.I ~/.config/dotcli/generated/shell-assets/
+Generated shell asset output, including aliases, functions, and exports.
+.TP
+.I dotfiles/bin/dotclirc.yaml
+Primary dotcli config manifest.
+.TP
+.I dotfiles/bin/zsh_plugins.yaml
+Zsh plugin and group manifest.
+.TP
+.I dotfiles/bin/binaries.yaml
+Managed binary registry.
+.TP
+.I dotfiles/bin/completions.yaml
+Managed completion registry.
+.TP
+.I dotfiles/bin/tools.yaml
+Managed tool integration registry.
+.TP
+.I dotfiles/bin/aliases.yaml
+Managed alias registry.
+.TP
+.I dotfiles/bin/env.yaml
+Managed environment variable registry.
+.TP
+.I dotfiles/bin/functions.yaml
+Managed shell function registry.
+.SH ENVIRONMENT
+.TP
+.B DOTCLI_INSTALL_MODE
+Used by the repo installer. Supported values are \fBeditable\fR and
+\fBregular\fR.
+.TP
+.B DOTCLI_HOST
+Override the resolved current host.
+.TP
+.B DOTCLI_SHELL_CONTEXT
+Override the resolved runtime shell context.
+.TP
+.B DOTCLI_PARENT_HOST
+Preserve the outer host identity for chroot-style shells.
+.TP
+.B DOTCLI_SECRET_KEY
+Secret decryption key for secret-backed managed environment entries.
+.TP
+.B EDITOR
+Editor used by focused asset creation and edit commands.
+.SH EXAMPLES
+.TP
+\fBdotcli --help\fR
+Show top-level help.
+.TP
+\fBdotcli generate --for-host mike_550XDA\fR
+Generate active output for a specific host.
+.TP
+\fBdotcli apply\fR
+Generate and apply the current local host.
+.TP
+\fBdotcli bin add my-script --with-completion\fR
+Create a managed binary and a paired completion asset.
+.TP
+\fBdotcli zsh startup doctor --for-host termux --context termux-root\fR
+Diagnose the Termux root zsh startup path.
+.SH SEE ALSO
+.BR zsh (1),
+.BR pip (1),
+.BR rsync (1),
+.BR git (1)

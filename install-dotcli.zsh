@@ -44,6 +44,17 @@ print -- "  $SCRIPT_DIR"
 user_base=$("$PYTHON_BIN" -m site --user-base)
 bin_dir="$user_base/bin"
 dotcli_path="$bin_dir/dotcli"
+manpage_source="$SCRIPT_DIR/man/dotcli.1"
+man_dir="$user_base/share/man/man1"
+manpage_target="$man_dir/dotcli.1"
+
+if [[ ! -f "$manpage_source" ]]; then
+  print -u2 -- "dotcli manpage source was not found at: $manpage_source"
+  exit 1
+fi
+
+mkdir -p "$man_dir"
+cp "$manpage_source" "$manpage_target"
 
 print
 print -- "Install complete."
@@ -52,4 +63,5 @@ print -- "pip: $PYTHON_BIN -m pip"
 print -- "Mode: $INSTALL_MODE"
 print -- "User bin: $bin_dir"
 print -- "dotcli path: $dotcli_path"
+print -- "Manpage: $manpage_target"
 print -- "Verify with: $dotcli_path --help"

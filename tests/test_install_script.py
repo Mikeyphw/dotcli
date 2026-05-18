@@ -55,11 +55,15 @@ exit 1
     )
 
     log_lines = log_path.read_text(encoding="utf-8").splitlines()
+    installed_manpage = user_base / "share" / "man" / "man1" / "dotcli.1"
     assert any("-m pip --version" in line for line in log_lines)
     assert any("-m pip install --user rich>=10.0.0 ruamel.yaml>=0.18.0 json5>=0.9.0" in line for line in log_lines)
     assert any(f"-m pip install --user -e {REPO_ROOT}" in line for line in log_lines)
     assert f"dotcli path: {user_base}/bin/dotcli" in result.stdout
+    assert f"Manpage: {installed_manpage}" in result.stdout
     assert "Verify with:" in result.stdout
+    assert installed_manpage.exists()
+    assert ".TH DOTCLI 1" in installed_manpage.read_text(encoding="utf-8")
 
 
 def test_install_script_fails_when_pip_install_fails(tmp_path):
