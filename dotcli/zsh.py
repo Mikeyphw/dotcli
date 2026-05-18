@@ -2017,6 +2017,8 @@ def normalize_sources(write_filename_prefixes: bool = False) -> list[dict[str, A
 
 
 def add_tool(name: str, description: str | None = None, *, interactive: bool = False) -> dict[str, Any]:
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError("Tool name is required")
     data = load_tools_manifest()
     tools = data.setdefault("tools", {})
     if name in tools:

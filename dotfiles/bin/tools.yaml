@@ -187,4 +187,7 @@ tools:
     init:
       mode: export
       exports:
-        FZF_DEFAULT_OPTS: "$FZF_DEFAULT_OPTS \\\n  --color=fg:#F8F8F2,bg:#161925,hl:#BD93F9 \\\n  --color=fg+:#F8F8F2,bg+:#232634,hl+:#8BE9FD \\\n  --color=info:#FFB86C,prompt:#FF79C6,spinner:#BD93F9 \\\n  --color=pointer:#FF5555,marker:#50FA7B,header:#6272A4 \\\n  --color=border:#44475A,gutter:-1 \\\n  --height=40% --layout=reverse --border"
+        FZF_DEFAULT_OPTS: "$FZF_DEFAULT_OPTS \\\n  --color=fg:#F8F8F2,bg:#161925,hl:#BD93F9
+          \\\n  --color=fg+:#F8F8F2,bg+:#232634,hl+:#8BE9FD \\\n  --color=info:#FFB86C,prompt:#FF79C6,spinner:#BD93F9
+          \\\n  --color=pointer:#FF5555,marker:#50FA7B,header:#6272A4 \\\n  --color=border:#44475A,gutter:-1
+          \\\n  --height=40% --layout=reverse --border"

@@ -44,6 +44,7 @@ from dotcli.config_validation import (
     validate_dotclirc_config,
     validate_dotignore_config,
     validate_hosts_config,
+    validate_tools_config,
 )
 
 
@@ -207,3 +208,30 @@ def test_validate_completions_config_accepts_managed_completion(tmp_path):
     data = load_yaml(path)
     validated = validate_completions_config(data, path)
     assert validated["completions"]["hello_completion"]["target_name"] == "hello"
+
+
+def test_validate_tools_config_rejects_null_key(tmp_path):
+    path = tmp_path / "tools.yaml"
+    path.write_text(
+        "tools:\n"
+        "  null:\n"
+        "    enabled: true\n"
+        "    phase: completion\n"
+        "    order: 50\n"
+        "    detect:\n"
+        "      command: direnv\n"
+        "    install:\n"
+        "      command: ''\n"
+        "    uninstall:\n"
+        "      command: ''\n"
+        "    update:\n"
+        "      command: ''\n"
+        "    init:\n"
+        "      mode: eval\n"
+        "      command: direnv\n"
+        "      args: []\n"
+        "      use_smartcache: true\n"
+    )
+    data = load_yaml(path)
+    with pytest.raises(ValueError, match="keys must be non-empty strings"):
+        validate_tools_config(data, path)

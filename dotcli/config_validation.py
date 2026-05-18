@@ -345,6 +345,8 @@ def validate_tools_config(data: MappingLike, path: Path) -> MappingLike:
     _reject_unknown_keys(data, TOOLS_TOP_LEVEL_KEYS, str(path))
     tools = _optional_mapping(data.get("tools"), f"{path}:tools")
     for tool_name, tool_value in tools.items():
+        if not isinstance(tool_name, str) or not tool_name.strip():
+            raise ValueError(f"{path}:tools keys must be non-empty strings")
         tool = _mapping(tool_value, f"{path}:tools.{tool_name}")
         _reject_unknown_keys(tool, TOOLS_ENTRY_KEYS, f"{path}:tools.{tool_name}")
         _optional_bool(tool.get("enabled"), f"{path}:tools.{tool_name}.enabled")

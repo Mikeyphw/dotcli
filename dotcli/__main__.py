@@ -508,6 +508,45 @@ def _edit_shell_asset_entry(kind: str, key_or_name: str) -> dict[str, str]:
     return {"name": result["name"], "key": result["key"]}
 
 
+def _friendly_error(exc: Exception) -> None:
+    message = str(exc).strip() or exc.__class__.__name__
+    console.print(f"[red]{message}[/red]")
+    raise SystemExit(1)
+
+
+def _guarded(callable_obj, *args, **kwargs):
+    try:
+        return callable_obj(*args, **kwargs)
+    except SystemExit:
+        raise
+    except (ValueError, RuntimeError, OSError, subprocess.CalledProcessError) as exc:
+        _friendly_error(exc)
+
+
+def _pick_or_prompt_name(
+    value: str | None,
+    *,
+    prompt_label: str,
+    options: list[str] | None = None,
+    input_prompt: str | None = None,
+) -> str | None:
+    if isinstance(value, str) and value.strip():
+        return value.strip()
+    selected = None
+    if options:
+        selected = run_fzf(options, f"Select {prompt_label}: ")
+        if selected:
+            return selected
+    if input_prompt:
+        try:
+            entered = input(input_prompt).strip()
+        except OSError:
+            return None
+        if entered:
+            return entered
+    return None
+
+
 def _prompt_host_selection(include_all: bool = True) -> list[str]:
     hosts = get_hosts()
     if not hosts:
@@ -1260,7 +1299,7 @@ def main():
     bin_list_parser.add_argument("--include-completion-assets", action="store_true", help="Include completion-only managed assets")
 
     bin_show_parser = bin_subparsers.add_parser("show", help="Show a managed binary entry")
-    bin_show_parser.add_argument("name", help="Binary name")
+    bin_show_parser.add_argument("name", nargs="?", help="Binary name")
 
     bin_add_parser = bin_subparsers.add_parser("add", help="Add a managed binary entry")
     bin_add_parser.add_argument("name", nargs="?", help="Binary name")
@@ -1286,20 +1325,20 @@ def main():
     bin_edit_parser.add_argument("--completion", action="store_true", help="Also open the paired completion file")
 
     bin_remove_parser = bin_subparsers.add_parser("remove", help="Remove a managed binary")
-    bin_remove_parser.add_argument("name", help="Binary name")
+    bin_remove_parser.add_argument("name", nargs="?", help="Binary name")
 
     bin_move_parser = bin_subparsers.add_parser("move", help="Move a binary between common and host scope")
-    bin_move_parser.add_argument("name", help="Binary name")
-    bin_move_parser.add_argument("--to", required=True, choices=("common", "host"), help="Destination scope")
+    bin_move_parser.add_argument("name", nargs="?", help="Binary name")
+    bin_move_parser.add_argument("--to", choices=("common", "host"), help="Destination scope")
     bin_move_parser.add_argument("-H", "--for-host", dest="host", help="Destination host when moving to host scope (default: current host)")
 
     bin_rename_parser = bin_subparsers.add_parser("rename", help="Rename a managed binary")
-    bin_rename_parser.add_argument("name", help="Current binary name")
-    bin_rename_parser.add_argument("new_name", help="New binary name")
+    bin_rename_parser.add_argument("name", nargs="?", help="Current binary name")
+    bin_rename_parser.add_argument("new_name", nargs="?", help="New binary name")
 
     for command_name in ("enable", "disable", "toggle", "backup", "restore"):
         parser_item = bin_subparsers.add_parser(command_name, help=f"{command_name.replace('-', ' ').title()} a binary")
-        parser_item.add_argument("name", help="Binary name")
+        parser_item.add_argument("name", nargs="?", help="Binary name")
 
     bin_doctor_parser = bin_subparsers.add_parser("doctor", help="Diagnose managed binaries")
     bin_doctor_parser.add_argument("name", nargs="?", help="Optional binary name")
@@ -1325,9 +1364,9 @@ def main():
         list_parser.add_argument("-H", "--for-host", dest="host", help="Specific host to inspect (default: current host)")
         list_parser.add_argument("-C", "--context", help="Specific shell context to inspect (default: current context)")
         show_parser = sub.add_parser("show", help=f"Show a managed {command_name} entry")
-        show_parser.add_argument("name", help=f"{command_name.title()} name")
+        show_parser.add_argument("name", nargs="?", help=f"{command_name.title()} name")
         add_parser = sub.add_parser("add", help=f"Add a managed {command_name} entry")
-        add_parser.add_argument("name", help=f"{command_name.title()} name")
+        add_parser.add_argument("name", nargs="?", help=f"{command_name.title()} name")
         add_parser.add_argument("--value", default="", help="Value for alias/env entries")
         add_parser.add_argument("--body", default="", help="Body for function entries")
         add_parser.add_argument("--scope", choices=("common", "host"), default="common", help="Entry scope")
@@ -1341,17 +1380,17 @@ def main():
         edit_parser = sub.add_parser("edit", help=f"Edit a managed {command_name} entry or open the manifest")
         edit_parser.add_argument("name", nargs="?", help=f"Optional {command_name.title()} name")
         remove_parser = sub.add_parser("remove", help=f"Remove a managed {command_name} entry")
-        remove_parser.add_argument("name", help=f"{command_name.title()} name")
+        remove_parser.add_argument("name", nargs="?", help=f"{command_name.title()} name")
         move_parser = sub.add_parser("move", help=f"Move a managed {command_name} entry between scopes")
-        move_parser.add_argument("name", help=f"{command_name.title()} name")
-        move_parser.add_argument("--to", required=True, choices=("common", "host"), help="Destination scope")
+        move_parser.add_argument("name", nargs="?", help=f"{command_name.title()} name")
+        move_parser.add_argument("--to", choices=("common", "host"), help="Destination scope")
         move_parser.add_argument("-H", "--for-host", dest="host", help="Destination host when moving to host scope (default: current host)")
         rename_parser = sub.add_parser("rename", help=f"Rename a managed {command_name} entry")
-        rename_parser.add_argument("name", help=f"Current {command_name} name")
-        rename_parser.add_argument("new_name", help="New name")
+        rename_parser.add_argument("name", nargs="?", help=f"Current {command_name} name")
+        rename_parser.add_argument("new_name", nargs="?", help="New name")
         for action_name in ("enable", "disable", "toggle"):
             action_parser = sub.add_parser(action_name, help=f"{action_name.title()} a managed {command_name} entry")
-            action_parser.add_argument("name", help=f"{command_name.title()} name")
+            action_parser.add_argument("name", nargs="?", help=f"{command_name.title()} name")
         doctor_parser = sub.add_parser("doctor", help=f"Diagnose managed {command_name} entries")
         doctor_parser.add_argument("-H", "--for-host", dest="host", help="Specific host to inspect (default: current host)")
         doctor_parser.add_argument("-C", "--context", help="Specific shell context to inspect (default: current context)")
@@ -1373,10 +1412,10 @@ def main():
     completion_list_parser.add_argument("-H", "--for-host", dest="host", help="Filter host-scoped entries by host (default: current host)")
     completion_list_parser.add_argument("-C", "--context", help="Specific shell context to inspect (default: current context)")
     completion_show_parser = completion_subparsers.add_parser("show", help="Show a managed completion entry")
-    completion_show_parser.add_argument("name", help="Completion name")
+    completion_show_parser.add_argument("name", nargs="?", help="Completion name")
     completion_add_parser = completion_subparsers.add_parser("add", help="Add a managed completion entry")
     completion_add_parser.add_argument("name", nargs="?", help="Completion name")
-    completion_add_parser.add_argument("--target-name", required=True, help="Command name completed by this file")
+    completion_add_parser.add_argument("--target-name", help="Command name completed by this file")
     completion_add_parser.add_argument("--scope", choices=("common", "host"), default="common", help="Completion scope")
     completion_add_parser.add_argument("-H", "--for-host", dest="host", help="Host when using host scope (default: current host)")
     completion_add_parser.add_argument("-C", "--context", dest="contexts", action="append", help="Restrict entry to one or more shell contexts")
@@ -1388,19 +1427,19 @@ def main():
     completion_add_parser.add_argument("--tags", nargs="*", default=[], help="Optional tags")
     completion_add_parser.add_argument("--interactive", action="store_true", help="Prompt for completion details interactively; required when omitting name")
     completion_edit_parser = completion_subparsers.add_parser("edit", help="Open the managed completion in $EDITOR")
-    completion_edit_parser.add_argument("name", help="Completion name")
+    completion_edit_parser.add_argument("name", nargs="?", help="Completion name")
     completion_remove_parser = completion_subparsers.add_parser("remove", help="Remove a managed completion")
-    completion_remove_parser.add_argument("name", help="Completion name")
+    completion_remove_parser.add_argument("name", nargs="?", help="Completion name")
     completion_move_parser = completion_subparsers.add_parser("move", help="Move a completion between common and host scope")
-    completion_move_parser.add_argument("name", help="Completion name")
-    completion_move_parser.add_argument("--to", required=True, choices=("common", "host"), help="Destination scope")
+    completion_move_parser.add_argument("name", nargs="?", help="Completion name")
+    completion_move_parser.add_argument("--to", choices=("common", "host"), help="Destination scope")
     completion_move_parser.add_argument("-H", "--for-host", dest="host", help="Destination host when moving to host scope (default: current host)")
     completion_rename_parser = completion_subparsers.add_parser("rename", help="Rename a managed completion")
-    completion_rename_parser.add_argument("name", help="Current completion name")
-    completion_rename_parser.add_argument("new_name", help="New completion name")
+    completion_rename_parser.add_argument("name", nargs="?", help="Current completion name")
+    completion_rename_parser.add_argument("new_name", nargs="?", help="New completion name")
     for command_name in ("enable", "disable", "toggle", "generate"):
         parser_item = completion_subparsers.add_parser(command_name, help=f"{command_name.title()} a managed completion")
-        parser_item.add_argument("name", help="Completion name")
+        parser_item.add_argument("name", nargs="?", help="Completion name")
     completion_doctor_parser = completion_subparsers.add_parser("doctor", help="Diagnose managed completions")
     completion_doctor_parser.add_argument("name", nargs="?", help="Optional completion name")
     completion_doctor_parser.add_argument("--scope", choices=("common", "host"), help="Filter by scope")
@@ -1421,7 +1460,7 @@ def main():
     tool_list_parser.add_argument("-H", "--for-host", dest="host", help="Specific host to inspect")
     tool_list_parser.add_argument("-C", "--context", help="Specific shell context to inspect")
     tool_show_parser = tool_subparsers.add_parser("show", help="Show tool metadata")
-    tool_show_parser.add_argument("name", help="Tool name")
+    tool_show_parser.add_argument("name", nargs="?", help="Tool name")
     tool_show_parser.add_argument("-H", "--for-host", dest="host", help="Specific host to inspect")
     tool_show_parser.add_argument("-C", "--context", help="Specific shell context to inspect")
     tool_add_parser = tool_subparsers.add_parser("add", help="Add a tool")
@@ -1429,10 +1468,10 @@ def main():
     tool_add_parser.add_argument("--interactive", action="store_true", help="Prompt for tool details interactively")
     tool_subparsers.add_parser("edit", help="Open tools.yaml in $EDITOR")
     tool_remove_parser = tool_subparsers.add_parser("remove", help="Remove a tool")
-    tool_remove_parser.add_argument("name", help="Tool name")
+    tool_remove_parser.add_argument("name", nargs="?", help="Tool name")
     for command_name in ("enable", "disable", "toggle", "install", "uninstall", "update"):
         parser_item = tool_subparsers.add_parser(command_name, help=f"{command_name.title()} a tool")
-        parser_item.add_argument("name", help="Tool name")
+        parser_item.add_argument("name", nargs="?", help="Tool name")
         parser_item.add_argument("-H", "--for-host", dest="host", help="Specific host scope")
         parser_item.add_argument("-C", "--context", help="Specific shell context scope")
     tool_doctor_parser = tool_subparsers.add_parser("doctor", help="Diagnose tool state")
@@ -2042,7 +2081,11 @@ def main():
             )
             return
         if sub == "show":
-            info = show_shell_asset(command_name, args.name)
+            args.name = _pick_or_prompt_name(args.name, prompt_label=f"{command_name}", options=shell_asset_names(command_name), input_prompt=f"Enter {command_name} name: ")
+            if not args.name:
+                console.print(f"[yellow]No {command_name} selected[/yellow]")
+                return
+            info = _guarded(show_shell_asset, command_name, args.name)
             entry = info["entry"]
             if command_name == "env" and entry.get("secret_ref"):
                 entry = dict(entry)
@@ -2050,7 +2093,18 @@ def main():
             _render_kv_table(f"{command_name.title()}: {args.name}", list(entry.items()))
             return
         if sub == "add":
-            result = add_shell_asset(
+            args.name = _pick_or_prompt_name(args.name, prompt_label=f"{command_name} name", input_prompt=f"Enter {command_name} name: ")
+            if not args.name:
+                console.print(f"[yellow]{command_name.title()} add cancelled[/yellow]")
+                return
+            if sub == "add" and getattr(args, "scope", "common") == "host" and not getattr(args, "host", None):
+                args.host = host_name
+            if sub == "add" and command_name in {"alias", "env"} and not getattr(args, "value", "") and not getattr(args, "secret", False):
+                args.value = input(f"Enter {command_name} value: ").strip()
+            if sub == "add" and command_name == "function" and not getattr(args, "body", ""):
+                args.body = input("Enter function body (single line starter): ").strip()
+            result = _guarded(
+                add_shell_asset,
                 command_name,
                 args.name,
                 value=getattr(args, "value", ""),
@@ -2068,30 +2122,57 @@ def main():
             console.print(f"[green]Added {command_name}[/green] {result['name']}")
             return
         if sub == "edit":
-            if getattr(args, "name", None):
-                result = _edit_shell_asset_entry(command_name, args.name)
+            selected_name = _pick_or_prompt_name(getattr(args, "name", None), prompt_label=f"{command_name}", options=shell_asset_names(command_name), input_prompt=f"Enter {command_name} name: ")
+            if selected_name:
+                result = _guarded(_edit_shell_asset_entry, command_name, selected_name)
                 render_zsh(host_name, dry_run=False, context=context_name)
                 console.print(f"[green]Updated {command_name}[/green] {result['name']}")
             else:
                 _open_in_editor(manifest_path)
             return
         if sub == "remove":
-            result = remove_shell_asset(command_name, args.name)
+            args.name = _pick_or_prompt_name(args.name, prompt_label=f"{command_name}", options=shell_asset_names(command_name), input_prompt=f"Enter {command_name} name: ")
+            if not args.name:
+                console.print(f"[yellow]No {command_name} selected[/yellow]")
+                return
+            result = _guarded(remove_shell_asset, command_name, args.name)
             render_zsh(host_name, dry_run=False, context=context_name)
             console.print(f"[green]Removed {command_name}[/green] {result['name']}")
             return
         if sub == "move":
-            result = move_shell_asset(command_name, args.name, scope=args.to, host=host_name if args.to == "host" else getattr(args, "host", None))
+            args.name = _pick_or_prompt_name(args.name, prompt_label=f"{command_name}", options=shell_asset_names(command_name), input_prompt=f"Enter {command_name} name: ")
+            if not args.name:
+                console.print(f"[yellow]No {command_name} selected[/yellow]")
+                return
+            if not getattr(args, "to", None):
+                args.to = run_fzf(["common", "host"], f"Move {command_name} to scope: ")
+            if not args.to:
+                console.print(f"[yellow]{command_name.title()} move cancelled[/yellow]")
+                return
+            result = _guarded(move_shell_asset, command_name, args.name, scope=args.to, host=host_name if args.to == "host" else getattr(args, "host", None))
             render_zsh(host_name, dry_run=False, context=context_name)
             console.print(f"[green]Moved {command_name}[/green] {result['name']}")
             return
         if sub == "rename":
-            result = rename_shell_asset(command_name, args.name, args.new_name)
+            args.name = _pick_or_prompt_name(args.name, prompt_label=f"{command_name}", options=shell_asset_names(command_name), input_prompt=f"Enter {command_name} name: ")
+            if not args.name:
+                console.print(f"[yellow]No {command_name} selected[/yellow]")
+                return
+            if not getattr(args, "new_name", None):
+                args.new_name = input(f"Enter new {command_name} name: ").strip()
+            if not args.new_name:
+                console.print(f"[yellow]{command_name.title()} rename cancelled[/yellow]")
+                return
+            result = _guarded(rename_shell_asset, command_name, args.name, args.new_name)
             render_zsh(host_name, dry_run=False, context=context_name)
             console.print(f"[green]Renamed {command_name}[/green] {args.name} -> {result['name']}")
             return
         if sub in {"enable", "disable", "toggle"}:
-            result = set_shell_asset_enabled(command_name, args.name, enabled=(sub == "enable") if sub != "toggle" else None, toggle=(sub == "toggle"))
+            args.name = _pick_or_prompt_name(args.name, prompt_label=f"{command_name}", options=shell_asset_names(command_name), input_prompt=f"Enter {command_name} name: ")
+            if not args.name:
+                console.print(f"[yellow]No {command_name} selected[/yellow]")
+                return
+            result = _guarded(set_shell_asset_enabled, command_name, args.name, enabled=(sub == "enable") if sub != "toggle" else None, toggle=(sub == "toggle"))
             render_zsh(host_name, dry_run=False, context=context_name)
             console.print(f"[green]Updated {command_name}[/green] {result['name']} enabled={result['enabled']}")
             return
@@ -2160,23 +2241,25 @@ def main():
             )
             return
         if sub == "show":
-            row = show_completion(args.name)["row"]
+            args.name = _pick_or_prompt_name(args.name, prompt_label="completion", options=completion_names(), input_prompt="Enter completion name: ")
+            if not args.name:
+                console.print("[yellow]No completion selected[/yellow]")
+                return
+            row = _guarded(show_completion, args.name)["row"]
             _render_kv_table(f"Completion: {args.name}", list(row.items()))
             return
         if sub == "add":
-            if not getattr(args, "interactive", False) and not getattr(args, "name", None):
-                completion_parser.error("completion add requires NAME unless --interactive is used")
-            if getattr(args, "interactive", False):
-                if not args.name:
-                    args.name = input("Enter completion name: ").strip()
-                if not args.target_name:
-                    args.target_name = input("Enter command target name: ").strip()
-                if not args.kind:
-                    args.kind = "zsh"
-                if not args.name or not args.target_name:
-                    console.print("[yellow]Interactive completion add cancelled[/yellow]")
-                    return
-            result = add_completion(
+            args.name = _pick_or_prompt_name(args.name, prompt_label="completion name", input_prompt="Enter completion name: ")
+            if not args.name:
+                console.print("[yellow]Completion add cancelled[/yellow]")
+                return
+            if not getattr(args, "target_name", None):
+                args.target_name = input("Enter command target name: ").strip()
+            if not args.target_name:
+                console.print("[yellow]Completion add cancelled[/yellow]")
+                return
+            result = _guarded(
+                add_completion,
                 args.name,
                 target_name=args.target_name,
                 scope=args.scope,
@@ -2193,32 +2276,66 @@ def main():
             console.print(f"[green]Added completion[/green] {result['name']} -> {result['path']}")
             return
         if sub == "edit":
-            for path in edit_completion_targets(args.name):
+            args.name = _pick_or_prompt_name(args.name, prompt_label="completion", options=completion_names(), input_prompt="Enter completion name: ")
+            if not args.name:
+                console.print("[yellow]No completion selected[/yellow]")
+                return
+            for path in _guarded(edit_completion_targets, args.name):
                 _open_in_editor(path)
             return
         if sub == "remove":
-            result = remove_completion(args.name)
+            args.name = _pick_or_prompt_name(args.name, prompt_label="completion", options=completion_names(), input_prompt="Enter completion name: ")
+            if not args.name:
+                console.print("[yellow]No completion selected[/yellow]")
+                return
+            result = _guarded(remove_completion, args.name)
             console.print(f"[green]Removed completion[/green] {result['name']}")
             return
         if sub == "move":
-            result = move_completion(args.name, scope=args.to, host=host_name if args.to == "host" else getattr(args, "host", None))
+            args.name = _pick_or_prompt_name(args.name, prompt_label="completion", options=completion_names(), input_prompt="Enter completion name: ")
+            if not args.name:
+                console.print("[yellow]No completion selected[/yellow]")
+                return
+            if not getattr(args, "to", None):
+                args.to = run_fzf(["common", "host"], "Move completion to scope: ")
+            if not args.to:
+                console.print("[yellow]Completion move cancelled[/yellow]")
+                return
+            result = _guarded(move_completion, args.name, scope=args.to, host=host_name if args.to == "host" else getattr(args, "host", None))
             console.print(f"[green]Moved completion[/green] {result['name']} -> {result['scope']} {result['host']}")
             return
         if sub == "rename":
-            result = rename_completion(args.name, args.new_name)
+            args.name = _pick_or_prompt_name(args.name, prompt_label="completion", options=completion_names(), input_prompt="Enter completion name: ")
+            if not args.name:
+                console.print("[yellow]No completion selected[/yellow]")
+                return
+            if not getattr(args, "new_name", None):
+                args.new_name = input("Enter new completion name: ").strip()
+            if not args.new_name:
+                console.print("[yellow]Completion rename cancelled[/yellow]")
+                return
+            result = _guarded(rename_completion, args.name, args.new_name)
             console.print(f"[green]Renamed completion[/green] {result['name']} -> {result['new_name']}")
             return
         if sub in {"enable", "disable", "toggle"}:
+            args.name = _pick_or_prompt_name(args.name, prompt_label="completion", options=completion_names(), input_prompt="Enter completion name: ")
+            if not args.name:
+                console.print("[yellow]No completion selected[/yellow]")
+                return
             if sub == "toggle":
-                result = set_completion_enabled(args.name, toggle=True)
+                result = _guarded(set_completion_enabled, args.name, toggle=True)
             elif sub == "enable":
-                result = set_completion_enabled(args.name, enabled=True)
+                result = _guarded(set_completion_enabled, args.name, enabled=True)
             else:
-                result = set_completion_enabled(args.name, enabled=False)
+                result = _guarded(set_completion_enabled, args.name, enabled=False)
             console.print(f"[green]Updated completion[/green] {result['name']} enabled={result['enabled']}")
             return
         if sub == "generate":
-            result = generate_managed_completion(args.name)
+            args.name = _pick_or_prompt_name(args.name, prompt_label="completion", options=completion_names(), input_prompt="Enter completion name: ")
+            if not args.name:
+                console.print("[yellow]No completion selected[/yellow]")
+                return
+            result = _guarded(generate_managed_completion, args.name)
             console.print(f"[green]Generated completion[/green] {result['name']} -> {result['path']}")
             return
         if sub == "doctor":
@@ -2284,30 +2401,47 @@ def main():
             )
             return
         if sub == "show":
-            info = tool_show(args.name, host_name, context_name)
+            args.name = _pick_or_prompt_name(args.name, prompt_label="tool", options=[str(row["name"]) for row in tool_rows()], input_prompt="Enter tool name: ")
+            if not args.name:
+                console.print("[yellow]No tool selected[/yellow]")
+                return
+            info = _guarded(tool_show, args.name, host_name, context_name)
             _render_kv_table(f"Tool: {args.name}", list(info.items()))
             return
         if sub == "add":
-            name = args.name
-            if getattr(args, "interactive", False) and not name:
-                name = input("Enter tool name: ").strip()
-            result = add_tool(name)
+            name = _pick_or_prompt_name(args.name, prompt_label="tool name", input_prompt="Enter tool name: ")
+            if not name:
+                console.print("[yellow]Tool add cancelled[/yellow]")
+                return
+            result = _guarded(add_tool, name)
             console.print(f"[green]Added tool[/green] {result['name']}")
             return
         if sub == "edit":
             _open_in_editor(Path(tools_file()))
             return
         if sub == "remove":
-            result = remove_tool(args.name)
+            args.name = _pick_or_prompt_name(args.name, prompt_label="tool", options=[str(row["name"]) for row in tool_rows()], input_prompt="Enter tool name: ")
+            if not args.name:
+                console.print("[yellow]No tool selected[/yellow]")
+                return
+            result = _guarded(remove_tool, args.name)
             console.print(f"[green]Removed tool[/green] {result['name']}")
             return
         if sub in {"enable", "disable", "toggle"}:
-            result = set_tool_enabled(args.name, enabled=(sub == "enable") if sub != "toggle" else None, toggle=(sub == "toggle"), host=host_name, context=context_name)
-            sync_tool_init()
+            args.name = _pick_or_prompt_name(args.name, prompt_label="tool", options=[str(row["name"]) for row in tool_rows()], input_prompt="Enter tool name: ")
+            if not args.name:
+                console.print("[yellow]No tool selected[/yellow]")
+                return
+            result = _guarded(set_tool_enabled, args.name, enabled=(sub == "enable") if sub != "toggle" else None, toggle=(sub == "toggle"), host=host_name, context=context_name)
+            _guarded(sync_tool_init)
             console.print(f"[green]Updated tool[/green] {result['name']}")
             return
         if sub in {"install", "uninstall", "update"}:
-            result = run_tool_lifecycle(args.name, sub)
+            args.name = _pick_or_prompt_name(args.name, prompt_label="tool", options=[str(row["name"]) for row in tool_rows()], input_prompt="Enter tool name: ")
+            if not args.name:
+                console.print("[yellow]No tool selected[/yellow]")
+                return
+            result = _guarded(run_tool_lifecycle, args.name, sub)
             console.print(f"[green]Ran {sub}[/green] {result['name']}")
             return
         if sub == "doctor":
@@ -2337,7 +2471,7 @@ def main():
             )
             return
         if sub == "sync-init":
-            target = sync_tool_init()
+            target = _guarded(sync_tool_init)
             console.print(f"[green]Generated[/green] {target}")
             return
         if sub == "checklist":
@@ -2890,7 +3024,11 @@ def main():
             _render_table("Managed Binaries", columns, rows, narrow_headers=narrow_headers)
             return
         if sub == "show":
-            info = show_binary(args.name)
+            args.name = _pick_or_prompt_name(args.name, prompt_label="binary", options=binary_names(), input_prompt="Enter binary name: ")
+            if not args.name:
+                console.print("[yellow]No binary selected[/yellow]")
+                return
+            info = _guarded(show_binary, args.name)
             row = info["row"]
             items = [(key, row.get(key, "")) for key in ("name", "scope", "host", "target_name", "description", "kind", "interpreter", "completion_status", "backup_local", "backup_git_safety_ref", "git_status")]
             items.extend(
@@ -2905,19 +3043,16 @@ def main():
             _render_kv_table(f"Binary: {args.name}", items)
             return
         if sub == "add":
-            if not getattr(args, "interactive", False) and not getattr(args, "name", None):
-                bin_parser.error("bin add requires NAME unless --interactive is used")
-            if getattr(args, "interactive", False):
-                if not args.name:
-                    args.name = input("Enter binary name: ").strip()
-                if not args.name:
-                    console.print("[yellow]Interactive binary add cancelled[/yellow]")
-                    return
-                if not getattr(args, "interpreter", None):
-                    selected = run_fzf(["<none>", *DEFAULT_INTERPRETERS], "Select interpreter: ")
-                    if selected and selected != "<none>":
-                        args.interpreter = selected
-            result = add_binary(
+            args.name = _pick_or_prompt_name(args.name, prompt_label="binary name", input_prompt="Enter binary name: ")
+            if not args.name:
+                console.print("[yellow]Binary add cancelled[/yellow]")
+                return
+            if not getattr(args, "interpreter", None):
+                selected = run_fzf(["<none>", *DEFAULT_INTERPRETERS], "Select interpreter: ")
+                if selected and selected != "<none>":
+                    args.interpreter = selected
+            result = _guarded(
+                add_binary,
                 args.name,
                 scope=args.scope,
                 host=host_name if args.scope == "host" else getattr(args, "host", None),
@@ -2939,40 +3074,78 @@ def main():
             console.print(f"[green]Imported binary[/green] {result['name']} -> {result['path']}")
             return
         if sub == "edit":
-            for path in edit_binary_targets(args.name, completion=getattr(args, "completion", False)):
+            args.name = _pick_or_prompt_name(args.name, prompt_label="binary", options=binary_names(), input_prompt="Enter binary name: ")
+            if not args.name:
+                console.print("[yellow]No binary selected[/yellow]")
+                return
+            for path in _guarded(edit_binary_targets, args.name, completion=getattr(args, "completion", False)):
                 _open_in_editor(path)
             return
         if sub == "remove":
-            result = remove_binary(args.name)
+            args.name = _pick_or_prompt_name(args.name, prompt_label="binary", options=binary_names(), input_prompt="Enter binary name: ")
+            if not args.name:
+                console.print("[yellow]No binary selected[/yellow]")
+                return
+            result = _guarded(remove_binary, args.name)
             console.print(f"[green]Removed binary[/green] {result['name']}")
             if result.get("git_safety_ref"):
                 console.print(f"[cyan]Git safety ref[/cyan] {result['git_safety_ref']}")
             return
         if sub == "move":
-            result = move_binary(args.name, scope=args.to, host=host_name if args.to == "host" else getattr(args, "host", None))
+            args.name = _pick_or_prompt_name(args.name, prompt_label="binary", options=binary_names(), input_prompt="Enter binary name: ")
+            if not args.name:
+                console.print("[yellow]No binary selected[/yellow]")
+                return
+            if not getattr(args, "to", None):
+                args.to = run_fzf(["common", "host"], "Move binary to scope: ")
+            if not args.to:
+                console.print("[yellow]Binary move cancelled[/yellow]")
+                return
+            result = _guarded(move_binary, args.name, scope=args.to, host=host_name if args.to == "host" else getattr(args, "host", None))
             console.print(f"[green]Moved binary[/green] {result['name']} -> {result['scope']} {result['host']}")
             return
         if sub == "rename":
-            result = rename_binary(args.name, args.new_name)
+            args.name = _pick_or_prompt_name(args.name, prompt_label="binary", options=binary_names(), input_prompt="Enter binary name: ")
+            if not args.name:
+                console.print("[yellow]No binary selected[/yellow]")
+                return
+            if not getattr(args, "new_name", None):
+                args.new_name = input("Enter new binary name: ").strip()
+            if not args.new_name:
+                console.print("[yellow]Binary rename cancelled[/yellow]")
+                return
+            result = _guarded(rename_binary, args.name, args.new_name)
             console.print(f"[green]Renamed binary[/green] {result['name']} -> {result['new_name']}")
             return
         if sub in {"enable", "disable", "toggle"}:
+            args.name = _pick_or_prompt_name(args.name, prompt_label="binary", options=binary_names(), input_prompt="Enter binary name: ")
+            if not args.name:
+                console.print("[yellow]No binary selected[/yellow]")
+                return
             if sub == "toggle":
-                result = set_binary_enabled(args.name, toggle=True)
+                result = _guarded(set_binary_enabled, args.name, toggle=True)
             elif sub == "enable":
-                result = set_binary_enabled(args.name, enabled=True)
+                result = _guarded(set_binary_enabled, args.name, enabled=True)
             else:
-                result = set_binary_enabled(args.name, enabled=False)
+                result = _guarded(set_binary_enabled, args.name, enabled=False)
             console.print(f"[green]Updated binary[/green] {result['name']} enabled={result['enabled']}")
             return
         if sub == "backup":
-            result = backup_binary(args.name, include_git_safety=False)
+            args.name = _pick_or_prompt_name(args.name, prompt_label="binary", options=binary_names(), input_prompt="Enter binary name: ")
+            if not args.name:
+                console.print("[yellow]No binary selected[/yellow]")
+                return
+            result = _guarded(backup_binary, args.name, include_git_safety=False)
             console.print(f"[green]Backed up binary[/green] {result['name']} -> {result['backup_path']}")
             if result.get("git_safety_ref"):
                 console.print(f"[cyan]Git safety ref[/cyan] {result['git_safety_ref']}")
             return
         if sub == "restore":
-            result = restore_binary(args.name)
+            args.name = _pick_or_prompt_name(args.name, prompt_label="binary", options=binary_names(), input_prompt="Enter binary name: ")
+            if not args.name:
+                console.print("[yellow]No binary selected[/yellow]")
+                return
+            result = _guarded(restore_binary, args.name)
             console.print(f"[green]Restored binary[/green] {result['name']} from {result['backup_path']}")
             return
         if sub == "doctor":

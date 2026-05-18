@@ -389,13 +389,11 @@ def test_rich_parser_help_falls_back_to_plain_on_termux(capsys, monkeypatch):
     assert "Subcommands" not in out
 
 
-def test_bin_add_without_name_errors_cleanly(monkeypatch, capsys):
+def test_bin_add_without_name_cancels_cleanly_when_stdin_unavailable(monkeypatch, capsys):
     monkeypatch.setattr(sys, "argv", ["dotcli", "bin", "add"])
-    with pytest.raises(SystemExit) as exc:
-        __main__.main()
-    err = capsys.readouterr().err
-    assert exc.value.code == 2
-    assert "bin add requires NAME unless --interactive is used" in err
+    __main__.main()
+    out = capsys.readouterr().out
+    assert "Binary add cancelled" in out
 
 
 def test_main_bin_add_opens_editor(monkeypatch, capsys):
@@ -462,6 +460,50 @@ def test_main_tool_list_defaults_to_current_runtime(capsys):
     out = capsys.readouterr().out
     assert "mise" in out
     mock_rows.assert_called_once_with("termux", "termux-root")
+
+
+def test_main_tool_add_without_name_prompts_and_succeeds(capsys):
+    with patch("builtins.input", return_value="direnv2"), \
+         patch("dotcli.__main__.add_tool", return_value={"name": "direnv2"}) as mock_add, \
+         patch("sys.argv", ["dotcli", "tool", "add"]):
+        __main__.main()
+    out = capsys.readouterr().out
+    assert "Added tool" in out
+    mock_add.assert_called_once_with("direnv2")
+
+
+def test_main_tool_add_existing_tool_shows_friendly_error(capsys):
+    with patch("builtins.input", return_value="direnv"), \
+         patch("dotcli.__main__.add_tool", side_effect=ValueError("Tool 'direnv' already exists")), \
+         patch("sys.argv", ["dotcli", "tool", "add"]):
+        with pytest.raises(SystemExit) as exc:
+            __main__.main()
+    out = capsys.readouterr().out
+    assert exc.value.code == 1
+    assert "already exists" in out
+
+
+def test_main_tool_remove_without_name_selects_interactively(capsys):
+    with patch("dotcli.__main__.tool_rows", return_value=[{"name": "mise"}]), \
+         patch("dotcli.__main__.run_fzf", return_value="mise"), \
+         patch("dotcli.__main__.remove_tool", return_value={"name": "mise"}) as mock_remove, \
+         patch("sys.argv", ["dotcli", "tool", "remove"]):
+        __main__.main()
+    out = capsys.readouterr().out
+    assert "Removed tool" in out
+    mock_remove.assert_called_once_with("mise")
+
+
+def test_main_bin_add_without_name_prompts(capsys):
+    with patch("builtins.input", return_value="hello"), \
+         patch("dotcli.__main__.run_fzf", return_value="<none>"), \
+         patch("dotcli.__main__.add_binary", return_value={"name": "hello", "path": Path("/tmp/hello"), "completion_path": None}) as mock_add, \
+         patch("dotcli.__main__._open_in_editor"), \
+         patch("sys.argv", ["dotcli", "bin", "add"]):
+        __main__.main()
+    out = capsys.readouterr().out
+    assert "Added binary" in out
+    mock_add.assert_called_once()
 
 
 @patch("dotcli.__main__.run_fzf")
