@@ -387,4 +387,9 @@ groups:
     phase: init
     contexts:
       - user
-    plugins: []
+    plugins:
+      - plugin: zpm-zsh/autoenv
+        enabled: true
+        order: 10
+        only_hosts:
+          - mike_550XDA

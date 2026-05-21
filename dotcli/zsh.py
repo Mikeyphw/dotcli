@@ -1642,8 +1642,11 @@ def add_plugin(
     before: str | None = None,
     after: str | None = None,
 ) -> dict[str, Any]:
+    if not isinstance(plugin_name, str) or not plugin_name.strip():
+        raise ValueError("Plugin name is required unless prompted interactively")
     data = load_zsh_plugins_manifest()
     groups = _groups(data)
+    plugin_name = plugin_name.strip()
     group = group or _default_group_name(data)
     if before and after:
         raise ValueError("use only one of --before or --after")
@@ -1769,8 +1772,11 @@ def set_group_enabled(group_name: str, enabled: bool | None = None, toggle: bool
 
 
 def add_group(group_name: str, phase: str | None = None, description: str | None = None, order: int | None = None) -> dict[str, Any]:
+    if not isinstance(group_name, str) or not group_name.strip():
+        raise ValueError("Group name is required unless prompted interactively")
     data = load_zsh_plugins_manifest()
     groups = _groups(data)
+    group_name = group_name.strip()
     if group_name in groups:
         raise ValueError(f"Group '{group_name}' already exists")
     max_order = max((int(group.get("order", 0) or 0) for group in groups.values() if isinstance(group, dict)), default=0)

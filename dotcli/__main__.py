@@ -2818,14 +2818,19 @@ def main():
                 console.print(f"[green]Updated plugin[/green] {result['plugin']} in group {result['group']}")
                 return
             elif sub == "add":
-                if getattr(args, "interactive", False):
-                    selected_group = run_fzf([row["group"] for row in group_rows()], "Select target group: ")
-                    selected_plugin = input("Enter plugin name: ").strip()
-                    if not selected_group or not selected_plugin:
-                        console.print("[yellow]Interactive plugin add cancelled[/yellow]")
+                if getattr(args, "interactive", False) or not getattr(args, "plugin", None):
+                    if not getattr(args, "group", None):
+                        selected_group = run_fzf([row["group"] for row in group_rows()], "Select target group: ")
+                        if selected_group:
+                            args.group = selected_group
+                    args.plugin = _pick_or_prompt_name(
+                        args.plugin,
+                        prompt_label="plugin name",
+                        input_prompt="Enter plugin name: ",
+                    )
+                    if not args.plugin:
+                        console.print("[yellow]Plugin add cancelled[/yellow]")
                         return
-                    args.group = args.group or selected_group
-                    args.plugin = args.plugin or selected_plugin
                 result = add_plugin(
                     args.plugin,
                     group=args.group,
@@ -2927,12 +2932,14 @@ def main():
                 console.print(f"[green]Updated group[/green] {result['group']}")
                 return
             elif sub == "add":
-                if getattr(args, "interactive", False):
-                    entered_group = input("Enter new group name: ").strip()
-                    if not entered_group:
-                        console.print("[yellow]Interactive group add cancelled[/yellow]")
-                        return
-                    args.group = args.group or entered_group
+                args.group = _pick_or_prompt_name(
+                    args.group,
+                    prompt_label="group name",
+                    input_prompt="Enter new group name: ",
+                )
+                if not args.group:
+                    console.print("[yellow]Group add cancelled[/yellow]")
+                    return
                 result = add_group(args.group, phase=getattr(args, "phase", None), description=getattr(args, "description", None), order=getattr(args, "order", None))
                 render_zsh(host_name, dry_run=False, context=context_name)
                 console.print(f"[green]Added group[/green] {result['group']}")

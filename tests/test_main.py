@@ -353,6 +353,28 @@ def test_main_zsh_plugins_add_interactive(capsys):
     mock_add.assert_called_once()
 
 
+def test_main_zsh_plugins_add_without_name_prompts(capsys):
+    with patch("dotcli.__main__._resolve_cli_runtime", return_value={"host": "testhost", "context": "user"}), \
+         patch("dotcli.__main__.run_fzf", return_value="core"), \
+         patch("builtins.input", return_value="zsh-users/zsh-autosuggestions"), \
+         patch("dotcli.__main__.add_plugin", return_value={"plugin": "zsh-users/zsh-autosuggestions", "group": "core"}) as mock_add, \
+         patch("dotcli.__main__.render_zsh", return_value={"current.zsh": ""}), \
+         patch("dotcli.__main__.group_rows", return_value=[{"group": "core"}]), \
+         patch("sys.argv", ["dotcli", "zsh", "plugins", "add"]):
+        __main__.main()
+    out = capsys.readouterr().out
+    assert "Added plugin" in out
+    mock_add.assert_called_once_with(
+        "zsh-users/zsh-autosuggestions",
+        group="core",
+        phase=None,
+        host="testhost",
+        order=None,
+        before=None,
+        after=None,
+    )
+
+
 def test_main_zsh_groups_add_interactive(capsys):
     with patch("builtins.input", return_value="new-group"), \
          patch("dotcli.__main__.add_group", return_value={"group": "new-group"}) as mock_add, \
@@ -362,6 +384,18 @@ def test_main_zsh_groups_add_interactive(capsys):
     out = capsys.readouterr().out
     assert "Added group" in out
     mock_add.assert_called_once()
+
+
+def test_main_zsh_groups_add_without_name_prompts(capsys):
+    with patch("dotcli.__main__._resolve_cli_runtime", return_value={"host": "testhost", "context": "user"}), \
+         patch("builtins.input", return_value="new-group"), \
+         patch("dotcli.__main__.add_group", return_value={"group": "new-group"}) as mock_add, \
+         patch("dotcli.__main__.render_zsh", return_value={"current.zsh": ""}), \
+         patch("sys.argv", ["dotcli", "zsh", "groups", "add"]):
+        __main__.main()
+    out = capsys.readouterr().out
+    assert "Added group" in out
+    mock_add.assert_called_once_with("new-group", phase=None, description=None, order=None)
 
 
 def test_rich_parser_help_output(capsys, monkeypatch):

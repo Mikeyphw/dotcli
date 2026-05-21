@@ -295,6 +295,24 @@ def test_plugin_group_mutation_and_hook_workflow(tmp_path, monkeypatch):
     assert remove_status["removed"] is True
 
 
+def test_add_plugin_rejects_empty_name(tmp_path, monkeypatch):
+    manifest = tmp_path / "zsh_plugins.yaml"
+    _write_plugins(manifest)
+    monkeypatch.setattr(zsh, "zsh_plugins_file", lambda: manifest)
+
+    with pytest.raises(ValueError, match="Plugin name is required"):
+        zsh.add_plugin("")
+
+
+def test_add_group_rejects_empty_name(tmp_path, monkeypatch):
+    manifest = tmp_path / "zsh_plugins.yaml"
+    _write_plugins(manifest)
+    monkeypatch.setattr(zsh, "zsh_plugins_file", lambda: manifest)
+
+    with pytest.raises(ValueError, match="Group name is required"):
+        zsh.add_group("")
+
+
 def test_completion_doctor_reports_useful_issues(tmp_path, monkeypatch):
     manifest = tmp_path / "zsh_plugins.yaml"
     generated = tmp_path / "generated"

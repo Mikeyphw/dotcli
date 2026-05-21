@@ -54,5 +54,5 @@ prepend_previewers = [
 [[plugin.prepend_fetchers]]
 id   = "mime"
 url  = "*"
-run  = "mime-ext"
+run  = "mime-ext.local"
 prio = "high"
