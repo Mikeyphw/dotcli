@@ -6,8 +6,8 @@ mike_550XDA:
   home: /home/mike
 termux:
   enabled: true
-  user: u0_a524
-  ip: 192.168.15.20
+  user: u0_a382
+  ip: 192.168.15.27
   port: 8022
   home: /data/data/com.termux/files/home
 chroot_env:

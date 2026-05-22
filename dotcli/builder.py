@@ -47,6 +47,7 @@ from .config_io import (
     load_json,
     load_validated_yaml_with_legacy_migration,
 )
+from .dotclirc_manager import dotclirc_dir, load_dotclirc, save_dotclirc
 from .config_validation import (
     format_config_error,
     validate_dotclirc_config,
@@ -185,7 +186,7 @@ def _load_dotclirc_config() -> Dict[str, Any]:
     """Load dotclirc config, auto-migrating legacy JSON/JSON5 files when needed."""
     config_path = config_file()
     try:
-        data = load_validated_yaml_with_legacy_migration(config_path, legacy_config_files(), validate_dotclirc_config)
+        data = load_dotclirc(config_path, legacy_config_files())
     except (FileNotFoundError, RuntimeError, TypeError, ValueError, json.JSONDecodeError) as exc:
         raise ValueError(format_config_error(exc, config_path)) from exc
     return cast(Dict[str, Any], data)
@@ -821,10 +822,10 @@ def _generate_impl(args, *, apply_targets: bool = False) -> dict[str, Any]:
         new_config["hosts"][host_name] = host_config["hosts"][host_name]
 
     if getattr(args, "dry_run", False):
-        print(f"Would write config to {config_file_path}")
+        print(f"Would write split dotclirc fragments under {dotclirc_dir(config_file_path)}")
         dump_yaml_to_stream(new_config, sys.stdout)
     else:
-        dump_yaml(config_file_path, new_config)
+        save_dotclirc(new_config, config_file_path)
 
     for host in target_hosts:
         flat_files: Dict[str, Any] = {}

@@ -29,6 +29,7 @@ from .shell_assets import (
 )
 from .host_resolution import get_host
 from .config_io import dump_yaml, load_yaml, load_validated_yaml_with_legacy_migration
+from .dotclirc_manager import load_dotclirc, save_dotclirc_fragment
 from .config_validation import (
     ZSH_PHASES,
     format_config_error,
@@ -501,7 +502,7 @@ def render_zinit_plugins(host: str, context: str = "user", path: Path | None = N
 def _load_dotclirc() -> dict[str, Any]:
     config_path = config_file()
     try:
-        data = load_validated_yaml_with_legacy_migration(config_path, legacy_config_files(), validate_dotclirc_config)
+        data = load_dotclirc(config_path, legacy_config_files())
     except (OSError, RuntimeError, TypeError, ValueError) as exc:
         raise ValueError(format_config_error(exc, config_path)) from exc
     if isinstance(data, dict):
@@ -1982,7 +1983,10 @@ def set_source_order(logical_name: str, order: int, scope_host: str | None = Non
     config = _load_dotclirc()
     entry, name = _find_source_entry(config, logical_name, scope_host)
     entry["order"] = int(order)
-    dump_yaml(config_file(), config)
+    if scope_host:
+        save_dotclirc_fragment(config, "host", scope_host, config_file())
+    else:
+        save_dotclirc_fragment(config, "common", path=config_file())
     return {"logical_name": name, "order": int(order), "host": scope_host or ""}
 
 
@@ -1990,7 +1994,10 @@ def set_source_phase(logical_name: str, phase: str, scope_host: str | None = Non
     config = _load_dotclirc()
     entry, name = _find_source_entry(config, logical_name, scope_host)
     entry["phase"] = _normalize_public_phase(phase)
-    dump_yaml(config_file(), config)
+    if scope_host:
+        save_dotclirc_fragment(config, "host", scope_host, config_file())
+    else:
+        save_dotclirc_fragment(config, "common", path=config_file())
     return {"logical_name": name, "phase": entry["phase"], "host": scope_host or ""}
 
 
@@ -2002,13 +2009,18 @@ def move_source(logical_name: str, before: str | None = None, after: str | None 
     compare_entry, _ = _find_source_entry(config, before or after or "", scope_host)
     base_order = int(compare_entry.get("order", _infer_order(compare_entry, before or after or "")) or 0)
     entry["order"] = base_order - 5 if before else base_order + 5
-    dump_yaml(config_file(), config)
+    if scope_host:
+        save_dotclirc_fragment(config, "host", scope_host, config_file())
+    else:
+        save_dotclirc_fragment(config, "common", path=config_file())
     return {"logical_name": name, "order": int(entry["order"]), "host": scope_host or ""}
 
 
 def normalize_sources(write_filename_prefixes: bool = False) -> list[dict[str, Any]]:
     config = _load_dotclirc()
     changes: list[dict[str, Any]] = []
+    touched_common = False
+    touched_hosts: set[str] = set()
     scopes: list[tuple[str | None, dict[str, Any]]] = [(None, config.get("common", {}) or {})]
     for host_name, host_entry in ((config.get("hosts", {}) or {}).items()):
         if isinstance(host_entry, dict):
@@ -2018,6 +2030,10 @@ def normalize_sources(write_filename_prefixes: bool = False) -> list[dict[str, A
         items.sort(key=lambda item: _infer_order(item[1], item[0]))
         for index, (name, entry) in enumerate(items, start=1):
             entry["order"] = index * 10
+            if host_name:
+                touched_hosts.add(host_name)
+            else:
+                touched_common = True
             changes.append({"logical_name": name, "host": host_name or "", "order": entry["order"]})
             if write_filename_prefixes:
                 path = DOTFILES_DIR / ("common" if host_name is None else host_name) / name
@@ -2026,7 +2042,10 @@ def normalize_sources(write_filename_prefixes: bool = False) -> list[dict[str, A
                     new_name = f"{index * 10:02d}-{suffix}"
                     if path.name != new_name:
                         path.rename(path.with_name(new_name))
-    dump_yaml(config_file(), config)
+    if touched_common:
+        save_dotclirc_fragment(config, "common", path=config_file())
+    for host_name in sorted(touched_hosts):
+        save_dotclirc_fragment(config, "host", host_name, config_file())
     return changes
 
 

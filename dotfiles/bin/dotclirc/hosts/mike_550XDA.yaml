@@ -1,0 +1,51 @@
+files:
+  sourcing/20-host-shell.zsh:
+    target: .config/dotcli/hosts/mike_550XDA/20-host-shell.zsh
+    type: file
+    category: sourcing
+    sourced: true
+    contexts:
+      - user
+    order: 10
+  home_sourcing/autostart.sh:
+    target: .autostart
+    type: file
+    category: home_sourcing
+    sourced: true
+    contexts:
+      - user
+    order: 110
+  home_sourcing/aliases.sh:
+    target: .aliases
+    type: file
+    category: home_sourcing
+    sourced: true
+    contexts:
+      - user
+    order: 120
+  home_sourcing/functions.sh:
+    target: .functions
+    type: file
+    category: home_sourcing
+    sourced: true
+    contexts:
+      - user
+    order: 130
+  home_sourcing/exports.sh:
+    target: .exports
+    type: file
+    category: home_sourcing
+    sourced: true
+    order: 100
+  app-config:
+    target:
+    type: dir
+  completions:
+    target: .completions/specific
+    type: dir
+  yazi:
+    target:
+    type: dir
+  bin:
+    target: .local/bin/specific
+    type: dir

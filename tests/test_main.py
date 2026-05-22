@@ -182,7 +182,8 @@ def test_main_host_add_writes_manifests_and_scaffold(tmp_path):
         __main__.main()
 
     hosts_content = hosts_yaml.read_text(encoding="utf-8")
-    config_content = dotclirc_yaml.read_text(encoding="utf-8")
+    host_fragment = bin_dir / "dotclirc" / "hosts" / "newhost.yaml"
+    config_content = host_fragment.read_text(encoding="utf-8")
     assert "newhost:" in hosts_content
     assert "user: alice" in hosts_content
     assert "sourcing/20-host-shell.zsh" in config_content
@@ -230,7 +231,7 @@ def test_main_host_add_dry_run_does_not_mutate(tmp_path):
         __main__.main()
 
     assert hosts_yaml.read_text(encoding="utf-8") == "{}\n"
-    assert "newhost" not in dotclirc_yaml.read_text(encoding="utf-8")
+    assert not (bin_dir / "dotclirc" / "hosts" / "newhost.yaml").exists()
     assert not (dotfiles / "newhost").exists()
 
 

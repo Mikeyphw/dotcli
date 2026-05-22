@@ -25,6 +25,15 @@ from .symlinks import create_symlinks, show_symlinks_info
 from .rsync import rsync_sync_main, rsync_exec_main
 from .git import git_push_main, git_pull_main, resolve_conflicts_main
 from .config_io import dump_yaml, load_yaml_with_legacy_migration
+from .dotclirc_manager import (
+    dotclirc_dir,
+    dotclirc_fragments_exist,
+    load_dotclirc,
+    remove_dotclirc_host_fragment,
+    save_dotclirc,
+    save_dotclirc_fragment,
+    split_dotclirc,
+)
 from .paths import DOTFILES_DIR, completions_file, config_file, legacy_config_files, hosts_file, legacy_hosts_files, tools_file
 from .config_validation import format_config_error, validate_dotclirc_config, validate_hosts_config
 from .bin_manager import (
@@ -176,6 +185,15 @@ def _is_narrow_terminal() -> bool:
     return console.width <= NARROW_TABLE_WIDTH
 
 
+def _table_overflow(default: object, narrow: bool) -> object:
+    override = os.environ.get("DOTCLI_TABLE_OVERFLOW")
+    if override in {"crop", "ellipsis", "fold", "ignore"}:
+        return override
+    if narrow and default == "ellipsis":
+        return "fold"
+    return default
+
+
 def _make_table(title: str, columns: list[dict[str, object]], *, narrow_headers: set[str] | None = None) -> tuple[Table, list[dict[str, object]]]:
     narrow = _is_narrow_terminal()
     active = columns
@@ -191,7 +209,7 @@ def _make_table(title: str, columns: list[dict[str, object]], *, narrow_headers:
     for column in active:
         header = str(column["header"])
         kwargs = {key: value for key, value in column.items() if key not in {"header", "key", "render"}}
-        kwargs.setdefault("overflow", "ellipsis")
+        kwargs["overflow"] = _table_overflow(kwargs.get("overflow", "ellipsis"), narrow)
         table.add_column(header, **kwargs)
     return table, active
 
@@ -358,8 +376,8 @@ def _load_hosts_manifest() -> tuple[Path, dict]:
 
 def _load_dotclirc_manifest() -> tuple[Path, dict]:
     path = Path(config_file())
-    data = load_yaml_with_legacy_migration(path, legacy_config_files())
-    validate_dotclirc_config(data, path)
+    data = load_dotclirc(path, legacy_config_files())
+    validate_dotclirc_config(data, dotclirc_dir(path))
     return path, dict(data)
 
 
@@ -1288,6 +1306,11 @@ def _main_impl():
     prune_parser.add_argument("-v", "--verbose", action="store_true", help="Verbose output")
     prune_parser.add_argument("-q", "--quiet", action="store_true", help="No output at all")
 
+    config_parser = subparsers.add_parser("config", help="Manage dotcli configuration files")
+    config_subparsers = config_parser.add_subparsers(dest="config_command", help="Config commands")
+    split_parser = config_subparsers.add_parser("split-dotclirc", help="Split dotclirc.yaml into canonical fragments")
+    split_parser.add_argument("--force", action="store_true", help="Overwrite existing fragments")
+
     bin_parser = subparsers.add_parser("bin", help="Manage repo-tracked binaries and scripts")
     bin_subparsers = bin_parser.add_subparsers(dest="bin_command", help="Binary commands")
 
@@ -1932,6 +1955,17 @@ def _main_impl():
         console.print(table)
         return
 
+    elif args.command == "config":
+        sub = getattr(args, "config_command", None)
+        if sub == "split-dotclirc":
+            result = split_dotclirc(force=bool(getattr(args, "force", False)), path=Path(config_file()), legacy_paths=legacy_config_files())
+            console.print(f"[green]Split dotclirc[/green] {result['fragments_dir']}")
+            console.print(f"[cyan]Wrote[/cyan] {len(result['written'])} fragment(s), {result['host_count']} host(s)")
+            console.print(f"[cyan]Removed[/cyan] {result['legacy_path']}")
+            return
+        parser.print_help()
+        return
+
     elif args.command == "host":
         sub = getattr(args, "host_command", None)
         hosts_path, hosts_data = _load_hosts_manifest()
@@ -1987,15 +2021,15 @@ def _main_impl():
             )
             if getattr(args, "dry_run", False):
                 console.print(f"[green]Would register host[/green] {host_name} in {hosts_path}")
-                console.print(f"[green]Would update[/green] {config_path} with the minimal host block")
+                console.print(f"[green]Would write[/green] {dotclirc_dir(config_path) / 'hosts' / f'{host_name}.yaml'} with the minimal host block")
                 _print_host_scaffold_result(scaffold_result, dry_run=True)
                 return
             dump_yaml(hosts_path, hosts_data)
-            dump_yaml(config_path, config_data)
+            fragment_path = save_dotclirc_fragment(config_data, "host", host_name, config_path)
             console.print(f"[green]Registered host[/green] {host_name}")
             if getattr(args, "verbose", False):
                 console.print(f"[cyan]Updated[/cyan] {hosts_path}")
-                console.print(f"[cyan]Updated[/cyan] {config_path}")
+                console.print(f"[cyan]Updated[/cyan] {fragment_path}")
             _print_host_scaffold_result(scaffold_result, dry_run=False)
             return
         if sub == "remove":
@@ -2011,8 +2045,13 @@ def _main_impl():
             validate_hosts_config(hosts_data, hosts_path)
             validate_dotclirc_config(config_data, config_path)
             dump_yaml(hosts_path, hosts_data)
-            dump_yaml(config_path, config_data)
+            if dotclirc_fragments_exist(config_path):
+                removed_fragment = remove_dotclirc_host_fragment(host_name, config_path)
+            else:
+                save_dotclirc(config_data, config_path)
+                removed_fragment = dotclirc_dir(config_path) / "hosts" / f"{host_name}.yaml"
             console.print(f"[green]Removed host registration[/green] {host_name}")
+            console.print(f"[cyan]Removed dotclirc host fragment[/cyan] {removed_fragment}")
             host_dir = DOTFILES_DIR / host_name
             if host_dir.exists():
                 console.print(f"[yellow]Scaffold left intact[/yellow] {host_dir}")

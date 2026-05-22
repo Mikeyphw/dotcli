@@ -18,12 +18,13 @@ from typing import Any
 
 from rich.console import Console
 from rich.panel import Panel
+from rich import box
 from rich.table import Table
 from rich.text import Text
 
 from .builder import get_hosts
-from .config_io import load_validated_yaml_with_legacy_migration
-from .config_validation import format_config_error, validate_dotclirc_config
+from .config_validation import format_config_error
+from .dotclirc_manager import dotclirc_fragments_exist, load_dotclirc
 from .host_resolution import get_host
 from .paths import DOTFILES_DIR, HOME_DIR, config_file, legacy_config_files, tracking_dir
 
@@ -49,6 +50,7 @@ COLOR_WARNING = COLOR_ORANGE
 COLOR_DIM = COLOR_GRAY
 COLOR_HEADER = COLOR_PURPLE
 COLOR_INFO = COLOR_CYAN
+NARROW_TABLE_WIDTH = 100
 
 
 def color(text: str, hex_color: str) -> str:
@@ -56,10 +58,14 @@ def color(text: str, hex_color: str) -> str:
     return f"[{hex_color}]{text}[/{hex_color}]"
 
 
+def _is_narrow_console(console: Console) -> bool:
+    return console.width <= NARROW_TABLE_WIDTH
+
+
 def _load_symlink_config() -> dict[str, Any]:
     config_path = config_file()
     try:
-        data = load_validated_yaml_with_legacy_migration(config_path, legacy_config_files(), validate_dotclirc_config)
+        data = load_dotclirc(config_path, legacy_config_files())
     except (OSError, RuntimeError, TypeError, ValueError, json.JSONDecodeError) as exc:
         raise ValueError(format_config_error(exc, config_path)) from exc
     return dict(data)
@@ -202,7 +208,7 @@ def create_symlinks(hosts=None, dry_run=False, verbose=False, quiet=False, host=
     console = Console(quiet=quiet)
     config_file_path = config_file()
 
-    if not config_file_path.exists() and not any(path.exists() for path in legacy_config_files()):
+    if not dotclirc_fragments_exist(config_file_path) and not config_file_path.exists() and not any(path.exists() for path in legacy_config_files()):
         if not quiet:
             console.print(
                 Panel(
@@ -340,7 +346,7 @@ def show_symlinks_info():
     console = Console()
     config_path = config_file()
 
-    if not config_path.exists() and not any(path.exists() for path in legacy_config_files()):
+    if not dotclirc_fragments_exist(config_path) and not config_path.exists() and not any(path.exists() for path in legacy_config_files()):
         console.print(Panel(color(f"Config file {config_path} does not exist.", COLOR_ERROR), title=color("Error", COLOR_ERROR)))
         return
 
@@ -356,10 +362,17 @@ def show_symlinks_info():
         console.print(Panel(color("No hosts found in config.", COLOR_ERROR), title=color("Error", COLOR_ERROR)))
         return
 
-    table = Table(title=f"Symlink mappings for {current_host}")
+    narrow = _is_narrow_console(console)
+    table = Table(
+        title=f"Symlink mappings for {current_host}",
+        expand=False,
+        pad_edge=not narrow,
+        box=box.SIMPLE if narrow else box.ROUNDED,
+        show_edge=not narrow,
+    )
     table.add_column("Scope")
-    table.add_column("Source")
-    table.add_column("Target")
+    table.add_column("Source", overflow="fold")
+    table.add_column("Target", overflow="fold")
 
     common_files = config.get("common", {})
     host_config = config.get("hosts", {}).get(current_host, {})

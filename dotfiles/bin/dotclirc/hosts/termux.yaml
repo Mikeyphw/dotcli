@@ -1,0 +1,39 @@
+files:
+  sourcing/15-termux-shell.zsh:
+    target: .config/dotcli/hosts/termux/15-termux-shell.zsh
+    type: file
+    category: sourcing
+    sourced: true
+    phase: pre_zinit
+    order: 30
+  home_sourcing/autostart.sh:
+    target: .autostart
+    type: file
+    category: home_sourcing
+    sourced: true
+    contexts:
+      - user
+    order: 110
+  home_sourcing/aliases.sh:
+    target: .aliases
+    type: file
+    category: home_sourcing
+    sourced: true
+    contexts:
+      - user
+    order: 120
+  home_sourcing/exports.sh:
+    target: .exports
+    type: file
+    category: home_sourcing
+    sourced: true
+    order: 100
+  completions:
+    target: .completions/specific
+    type: dir
+  tasker:
+    target:
+    type: dir
+  bin:
+    target: .local/bin/specific
+    type: dir
