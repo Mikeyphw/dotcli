@@ -408,8 +408,9 @@ groups:
         enabled: true
         order: 40
         zinit:
-          wait: 2
           lucid: true
+          ice:
+            - silent
 
   misc:
     enabled: true
