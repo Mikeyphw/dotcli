@@ -80,6 +80,36 @@ groups:
           wait: 1
           lucid: true
 
+      - plugin: digitalraven/omz-homebrew
+        enabled: true
+        order: 40
+        phase: completion
+        only_hosts:
+          - mike_550XDA
+      - plugin: reegnz/jq-zsh-plugin
+        enabled: true
+        order: 50
+        phase: completion
+        only_hosts:
+          - mike_550XDA
+      - plugin: le0me55i/zsh-systemd
+        enabled: true
+        order: 60
+        phase: completion
+        only_hosts:
+          - mike_550XDA
+      - plugin: pressdarling/rg-zsh-plugin
+        enabled: true
+        order: 70
+        phase: completion
+        only_hosts:
+          - mike_550XDA
+      - plugin: bilelmoussaoui/flatpak-zsh-completion
+        enabled: true
+        order: 80
+        phase: completion
+        only_hosts:
+          - mike_550XDA
   core_ux:
     enabled: true
     order: 30
@@ -391,5 +421,43 @@ groups:
       - plugin: zpm-zsh/autoenv
         enabled: true
         order: 10
+        only_hosts:
+          - mike_550XDA
+      - plugin: vxfemboy/zsh-smart-files
+        enabled: true
+        order: 20
+        only_hosts:
+          - mike_550XDA
+      - plugin: sdiebolt/zsh-ssh-agent
+        enabled: true
+        order: 30
+        only_hosts:
+          - mike_550XDA
+      - plugin: aemonge/zsh-cycle-jobs
+        enabled: true
+        order: 40
+        only_hosts:
+          - mike_550XDA
+  core:
+    enabled: true
+    order: 0
+    phase: post_init
+    plugins:
+      - plugin: wintermi/zsh-mise
+        enabled: true
+        order: 10
+        phase: post_init
+        only_hosts:
+          - mike_550XDA
+      - plugin: voronkovich/gitignore.plugin.zsh
+        enabled: true
+        order: 20
+        phase: post_init
+        only_hosts:
+          - mike_550XDA
+      - plugin: michael-matta1/zsh-edit-select
+        enabled: true
+        order: 30
+        phase: post_init
         only_hosts:
           - mike_550XDA

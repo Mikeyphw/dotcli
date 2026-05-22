@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import getpass
 import io
 import os
 import re
 import shlex
 import subprocess
+import sys
 from copy import deepcopy
 from pathlib import Path
 from typing import Any
@@ -95,12 +97,29 @@ def _secret_passphrase_available() -> bool:
     return bool(os.environ.get(SECRET_KEY_ENV, "").strip())
 
 
+def _interactive_secret_prompt_available() -> bool:
+    return bool(getattr(sys.stdin, "isatty", lambda: False)() and getattr(sys.stderr, "isatty", lambda: False)())
+
+
+def _ensure_secret_passphrase(target: Path, *, operation: str) -> str:
+    current = os.environ.get(SECRET_KEY_ENV, "").strip()
+    if current:
+        return current
+    if not _interactive_secret_prompt_available():
+        raise ValueError(f"{SECRET_KEY_ENV} is required to {operation} {target}")
+    prompt = f"Enter passphrase for {target.name}: "
+    entered = getpass.getpass(prompt).strip()
+    if not entered:
+        raise ValueError(f"{SECRET_KEY_ENV} prompt was empty; cannot {operation} {target}")
+    os.environ[SECRET_KEY_ENV] = entered
+    return entered
+
+
 def load_env_secrets(path: Path | None = None) -> dict[str, str]:
     target = path or env_secrets_file()
     if not target.exists():
         return {}
-    if not _secret_passphrase_available():
-        raise ValueError(f"{SECRET_KEY_ENV} is required to decrypt {target}")
+    _ensure_secret_passphrase(target, operation="decrypt")
     result = subprocess.run(
         ["openssl", "enc", "-aes-256-cbc", "-d", "-pbkdf2", "-pass", f"env:{SECRET_KEY_ENV}", "-in", str(target)],
         check=False,
@@ -117,8 +136,7 @@ def load_env_secrets(path: Path | None = None) -> dict[str, str]:
 
 def save_env_secrets(secrets: dict[str, str], path: Path | None = None) -> None:
     target = path or env_secrets_file()
-    if not _secret_passphrase_available():
-        raise ValueError(f"{SECRET_KEY_ENV} is required to encrypt {target}")
+    _ensure_secret_passphrase(target, operation="encrypt")
     data = {"secrets": dict(secrets)}
     validate_env_secrets_config(data, target)
     buffer = io.StringIO()
@@ -249,6 +267,19 @@ def _shell_quote(value: str) -> str:
     return shlex.quote(value)
 
 
+def _render_env_value(value: str) -> str:
+    stripped = value.strip()
+    if not stripped:
+        return "''"
+    if len(stripped) >= 2 and stripped[0] == stripped[-1] and stripped[0] in {'"', "'"}:
+        return stripped
+    if "${" in stripped or "$(" in stripped or "`" in stripped:
+        return stripped
+    if re.search(r"\$[A-Za-z_][A-Za-z0-9_]*", stripped):
+        return stripped
+    return _shell_quote(stripped)
+
+
 def _secret_like(name: str) -> bool:
     return bool(SECRET_NAME_RE.search(name))
 
@@ -366,10 +397,10 @@ def _render_env_lines(entries: list[tuple[str, dict[str, Any]]], host: str, cont
             secret_ref = str(entry["secret_ref"])
             if secret_ref not in secrets:
                 raise ValueError(f"Missing secret value for ref '{secret_ref}'")
-            value = secrets[secret_ref]
+            rendered_value = _shell_quote(secrets[secret_ref])
         else:
-            value = str(entry.get("value", ""))
-        lines.append(f"export {name}={_shell_quote(value)}")
+            rendered_value = _render_env_value(str(entry.get("value", "")))
+        lines.append(f"export {name}={rendered_value}")
     return lines + [""]
 
 

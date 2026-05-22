@@ -2126,3 +2126,15 @@ binaries:
     tags: []
     backup: {}
     completion_name: repln
+  awesome-zsh-server:
+    asset_kind: binary
+    enabled: true
+    scope: common
+    source_path: common/bin/awesome-zsh-server
+    target_name: awesome-zsh-server
+    description: ''
+    kind: script
+    language: python
+    interpreter: python3
+    tags: []
+    backup: {}

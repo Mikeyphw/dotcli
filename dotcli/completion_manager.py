@@ -19,10 +19,28 @@ from .paths import DOTCLI_DIR, DOTFILES_DIR, binaries_file, completions_file
 
 DEFAULT_COMPLETION_KINDS = ["zsh", "bash", "fish", "generated"]
 COMPDEF_RE = re.compile(r"^\s*#compdef\s+(.+?)\s*$")
+_LEGACY_MIGRATION_CACHE_KEY: tuple[tuple[str, int, int], tuple[str, int, int]] | None = None
+_COMPLETIONS_MANIFEST_CACHE: dict[tuple[str, int, int], dict[str, Any]] = {}
+_COMPLETION_ROWS_CACHE: dict[tuple[tuple[str, int, int], str | None, str | None, str | None], list[dict[str, Any]]] = {}
 
 
 def _empty_manifest() -> dict[str, Any]:
     return {"completions": {}}
+
+
+def _path_state(path: Path) -> tuple[str, int, int]:
+    try:
+        stat_result = path.stat()
+    except OSError:
+        return (str(path), -1, -1)
+    return (str(path), stat_result.st_mtime_ns, stat_result.st_size)
+
+
+def _invalidate_completion_caches() -> None:
+    global _LEGACY_MIGRATION_CACHE_KEY
+    _LEGACY_MIGRATION_CACHE_KEY = None
+    _COMPLETIONS_MANIFEST_CACHE.clear()
+    _COMPLETION_ROWS_CACHE.clear()
 
 
 def load_completions_manifest(path: Path | None = None) -> dict[str, Any]:
@@ -30,18 +48,25 @@ def load_completions_manifest(path: Path | None = None) -> dict[str, Any]:
     manifest_path = path or Path(completions_file())
     if not manifest_path.exists():
         return _empty_manifest()
+    cache_key = _path_state(manifest_path)
+    cached = _COMPLETIONS_MANIFEST_CACHE.get(cache_key)
+    if cached is not None:
+        return deepcopy(cached)
     try:
         data = load_yaml(manifest_path)
         validate_completions_config(data, manifest_path)
     except (OSError, RuntimeError, TypeError, ValueError) as exc:
         raise ValueError(format_config_error(exc, manifest_path)) from exc
-    return dict(data) if isinstance(data, dict) else _empty_manifest()
+    manifest = dict(data) if isinstance(data, dict) else _empty_manifest()
+    _COMPLETIONS_MANIFEST_CACHE[cache_key] = deepcopy(manifest)
+    return manifest
 
 
 def save_completions_manifest(data: dict[str, Any], path: Path | None = None) -> None:
     manifest_path = path or Path(completions_file())
     validate_completions_config(data, manifest_path)
     dump_yaml(manifest_path, data)
+    _invalidate_completion_caches()
 
 
 def _completion_root(scope: str, host: str | None = None) -> Path:
@@ -121,15 +146,21 @@ def _compdef_targets(path: Path) -> list[str]:
 
 
 def migrate_legacy_completion_assets() -> None:
+    global _LEGACY_MIGRATION_CACHE_KEY
     binaries_path = Path(binaries_file())
+    completions_path = Path(completions_file())
+    cache_key = (_path_state(binaries_path), _path_state(completions_path))
+    if _LEGACY_MIGRATION_CACHE_KEY == cache_key:
+        return
     if not binaries_path.exists():
+        _LEGACY_MIGRATION_CACHE_KEY = cache_key
         return
     try:
         binaries_data = load_yaml(binaries_path)
         validate_binaries_config(binaries_data, binaries_path)
     except (OSError, RuntimeError, TypeError, ValueError):
+        _LEGACY_MIGRATION_CACHE_KEY = cache_key
         return
-    completions_path = Path(completions_file())
     completions_data = _empty_manifest()
     if completions_path.exists():
         try:
@@ -195,6 +226,10 @@ def migrate_legacy_completion_assets() -> None:
         validate_completions_config(completions_data, completions_path)
         dump_yaml(binaries_path, binaries_data)
         dump_yaml(completions_path, completions_data)
+        _invalidate_completion_caches()
+        _LEGACY_MIGRATION_CACHE_KEY = (_path_state(binaries_path), _path_state(completions_path))
+        return
+    _LEGACY_MIGRATION_CACHE_KEY = cache_key
 
 
 def _default_entry(
@@ -259,7 +294,12 @@ def _entry_row(name: str, entry: dict[str, Any]) -> dict[str, Any]:
 
 
 def completion_rows(*, scope: str | None = None, host: str | None = None, context: str | None = None) -> list[dict[str, Any]]:
-    data = load_completions_manifest()
+    manifest_path = Path(completions_file())
+    cache_key = (_path_state(manifest_path), scope, host, context)
+    cached = _COMPLETION_ROWS_CACHE.get(cache_key)
+    if cached is not None:
+        return deepcopy(cached)
+    data = load_completions_manifest(manifest_path)
     rows = [_entry_row(name, entry) for name, entry in sorted((data.get("completions", {}) or {}).items(), key=_entry_sort_key) if isinstance(entry, dict)]
     if scope:
         rows = [row for row in rows if row["scope"] == scope]
@@ -267,6 +307,7 @@ def completion_rows(*, scope: str | None = None, host: str | None = None, contex
         rows = [row for row in rows if row["scope"] != "host" or row["host"] == host]
     if context:
         rows = [row for row in rows if _contexts_match(row["entry"], context)]
+    _COMPLETION_ROWS_CACHE[cache_key] = deepcopy(rows)
     return rows
 
 
@@ -283,10 +324,11 @@ def show_completion(name: str) -> dict[str, Any]:
 
 
 def find_completion_for_binary(binary_name: str, *, target_name: str, scope: str, host: str | None = None, context: str | None = None) -> dict[str, Any] | None:
-    for row in completion_rows(scope=scope, host=host, context=context):
+    rows = completion_rows(scope=scope, host=host, context=context)
+    for row in rows:
         if row["binary"] == binary_name:
             return row
-    for row in completion_rows(scope=scope, host=host, context=context):
+    for row in rows:
         if row["target_name"] == target_name and row["scope"] == scope and (scope != "host" or row["host"] == (host or "")):
             return row
     return None

@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+import os
+from types import SimpleNamespace
 from pathlib import Path
+
+import pytest
 
 from dotcli import shell_assets
 
@@ -17,6 +21,10 @@ def _patch_paths(monkeypatch, tmp_path):
     monkeypatch.setattr(shell_assets, "env_secrets_file", lambda: dotfiles / "bin" / "env.secrets.yaml.openssl")
     monkeypatch.setattr(shell_assets, "generated_shell_assets_dir", lambda: tmp_path / "generated-assets")
     return dotfiles
+
+
+def _tty_stub() -> SimpleNamespace:
+    return SimpleNamespace(isatty=lambda: True)
 
 
 def test_add_secret_env_and_render_assets(tmp_path, monkeypatch):
@@ -85,3 +93,38 @@ def test_env_doctor_reports_missing_secret_value(tmp_path, monkeypatch):
     issues = shell_assets.env_doctor("host1", "user")
 
     assert any("missing secret value" in problem for issue in issues for problem in issue["problems"])
+
+
+def test_secret_prompt_used_when_env_var_missing(tmp_path, monkeypatch):
+    _patch_paths(monkeypatch, tmp_path)
+    monkeypatch.delenv(shell_assets.SECRET_KEY_ENV, raising=False)
+    monkeypatch.setattr(shell_assets.sys, "stdin", _tty_stub())
+    monkeypatch.setattr(shell_assets.sys, "stderr", _tty_stub())
+    monkeypatch.setattr(shell_assets.getpass, "getpass", lambda prompt: "prompt-pass")
+
+    shell_assets.add_shell_asset("env", "API_TOKEN", value="super-secret", secret=True)
+    outputs = shell_assets.render_shell_assets("host1", "user", write=True)
+
+    assert os.environ[shell_assets.SECRET_KEY_ENV] == "prompt-pass"
+    assert "export API_TOKEN=" in outputs["common-exports.sh"]
+
+
+def test_secret_prompt_rejected_without_tty(tmp_path, monkeypatch):
+    _patch_paths(monkeypatch, tmp_path)
+    monkeypatch.delenv(shell_assets.SECRET_KEY_ENV, raising=False)
+    monkeypatch.setattr(shell_assets.sys.stdin, "isatty", lambda: False)
+    monkeypatch.setattr(shell_assets.sys.stderr, "isatty", lambda: False)
+
+    with pytest.raises(ValueError, match="DOTCLI_SECRET_KEY is required to encrypt"):
+        shell_assets.add_shell_asset("env", "API_TOKEN", value="super-secret", secret=True)
+
+
+def test_secret_prompt_rejects_empty_passphrase(tmp_path, monkeypatch):
+    _patch_paths(monkeypatch, tmp_path)
+    monkeypatch.delenv(shell_assets.SECRET_KEY_ENV, raising=False)
+    monkeypatch.setattr(shell_assets.sys, "stdin", _tty_stub())
+    monkeypatch.setattr(shell_assets.sys, "stderr", _tty_stub())
+    monkeypatch.setattr(shell_assets.getpass, "getpass", lambda prompt: "   ")
+
+    with pytest.raises(ValueError, match="prompt was empty"):
+        shell_assets.add_shell_asset("env", "API_TOKEN", value="super-secret", secret=True)

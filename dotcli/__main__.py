@@ -1239,7 +1239,7 @@ def interactive_menu():
     return args
 
 
-def main():
+def _main_impl():
     # If no arguments provided, use interactive menu
     if len(sys.argv) == 1:
         interactive_args = interactive_menu()
@@ -2997,6 +2997,7 @@ def main():
                 host=host_name,
                 unmanaged=getattr(args, "unmanaged", False),
                 include_completion_assets=getattr(args, "include_completion_assets", False),
+                include_git_status=getattr(args, "detailed", False),
             )
             columns = [
                 {"header": "Name", "key": "name", "style": "cyan"},
@@ -3258,5 +3259,16 @@ def main():
         parser.print_help()
 
 
+def main() -> int | None:
+    try:
+        return _main_impl()
+    except KeyboardInterrupt:
+        console.print("[yellow]Cancelled.[/yellow]")
+        return 130
+    except EOFError:
+        console.print("[yellow]Input cancelled.[/yellow]")
+        return 130
+
+
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main() or 0)

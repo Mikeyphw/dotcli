@@ -326,7 +326,7 @@ def _completion_status(name: str, entry: dict[str, Any], binary_path: Path) -> t
     return "missing", None
 
 
-def _completion_only_row(name: str, entry: dict[str, Any]) -> dict[str, Any]:
+def _completion_only_row(name: str, entry: dict[str, Any], *, include_git_status: bool = False) -> dict[str, Any]:
     completion = dict(entry.get("completion", {}) or {})
     completion_path = _resolve_completion_path(entry)
     backup = dict(entry.get("backup", {}) or {})
@@ -350,7 +350,7 @@ def _completion_only_row(name: str, entry: dict[str, Any]) -> dict[str, Any]:
         "completion_status": "matched" if completion_path and completion_path.exists() else "missing",
         "backup_local": str(backup.get("local", "")),
         "backup_git_safety_ref": str(backup.get("git_safety_ref", "")),
-        "git_status": _git_status_for_paths([completion_path] if completion_path else []),
+        "git_status": _git_status_for_paths([completion_path] if completion_path else []) if include_git_status else "",
         "tags": list(entry.get("tags", []) or []),
         "aliases": list(entry.get("aliases", []) or []),
         "entry": deepcopy(entry),
@@ -394,7 +394,9 @@ def _copy_manifest_snapshot(backup_path: Path) -> None:
 
 
 def backup_binary(name: str, *, include_git_safety: bool = False) -> dict[str, Any]:
-    entry = show_binary(name)["entry"]
+    entry = dict(load_binaries_manifest().setdefault("binaries", {}).get(name) or {})
+    if not entry:
+        raise ValueError(f"Binary '{name}' not found")
     timestamp = _timestamp()
     backup_path = _backup_root_for_name(name) / timestamp
     backup_path.mkdir(parents=True, exist_ok=True)
@@ -474,9 +476,9 @@ def restore_binary(name: str, backup_path: Path | None = None) -> dict[str, Any]
     return {"name": name, "backup_path": source_backup}
 
 
-def _entry_row(name: str, entry: dict[str, Any]) -> dict[str, Any]:
+def _entry_row(name: str, entry: dict[str, Any], *, include_git_status: bool = False) -> dict[str, Any]:
     if _asset_kind(entry) == "completion_only":
-        return _completion_only_row(name, entry)
+        return _completion_only_row(name, entry, include_git_status=include_git_status)
     binary_path = _resolve_entry_path(entry)
     target_name = str(entry.get("target_name") or binary_path.name)
     completion_status, completion_path = _completion_status(name, entry, binary_path)
@@ -510,7 +512,7 @@ def _entry_row(name: str, entry: dict[str, Any]) -> dict[str, Any]:
         "completion_status": completion_status,
         "backup_local": str(backup.get("local", "")),
         "backup_git_safety_ref": str(backup.get("git_safety_ref", "")),
-        "git_status": _git_status_for_paths([binary_path] + ([completion_path] if completion_path else [])),
+        "git_status": _git_status_for_paths([binary_path] + ([completion_path] if completion_path else [])) if include_git_status else "",
         "tags": list(entry.get("tags", []) or []),
         "aliases": list(entry.get("aliases", []) or []),
         "entry": deepcopy(entry),
@@ -523,10 +525,11 @@ def binary_rows(
     host: str | None = None,
     unmanaged: bool = False,
     include_completion_assets: bool = True,
+    include_git_status: bool = False,
 ) -> list[dict[str, Any]]:
     data = load_binaries_manifest()
     rows = [
-        _entry_row(name, entry)
+        _entry_row(name, entry, include_git_status=include_git_status)
         for name, entry in sorted((data.get("binaries", {}) or {}).items(), key=_entry_name_sort_key)
         if isinstance(entry, dict)
     ]
@@ -676,7 +679,7 @@ def show_binary(name: str) -> dict[str, Any]:
     entry = dict((data.get("binaries", {}) or {}).get(name) or {})
     if not entry:
         raise ValueError(f"Binary '{name}' not found")
-    return {"name": name, "entry": entry, "row": _entry_row(name, entry)}
+    return {"name": name, "entry": entry, "row": _entry_row(name, entry, include_git_status=True)}
 
 
 def add_binary(
@@ -909,7 +912,7 @@ def generate_completion(name: str) -> dict[str, Any]:
 
 
 def binary_doctor(name: str | None = None) -> list[dict[str, Any]]:
-    rows = binary_rows()
+    rows = binary_rows(include_git_status=True)
     if name:
         rows = [row for row in rows if row["name"] == name]
         if not rows:
@@ -946,8 +949,9 @@ def binary_doctor(name: str | None = None) -> list[dict[str, Any]]:
 
 
 def edit_binary_targets(name: str, *, completion: bool = False) -> list[Path]:
-    info = show_binary(name)
-    entry = info["entry"]
+    entry = dict(load_binaries_manifest().setdefault("binaries", {}).get(name) or {})
+    if not entry:
+        raise ValueError(f"Binary '{name}' not found")
     paths: list[Path] = []
     if _asset_kind(entry) == "binary":
         paths.append(_resolve_entry_path(entry))
@@ -959,7 +963,13 @@ def edit_binary_targets(name: str, *, completion: bool = False) -> list[Path]:
 
 
 def binary_names(*, include_completion_assets: bool = False) -> list[str]:
-    return [row["name"] for row in binary_rows(include_completion_assets=include_completion_assets)]
+    data = load_binaries_manifest()
+    binaries = data.get("binaries", {}) or {}
+    return [
+        name
+        for name, entry in sorted(binaries.items(), key=_entry_name_sort_key)
+        if isinstance(entry, dict) and (include_completion_assets or _asset_kind(entry) == "binary")
+    ]
 
 
 def binary_tags(*, include_completion_assets: bool = False) -> list[str]:

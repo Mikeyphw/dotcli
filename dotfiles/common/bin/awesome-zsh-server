@@ -1,0 +1,417 @@
+#! /usr/bin/env python3
+from __future__ import annotations
+
+import base64
+import html
+import json
+import os
+import re
+import shutil
+import subprocess
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+HOST = "127.0.0.1"
+PORT = 8765
+
+DOTCLI = os.environ.get("DOTCLI")
+if not DOTCLI:
+    raise RuntimeError("DOTCLI environment variable is not set")
+
+PLUGINS_FILE = Path(DOTCLI) / "dotfiles" / "bin" / "zsh_plugins.yaml"
+ALLOWED_ORIGIN = "https://github.com"
+ALLOWED_PHASES = {"pre_init", "init", "post_init", "completion"}
+GITHUB_TOKEN = os.environ.get("GITHUB_TOKEN", "").strip()
+GITHUB_API_VERSION = "2022-11-28"
+PREVIEW_CACHE_TTL_SECONDS = 60 * 60
+
+_preview_cache: dict[str, tuple[float, dict[str, Any]]] = {}
+
+
+def normalize_slug(value: str) -> str:
+    return value.strip().lower().removesuffix(".git").strip("/")
+
+
+def is_valid_plugin_slug(value: str) -> bool:
+    parts = normalize_slug(value).split("/")
+    if len(parts) != 2:
+        return False
+    owner, repo = parts
+    return bool(owner and repo)
+
+
+def read_plugins() -> dict[str, dict[str, bool]]:
+    if not PLUGINS_FILE.exists():
+        return {}
+
+    data = yaml.safe_load(PLUGINS_FILE.read_text(encoding="utf-8")) or {}
+    groups = data.get("groups", {})
+    if not isinstance(groups, dict):
+        return {}
+
+    plugins: dict[str, dict[str, bool]] = {}
+
+    for group in groups.values():
+        if not isinstance(group, dict):
+            continue
+
+        for plugin_entry in group.get("plugins", []):
+            if not isinstance(plugin_entry, dict):
+                continue
+
+            raw_plugin = plugin_entry.get("plugin")
+            if not isinstance(raw_plugin, str) or "/" not in raw_plugin:
+                continue
+
+            slug = normalize_slug(raw_plugin)
+            enabled = plugin_entry.get("enabled", True) is not False
+
+            plugins[slug] = {
+                "enabled": enabled,
+                "disabled": not enabled,
+            }
+
+    return plugins
+
+
+def build_install_command(payload: dict[str, Any]) -> list[str]:
+    plugin = payload.get("plugin")
+    if not isinstance(plugin, str):
+        raise ValueError("Missing plugin")
+
+    normalized_plugin = normalize_slug(plugin)
+    if not is_valid_plugin_slug(normalized_plugin):
+        raise ValueError("Invalid plugin slug. Expected owner/repo.")
+
+    command = ["dotcli", "zsh", "plugins", "add"]
+
+    group = payload.get("group")
+    if isinstance(group, str) and group.strip():
+        command.extend(["--group", group.strip()])
+
+    phase = payload.get("phase")
+    if isinstance(phase, str) and phase.strip():
+        phase = phase.strip()
+        if phase not in ALLOWED_PHASES:
+            raise ValueError(f"Invalid phase: {phase}")
+        command.extend(["--phase", phase])
+
+    for_host = payload.get("for_host")
+    if isinstance(for_host, str) and for_host.strip():
+        command.extend(["--for-host", for_host.strip()])
+
+    order = payload.get("order")
+    if order not in (None, ""):
+        command.extend(["--order", str(order)])
+
+    before = payload.get("before")
+    if isinstance(before, str) and before.strip():
+        normalized_before = normalize_slug(before)
+        if not is_valid_plugin_slug(normalized_before):
+            raise ValueError("Invalid --before value. Expected owner/repo.")
+        command.extend(["--before", normalized_before])
+
+    after = payload.get("after")
+    if isinstance(after, str) and after.strip():
+        normalized_after = normalize_slug(after)
+        if not is_valid_plugin_slug(normalized_after):
+            raise ValueError("Invalid --after value. Expected owner/repo.")
+        command.extend(["--after", normalized_after])
+
+    command.append(normalized_plugin)
+    return command
+
+
+def shorten_message(text: str, limit: int = 300) -> str:
+    cleaned = " ".join((text or "").strip().split())
+    if not cleaned:
+        return ""
+    return cleaned if len(cleaned) <= limit else cleaned[: limit - 1] + "…"
+
+
+def send_termux_notification(summary: str, body: str, *, urgent: bool = False) -> bool:
+    if shutil.which("termux-notification") is None:
+        return False
+
+    priority = "high" if urgent else "default"
+
+    try:
+        subprocess.run(
+            [
+                "termux-notification",
+                "--title",
+                summary,
+                "--content",
+                body or "No output",
+                "--priority",
+                priority,
+            ],
+            check=False,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        return True
+    except Exception:
+        return False
+
+
+def send_linux_notification(summary: str, body: str, *, urgent: bool = False) -> bool:
+    if shutil.which("notify-send") is None:
+        return False
+
+    urgency = "critical" if urgent else "normal"
+
+    try:
+        subprocess.run(
+            [
+                "notify-send",
+                "--app-name=dotcli zsh plugins",
+                "--urgency",
+                urgency,
+                summary,
+                body or "No output",
+            ],
+            check=False,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        return True
+    except Exception:
+        return False
+
+
+def send_notification(summary: str, body: str, *, urgent: bool = False) -> None:
+    if send_termux_notification(summary, body, urgent=urgent):
+        return
+    send_linux_notification(summary, body, urgent=urgent)
+
+
+def install_plugin(payload: dict[str, Any]) -> dict[str, Any]:
+    command = build_install_command(payload)
+
+    result = subprocess.run(
+        command,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    plugin = normalize_slug(str(payload.get("plugin", "")))
+    ok = result.returncode == 0
+    detail = shorten_message(result.stdout) or shorten_message(result.stderr) or "No output"
+
+    if ok:
+        send_notification(f"Installed {plugin}", detail, urgent=False)
+    else:
+        send_notification(f"Failed to install {plugin}", detail, urgent=True)
+
+    return {
+        "ok": ok,
+        "plugin": plugin,
+        "command": command,
+        "returncode": result.returncode,
+        "stdout": result.stdout,
+        "stderr": result.stderr,
+    }
+
+
+def github_api_headers(*, accept: str = "application/vnd.github+json") -> dict[str, str]:
+    headers = {
+        "Accept": accept,
+        "X-GitHub-Api-Version": GITHUB_API_VERSION,
+        "User-Agent": "zsh-plugins-server",
+    }
+    if GITHUB_TOKEN:
+        headers["Authorization"] = f"Bearer {GITHUB_TOKEN}"
+    return headers
+
+
+def github_get_json(url: str) -> dict[str, Any]:
+    request = urllib.request.Request(url, headers=github_api_headers())
+    with urllib.request.urlopen(request, timeout=20) as response:
+        return json.loads(response.read().decode("utf-8"))
+
+
+def github_get_readme(owner: str, repo: str) -> str:
+    url = f"https://api.github.com/repos/{urllib.parse.quote(owner)}/{urllib.parse.quote(repo)}/readme"
+    data = github_get_json(url)
+
+    content = data.get("content")
+    encoding = data.get("encoding")
+    if isinstance(content, str) and encoding == "base64":
+        try:
+            return base64.b64decode(content).decode("utf-8", errors="replace")
+        except Exception:
+            return ""
+    return ""
+
+
+def strip_markdown(text: str) -> str:
+    text = re.sub(r"```.*?```", " ", text, flags=re.DOTALL)
+    text = re.sub(r"`([^`]*)`", r"\1", text)
+    text = re.sub(r"!\[([^\]]*)\]\([^)]+\)", r"\1", text)
+    text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text)
+    text = re.sub(r"^#+\s*", "", text, flags=re.MULTILINE)
+    text = re.sub(r"^\s*[-*+]\s+", "", text, flags=re.MULTILINE)
+    text = re.sub(r"^\s*\d+\.\s+", "", text, flags=re.MULTILINE)
+    text = re.sub(r"<[^>]+>", " ", text)
+    text = re.sub(r"\n{2,}", "\n\n", text)
+    return html.unescape(text).strip()
+
+
+def extract_readme_preview(markdown_text: str, limit: int = 1200) -> str:
+    text = strip_markdown(markdown_text)
+    text = " ".join(text.split())
+    if len(text) <= limit:
+        return text
+    return text[: limit - 1] + "…"
+
+
+def format_iso_datetime(value: str | None) -> str | None:
+    if not value:
+        return None
+    try:
+        dt = datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone(timezone.utc)
+        return dt.strftime("%Y-%m-%d %H:%M UTC")
+    except Exception:
+        return value
+
+
+def fetch_repo_preview(slug: str) -> dict[str, Any]:
+    normalized = normalize_slug(slug)
+    if not is_valid_plugin_slug(normalized):
+        raise ValueError("Invalid repo slug. Expected owner/repo.")
+
+    cached = _preview_cache.get(normalized)
+    if cached and time.time() - cached[0] < PREVIEW_CACHE_TTL_SECONDS:
+        return cached[1]
+
+    owner, repo = normalized.split("/", 1)
+    repo_url = f"https://api.github.com/repos/{urllib.parse.quote(owner)}/{urllib.parse.quote(repo)}"
+
+    metadata = github_get_json(repo_url)
+    readme_markdown = ""
+    readme_error = None
+
+    try:
+        readme_markdown = github_get_readme(owner, repo)
+    except urllib.error.HTTPError as exc:
+        if exc.code != 404:
+            readme_error = f"README request failed: HTTP {exc.code}"
+    except Exception as exc:
+        readme_error = f"README request failed: {exc}"
+
+    payload: dict[str, Any] = {
+        "slug": normalized,
+        "name": metadata.get("full_name") or normalized,
+        "description": metadata.get("description") or "",
+        "archived": bool(metadata.get("archived")),
+        "archived_label": "Archived" if metadata.get("archived") else "Active",
+        "default_branch": metadata.get("default_branch") or "",
+        "pushed_at": metadata.get("pushed_at"),
+        "pushed_at_label": format_iso_datetime(metadata.get("pushed_at")),
+        "html_url": metadata.get("html_url") or f"https://github.com/{normalized}",
+        "stargazers_count": int(metadata.get("stargazers_count") or 0),
+        "readme_preview": extract_readme_preview(readme_markdown) if readme_markdown else "",
+        "has_readme": bool(readme_markdown),
+        "readme_error": readme_error,
+    }
+
+    _preview_cache[normalized] = (time.time(), payload)
+    return payload
+
+
+class Handler(BaseHTTPRequestHandler):
+    def _send_json(self, status: int, payload: dict[str, Any]) -> None:
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Access-Control-Allow-Origin", ALLOWED_ORIGIN)
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _read_json_body(self) -> dict[str, Any]:
+        content_length = int(self.headers.get("Content-Length", "0"))
+        raw = self.rfile.read(content_length) if content_length > 0 else b"{}"
+        parsed = json.loads(raw.decode("utf-8"))
+        if not isinstance(parsed, dict):
+            raise ValueError("Expected JSON object")
+        return parsed
+
+    def do_OPTIONS(self) -> None:
+        self.send_response(204)
+        self.send_header("Access-Control-Allow-Origin", ALLOWED_ORIGIN)
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.end_headers()
+
+    def do_GET(self) -> None:
+        parsed = urllib.parse.urlparse(self.path)
+
+        if parsed.path == "/plugins":
+            plugins = read_plugins()
+            self._send_json(
+                200,
+                {
+                    "plugins": plugins,
+                    "count": len(plugins),
+                    "source": str(PLUGINS_FILE),
+                },
+            )
+            return
+
+        if parsed.path == "/repo-preview":
+            try:
+                query = urllib.parse.parse_qs(parsed.query)
+                slug = query.get("slug", [""])[0]
+                payload = fetch_repo_preview(slug)
+                self._send_json(200, payload)
+            except urllib.error.HTTPError as exc:
+                self._send_json(502, {"ok": False, "error": f"GitHub API error: HTTP {exc.code}"})
+            except ValueError as exc:
+                self._send_json(400, {"ok": False, "error": str(exc)})
+            except Exception as exc:
+                self._send_json(500, {"ok": False, "error": str(exc)})
+            return
+
+        self._send_json(404, {"error": "not found"})
+
+    def do_POST(self) -> None:
+        if self.path != "/install":
+            self._send_json(404, {"error": "not found"})
+            return
+
+        try:
+            payload = self._read_json_body()
+            result = install_plugin(payload)
+            status = 200 if result["ok"] else 500
+            self._send_json(status, result)
+        except ValueError as exc:
+            self._send_json(400, {"ok": False, "error": str(exc)})
+        except Exception as exc:
+            self._send_json(500, {"ok": False, "error": str(exc)})
+
+    def log_message(self, format: str, *args) -> None:
+        return
+
+
+def main() -> None:
+    server = ThreadingHTTPServer((HOST, PORT), Handler)
+    print(f"Serving {PLUGINS_FILE} at http://{HOST}:{PORT}")
+    print(f"GitHub token configured: {'yes' if GITHUB_TOKEN else 'no'}")
+    server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()
