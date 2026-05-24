@@ -67,6 +67,7 @@ PUBLIC_TO_INTERNAL_PHASE = {
 INTERNAL_TO_PUBLIC_PHASE = {value: key for key, value in PUBLIC_TO_INTERNAL_PHASE.items()}
 HOOK_START = "# >>> dotcli zsh >>>"
 HOOK_END = "# <<< dotcli zsh <<<"
+ADMIN_CONTEXTS = {"termux-root", "sudo", "root-login"}
 
 
 def _empty_plugin_manifest() -> dict[str, Any]:
@@ -256,6 +257,20 @@ def _entry_matches(entry: dict[str, Any], host: str, context: str) -> bool:
 def _normalize_context_name(value: str) -> str:
     normalized = re.sub(r"[^A-Za-z0-9]+", "-", value).strip("-")
     return normalized or "user"
+
+
+def _fastfetch_enabled_for_context(context: str) -> bool:
+    return context not in ADMIN_CONTEXTS and not context.startswith("chroot-root:")
+
+
+def _fastfetch_init_lines(context: str) -> list[str]:
+    if not _fastfetch_enabled_for_context(context):
+        return []
+    return [
+        'if [[ -o interactive && "${TERM_PROGRAM:-}" != "vscode" && "${SHLVL:-1}" -le 1 ]] && command -v fastfetch >/dev/null 2>&1; then',
+        "  fastfetch",
+        "fi",
+    ]
 
 
 def _parse_context_name(context: str) -> str | None:
@@ -1034,10 +1049,6 @@ def sync_tool_init(host: str | None = None, context: str | None = None) -> Path:
             "  print -r -- \"Try: rm -f ${ZSH_CACHE_DIR}/zcompdump-* && exec zsh\"",
             "}",
             "",
-            "if [[ -n \"${DOTCLI_SHOW_FASTFETCH:-}\" && \"${TERM_PROGRAM:-}\" != \"vscode\" ]] && command -v fastfetch >/dev/null 2>&1; then",
-            "  fastfetch",
-            "fi",
-            "",
         ]
     )
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -1075,6 +1086,7 @@ def render_zsh(host: str, dry_run: bool = False, context: str | None = None) -> 
             'fpath=($HOME/.completions/common $HOME/.completions/specific $fpath)',
             "",
         ])
+        shell_sections["pre_zinit"].extend(_fastfetch_init_lines(runtime_context) + [""])
         shell_sections["pre_zinit"].extend(shell_context_lines)
         for entry in source_entries:
             shell_sections[entry["phase"]].append(f'[ -f "$HOME/{entry["target"]}" ] && source "$HOME/{entry["target"]}"')
@@ -1168,6 +1180,20 @@ def render_zsh(host: str, dry_run: bool = False, context: str | None = None) -> 
 def source_order(host: str, context: str = "user") -> list[dict[str, Any]]:
     config = _load_dotclirc()
     entries = _collect_sourceable_entries(config, host, context)
+    if _fastfetch_enabled_for_context(context):
+        entries.append(
+            {
+                "host": host,
+                "logical_name": "fastfetch",
+                "target": "fastfetch",
+                "phase": "pre_zinit",
+                "phase_public": "pre_init",
+                "context": context,
+                "category": "runtime",
+                "order": -10,
+                "available": True,
+            }
+        )
     for tool in resolve_tools(host, context):
         if not tool.get("active_for_host"):
             continue

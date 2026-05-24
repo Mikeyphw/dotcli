@@ -46,7 +46,3 @@ zcomp-doctor() {
   command -v compaudit >/dev/null 2>&1 && compaudit | sed -n '1,20p'
   print -r -- "Try: rm -f ${ZSH_CACHE_DIR}/zcompdump-* && exec zsh"
 }
-
-if [[ -n "${DOTCLI_SHOW_FASTFETCH:-}" && "${TERM_PROGRAM:-}" != "vscode" ]] && command -v fastfetch >/dev/null 2>&1; then
-  fastfetch
-fi

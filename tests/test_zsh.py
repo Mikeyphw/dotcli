@@ -1,6 +1,8 @@
 
 from pathlib import Path
 
+import pytest
+
 from dotcli import zsh
 
 
@@ -133,6 +135,7 @@ def test_group_toggle_and_rows(tmp_path, monkeypatch):
             "phase_order": 10,
             "zinit": {},
             "_index": 0,
+            "available": True,
         }
     ]
 
@@ -175,9 +178,12 @@ def test_render_zsh_and_source_order(tmp_path, monkeypatch):
     assert 'export DOTCLI_CURRENT_HOST=' in outputs["user.zsh"]
     assert 'export DOTCLI_HOST_PEER_HOST_IP=' in outputs["user.zsh"]
     assert "dtf_edit()" in outputs["user.zsh"]
+    assert 'command -v fastfetch >/dev/null 2>&1' in outputs["user.zsh"]
+    assert outputs["user.zsh"].index("fastfetch") < outputs["user.zsh"].index("oh-my-posh init zsh")
 
     order = zsh.source_order("testhost")
     assert order[0]["phase"] == "pre_zinit"
+    assert order[0]["logical_name"] == "fastfetch"
     assert any(item["category"] == "plugin" for item in order)
 
 
@@ -252,6 +258,62 @@ def test_render_zsh_includes_editor_aliases_and_targets(tmp_path, monkeypatch):
     assert 'export DOTCLI_CURRENT_REPO_ZSHRC=' in outputs["user.zsh"]
     assert 'alias ezsh=' in outputs["user.zsh"]
     assert '"$EDITOR" "$target"' in outputs["user.zsh"]
+
+
+def test_render_zsh_skips_fastfetch_for_admin_context(tmp_path, monkeypatch):
+    config = tmp_path / "dotclirc.yaml"
+    plugins = tmp_path / "zsh_plugins.yaml"
+    hosts = tmp_path / "hosts.yaml"
+    dotfiles = tmp_path / "dotfiles"
+    (dotfiles / "common" / "sourcing").mkdir(parents=True)
+    (dotfiles / "testhost" / "home_sourcing").mkdir(parents=True)
+    (dotfiles / "common" / "sourcing" / "aliases.sh").write_text("# aliases\n", encoding="utf-8")
+    (dotfiles / "common" / "sourcing" / "exports.sh").write_text("# exports\n", encoding="utf-8")
+    (dotfiles / "common" / "sourcing" / "functions.sh").write_text("# functions\n", encoding="utf-8")
+
+    _write_dotclirc(config)
+    _write_plugins(plugins)
+    _write_hosts(hosts)
+
+    monkeypatch.setattr(zsh, "config_file", lambda: config)
+    monkeypatch.setattr(zsh, "legacy_config_files", lambda: [])
+    monkeypatch.setattr(zsh, "hosts_file", lambda: hosts)
+    monkeypatch.setattr(zsh, "legacy_hosts_files", lambda: [])
+    monkeypatch.setattr(zsh, "zsh_plugins_file", lambda: plugins)
+    monkeypatch.setattr(zsh, "generated_shell_dir", lambda: tmp_path / "generated")
+    monkeypatch.setattr(zsh, "generated_shell_file", lambda name: tmp_path / "generated" / name)
+    monkeypatch.setattr(zsh, "DOTFILES_DIR", dotfiles)
+    monkeypatch.setattr(zsh, "DOTCLI_DIR", tmp_path / "repo_root")
+    monkeypatch.setattr(zsh, "zshrc_file", lambda: tmp_path / ".zshrc")
+
+    outputs = zsh.render_zsh("testhost", dry_run=True, context="sudo")
+    assert "fastfetch" not in outputs["sudo.zsh"]
+    assert all(item["logical_name"] != "fastfetch" for item in zsh.source_order("testhost", "sudo"))
+
+
+def test_sync_tool_init_excludes_fastfetch_block(tmp_path, monkeypatch):
+    dotfiles = tmp_path / "dotfiles"
+    common_sourcing = dotfiles / "common" / "sourcing"
+    common_sourcing.mkdir(parents=True)
+    hosts = tmp_path / "hosts.yaml"
+    config = tmp_path / "dotclirc.yaml"
+    plugins = tmp_path / "zsh_plugins.yaml"
+
+    _write_dotclirc(config)
+    _write_plugins(plugins)
+    _write_hosts(hosts)
+
+    monkeypatch.setattr(zsh, "DOTFILES_DIR", dotfiles)
+    monkeypatch.setattr(zsh, "config_file", lambda: config)
+    monkeypatch.setattr(zsh, "legacy_config_files", lambda: [])
+    monkeypatch.setattr(zsh, "hosts_file", lambda: hosts)
+    monkeypatch.setattr(zsh, "legacy_hosts_files", lambda: [])
+    monkeypatch.setattr(zsh, "zsh_plugins_file", lambda: plugins)
+
+    target = zsh.sync_tool_init(host="testhost", context="user")
+    content = target.read_text(encoding="utf-8")
+    assert "fastfetch" not in content
+    assert "oh-my-posh init zsh" in content
 
 
 def test_zsh_doctor_reports_missing_manifest_and_hook(tmp_path, monkeypatch):
