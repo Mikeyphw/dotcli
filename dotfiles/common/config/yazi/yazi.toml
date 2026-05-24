@@ -1,58 +1,78 @@
 # ~/.config/yazi/yazi.toml
+
 [flavor]
 use = "Sweet Dracula"
 
 [mgr]
 show_hidden = true
-columns     = ["name", "size", "mtime"]
+sort_by = "mtime"
+sort_sensitive = false
+sort_reverse = true
+sort_dir_first = true
+show_symlink = true
+scrolloff = 8
+mouse_events = [ "click", "scroll" ]
+ratio = [ 1, 4, 3 ]
+linemode = "size_mtime"
+
+[preview]
+wrap = "no"
+tab_size = 2
+max_width = 1800
+max_height = 2200
+image_delay = 30
+image_filter = "triangle"
+image_quality = 75
+cache_dir = ""
+
+[tasks]
+macro_workers = 3
+micro_workers = 10
+bizarre_retry = 3
 
 [plugin]
-# Unified previewers list
 prepend_previewers = [
-  # Archives (ouch)
-  { mime = "application/*zip",            run = "ouch" },
-  { mime = "application/x-tar",           run = "ouch" },
-  { mime = "application/x-bzip2",         run = "ouch" },
-  { mime = "application/x-7z-compressed", run = "ouch" },
-  { mime = "application/x-rar",           run = "ouch" },
-  { mime = "application/vnd.rar",         run = "ouch" },
-  { mime = "application/x-xz",            run = "ouch" },
-  { mime = "application/xz",              run = "ouch" },
-  { mime = "application/x-zstd",          run = "ouch" },
-  { mime = "application/zstd",            run = "ouch" },
-  { mime = "application/java-archive",    run = "ouch" },
+  # Office documents
+  { mime = "application/openxmlformats-officedocument.*", run = "office" },
+  { mime = "application/oasis.opendocument.*", run = "office" },
+  { mime = "application/ms-*", run = "office" },
+  { mime = "application/msword", run = "office" },
+  { url = "*.docx", run = "office" },
 
-  # Text/code (bat)
-  { mime = "text/*", run = "bat --style=plain --color=always" },
-  { mime = "text/toml", run = "bat --style=plain --color=always" },
-  { mime = "text/yaml", run = "bat --style=plain --color=always" },
-  { mime = "application/json", run = "bat --style=plain --color=always" },
-  { mime = "application/xml",  run = "bat --style=plain --color=always" },
-  { mime = "text/makefile",    run = "bat --style=plain --color=always" },
-  { mime = "text/dockerfile",  run = "bat --style=plain --color=always" },
-  { mime = "text/cmake",       run = "bat --style=plain --color=always" },
-  { mime = "text/ruby",        run = "bat --style=plain --color=always" },
-  { mime = "text/x-java",      run = "bat --style=plain --color=always" },
-  { mime = "text/x-python",    run = "bat --style=plain --color=always" },
-  { mime = "text/x-rust",      run = "bat --style=plain --color=always" },
-  { mime = "text/x-go",        run = "bat --style=plain --color=always" },
-  { mime = "text/x-lua",       run = "bat --style=plain --color=always" },
-  { mime = "application/javascript", run = "bat --style=plain --color=always" },
-  { mime = "application/typescript", run = "bat --style=plain --color=always" },
+  # EPUB
+  { url = "*.epub", run = "epub" },
 
-  # Images (viu with fallback)
-  { mime = "image/*", run = "viu -w 100 -h 50 \"$1\" || file \"$1\" | bat --style=plain --color=always" },
+  # Git metadata preview
+  { url = "**/.git/", run = "preview-git" },
 
-  # Audio (mediainfo with fallback)
-  { mime = "audio/*", run = "mediainfo \"$1\" | bat --style=plain --color=always || file \"$1\" | bat --style=plain --color=always" },
+  # Rich text/code preview
+  { mime = "text/*", run = 'faster-piper -- rich -j --left --panel=rounded --guides --line-numbers --force-terminal "$1"' },
+  { mime = "application/json", run = 'faster-piper -- rich -j --left --panel=rounded --guides --line-numbers --force-terminal "$1"' },
+  { mime = "application/xml", run = 'faster-piper -- rich -j --left --panel=rounded --guides --line-numbers --force-terminal "$1"' },
+  { url = "*.toml", run = 'faster-piper -- rich -j --left --panel=rounded --guides --line-numbers --force-terminal "$1"' },
+  { url = "*.yaml", run = 'faster-piper -- rich -j --left --panel=rounded --guides --line-numbers --force-terminal "$1"' },
+  { url = "*.yml", run = 'faster-piper -- rich -j --left --panel=rounded --guides --line-numbers --force-terminal "$1"' },
+  { url = "*.csv", run = 'faster-piper -- rich -j --left --panel=rounded --guides --line-numbers --force-terminal "$1"' },
 
-  # Video (ffmpeg thumbnail + viu, fallback mediainfo, then file)
-  { mime = "video/*", run = "ffmpeg -i \"$1\" -vf 'thumbnail,scale=480:270' -frames:v 1 -f image2 - | viu -w 90 -h 45 || mediainfo \"$1\" | bat --style=plain --color=always || file \"$1\" | bat --style=plain --color=always" },
+  # Media
+  { mime = "audio/*", run = "mediainfo" },
+  { mime = "video/*", run = "mux video-grid mediainfo" },
+
+  # Extra file metadata as a final fallback
+  { url = "*", run = "file-extra-metadata" },
 ]
 
-# MIME type fetcher (extends detection with mime-ext plugin)
-[[plugin.prepend_fetchers]]
-id   = "mime"
-url  = "*"
-run  = "mime-ext.local"
-prio = "high"
+prepend_preloaders = [
+  { mime = "application/openxmlformats-officedocument.*", run = "office" },
+  { mime = "application/oasis.opendocument.*", run = "office" },
+  { mime = "application/ms-*", run = "office" },
+  { mime = "application/msword", run = "office" },
+  { url = "*.docx", run = "office" },
+  { url = "*.epub", run = "epub" },
+  { mime = "video/*", run = "video-grid" },
+]
+
+append_spotters = [
+  { url = "*", run = "file-extra-metadata" },
+]
+

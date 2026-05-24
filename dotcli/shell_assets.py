@@ -396,7 +396,9 @@ def _render_env_lines(entries: list[tuple[str, dict[str, Any]]], host: str, cont
         if entry.get("secret_ref"):
             secret_ref = str(entry["secret_ref"])
             if secret_ref not in secrets:
-                raise ValueError(f"Missing secret value for ref '{secret_ref}'")
+                # Temporary fallback for non-interactive renders: if secrets were not
+                # loaded, omit secret-backed exports instead of aborting shell generation.
+                continue
             rendered_value = _shell_quote(secrets[secret_ref])
         else:
             rendered_value = _render_env_value(str(entry.get("value", "")))
@@ -430,7 +432,14 @@ def render_shell_assets(host: str, context: str, *, write: bool = True) -> dict[
     alias_entries = _alias_entries()
     env_entries = _env_entries()
     function_entries = _function_entries()
-    secrets = load_env_secrets() if env_entries and any(entry.get("secret_ref") for _, entry in env_entries) else {}
+    secrets: dict[str, str] = {}
+    if env_entries and any(entry.get("secret_ref") for _, entry in env_entries):
+        try:
+            secrets = load_env_secrets()
+        except ValueError as exc:
+            if _secret_passphrase_available() or _interactive_secret_prompt_available():
+                raise
+            print(f"dotcli: warning: {exc}; rendering shell assets without secret-backed env exports", file=sys.stderr)
     outputs: dict[str, str] = {}
     for scope in ("common", "host"):
         outputs[_rendered_asset_relative(scope, "alias")] = "\n".join(_render_alias_lines(alias_entries, host, context, scope)).rstrip() + "\n"

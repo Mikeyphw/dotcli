@@ -3,7 +3,7 @@ default_group: misc
 
 groups:
   annexes:
-    enabled: true
+    enabled: false
     order: 5
     phase: init
     contexts:
@@ -50,8 +50,10 @@ groups:
         order: 10
         only_hosts:
           - mike_550XDA
+        exclude_hosts:
+          - termux
         zinit:
-          wait: 1
+          wait: 0
           lucid: true
 
   completion:
@@ -70,6 +72,8 @@ groups:
       - plugin: MenkeTechnologies/zsh-cargo-completion
         enabled: true
         order: 20
+        detect:
+          command: cargo
         zinit:
           lucid: true
           blockf: true
@@ -86,30 +90,47 @@ groups:
         phase: completion
         only_hosts:
           - mike_550XDA
+        exclude_hosts:
+          - termux
+        detect:
+          files:
+            - /home/linuxbrew/.linuxbrew/bin/brew
       - plugin: reegnz/jq-zsh-plugin
         enabled: true
         order: 50
         phase: completion
         only_hosts:
           - mike_550XDA
+        detect:
+          command: jq
       - plugin: le0me55i/zsh-systemd
         enabled: true
         order: 60
         phase: completion
         only_hosts:
           - mike_550XDA
+        exclude_hosts:
+          - termux
+        detect:
+          command: systemctl
       - plugin: pressdarling/rg-zsh-plugin
         enabled: true
         order: 70
         phase: completion
         only_hosts:
           - mike_550XDA
+        detect:
+          command: rg
       - plugin: bilelmoussaoui/flatpak-zsh-completion
         enabled: true
         order: 80
         phase: completion
         only_hosts:
           - mike_550XDA
+        exclude_hosts:
+          - termux
+        detect:
+          command: flatpak
   core_ux:
     enabled: true
     order: 30
@@ -121,19 +142,17 @@ groups:
         enabled: true
         order: 10
         zinit:
-          wait: 1
           lucid: true
       - plugin: none9632/zsh-sudo
         enabled: true
         order: 20
         zinit:
-          wait: 1
           lucid: true
       - plugin: mellbourn/zabb
         enabled: true
         order: 30
         zinit:
-          wait: 1
+          wait: 0
           lucid: true
 
   navigation:
@@ -146,71 +165,78 @@ groups:
       - plugin: qoomon/zsh-lazyload
         enabled: true
         order: 10
+        zinit:
+          wait: 0
+          lucid: true
       - plugin: fdw/yazi-zoxide-zsh
         enabled: true
         order: 20
         zinit:
-          wait: 1
+          wait: 0
           lucid: true
       - plugin: kjhaber/tm.zsh
         enabled: true
         order: 30
         zinit:
-          wait: 1
+          wait: 0
           lucid: true
       - plugin: RobertAudi/tsm
         enabled: true
         order: 40
         zinit:
-          wait: 1
+          wait: 0
           lucid: true
       - plugin: z-shell/zsh-lsd
         enabled: true
         order: 50
         zinit:
-          wait: 1
+          wait: 0
           lucid: true
       - plugin: QuarticCat/zsh-smartcache
         enabled: true
         order: 60
         zinit:
-          wait: 1
+          wait: 0
           lucid: true
       - plugin: romkatv/zsh-no-ps2
         enabled: true
         order: 70
         zinit:
-          wait: 1
+          wait: 0
           lucid: true
       - plugin: Freed-Wu/zsh-command-not-found
         enabled: true
         order: 80
         zinit:
-          wait: 1
+          wait: 0
           lucid: true
       - plugin: Automaat/zsh-clean-history
         enabled: true
         order: 90
         zinit:
-          wait: 1
+          wait: 0
           lucid: true
       - plugin: tolkonepiu/vscode-shell-integration-zsh-plugin
         enabled: true
         order: 100
+        exclude_hosts:
+          - termux
+        detect:
+          env:
+            TERM_PROGRAM: vscode
         zinit:
-          wait: 1
+          wait: 0
           lucid: true
       - plugin: lgdevlop/zsh-smart-insert
         enabled: true
         order: 110
         zinit:
-          wait: 1
+          wait: 0
           lucid: true
       - plugin: atuinsh/atuin
         enabled: true
         order: 120
         zinit:
-          wait: 1
           lucid: true
 
   admin:
@@ -243,75 +269,19 @@ groups:
       - plugin: ohmyzsh/ohmyzsh
         enabled: true
         order: 10
+        source_files:
+          - lib/*.zsh
+          - plugins/colored-man-pages/colored-man-pages.plugin.zsh
+          - plugins/copybuffer/copybuffer.plugin.zsh
+          - plugins/copyfile/copyfile.plugin.zsh
+          - plugins/copypath/copypath.plugin.zsh
+          - plugins/extract/extract.plugin.zsh
+          - plugins/magic-enter/magic-enter.plugin.zsh
+          - plugins/fancy-ctrl-z/fancy-ctrl-z.plugin.zsh
+          - plugins/otp/otp.plugin.zsh
         zinit:
-          wait: 1
+          wait: 0
           lucid: true
-          ice:
-            - pick"lib/*.zsh"
-      - plugin: ohmyzsh/ohmyzsh
-        enabled: true
-        order: 20
-        zinit:
-          wait: 1
-          lucid: true
-          ice:
-            - pick"plugins/colored-man-pages/colored-man-pages.plugin.zsh"
-      - plugin: ohmyzsh/ohmyzsh
-        enabled: true
-        order: 30
-        zinit:
-          wait: 1
-          lucid: true
-          ice:
-            - pick"plugins/copybuffer/copybuffer.plugin.zsh"
-      - plugin: ohmyzsh/ohmyzsh
-        enabled: true
-        order: 40
-        zinit:
-          wait: 1
-          lucid: true
-          ice:
-            - pick"plugins/copyfile/copyfile.plugin.zsh"
-      - plugin: ohmyzsh/ohmyzsh
-        enabled: true
-        order: 50
-        zinit:
-          wait: 1
-          lucid: true
-          ice:
-            - pick"plugins/copypath/copypath.plugin.zsh"
-      - plugin: ohmyzsh/ohmyzsh
-        enabled: true
-        order: 60
-        zinit:
-          wait: 1
-          lucid: true
-          ice:
-            - pick"plugins/extract/extract.plugin.zsh"
-      - plugin: ohmyzsh/ohmyzsh
-        enabled: true
-        order: 70
-        zinit:
-          wait: 1
-          lucid: true
-          ice:
-            - pick"plugins/magic-enter/magic-enter.plugin.zsh"
-      - plugin: ohmyzsh/ohmyzsh
-        enabled: true
-        order: 80
-        zinit:
-          wait: 1
-          lucid: true
-          ice:
-            - pick"plugins/fancy-ctrl-z/fancy-ctrl-z.plugin.zsh"
-      - plugin: ohmyzsh/ohmyzsh
-        enabled: true
-        order: 90
-        zinit:
-          wait: 1
-          lucid: true
-          ice:
-            - pick"plugins/otp/otp.plugin.zsh"
 
   visual:
     enabled: true
@@ -324,25 +294,25 @@ groups:
         enabled: true
         order: 10
         zinit:
-          wait: 1
+          wait: 0
           lucid: true
       - plugin: zpm-zsh/colorize
         enabled: true
         order: 20
         zinit:
-          wait: 1
+          wait: 0
           lucid: true
       - plugin: marlonrichert/zcolors
         enabled: true
         order: 30
         zinit:
-          wait: 1
+          wait: 0
           lucid: true
       - plugin: Freed-Wu/zsh-help
         enabled: true
         order: 40
         zinit:
-          wait: 1
+          wait: 0
           lucid: true
 
   feedback:
@@ -356,7 +326,7 @@ groups:
         enabled: true
         order: 10
         zinit:
-          wait: 1
+          wait: 0
           lucid: true
 
   cleanup:
@@ -370,13 +340,13 @@ groups:
         enabled: true
         order: 10
         zinit:
-          wait: 1
+          wait: 0
           lucid: true
       - plugin: akash329d/zsh-alias-finder
         enabled: true
         order: 20
         zinit:
-          wait: 1
+          wait: 0
           lucid: true
 
   suggestions:
@@ -389,8 +359,10 @@ groups:
       - plugin: murku/omz_poetry_plugin
         enabled: true
         order: 10
+        exclude_hosts:
+          - termux
         zinit:
-          wait: 2
+          wait: 0
           lucid: true
       - plugin: zsh-users/zsh-autosuggestions
         enabled: false
@@ -422,23 +394,27 @@ groups:
       - plugin: zpm-zsh/autoenv
         enabled: true
         order: 10
-        only_hosts:
-          - mike_550XDA
+        zinit:
+          wait: 0
+          lucid: true
       - plugin: vxfemboy/zsh-smart-files
         enabled: true
         order: 20
-        only_hosts:
-          - mike_550XDA
+        zinit:
+          wait: 0
+          lucid: true
       - plugin: sdiebolt/zsh-ssh-agent
         enabled: true
         order: 30
-        only_hosts:
-          - mike_550XDA
+        zinit:
+          wait: 0
+          lucid: true
       - plugin: aemonge/zsh-cycle-jobs
         enabled: true
         order: 40
-        only_hosts:
-          - mike_550XDA
+        zinit:
+          wait: 0
+          lucid: true
   core:
     enabled: true
     order: 0
@@ -454,11 +430,10 @@ groups:
         enabled: true
         order: 20
         phase: post_init
-        only_hosts:
-          - mike_550XDA
+        zinit:
+          wait: 0
+          lucid: true
       - plugin: michael-matta1/zsh-edit-select
         enabled: true
         order: 30
         phase: post_init
-        only_hosts:
-          - mike_550XDA

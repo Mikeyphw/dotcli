@@ -1,1 +1,6 @@
+enabled: true
+user: mike
+ip: 192.168.15.20
+port: 8022
+home: /home/mike
 files: {}

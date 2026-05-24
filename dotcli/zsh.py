@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from fnmatch import fnmatch
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -349,6 +350,32 @@ def _zinit_block(plugin: dict[str, Any]) -> dict[str, Any]:
     return block
 
 
+def _plugin_detected(plugin: dict[str, Any]) -> bool:
+    detect = dict(plugin.get("detect", {}) or {})
+    if not detect:
+        return True
+    command = detect.get("command")
+    if isinstance(command, str) and command.strip():
+        from shutil import which
+        if not which(command.strip()):
+            return False
+    files = detect.get("files", []) or []
+    if files:
+        if not any(isinstance(file_name, str) and Path(file_name).exists() for file_name in files):
+            return False
+    return True
+
+
+def _plugin_env_matches(plugin: dict[str, Any]) -> bool:
+    env = dict((plugin.get("detect", {}) or {}).get("env", {}) or {})
+    for env_key, env_value in env.items():
+        if not isinstance(env_key, str) or not env_key.strip():
+            continue
+        if os.environ.get(env_key) != str(env_value):
+            return False
+    return True
+
+
 def _ensure_group(
     groups: dict[str, Any],
     group_name: str,
@@ -445,6 +472,9 @@ def resolve_plugins(host: str, context: str = "user", path: Path | None = None) 
             item["phase_order"] = item["order"] if mode == "individual" else group_order
             item["zinit"] = _zinit_block(item)
             item["_index"] = index
+            item["available"] = _plugin_detected(item)
+            if not item["available"]:
+                continue
             resolved.append(item)
     resolved.sort(key=lambda item: _plugin_sort_key(item, mode))
     return resolved
@@ -452,6 +482,12 @@ def resolve_plugins(host: str, context: str = "user", path: Path | None = None) 
 
 def _render_plugin_line(plugin: dict[str, Any]) -> list[str]:
     zinit = _zinit_block(plugin)
+    source_files = [str(value) for value in plugin.get("source_files", []) or [] if isinstance(value, str) and value.strip()]
+    explicit_pick = any(str(ice).strip().startswith("pick") for ice in zinit.get("ice", []) or [])
+    if source_files and not explicit_pick:
+        zinit = dict(zinit)
+        zinit["ice"] = list(zinit.get("ice", []) or [])
+        zinit["ice"].insert(0, f'pick"{source_files[0]}"')
     lines: list[str] = []
     if zinit.get("lucid"):
         lines.append("zinit ice lucid")
@@ -475,7 +511,57 @@ def _render_plugin_line(plugin: dict[str, Any]) -> list[str]:
         lines.append(f"zinit snippet {source_kind}:{source_name}")
     else:
         lines.append(f"zinit light {source_name}")
+    if source_files:
+        extra_source_files = source_files[1:] if not explicit_pick else source_files
+        if extra_source_files:
+            repo_dir = source_name.replace("/", "---")
+            lines.extend([
+                '_dotcli_plugin_root="${ZINIT[PLUGINS_DIR]:-$HOME/.local/share/zinit/plugins}"',
+                f'_dotcli_plugin_dir="$_dotcli_plugin_root/{repo_dir}"',
+            ])
+            for relative_path in extra_source_files:
+                safe_path = relative_path.replace('"', '\\"')
+                lines.append(f'[[ -r "$_dotcli_plugin_dir/{safe_path}" ]] && source "$_dotcli_plugin_dir/{safe_path}"')
+            lines.append("unset _dotcli_plugin_dir _dotcli_plugin_root")
+    env_detect = dict((plugin.get("detect", {}) or {}).get("env", {}) or {})
+    if env_detect:
+        tests = []
+        for env_key, env_value in env_detect.items():
+            if not isinstance(env_key, str) or not env_key.strip():
+                continue
+            tests.append(f'[[ "${{{env_key}:-}}" == {shlex.quote(str(env_value))} ]]')
+        if tests:
+            wrapped = [f'if {" && ".join(tests)}; then']
+            wrapped.extend(f"  {line}" if line else "" for line in lines)
+            wrapped.append("fi")
+            return wrapped
     return lines
+
+
+def _compinit_fingerprint_inputs() -> list[Path]:
+    inputs = [
+        _default_zinit_manifest_path(),
+        _default_tools_manifest_path(),
+        DOTFILES_DIR / "common" / "sourcing" / "90-tool-init.zsh",
+    ]
+    for completion_dir in (Path.home() / ".completions" / "common", Path.home() / ".completions" / "specific"):
+        if completion_dir.exists():
+            inputs.append(completion_dir)
+            inputs.extend(path for path in sorted(completion_dir.rglob("*")) if path.is_file())
+    return inputs
+
+
+def _compinit_fingerprint() -> str:
+    digest = hashlib.sha256()
+    for path in _compinit_fingerprint_inputs():
+        try:
+            stat = path.stat()
+            payload = f"{path}:{stat.st_mtime_ns}:{stat.st_size}".encode("utf-8", errors="ignore")
+        except OSError:
+            payload = f"{path}:missing".encode("utf-8", errors="ignore")
+        digest.update(payload)
+        digest.update(b"\0")
+    return digest.hexdigest()
 
 
 def render_zinit_plugins(host: str, context: str = "user", path: Path | None = None, dry_run: bool = False) -> dict[str, str]:
@@ -948,7 +1034,7 @@ def sync_tool_init(host: str | None = None, context: str | None = None) -> Path:
             "  print -r -- \"Try: rm -f ${ZSH_CACHE_DIR}/zcompdump-* && exec zsh\"",
             "}",
             "",
-            "if [[ \"${TERM_PROGRAM:-}\" != \"vscode\" ]] && command -v fastfetch >/dev/null 2>&1; then",
+            "if [[ -n \"${DOTCLI_SHOW_FASTFETCH:-}\" && \"${TERM_PROGRAM:-}\" != \"vscode\" ]] && command -v fastfetch >/dev/null 2>&1; then",
             "  fastfetch",
             "fi",
             "",
@@ -973,6 +1059,7 @@ def render_zsh(host: str, dry_run: bool = False, context: str | None = None) -> 
         generated_shell_dir().mkdir(parents=True, exist_ok=True)
 
     for runtime_context in contexts:
+        compinit_fingerprint = _compinit_fingerprint()
         render_shell_assets(host, runtime_context, write=not dry_run)
         source_entries = _collect_sourceable_entries(config, host, runtime_context)
         tool_rendered = render_tools_init(host, runtime_context)
@@ -1019,6 +1106,8 @@ def render_zsh(host: str, dry_run: bool = False, context: str | None = None) -> 
                 'ZSH_CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/zsh"',
                 'mkdir -p "$ZSH_CACHE_DIR" 2>/dev/null',
                 'ZSH_COMPDUMP="${ZSH_CACHE_DIR}/zcompdump-${ZSH_VERSION}"',
+                f'DOTCLI_ZSH_COMPINIT_FINGERPRINT={shlex.quote(compinit_fingerprint)}',
+                'DOTCLI_ZSH_COMPDUMP_FINGERPRINT_FILE="${ZSH_COMPDUMP}.dotcli-fingerprint"',
                 '_dotcli_zinit_home="${ZINIT_HOME:-$HOME/.local/share/zinit/zinit.git}"',
                 '_dotcli_zinit_root="${_dotcli_zinit_home:h}"',
                 'if [[ -n "$_dotcli_zinit_root" && -d "$_dotcli_zinit_root/completions" ]]; then',
@@ -1026,13 +1115,36 @@ def render_zsh(host: str, dry_run: bool = False, context: str | None = None) -> 
                 '    [[ -e "$_dotcli_broken_completion" ]] || rm -f "$_dotcli_broken_completion"',
                 "  done",
                 "fi",
-                "unset _dotcli_broken_completion _dotcli_zinit_home _dotcli_zinit_root",
-                "if (( $+functions[zinit] )) && (( $+functions[zicompinit] )); then",
-                '  zicompinit -d "$ZSH_COMPDUMP" >/dev/null 2>&1 || zicompinit -i -d "$ZSH_COMPDUMP" >/dev/null 2>&1',
-                '  (( $+functions[zicdreplay] )) && zicdreplay -q',
-                "else",
-                '  compinit -d "$ZSH_COMPDUMP" >/dev/null 2>&1 || compinit -i -d "$ZSH_COMPDUMP" >/dev/null 2>&1',
+                'if [[ -z "${DOTCLI_COMPINIT_DONE:-}" ]]; then',
+                '  typeset -g DOTCLI_COMPINIT_DONE=1',
+                "  integer _dotcli_rebuild_compdump=0",
+                '  [[ ! -s "$ZSH_COMPDUMP" ]] && _dotcli_rebuild_compdump=1',
+                '  [[ ! -s "$DOTCLI_ZSH_COMPDUMP_FINGERPRINT_FILE" ]] && _dotcli_rebuild_compdump=1',
+                "  if (( !_dotcli_rebuild_compdump )); then",
+                '    IFS= read -r _dotcli_saved_compinit_fingerprint < "$DOTCLI_ZSH_COMPDUMP_FINGERPRINT_FILE" || _dotcli_saved_compinit_fingerprint=""',
+                '    [[ "$_dotcli_saved_compinit_fingerprint" != "$DOTCLI_ZSH_COMPINIT_FINGERPRINT" ]] && _dotcli_rebuild_compdump=1',
+                "  fi",
+                "  if (( $+functions[zinit] )) && (( $+functions[zicompinit] )); then",
+                "    if (( _dotcli_rebuild_compdump )); then",
+                '      zicompinit -d "$ZSH_COMPDUMP" >/dev/null 2>&1 || zicompinit -i -d "$ZSH_COMPDUMP" >/dev/null 2>&1',
+                '      print -r -- "$DOTCLI_ZSH_COMPINIT_FINGERPRINT" >| "$DOTCLI_ZSH_COMPDUMP_FINGERPRINT_FILE"',
+                '      command zcompile "$ZSH_COMPDUMP" >/dev/null 2>&1 || true',
+                "    else",
+                '      zicompinit -C -d "$ZSH_COMPDUMP" >/dev/null 2>&1 || zicompinit -i -C -d "$ZSH_COMPDUMP" >/dev/null 2>&1',
+                "    fi",
+                '    (( $+functions[zicdreplay] )) && zicdreplay -q',
+                "  else",
+                "    if (( _dotcli_rebuild_compdump )); then",
+                '      compinit -d "$ZSH_COMPDUMP" >/dev/null 2>&1 || compinit -i -d "$ZSH_COMPDUMP" >/dev/null 2>&1',
+                '      print -r -- "$DOTCLI_ZSH_COMPINIT_FINGERPRINT" >| "$DOTCLI_ZSH_COMPDUMP_FINGERPRINT_FILE"',
+                '      command zcompile "$ZSH_COMPDUMP" >/dev/null 2>&1 || true',
+                "    else",
+                '      compinit -C -d "$ZSH_COMPDUMP" >/dev/null 2>&1 || compinit -i -C -d "$ZSH_COMPDUMP" >/dev/null 2>&1',
+                "    fi",
+                "  fi",
+                "  unset _dotcli_rebuild_compdump _dotcli_saved_compinit_fingerprint",
                 "fi",
+                "unset _dotcli_broken_completion _dotcli_zinit_home _dotcli_zinit_root",
             ])
             shell_sections["post_completion"].extend(post_completion_entries)
         body = "\n".join(
@@ -1057,6 +1169,8 @@ def source_order(host: str, context: str = "user") -> list[dict[str, Any]]:
     config = _load_dotclirc()
     entries = _collect_sourceable_entries(config, host, context)
     for tool in resolve_tools(host, context):
+        if not tool.get("active_for_host"):
+            continue
         entries.append(
             {
                 "host": host,
@@ -1072,6 +1186,8 @@ def source_order(host: str, context: str = "user") -> list[dict[str, Any]]:
             }
         )
     for plugin in resolve_plugins(host, context):
+        if not _plugin_env_matches(plugin):
+            continue
         entries.append(
             {
                 "plugin": plugin["plugin"],

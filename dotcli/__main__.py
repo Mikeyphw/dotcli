@@ -23,7 +23,7 @@ from .builder import apply_main, generate_main, get_hosts
 from .host_resolution import get_host, host_detection_details
 from .symlinks import create_symlinks, show_symlinks_info
 from .rsync import rsync_sync_main, rsync_exec_main
-from .git import git_push_main, git_pull_main, resolve_conflicts_main
+from .git import git_push_main, git_pull_main, git_status_main, resolve_conflicts_main
 from .config_io import dump_yaml, load_yaml_with_legacy_migration
 from .dotclirc_manager import (
     dotclirc_dir,
@@ -812,7 +812,7 @@ def interactive_menu():
         selected_sub = git_sub_map[selected_display_sub]
         args.append(selected_sub)
         if selected_sub == "push":
-            flag_map = {"Dry Run (no changes)": "-d", "Verbose Output": "-v", "Auto-add files": "--auto-add"}
+            flag_map = {"Dry Run (no changes)": "-d", "Verbose Output": "-v", "Auto-add files": "--auto-add", "Pull on all hosts after push": "--all-hosts"}
         elif selected_sub == "pull":
             flag_map = {"Dry Run (no changes)": "-d", "Verbose Output": "-v", "Pull from all hosts": "--all-hosts"}
         else:
@@ -1838,6 +1838,7 @@ def _main_impl():
     )
     rsync_exec_parser.add_argument(
         "-c", "--command",
+        dest="remote_command",
         required=True,
         help="Command to execute on the host"
     )
@@ -1867,6 +1868,18 @@ def _main_impl():
         "-v", "--verbose",
         action="store_true",
         help="Verbose output"
+    )
+    git_push_parser.add_argument(
+        "--auto-add",
+        dest="auto_add",
+        action="store_true",
+        help="Run git add . before pushing"
+    )
+    git_push_parser.add_argument(
+        "-a", "--all-hosts",
+        dest="all",
+        action="store_true",
+        help="Run dotcli git pull on enabled non-chroot hosts after a successful push"
     )
 
     # Git pull subcommand
@@ -3288,6 +3301,10 @@ def _main_impl():
         elif getattr(args, 'git_command', None) == "pull":
             # Handle git pull subcommand
             git_pull_main(args)
+
+        elif getattr(args, 'git_command', None) == "status":
+            # Handle git status subcommand
+            git_status_main(args)
 
         elif getattr(args, 'git_command', None) == "resolve":
             # Handle git resolve subcommand

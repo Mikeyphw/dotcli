@@ -89,6 +89,37 @@ def git_pull(dry_run=False, verbose=False):
         return False
 
 
+def git_status(dry_run=False, verbose=False):
+    """Show local git status for the dotcli repo."""
+    console = Console()
+    repo_dir = DOTCLI_DIR
+
+    if not repo_dir.exists():
+        console.print(f"[red]Error: DOTCLI directory {repo_dir} does not exist[/red]")
+        return False
+
+    cmd = ["git", "status", "--short"]
+    if verbose:
+        cmd = ["git", "status"]
+
+    if dry_run:
+        console.print(f"Would run: cd {repo_dir} && {' '.join(cmd)}")
+        return True
+
+    try:
+        result = subprocess.run(cmd, cwd=repo_dir, check=True, capture_output=True, text=True)
+    except subprocess.CalledProcessError as e:
+        console.print(f"[red]Error checking git status: {e}[/red]")
+        return False
+
+    output = result.stdout.strip()
+    if output:
+        console.print(output)
+    else:
+        console.print("[green]Working tree clean[/green]")
+    return True
+
+
 def git_push_main(args):
     """Main function for git push subcommand."""
     success = git_push(dry_run=args.dry_run, verbose=args.verbose, auto_add=getattr(args, 'auto_add', False))
@@ -117,6 +148,13 @@ def git_pull_main(args):
             rsync_exec(host, "dotcli git push", dry_run=args.dry_run, verbose=args.verbose)
 
     success = git_pull(dry_run=args.dry_run, verbose=args.verbose)
+    if not success and not args.dry_run:
+        sys.exit(1)
+
+
+def git_status_main(args):
+    """Main function for git status subcommand."""
+    success = git_status(dry_run=args.dry_run, verbose=args.verbose)
     if not success and not args.dry_run:
         sys.exit(1)
 

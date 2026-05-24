@@ -18,34 +18,47 @@ from .config_validation import format_config_error, validate_hosts_config
 from rich.console import Console
 
 
+HostRef = str | dict
 
 def _load_hosts_config() -> dict[str, dict]:
     try:
         data = load_validated_yaml_with_legacy_migration(hosts_file(), legacy_hosts_files(), validate_hosts_config)
     except (OSError, RuntimeError, TypeError, ValueError) as exc:
         raise ValueError(format_config_error(exc, hosts_file())) from exc
-    return data
+    return dict(data)
 
 
-def _host_kind(metadata: dict[str, str]) -> str:
+def _metadata_from_ref(host_or_metadata: HostRef) -> dict:
+    if isinstance(host_or_metadata, dict):
+        return host_or_metadata
+    return get_host_metadata(str(host_or_metadata))
+
+
+def _host_kind(host_or_metadata: HostRef) -> str:
+    host_name = str(host_or_metadata) if isinstance(host_or_metadata, str) else ""
+    metadata = _metadata_from_ref(host_or_metadata)
     kind = metadata.get("kind")
     if kind:
         return str(kind)
     if metadata.get("chroot_path"):
         return "chroot"
+    if host_name == "termux":
+        return "termux"
+    if "chroot" in host_name:
+        return "chroot"
     return "standard"
 
 
-def is_termux_host(metadata: dict[str, str]) -> bool:
-    return _host_kind(metadata) == "termux"
+def is_termux_host(host_or_metadata: HostRef) -> bool:
+    return _host_kind(host_or_metadata) == "termux"
 
 
-def is_chroot_host(metadata: dict[str, str]) -> bool:
-    return _host_kind(metadata) == "chroot"
+def is_chroot_host(host_or_metadata: HostRef) -> bool:
+    return _host_kind(host_or_metadata) == "chroot"
 
 
-def is_termux_related_host(metadata: dict[str, str]) -> bool:
-    return is_termux_host(metadata) or is_chroot_host(metadata)
+def is_termux_related_host(host_or_metadata: HostRef) -> bool:
+    return is_termux_host(host_or_metadata) or is_chroot_host(host_or_metadata)
 
 
 def _wake_method(metadata: dict[str, str]) -> str:
@@ -55,6 +68,10 @@ def _wake_method(metadata: dict[str, str]) -> str:
     if is_termux_host(metadata):
         return "http_post"
     return "none"
+
+
+def _uses_send_command_wake(metadata: dict[str, str]) -> bool:
+    return _wake_method(metadata) == "http_post"
 
 
 def _ssh_host_for(metadata: dict[str, str]) -> str | None:
@@ -69,6 +86,21 @@ def _ssh_host_for(metadata: dict[str, str]) -> str | None:
             host_part = f"{user}@{host_part}"
         return host_part
     return None
+
+
+def _ssh_command_for(metadata: dict[str, str], remote_command: str) -> list[str] | None:
+    ssh_host = metadata.get("ssh_host")
+    if isinstance(ssh_host, str) and ssh_host:
+        return ["ssh", ssh_host, remote_command]
+    ssh_target = _ssh_host_for(metadata)
+    if not ssh_target:
+        return None
+    cmd = ["ssh"]
+    port = metadata.get("port")
+    if isinstance(port, int):
+        cmd.extend(["-p", str(port)])
+    cmd.extend([ssh_target, remote_command])
+    return cmd
 
 
 def _ssh_test_cmd(metadata: dict[str, str]) -> list[str] | None:
@@ -212,18 +244,22 @@ def rsync_sync(host, dry_run=False, verbose=False):
 def is_host_online(host, verbose=False):
     """Check if a host is online by testing SSH connection."""
     console = Console()
-    metadata = get_host_metadata(host)
-    ssh_host = metadata.get("ssh_host")
-    if not ssh_host:
+    try:
+        metadata = get_host_metadata(host)
+    except ValueError as exc:
         if verbose:
-            console.print(f"[yellow]No SSH host for {host}, skipping[/yellow]")
+            console.print(f"[yellow]{exc}[/yellow]")
         return False
 
-    # Test SSH connection with a simple command
-    test_cmd = ["ssh", "-o", "ConnectTimeout=5", "-o", "BatchMode=yes", ssh_host, "echo 'online'"]
+    test_cmd = _ssh_test_cmd(metadata)
+    if not test_cmd:
+        if verbose:
+            console.print(f"[yellow]No SSH target for {host}, skipping[/yellow]")
+        return False
+
     try:
         result = subprocess.run(test_cmd, capture_output=True, text=True, timeout=10, check=True)
-        return result.stdout.strip() == "online"
+        return result.returncode == 0
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
         return False
 
@@ -239,7 +275,6 @@ def rsync_exec(host, command, dry_run=False, verbose=False):
         console.print(f"[red]{exc}[/red]")
         return False
 
-    ssh_host = metadata.get("ssh_host")
     ssh_target = _ssh_host_for(metadata)
     if not ssh_target:
         console.print(f"[red]Error: No SSH target defined for {host} in hosts.yaml[/red]")
@@ -254,7 +289,10 @@ def rsync_exec(host, command, dry_run=False, verbose=False):
     else:
         wrapped_command = command
 
-    cmd = ["ssh", ssh_host, wrapped_command]
+    cmd = _ssh_command_for(metadata, wrapped_command)
+    if not cmd:
+        console.print(f"[red]Error: No SSH target defined for {host} in hosts.yaml[/red]")
+        return False
 
     if verbose or dry_run:
         console.print(f"Running on {host}: {' '.join(cmd)}")
@@ -322,7 +360,8 @@ def rsync_exec_main(args):
         console.print("[red]No hosts found in hosts.yaml[/red]")
         return
 
-    if not args.command:
+    remote_command = getattr(args, "remote_command", None)
+    if not remote_command:
         console.print("[red]Specify --command[/red]")
         return
 
@@ -339,10 +378,10 @@ def rsync_exec_main(args):
 
     for host in target_hosts:
         # Skip non-online hosts except termux-related hosts (which have trigger logic)
-        if not is_termux_related_host(host) and not is_host_online(host, verbose=args.verbose):
+        if not args.dry_run and not is_termux_related_host(host) and not is_host_online(host, verbose=args.verbose):
             if args.verbose:
                 console.print(f"[yellow]Skipping offline host {host}[/yellow]")
             continue
-        success = rsync_exec(host, args.command, dry_run=args.dry_run, verbose=args.verbose)
+        success = rsync_exec(host, remote_command, dry_run=args.dry_run, verbose=args.verbose)
         if not success and not args.dry_run:
             break

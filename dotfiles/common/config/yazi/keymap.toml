@@ -2,47 +2,49 @@
 
 [mgr]
 prepend_keymap = [
-  # Bunny plugin
-  { on = ";", run = "plugin bunny", desc = "Start bunny.yazi" },
-  { on = "'", run = "plugin bunny fuzzy", desc = "Start bunny.yazi fuzzy search" },
+  # Command / shell
+  { on = ";", run = "plugin command", desc = "Open command prompt" },
+  { on = ":", run = "plugin custom-shell", desc = "Open custom shell" },
 
-  # Thunar bulk rename
-  { on = "r", run = ["escape --visual", "plugin thunar-bulk-rename"], desc = "Rename selected file(s) (via thunar)" },
+  # UI / navigation
+  { on = "M", run = "plugin mount", desc = "Open mount manager" },
+  { on = "P", run = "plugin mux next", desc = "Cycle mux previewers" },
+  { on = "<C-p>", run = "plugin paste-navigate", desc = "Navigate to pasted path" },
+  { on = "<C-t>", run = "plugin thumbnail", desc = "Open current directory in swayimg" },
+  { on = [ "m", "c" ], run = "linemode size_mtime", desc = "Linemode: size + mtime" },
 
-  # What-size plugin
-  { on = [ ".", "s" ], run = "plugin what-size", desc = "Calc size of selection or cwd" },
+  # Search / jumping
+  { on = [ "f", "f" ], run = "plugin fg -- fzf", desc = "Find file by filename" },
+  { on = [ "f", "g" ], run = "plugin fg -- rg", desc = "Find file by content" },
+  { on = "<down>", run = "plugin smart-arrow '+1'", desc = "Move down with wraparound" },
+  { on = "<up>", run = "plugin smart-arrow '-1'", desc = "Move up with wraparound" },
+  { on = "j", run = "plugin smart-arrow '+1'", desc = "Move down with wraparound" },
+  { on = "k", run = "plugin smart-arrow '-1'", desc = "Move up with wraparound" },
 
-  # Dual-pane plugin
-  { on = [ "b", "t" ], run = "plugin --sync dual-pane --args=toggle", desc = "Dual-pane: toggle" },
-  { on = [ "b", "b" ], run = "plugin --sync dual-pane --args=toggle_zoom", desc = "Dual-pane: toggle zoom" },
-  { on = "<Tab>",      run = "plugin --sync dual-pane --args=next_pane", desc = "Dual-pane: switch to the other pane" },
+  # Bookmarks
+  { on = [ "u", "a" ], run = "plugin yamb -- save", desc = "Bookmark: add" },
+  { on = [ "u", "g" ], run = "plugin yamb -- jump_by_key", desc = "Bookmark: jump by key" },
+  { on = [ "u", "G" ], run = "plugin yamb -- jump_by_fzf", desc = "Bookmark: jump by fzf" },
+  { on = [ "u", "d" ], run = "plugin yamb -- delete_by_key", desc = "Bookmark: delete by key" },
+  { on = [ "u", "D" ], run = "plugin yamb -- delete_by_fzf", desc = "Bookmark: delete by fzf" },
+  { on = [ "u", "r" ], run = "plugin yamb -- rename_by_key", desc = "Bookmark: rename by key" },
+  { on = [ "u", "R" ], run = "plugin yamb -- rename_by_fzf", desc = "Bookmark: rename by fzf" },
 
-  # Tab switching
-  { on = "[", run = "plugin --sync dual-pane --args='tab_switch -1 --relative'", desc = "Dual-pane: switch active to previous tab" },
-  { on = "]", run = "plugin --sync dual-pane --args='tab_switch 1 --relative'",  desc = "Dual-pane: switch active to next tab" },
-  { on = "1", run = "plugin --sync dual-pane --args='tab_switch 0'", desc = "Switch to the first tab" },
-  { on = "2", run = "plugin --sync dual-pane --args='tab_switch 1'", desc = "Switch to the second tab" },
-  { on = "3", run = "plugin --sync dual-pane --args='tab_switch 2'", desc = "Switch to the third tab" },
-  { on = "4", run = "plugin --sync dual-pane --args='tab_switch 3'", desc = "Switch to the fourth tab" },
-  { on = "5", run = "plugin --sync dual-pane --args='tab_switch 4'", desc = "Switch to the fifth tab" },
-  { on = "6", run = "plugin --sync dual-pane --args='tab_switch 5'", desc = "Switch to the sixth tab" },
-  { on = "7", run = "plugin --sync dual-pane --args='tab_switch 6'", desc = "Switch to the seventh tab" },
-  { on = "8", run = "plugin --sync dual-pane --args='tab_switch 7'", desc = "Switch to the eighth tab" },
-  { on = "9", run = "plugin --sync dual-pane --args='tab_switch 8'", desc = "Switch to the ninth tab" },
+  # File / admin actions
+  { on = "r", run = [ "escape --visual", "plugin batch-rename-gui" ], desc = "Rename file(s) in GUI editor" },
+  { on = [ "a", "a" ], run = "plugin file-actions -- --around", desc = "Perform file actions" },
+  { on = [ "a", "m" ], run = "plugin chmod", desc = "Change file mode" },
+  { on = [ "a", "z" ], run = "plugin compress", desc = "Archive selected files" },
+  { on = [ "a", "Z" ], run = "plugin compress -p", desc = "Archive selected files with password" },
+  { on = [ "a", "k" ], run = "plugin kdeconnect-send", desc = "Send files with KDE Connect" },
+  { on = [ "a", "b" ], run = "plugin recycle-bin", desc = "Open recycle bin menu" },
+  { on = [ "a", "s" ], run = "plugin rsync -- --remember", desc = "Copy files using rsync" },
+  { on = [ "a", "p" ], run = "plugin sudo -- paste", desc = "Paste with sudo" },
+  { on = [ "a", "P" ], run = "plugin sudo -- paste --force", desc = "Paste with sudo (force)" },
+  { on = [ "a", "r" ], run = "plugin sudo -- rename", desc = "Rename with sudo" },
 
-  # Tab management
-  { on = "t", run = "plugin --sync dual-pane --args='tab_create --current'", desc = "Dual-pane: create a new tab with CWD" },
-
-  # File operations
-  { on = "<F5>", run = "plugin --sync dual-pane --args='copy_files --follow'", desc = "Dual-pane: copy selected files from active to inactive pane" },
-  { on = "<F6>", run = "plugin --sync dual-pane --args='move_files --follow'", desc = "Dual-pane: move selected files from active to inactive pane" },
-
-  # Config management
-  { on = [ "b", "s" ], run = "plugin --sync dual-pane --args=save_config", desc = "Dual-pane: save current configuration" },
-  { on = [ "b", "l" ], run = "plugin --sync dual-pane --args=load_config", desc = "Dual-pane: load saved configuration" },
-  { on = [ "b", "r" ], run = "plugin --sync dual-pane --args=reset_config", desc = "Dual-pane: reset saved configuration" },
-
-  # Custom shell commands with fzf
-  { on = [ "b", "c" ], run = "plugin dual-pane --args='shell_fzf /home/dawsers/.config/yazi/dual-pane.txt'", desc = "Dual-pane: run command (use fzf)" },
-  { on = [ "b", "i" ], run = "plugin dual-pane --args='shell_fzf --interactive /home/dawsers/.config/yazi/dual-pane.txt'", desc = "Dual-pane: run command interactively (use fzf)" },
+  # Clipboard / content helpers
+  { on = [ "y", "y" ], run = "plugin system-clipboard", desc = "Copy selection to system clipboard" },
+  { on = [ "y", "c" ], run = "plugin copy-file-contents", desc = "Copy file contents" },
+  { on = [ "y", "p" ], run = "plugin save-clipboard-to-file", desc = "Paste clipboard content to file" },
 ]

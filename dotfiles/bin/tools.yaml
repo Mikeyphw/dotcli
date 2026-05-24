@@ -1,6 +1,6 @@
 tools:
   pyenv:
-    enabled: true
+    enabled: false
     description: Python version management
     phase: completion
     order: 10
@@ -20,7 +20,7 @@ tools:
         - "-"
       use_smartcache: true
   pyenv-virtualenv:
-    enabled: true
+    enabled: false
     description: Pyenv virtualenv integration
     phase: completion
     order: 20

@@ -88,19 +88,6 @@ if command -v brew >/dev/null; then
   smartcache eval "$(brew --prefix)/bin/brew shellenv" > /dev/null 2>&1
 fi
 
-# ───  PyEnv Environment ────────────────────────────────────────
-export PYENV_ROOT="$HOME/.pyenv"
-export PATH="$HOME/.pyenv/bin:$PATH"
-
-# Initialize pyenv for Zsh
-eval "$(pyenv init -)"
-
-# Initialize pyenv-virtualenv for Zsh (if you have the virtualenv plugin)
-eval "$(pyenv virtualenv-init -)"
-
-#pyenv activate zsh_env > /dev/null 2>&1
-pyenv global 3.14.0
-
 # ─── Sourcing Custom Configs ────────────────────────────────────────
 source "$DOTFILES/$HOSTFOLDER/sourcing.sh"
 

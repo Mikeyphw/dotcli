@@ -178,7 +178,8 @@ ZSH_PHASES = {"pre_init", "init", "post_init", "completion"}
 ZSH_TOP_LEVEL_KEYS = {"mode", "default_group", "groups"}
 ZSH_GROUP_ALLOWED_KEYS = {"enabled", "description", "phase", "order", "only_hosts", "exclude_hosts", "contexts", "exclude_contexts", "plugins"}
 ZSH_PLUGIN_ZINIT_ALLOWED_KEYS = {"lucid", "wait", "blockf", "atinit", "atload", "compile", "from", "depth", "ice"}
-ZSH_PLUGIN_ALLOWED_KEYS = {"plugin", "enabled", "order", "zinit", "ice", "only_hosts", "exclude_hosts", "contexts", "exclude_contexts", "phase"}
+ZSH_PLUGIN_ALLOWED_KEYS = {"plugin", "enabled", "order", "zinit", "ice", "only_hosts", "exclude_hosts", "contexts", "exclude_contexts", "phase", "detect", "source_files"}
+ZSH_PLUGIN_DETECT_KEYS = {"command", "files", "env"}
 TOOLS_TOP_LEVEL_KEYS = {"tools"}
 TOOLS_ENTRY_KEYS = {
     "enabled",
@@ -332,12 +333,28 @@ def validate_zsh_plugins_config(data: MappingLike, path: Path) -> MappingLike:
             _string_list(plugin_mapping.get("contexts"), f"{path}:groups.{group_name}.plugins[{index}].contexts")
             _string_list(plugin_mapping.get("exclude_contexts"), f"{path}:groups.{group_name}.plugins[{index}].exclude_contexts")
             _optional_phase(plugin_mapping.get("phase"), f"{path}:groups.{group_name}.plugins[{index}].phase")
+            detect_mapping = plugin_mapping.get("detect")
+            if detect_mapping is not None:
+                detect = _mapping(detect_mapping, f"{path}:groups.{group_name}.plugins[{index}].detect")
+                _reject_unknown_keys(detect, ZSH_PLUGIN_DETECT_KEYS, f"{path}:groups.{group_name}.plugins[{index}].detect")
+                _optional_string(detect.get("command"), f"{path}:groups.{group_name}.plugins[{index}].detect.command")
+                _string_list(detect.get("files"), f"{path}:groups.{group_name}.plugins[{index}].detect.files")
+                env = detect.get("env")
+                if env is not None:
+                    env_mapping = _mapping(env, f"{path}:groups.{group_name}.plugins[{index}].detect.env")
+                    for env_key, env_value in env_mapping.items():
+                        if not isinstance(env_key, str) or not env_key.strip():
+                            raise ValueError(f"{path}:groups.{group_name}.plugins[{index}].detect.env keys must be non-empty strings")
+                        _optional_string(env_value, f"{path}:groups.{group_name}.plugins[{index}].detect.env.{env_key}")
             zinit_mapping = plugin_mapping.get("zinit")
             if zinit_mapping is not None:
                 _validate_zinit_mapping(zinit_mapping, f"{path}:groups.{group_name}.plugins[{index}].zinit")
             ice = plugin_mapping.get("ice")
             if ice is not None:
                 _string_list(ice, f"{path}:groups.{group_name}.plugins[{index}].ice")
+            source_files = plugin_mapping.get("source_files")
+            if source_files is not None:
+                _string_list(source_files, f"{path}:groups.{group_name}.plugins[{index}].source_files")
     return data
 
 

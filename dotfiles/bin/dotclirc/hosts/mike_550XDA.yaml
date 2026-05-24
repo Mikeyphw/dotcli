@@ -1,42 +1,55 @@
+enabled: true
+user: mike
+ip: 192.168.15.15
+port: 22
+home: /home/mike
 files:
+  legacy:
+    target:
+    type: dir
   sourcing/20-host-shell.zsh:
     target: .config/dotcli/hosts/mike_550XDA/20-host-shell.zsh
     type: file
     category: sourcing
     sourced: true
+    phase: post_zinit
     contexts:
       - user
     order: 10
-  home_sourcing/autostart.sh:
-    target: .autostart
-    type: file
-    category: home_sourcing
-    sourced: true
-    contexts:
-      - user
-    order: 110
   home_sourcing/aliases.sh:
     target: .aliases
     type: file
     category: home_sourcing
+    phase: post_zinit
     sourced: true
     contexts:
       - user
     order: 120
-  home_sourcing/functions.sh:
-    target: .functions
+  home_sourcing/autostart.sh:
+    target: .autostart
     type: file
     category: home_sourcing
+    phase: post_zinit
     sourced: true
     contexts:
       - user
-    order: 130
+    order: 110
   home_sourcing/exports.sh:
     target: .exports
     type: file
     category: home_sourcing
+    phase: post_zinit
     sourced: true
     order: 100
+  home_sourcing/functions.sh:
+    target: .functions
+    type: file
+    category: home_sourcing
+    phase: post_zinit
+    sourced: true
+    contexts:
+      - user
+    order: 130
   app-config:
     target:
     type: dir

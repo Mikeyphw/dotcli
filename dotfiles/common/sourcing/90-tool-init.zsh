@@ -11,12 +11,6 @@ zstyle ':completion:*' completer _expand _complete _correct _approximate
 zstyle ':completion:*' use-cache on
 zstyle ':completion:*' cache-path "${XDG_CACHE_HOME:-$HOME/.cache}/zsh/compcache"
 
-# tool: pyenv
-smart_eval pyenv init -
-
-# tool: pyenv-virtualenv
-smart_eval pyenv virtualenv-init -
-
 # tool: rbenv
 smart_eval rbenv init - zsh
 
@@ -53,6 +47,6 @@ zcomp-doctor() {
   print -r -- "Try: rm -f ${ZSH_CACHE_DIR}/zcompdump-* && exec zsh"
 }
 
-if [[ "${TERM_PROGRAM:-}" != "vscode" ]] && command -v fastfetch >/dev/null 2>&1; then
+if [[ -n "${DOTCLI_SHOW_FASTFETCH:-}" && "${TERM_PROGRAM:-}" != "vscode" ]] && command -v fastfetch >/dev/null 2>&1; then
   fastfetch
 fi
