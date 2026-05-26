@@ -2138,3 +2138,15 @@ binaries:
     interpreter: python3
     tags: []
     backup: {}
+  mobile_ssh:
+    asset_kind: binary
+    enabled: true
+    scope: common
+    source_path: common/bin/mobile_ssh
+    target_name: mobile_ssh
+    description: ''
+    kind: script
+    language: bash
+    interpreter: bash
+    tags: []
+    backup: {}

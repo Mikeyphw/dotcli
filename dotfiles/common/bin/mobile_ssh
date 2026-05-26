@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+
+set -u
+
+SSH_PORT="8022"
+WAKE_PAYLOAD="wake-sshd"
+WAIT_SECONDS="2"
+
+notify_error() {
+    local title="${1:-Error}"
+    local message="${2:-Unknown error}"
+
+    if command -v notify-send >/dev/null 2>&1; then
+        notify-send -u critical "$title" "$message"
+    fi
+
+    printf 'ERROR: %s - %s\n' "$title" "$message" >&2
+}
+
+require_cmd() {
+    local cmd="$1"
+    if ! command -v "$cmd" >/dev/null 2>&1; then
+        notify_error "Missing command" "'$cmd' is not installed or not in PATH"
+        exit 1
+    fi
+}
+
+usage() {
+    notify_error "Usage error" "Usage: $(basename "$0") <ip> <http-port>"
+    exit 1
+}
+
+validate_ip() {
+    local ip="$1"
+    local part
+
+    [[ "$ip" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || return 1
+
+    IFS='.' read -r -a parts <<< "$ip"
+    for part in "${parts[@]}"; do
+        [[ "$part" =~ ^[0-9]+$ ]] || return 1
+        (( part >= 0 && part <= 255 )) || return 1
+    done
+}
+
+validate_port() {
+    local port="$1"
+    [[ "$port" =~ ^[0-9]+$ ]] || return 1
+    (( port >= 1 && port <= 65535 ))
+}
+
+main() {
+    require_cmd curl
+    require_cmd kitty
+
+    [[ $# -eq 2 ]] || usage
+
+    local host="$1"
+    local http_port="$2"
+    local wake_url
+
+    validate_ip "$host" || {
+        notify_error "Invalid IP" "'$host' is not a valid IPv4 address"
+        exit 1
+    }
+
+    validate_port "$http_port" || {
+        notify_error "Invalid port" "'$http_port' is not a valid TCP port"
+        exit 1
+    }
+
+    wake_url="http://${host}:${http_port}/"
+
+    if ! curl --fail --silent --show-error \
+        -X POST "$wake_url" \
+        -H "Content-Type: text/plain" \
+        -d "$WAKE_PAYLOAD"; then
+        notify_error "Wake request failed" "Could not POST to $wake_url"
+        exit 1
+    fi
+
+    sleep "$WAIT_SECONDS"
+
+    if ! kitty ssh -p "$SSH_PORT" "$host"; then
+        notify_error "SSH launch failed" "Could not connect to $host on port $SSH_PORT"
+        exit 1
+    fi
+}
+
+main "$@"
