@@ -35,11 +35,14 @@ LOG_LEVEL = os.environ.get("LOG_LEVEL", "INFO")
 MAX_PATHS_RAW = os.environ.get("MAX_PATHS", "100")
 RCLONE_JOBS_RAW = os.environ.get("RCLONE_JOBS", "4")
 RCLONE_FAST_LIST = os.environ.get("RCLONE_FAST_LIST", "0")
+COPY_PRECHECK_RAW = os.environ.get("COPY_PRECHECK", "0")
 RCLONE_EXCLUDES = os.environ.get("RCLONE_EXCLUDES", "")
 AN_ID = os.environ.get("AN_ID", "rclone_sync_check")
 AN_STATUS_BAR_ICON = os.environ.get("AN_STATUS_BAR_ICON", "ic_action_done")
 AN_GROUPING = os.environ.get("AN_GROUPING", "rclone_sync_check")
 AN_CATEGORY_ID = os.environ.get("AN_CATEGORY_ID", "rclone_sync_check")
+AN_TASKER_PREFIX = os.environ.get("AN_TASKER_PREFIX", "an_")
+AN_COMPACT = os.environ.get("AN_COMPACT", "1")
 
 BASE_DIR_PATH = Path(WORK_DIR)
 LOCKS_DIR = BASE_DIR_PATH / "locks"
@@ -57,6 +60,7 @@ MAX_PATHS = 100
 JOBS = 4
 USE_FAST_LIST = False
 DRY_RUN = False
+COPY_PRECHECK = False
 
 COPY_COUNTS: dict[str, int] = {
     "planned": 0,
@@ -92,6 +96,7 @@ class CopyItem:
     display_path: str
 
 
+
 def resolve_helper_path(filename: str) -> Path:
     script_dir = Path(__file__).resolve().parent
     candidates = [
@@ -114,12 +119,17 @@ def load_helper_module(filename: str, module_name: str) -> Any:
         raise ImportError(f"cannot load {module_name} from {helper_path}")
 
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    sys.modules[module_name] = module
+    try:
+        spec.loader.exec_module(module)
+    except Exception:
+        sys.modules.pop(module_name, None)
+        raise
     return module
 
 
 try:
-    helper = load_helper_module("rclone_sync_autonotification_helper.py", "autonotification_helper")
+    generic = load_helper_module("autonotification_generic_helper.py", "autonotification_generic")
 except Exception as exc:
     sys.stdout.write(
         json.dumps(
@@ -129,7 +139,7 @@ except Exception as exc:
                 "sync_rc": -1,
                 "check_rc": -1,
                 "rclone_rc": -1,
-                "message": f"failed to load autonotification helper: {exc}",
+                "message": f"failed to load autonotification generic helper: {exc}",
             },
             ensure_ascii=False,
             separators=(",", ":"),
@@ -137,6 +147,499 @@ except Exception as exc:
         + "\n"
     )
     raise SystemExit(2)
+
+_REQUIRED_GENERIC_ATTRS = (
+    "html_escape",
+    "build_autonotification_fields",
+    "prefix_tasker_fields",
+    "export_tasker_tsv",
+    "ordered_tasker_field_names",
+    "legacy_var_transport",
+    "DEFAULT_FIELD_ORDER",
+    "DEFAULT_DESCRIPTIVE_TASKER_NAME_MAP",
+)
+missing_attrs = [name for name in _REQUIRED_GENERIC_ATTRS if not hasattr(generic, name)]
+if missing_attrs:
+    sys.stdout.write(
+        json.dumps(
+            {
+                "status": "error",
+                "script_rc": 2,
+                "sync_rc": -1,
+                "check_rc": -1,
+                "rclone_rc": -1,
+                "message": "generic helper missing required attributes: " + ", ".join(missing_attrs),
+            },
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+        + "\n"
+    )
+    raise SystemExit(2)
+
+html_escape = generic.html_escape
+DEFAULT_FIELD_ORDER: Sequence[str] = tuple(generic.DEFAULT_FIELD_ORDER)
+TASKER_NAME_MAP: Mapping[str, str] = dict(generic.DEFAULT_DESCRIPTIVE_TASKER_NAME_MAP)
+
+STATUS_META: Dict[str, Dict[str, str]] = {
+    "ok": {
+        "emoji": "✅",
+        "label": "Transfer complete",
+        "color": "#4CAF50",
+        "tone": "Everything copied and verified successfully.",
+        "action": "No action needed.",
+    },
+    "different": {
+        "emoji": "⚠️",
+        "label": "Transfer needs review",
+        "color": "#FF9800",
+        "tone": "The operation finished, but verification found differences.",
+        "action": "Review the files below before assuming the backup is clean.",
+    },
+    "busy": {
+        "emoji": "⏳",
+        "label": "Transfer already running",
+        "color": "#03A9F4",
+        "tone": "Another operation is already active for this source and remote.",
+        "action": "No action needed unless this stays stuck for a long time.",
+    },
+    "error": {
+        "emoji": "❌",
+        "label": "Transfer failed",
+        "color": "#F44336",
+        "tone": "Something went wrong during transfer or verification.",
+        "action": "Open the rclone log for the exact failure reason.",
+    },
+}
+
+
+@dataclass(frozen=True, slots=True)
+class AutoNotificationPayload:
+    fields: Dict[str, str]
+    field_order: List[str]
+    tasker_fields: Dict[str, str]
+    tasker_tsv: str
+    legacy: Dict[str, str]
+
+    def as_dict(self) -> Dict[str, object]:
+        return {
+            "fields": dict(self.fields),
+            "field_order": list(self.field_order),
+            "tasker_fields": dict(self.tasker_fields),
+            "tasker_tsv": self.tasker_tsv,
+            "legacy": dict(self.legacy),
+        }
+
+
+def _status_meta(status: str) -> Dict[str, str]:
+    return STATUS_META.get(
+        status,
+        {
+            "emoji": "ℹ️",
+            "label": status.replace("_", " ").title(),
+            "color": "#9E9E9E",
+            "tone": "Transfer status is available.",
+            "action": "Review the details below.",
+        },
+    )
+
+
+def _plural(count: int, singular: str, plural: str | None = None) -> str:
+    if count == 1:
+        return f"1 {singular}"
+    return f"{count} {plural or singular + 's'}"
+
+
+def _summary_items(
+    match_count: int,
+    missing_on_dst_count: int,
+    missing_on_src_count: int,
+    differ_count: int,
+    error_count: int,
+) -> List[str]:
+    items: List[str] = []
+
+    if match_count > 0:
+        items.append(f"✅ {_plural(match_count, 'file')} verified")
+
+    if missing_on_dst_count > 0:
+        items.append(f"☁️ {_plural(missing_on_dst_count, 'file')} missing from remote")
+
+    if missing_on_src_count > 0:
+        items.append(f"📱 {_plural(missing_on_src_count, 'file')} missing from phone")
+
+    if differ_count > 0:
+        items.append(f"🔁 {_plural(differ_count, 'file')} changed")
+
+    if error_count > 0:
+        items.append(f"🚫 {_plural(error_count, 'error')}")
+
+    return items
+
+
+def _summary_text(
+    match_count: int,
+    missing_on_dst_count: int,
+    missing_on_src_count: int,
+    differ_count: int,
+    error_count: int,
+) -> str:
+    items = _summary_items(
+        match_count,
+        missing_on_dst_count,
+        missing_on_src_count,
+        differ_count,
+        error_count,
+    )
+    return " · ".join(items) if items else "No file details were reported."
+
+
+def _copy_summary_text(copy_counts: Mapping[str, int] | None, dry_run: bool) -> str:
+    if not copy_counts:
+        return ""
+
+    planned = copy_counts.get("planned", 0)
+    dry_run_count = copy_counts.get("dry_run", 0)
+    already_present = copy_counts.get("already_present", 0)
+    copied = copy_counts.get("copied", 0)
+    verified = copy_counts.get("verified", 0)
+    failed = copy_counts.get("failed", 0)
+
+    parts: List[str] = []
+
+    if dry_run:
+        parts.append(f"🧪 {_plural(dry_run_count or planned, 'file')} would be copied")
+        return " · ".join(parts)
+
+    if copied > 0:
+        parts.append(f"⬆️ {_plural(copied, 'file')} copied")
+
+    if already_present > 0:
+        parts.append(f"✅ {_plural(already_present, 'file')} already there")
+
+    if verified > 0:
+        parts.append(f"🔐 {_plural(verified, 'file')} verified")
+
+    if failed > 0:
+        parts.append(f"🚫 {_plural(failed, 'file')} failed")
+
+    return " · ".join(parts)
+
+
+def status_label(status: str) -> str:
+    return _status_meta(status)["label"]
+
+
+def status_color(status: str) -> str:
+    return _status_meta(status)["color"]
+
+
+def build_title(status: str, *, dry_run: bool = False) -> str:
+    if dry_run:
+        return "🧪 Dry run complete"
+    meta = _status_meta(status)
+    return f"{meta['emoji']} {meta['label']}"
+
+
+def build_text(
+    status: str,
+    match_count: int,
+    missing_on_dst_count: int,
+    missing_on_src_count: int,
+    differ_count: int,
+    error_count: int,
+    copy_counts: Mapping[str, int] | None = None,
+    dry_run: bool = False,
+) -> str:
+    meta = _status_meta(status)
+    copy_summary = _copy_summary_text(copy_counts, dry_run)
+
+    if copy_summary:
+        if dry_run:
+            return f"Preview only. {copy_summary}"
+        return f"{meta['tone']} {copy_summary}"
+
+    if status == "busy":
+        return meta["tone"]
+
+    return (
+        f"{meta['tone']} "
+        f"{_summary_text(match_count, missing_on_dst_count, missing_on_src_count, differ_count, error_count)}"
+    )
+
+
+def build_toast_text(
+    status: str,
+    match_count: int,
+    missing_on_dst_count: int,
+    missing_on_src_count: int,
+    differ_count: int,
+    error_count: int,
+    copy_counts: Mapping[str, int] | None = None,
+    dry_run: bool = False,
+) -> str:
+    meta = _status_meta(status)
+    copy_summary = _copy_summary_text(copy_counts, dry_run)
+
+    if copy_summary:
+        if dry_run:
+            return f"🧪 Dry run complete — {copy_summary}"
+        if status == "ok":
+            return f"{meta['emoji']} Copy complete — {copy_summary}"
+        if status == "different":
+            return f"{meta['emoji']} Copy needs review — {copy_summary}"
+        if status == "error":
+            return f"{meta['emoji']} Copy failed — {copy_summary}"
+
+    summary = _summary_text(
+        match_count,
+        missing_on_dst_count,
+        missing_on_src_count,
+        differ_count,
+        error_count,
+    )
+
+    if status == "ok":
+        return f"{meta['emoji']} Transfer complete — {summary}"
+
+    if status == "busy":
+        return f"{meta['emoji']} Transfer skipped — already running"
+
+    if status == "different":
+        return f"{meta['emoji']} Transfer needs review — {summary}"
+
+    if status == "error":
+        return f"{meta['emoji']} Transfer failed — {summary}"
+
+    return f"{meta['emoji']} {meta['label']} — {summary}"
+
+
+def build_toast_html(
+    status: str,
+    match_count: int,
+    missing_on_dst_count: int,
+    missing_on_src_count: int,
+    differ_count: int,
+    error_count: int,
+    copy_counts: Mapping[str, int] | None = None,
+    dry_run: bool = False,
+) -> str:
+    title = html_escape(build_title(status, dry_run=dry_run))
+    color = status_color(status)
+    meta = _status_meta(status)
+    copy_summary = _copy_summary_text(copy_counts, dry_run)
+
+    if copy_summary:
+        summary = html_escape(copy_summary)
+        tone = "Preview only. Nothing was copied." if dry_run else meta["tone"]
+    else:
+        summary = html_escape(
+            _summary_text(
+                match_count,
+                missing_on_dst_count,
+                missing_on_src_count,
+                differ_count,
+                error_count,
+            )
+        )
+        tone = meta["tone"]
+
+    return (
+        f'<font color="{color}"><b>{title}</b></font><br>'
+        f"{html_escape(tone)}<br>"
+        f"<small>{summary}</small>"
+    )
+
+
+def _append_path_section(
+    parts: List[str],
+    title: str,
+    emoji: str,
+    items: List[str],
+    total_count: int,
+    max_paths: int,
+) -> None:
+    if total_count <= 0:
+        return
+
+    parts.append(f"<br><br><b>{emoji} {html_escape(title)}</b><br>")
+
+    visible_items = items[:max_paths]
+
+    if visible_items:
+        parts.append("<br>".join(f"• {html_escape(item)}" for item in visible_items))
+    else:
+        parts.append("No paths were included in the report.")
+
+    hidden_count = total_count - len(visible_items)
+    if hidden_count > 0:
+        parts.append(f"<br>…and {hidden_count} more")
+
+
+def build_text_expanded(
+    status: str,
+    message: str,
+    local_dir: str,
+    remote_path: str,
+    match_count: int,
+    missing_on_dst_count: int,
+    missing_on_src_count: int,
+    differ_count: int,
+    error_count: int,
+    missing_on_dst_paths: List[str],
+    missing_on_src_paths: List[str],
+    differ_paths: List[str],
+    error_paths: List[str],
+    max_paths: int,
+    copy_counts: Mapping[str, int] | None = None,
+    dry_run: bool = False,
+) -> str:
+    meta = _status_meta(status)
+    title = html_escape(build_title(status, dry_run=dry_run))
+    color = status_color(status)
+    summary = html_escape(
+        _summary_text(
+            match_count,
+            missing_on_dst_count,
+            missing_on_src_count,
+            differ_count,
+            error_count,
+        )
+    )
+    copy_summary = _copy_summary_text(copy_counts, dry_run)
+
+    parts = [
+        f'<b><font color="{color}">{title}</font></b><br>',
+        f"{html_escape('Preview only. Nothing was copied.' if dry_run else meta['tone'])}<br><br>",
+        f"<b>☁️ Remote:</b> {html_escape(remote_path)}<br>",
+        f"<b>📱 Source:</b> {html_escape(local_dir)}<br><br>",
+        f"<b>Summary:</b><br>{html_escape(copy_summary) if copy_summary else summary}",
+    ]
+
+    if message:
+        parts.extend(["<br><br>", f"<b>Details:</b><br>{html_escape(message)}"])
+
+    _append_path_section(parts, "Missing from remote", "☁️", missing_on_dst_paths, missing_on_dst_count, max_paths)
+    _append_path_section(parts, "Missing from phone", "📱", missing_on_src_paths, missing_on_src_count, max_paths)
+    _append_path_section(parts, "Changed files", "🔁", differ_paths, differ_count, max_paths)
+    _append_path_section(parts, "Errors", "🚫", error_paths, error_count, max_paths)
+
+    next_step = (
+        "Check the preview list before running without --dry-run."
+        if dry_run
+        else meta["action"]
+    )
+    parts.extend(["<br><br>", f"<b>Next step:</b> {html_escape(next_step)}"])
+    return "".join(parts)
+
+
+def _ordered_tasker_field_names(
+    tasker_fields: Mapping[str, str],
+    *,
+    prefix: str,
+) -> List[str]:
+    ordered = [f"{prefix}{name}" for name in DEFAULT_FIELD_ORDER if f"{prefix}{name}" in tasker_fields]
+    remaining = [name for name in tasker_fields if name not in ordered]
+    return ordered + remaining
+
+
+def build_autonotification_payload(
+    *,
+    status: str,
+    message: str,
+    local_dir: str,
+    remote_path: str,
+    match_count: int,
+    missing_on_dst_count: int,
+    missing_on_src_count: int,
+    differ_count: int,
+    error_count: int,
+    missing_on_dst_paths: List[str],
+    missing_on_src_paths: List[str],
+    differ_paths: List[str],
+    error_paths: List[str],
+    max_paths: int,
+    an_id: str,
+    an_status_bar_icon: str,
+    an_grouping: str,
+    an_category_id: str,
+    copy_counts: Mapping[str, int] | None = None,
+    dry_run: bool = False,
+    tasker_prefix: str = "an_",
+    compact: bool = True,
+) -> AutoNotificationPayload:
+    title = build_title(status, dry_run=dry_run)
+    text = build_text(
+        status,
+        match_count,
+        missing_on_dst_count,
+        missing_on_src_count,
+        differ_count,
+        error_count,
+        copy_counts,
+        dry_run,
+    )
+    text_expanded = build_text_expanded(
+        status=status,
+        message=message,
+        local_dir=local_dir,
+        remote_path=remote_path,
+        match_count=match_count,
+        missing_on_dst_count=missing_on_dst_count,
+        missing_on_src_count=missing_on_src_count,
+        differ_count=differ_count,
+        error_count=error_count,
+        missing_on_dst_paths=missing_on_dst_paths,
+        missing_on_src_paths=missing_on_src_paths,
+        differ_paths=differ_paths,
+        error_paths=error_paths,
+        max_paths=max_paths,
+        copy_counts=copy_counts,
+        dry_run=dry_run,
+    )
+
+    fields = generic.build_autonotification_fields(
+        notification_id=an_id,
+        title=title,
+        text=text,
+        text_expanded=text_expanded,
+        subtext=remote_path,
+        ticker=title,
+        status_bar_icon_manual=an_status_bar_icon,
+        background_color=status_color(status),
+        grouping=an_grouping,
+        category_id=an_category_id,
+        use_html=True,
+    )
+    field_order = list(DEFAULT_FIELD_ORDER)
+    tasker_fields = generic.prefix_tasker_fields(
+        fields,
+        prefix=tasker_prefix,
+        field_order=field_order,
+        compact=compact,
+        tasker_name_map=TASKER_NAME_MAP,
+    )
+    tasker_tsv = generic.export_tasker_tsv(
+        tasker_fields,
+        field_order=generic.ordered_tasker_field_names(
+            tasker_fields,
+            field_names=field_order,
+            prefix=tasker_prefix,
+            tasker_name_map=TASKER_NAME_MAP,
+        ),
+    )
+
+    return AutoNotificationPayload(
+        fields=fields,
+        field_order=field_order,
+        tasker_fields=tasker_fields,
+        tasker_tsv=tasker_tsv,
+        legacy=generic.legacy_var_transport(fields, field_order=field_order),
+    )
+
+
+def build_autonotification_payload_dict(**kwargs: object) -> Dict[str, object]:
+    return build_autonotification_payload(**kwargs).as_dict()
 
 
 def basic_fail_json(message: str, script_rc: int = 2, sync_rc: int = -1, check_rc: int = -1) -> None:
@@ -331,6 +834,7 @@ def write_lock_metadata() -> None:
         "sources": SOURCES,
         "remote_path": REMOTE_PATH,
         "dry_run": DRY_RUN,
+        "copy_precheck": COPY_PRECHECK,
         "jobs": JOBS,
         "created_at_epoch": int(time.time()),
     }
@@ -360,6 +864,30 @@ def print_json(
     differ_paths = limited_paths_for_prefix("*", COMBINED_FILE, MAX_PATHS)
     error_paths = limited_paths_for_prefix("!", COMBINED_FILE, MAX_PATHS)
     copy_counts = COPY_COUNTS if COMMAND == "copy" else None
+    autonotification_payload = build_autonotification_payload(
+        status=status,
+        message=message,
+        local_dir=", ".join(SOURCES),
+        remote_path=REMOTE_PATH,
+        match_count=match_count,
+        missing_on_dst_count=missing_on_dst_count,
+        missing_on_src_count=missing_on_src_count,
+        differ_count=differ_count,
+        error_count=error_count,
+        missing_on_dst_paths=missing_on_dst_paths,
+        missing_on_src_paths=missing_on_src_paths,
+        differ_paths=differ_paths,
+        error_paths=error_paths,
+        max_paths=MAX_PATHS,
+        an_id=AN_ID,
+        an_status_bar_icon=AN_STATUS_BAR_ICON,
+        an_grouping=AN_GROUPING,
+        an_category_id=AN_CATEGORY_ID,
+        copy_counts=copy_counts,
+        dry_run=DRY_RUN,
+        tasker_prefix=AN_TASKER_PREFIX,
+        compact=is_trueish(AN_COMPACT),
+    )
 
     payload = {
         "status": status,
@@ -368,7 +896,7 @@ def print_json(
         "check_rc": check_rc,
         "rclone_rc": check_rc if check_rc != -1 else sync_rc,
         "message": message,
-        "toast_text": helper.build_toast_text(
+        "toast_text": build_toast_text(
             status,
             match_count,
             missing_on_dst_count,
@@ -378,7 +906,7 @@ def print_json(
             copy_counts,
             DRY_RUN,
         ),
-        "toast_html": helper.build_toast_html(
+        "toast_html": build_toast_html(
             status,
             match_count,
             missing_on_dst_count,
@@ -396,6 +924,7 @@ def print_json(
         "log_level": LOG_LEVEL,
         "fast_list": USE_FAST_LIST,
         "dry_run": DRY_RUN,
+        "copy_precheck": COPY_PRECHECK,
         "jobs": JOBS,
         "excludes": EXCLUDES,
         "include_globs": INCLUDE_GLOBS,
@@ -437,28 +966,7 @@ def print_json(
             "differ": differ_count > MAX_PATHS,
             "error": error_count > MAX_PATHS,
         },
-        "autonotification": helper.build_autonotification_envelope(
-            status=status,
-            message=message,
-            local_dir=", ".join(SOURCES),
-            remote_path=REMOTE_PATH,
-            match_count=match_count,
-            missing_on_dst_count=missing_on_dst_count,
-            missing_on_src_count=missing_on_src_count,
-            differ_count=differ_count,
-            error_count=error_count,
-            missing_on_dst_paths=missing_on_dst_paths,
-            missing_on_src_paths=missing_on_src_paths,
-            differ_paths=differ_paths,
-            error_paths=error_paths,
-            max_paths=MAX_PATHS,
-            an_id=AN_ID,
-            an_status_bar_icon=AN_STATUS_BAR_ICON,
-            an_grouping=AN_GROUPING,
-            an_category_id=AN_CATEGORY_ID,
-            copy_counts=copy_counts,
-            dry_run=DRY_RUN,
-        ),
+        "autonotification": autonotification_payload.as_dict(),
     }
 
     sys.stdout.write(json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + "\n")
@@ -720,6 +1228,15 @@ def make_parser() -> argparse.ArgumentParser:
         help="Preview what would be synced/copied without changing the remote.",
     )
     parser.add_argument(
+        "--copy-precheck",
+        action="store_true",
+        default=is_trueish(COPY_PRECHECK_RAW),
+        help=(
+            "In copy mode, check whether each destination already matches before copying. "
+            "Default is off to avoid noisy expected-missing errors for new files."
+        ),
+    )
+    parser.add_argument(
         "-v",
         "--log-level",
         default=LOG_LEVEL,
@@ -798,6 +1315,7 @@ def apply_args(args: argparse.Namespace) -> None:
     global JOBS
     global USE_FAST_LIST
     global DRY_RUN
+    global COPY_PRECHECK
     global LOCK_KEY
     global LOCK_DIR
     global PID_FILE
@@ -820,6 +1338,7 @@ def apply_args(args: argparse.Namespace) -> None:
     LOG_LEVEL = args.log_level
     USE_FAST_LIST = bool(args.fast_list)
     DRY_RUN = bool(args.dry_run)
+    COPY_PRECHECK = bool(args.copy_precheck)
     EXCLUDES = parse_excludes(RCLONE_EXCLUDES) + list(args.exclude)
     LOCK_MAX_AGE_SEC = parse_non_negative_int("LOCK_MAX_AGE_SEC", args.lock_max_age_sec)
     CLEANUP_MAX_AGE_SEC = parse_non_negative_int("CLEANUP_MAX_AGE_SEC", args.cleanup_max_age_sec)
@@ -937,6 +1456,24 @@ def remote_join(base: str, *parts: str) -> str:
         return base
 
     return f"{base.rstrip('/')}/{'/'.join(clean_parts)}"
+
+
+def rclone_parent_path(path: str) -> str:
+    clean_path = path.rstrip("/")
+
+    if not clean_path:
+        raise ValueError("remote path must not be empty")
+
+    slash_index = clean_path.rfind("/")
+    if slash_index >= 0:
+        parent = clean_path[:slash_index]
+        return parent or "/"
+
+    colon_index = clean_path.rfind(":")
+    if colon_index >= 0:
+        return clean_path[: colon_index + 1]
+
+    return "."
 
 
 def has_magic(path_text: str) -> bool:
@@ -1086,11 +1623,12 @@ def run_file_check(
     stdout_file: Optional[Path] = None,
     stderr_file: Optional[Path] = None,
 ) -> int:
+    remote_parent = rclone_parent_path(remote_file)
     command = [
         RCLONE_BIN,
         "check",
         str(local_file),
-        remote_file,
+        remote_parent,
         "--checksum",
         *build_rclone_common_args(),
     ]
@@ -1169,7 +1707,7 @@ def run_verified_copy_item(item: CopyItem) -> tuple[bool, int, int]:
         append_combined("=", f"dry-run copy preview: {item.display_path} -> {item.remote_file}")
         return True, 0, 0
 
-    if destination_already_matches(item):
+    if COPY_PRECHECK and destination_already_matches(item):
         increment_copy_count("already_present")
         increment_copy_count("verified")
         append_combined("=", item.display_path)
