@@ -1,48 +1,77 @@
-#!/usr/bin/env python3
+#!/data/data/com.termux/files/usr/bin/env python3
+# FILE: rclone_sync_check.py
 
 from __future__ import annotations
 
+import argparse
 import atexit
+import fnmatch
+import glob
 import hashlib
+import threading
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import importlib.util
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
 import sys
 import time
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional
 
+
 SCRIPT_NAME = Path(sys.argv[0]).name
+STAMP = time.strftime("%Y%m%d-%H%M%S")
+
 RCLONE_BIN = os.environ.get("RCLONE_BIN", "rclone")
-LOCAL_DIR = sys.argv[1] if len(sys.argv) > 1 else os.environ.get("LOCAL_DIR", "")
-REMOTE_PATH = sys.argv[2] if len(sys.argv) > 2 else os.environ.get("REMOTE_PATH", "")
-LOG_FILE = sys.argv[3] if len(sys.argv) > 3 else os.environ.get("LOG_FILE", "")
-BASE_DIR = os.environ.get("BASE_DIR", "/sdcard/Tasker/rclone-check")
+WORK_DIR = os.environ.get("WORK_DIR", os.environ.get("BASE_DIR", "/sdcard/Tasker/rclone-check"))
 LOCK_MAX_AGE_SEC_RAW = os.environ.get("LOCK_MAX_AGE_SEC", "21600")
+CLEANUP_MAX_AGE_SEC_RAW = os.environ.get("CLEANUP_MAX_AGE_SEC", "604800")
 LOG_LEVEL = os.environ.get("LOG_LEVEL", "INFO")
 MAX_PATHS_RAW = os.environ.get("MAX_PATHS", "100")
+RCLONE_JOBS_RAW = os.environ.get("RCLONE_JOBS", "4")
 RCLONE_FAST_LIST = os.environ.get("RCLONE_FAST_LIST", "0")
 RCLONE_EXCLUDES = os.environ.get("RCLONE_EXCLUDES", "")
 AN_ID = os.environ.get("AN_ID", "rclone_sync_check")
 AN_STATUS_BAR_ICON = os.environ.get("AN_STATUS_BAR_ICON", "ic_action_done")
 AN_GROUPING = os.environ.get("AN_GROUPING", "rclone_sync_check")
 AN_CATEGORY_ID = os.environ.get("AN_CATEGORY_ID", "rclone_sync_check")
-STAMP = time.strftime("%Y%m%d-%H%M%S")
 
-BASE_DIR_PATH = Path(BASE_DIR)
+BASE_DIR_PATH = Path(WORK_DIR)
 LOCKS_DIR = BASE_DIR_PATH / "locks"
 
+COMMAND = ""
+REMOTE_PATH = ""
+LOG_FILE = ""
+SOURCES: list[str] = []
+INCLUDE_GLOBS: list[str] = []
+INCLUDE_REGEXES: list[str] = []
+EXCLUDES: list[str] = []
+LOCK_MAX_AGE_SEC = 21600
+CLEANUP_MAX_AGE_SEC = 604800
+MAX_PATHS = 100
+JOBS = 4
+USE_FAST_LIST = False
+DRY_RUN = False
 
-def build_lock_key(local_dir: str, remote_path: str) -> str:
-    raw = f"{Path(local_dir).resolve()}::{remote_path}"
-    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:24]
+COPY_COUNTS: dict[str, int] = {
+    "planned": 0,
+    "dry_run": 0,
+    "already_present": 0,
+    "copied": 0,
+    "verified": 0,
+    "failed": 0,
+}
 
+COMBINED_LOCK = threading.Lock()
+COPY_COUNTS_LOCK = threading.Lock()
 
-LOCK_KEY = build_lock_key(LOCAL_DIR or ".", REMOTE_PATH or "")
-LOCK_DIR = LOCKS_DIR / f"{LOCK_KEY}.lock"
+LOCK_KEY = ""
+LOCK_DIR = LOCKS_DIR / "unknown.lock"
 PID_FILE = LOCK_DIR / "pid"
 LOCK_INFO_FILE = LOCK_DIR / "job.json"
 
@@ -51,8 +80,16 @@ SYNC_STDOUT_FILE = BASE_DIR_PATH / f"sync-stdout-{STAMP}.txt"
 SYNC_STDERR_FILE = BASE_DIR_PATH / f"sync-stderr-{STAMP}.txt"
 CHECK_STDOUT_FILE = BASE_DIR_PATH / f"check-stdout-{STAMP}.txt"
 CHECK_STDERR_FILE = BASE_DIR_PATH / f"check-stderr-{STAMP}.txt"
+JOB_LOGS_DIR = BASE_DIR_PATH / f"job-logs-{STAMP}"
 
 _owns_lock = False
+
+
+@dataclass(frozen=True)
+class CopyItem:
+    local_file: Path
+    remote_file: str
+    display_path: str
 
 
 def resolve_helper_path(filename: str) -> Path:
@@ -61,17 +98,21 @@ def resolve_helper_path(filename: str) -> Path:
         script_dir / filename,
         Path.home() / ".termux" / "tasker" / filename,
     ]
+
     for candidate in candidates:
         if candidate.is_file():
             return candidate
+
     raise FileNotFoundError(f"{filename} not found in script directory or ~/.termux/tasker")
 
 
 def load_helper_module(filename: str, module_name: str) -> Any:
     helper_path = resolve_helper_path(filename)
     spec = importlib.util.spec_from_file_location(module_name, helper_path)
+
     if spec is None or spec.loader is None:
         raise ImportError(f"cannot load {module_name} from {helper_path}")
+
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -98,10 +139,42 @@ except Exception as exc:
     raise SystemExit(2)
 
 
+def basic_fail_json(message: str, script_rc: int = 2, sync_rc: int = -1, check_rc: int = -1) -> None:
+    sys.stdout.write(
+        json.dumps(
+            {
+                "status": "error",
+                "script_rc": script_rc,
+                "sync_rc": sync_rc,
+                "check_rc": check_rc,
+                "rclone_rc": check_rc if check_rc != -1 else sync_rc,
+                "message": message,
+            },
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+        + "\n"
+    )
+    sys.stdout.flush()
+    raise SystemExit(script_rc)
+
+
 def parse_non_negative_int(name: str, raw: str) -> int:
     if not raw.isdigit():
-        fail_json(f"{name} must be a non-negative integer", 2, -1, -1)
+        basic_fail_json(f"{name} must be a non-negative integer", 2, -1, -1)
     return int(raw)
+
+
+def parse_positive_int(name: str, raw: str) -> int:
+    value = parse_non_negative_int(name, raw)
+    if value < 1:
+        basic_fail_json(f"{name} must be at least 1", 2, -1, -1)
+    return value
+
+
+def increment_copy_count(name: str, amount: int = 1) -> None:
+    with COPY_COUNTS_LOCK:
+        COPY_COUNTS[name] += amount
 
 
 def is_trueish(raw: str) -> bool:
@@ -114,10 +187,13 @@ def parse_excludes(raw: str) -> list[str]:
     return [item.strip() for item in raw.splitlines() if item.strip()]
 
 
-LOCK_MAX_AGE_SEC = parse_non_negative_int("LOCK_MAX_AGE_SEC", LOCK_MAX_AGE_SEC_RAW)
-MAX_PATHS = parse_non_negative_int("MAX_PATHS", MAX_PATHS_RAW)
-USE_FAST_LIST = is_trueish(RCLONE_FAST_LIST)
-EXCLUDES = parse_excludes(RCLONE_EXCLUDES)
+def build_lock_key(command: str, sources: list[str], remote_path: str) -> str:
+    source_part = "|".join(
+        str(Path(src.rstrip("*").rstrip("/") or ".").expanduser().resolve())
+        for src in sources
+    )
+    raw = f"{command}::{source_part}::{remote_path}"
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:24]
 
 
 def file_mtime_epoch(path: Path) -> int:
@@ -130,40 +206,55 @@ def file_mtime_epoch(path: Path) -> int:
 def lock_age_sec() -> int:
     if not PID_FILE.exists():
         return 0
+
     mtime = file_mtime_epoch(PID_FILE)
     now = int(time.time())
+
     if mtime <= 0 or now <= mtime:
         return 0
+
     return now - mtime
 
 
 def limited_paths_for_prefix(prefix: str, file_path: Path, limit: int) -> list[str]:
     results: list[str] = []
+
     if not file_path.exists():
         return results
 
     target = f"{prefix} "
+
     with file_path.open("r", encoding="utf-8", errors="replace") as fh:
         for raw_line in fh:
             line = raw_line.rstrip("\r\n")
-            if line.startswith(target):
-                if len(results) >= limit:
-                    continue
+            if line.startswith(target) and len(results) < limit:
                 results.append(line[len(target):])
+
     return results
 
 
 def count_combined_prefix(prefix: str, file_path: Path) -> int:
     count = 0
+
     if not file_path.exists():
         return count
 
     target = f"{prefix} "
+
     with file_path.open("r", encoding="utf-8", errors="replace") as fh:
         for raw_line in fh:
             if raw_line.startswith(target):
                 count += 1
+
     return count
+
+
+def append_combined(prefix: str, path: str) -> None:
+    COMBINED_FILE.parent.mkdir(parents=True, exist_ok=True)
+
+    with COMBINED_LOCK:
+        with COMBINED_FILE.open("a", encoding="utf-8") as fh:
+            fh.write(f"{prefix} {path}\n")
 
 
 def remove_lock_files() -> None:
@@ -191,6 +282,7 @@ def remove_lock_files() -> None:
 
 def cleanup_lock() -> None:
     global _owns_lock
+
     if not _owns_lock:
         return
 
@@ -209,6 +301,7 @@ def signal_cleanup(signum: int, _frame: Any) -> None:
 
 
 atexit.register(cleanup_lock)
+
 for _sig in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
     try:
         signal.signal(_sig, signal_cleanup)
@@ -218,10 +311,13 @@ for _sig in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
 
 def build_rclone_common_args() -> list[str]:
     args: list[str] = []
+
     if USE_FAST_LIST:
         args.append("--fast-list")
+
     for pattern in EXCLUDES:
         args.extend(["--exclude", pattern])
+
     args.extend(["--log-file", LOG_FILE, "--log-level", LOG_LEVEL])
     return args
 
@@ -229,11 +325,16 @@ def build_rclone_common_args() -> list[str]:
 def write_lock_metadata() -> None:
     payload = {
         "pid": os.getpid(),
+        "command": COMMAND,
         "lock_key": LOCK_KEY,
-        "local_dir": LOCAL_DIR,
+        "source": SOURCES[0] if len(SOURCES) == 1 else "",
+        "sources": SOURCES,
         "remote_path": REMOTE_PATH,
+        "dry_run": DRY_RUN,
+        "jobs": JOBS,
         "created_at_epoch": int(time.time()),
     }
+
     LOCK_INFO_FILE.write_text(
         json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + "\n",
         encoding="utf-8",
@@ -258,23 +359,7 @@ def print_json(
     missing_on_src_paths = limited_paths_for_prefix("-", COMBINED_FILE, MAX_PATHS)
     differ_paths = limited_paths_for_prefix("*", COMBINED_FILE, MAX_PATHS)
     error_paths = limited_paths_for_prefix("!", COMBINED_FILE, MAX_PATHS)
-
-    toast_text = helper.build_toast_text(
-        status,
-        match_count,
-        missing_on_dst_count,
-        missing_on_src_count,
-        differ_count,
-        error_count,
-    )
-    toast_html = helper.build_toast_html(
-        status,
-        match_count,
-        missing_on_dst_count,
-        missing_on_src_count,
-        differ_count,
-        error_count,
-    )
+    copy_counts = COPY_COUNTS if COMMAND == "copy" else None
 
     payload = {
         "status": status,
@@ -283,21 +368,46 @@ def print_json(
         "check_rc": check_rc,
         "rclone_rc": check_rc if check_rc != -1 else sync_rc,
         "message": message,
-        "toast_text": toast_text,
-        "toast_html": toast_html,
-        "local_dir": LOCAL_DIR,
+        "toast_text": helper.build_toast_text(
+            status,
+            match_count,
+            missing_on_dst_count,
+            missing_on_src_count,
+            differ_count,
+            error_count,
+            copy_counts,
+            DRY_RUN,
+        ),
+        "toast_html": helper.build_toast_html(
+            status,
+            match_count,
+            missing_on_dst_count,
+            missing_on_src_count,
+            differ_count,
+            error_count,
+            copy_counts,
+            DRY_RUN,
+        ),
+        "command": COMMAND,
+        "source": SOURCES[0] if len(SOURCES) == 1 else "",
+        "sources": SOURCES,
         "remote_path": REMOTE_PATH,
         "log_file": LOG_FILE,
         "log_level": LOG_LEVEL,
         "fast_list": USE_FAST_LIST,
+        "dry_run": DRY_RUN,
+        "jobs": JOBS,
         "excludes": EXCLUDES,
-        "base_dir": str(BASE_DIR_PATH),
+        "include_globs": INCLUDE_GLOBS,
+        "include_regexes": INCLUDE_REGEXES,
+        "work_dir": str(BASE_DIR_PATH),
         "locks_dir": str(LOCKS_DIR),
         "lock_key": LOCK_KEY,
         "lock_dir": str(LOCK_DIR),
         "pid_file": str(PID_FILE),
         "lock_info_file": str(LOCK_INFO_FILE),
         "lock_max_age_sec": LOCK_MAX_AGE_SEC,
+        "cleanup_max_age_sec": CLEANUP_MAX_AGE_SEC,
         "lock_age_sec": current_lock_age_sec,
         "max_paths": MAX_PATHS,
         "active_pid": active_pid,
@@ -306,6 +416,7 @@ def print_json(
         "sync_stderr_file": str(SYNC_STDERR_FILE),
         "check_stdout_file": str(CHECK_STDOUT_FILE),
         "check_stderr_file": str(CHECK_STDERR_FILE),
+        "job_logs_dir": str(JOB_LOGS_DIR),
         "counts": {
             "match": match_count,
             "missing_on_dst": missing_on_dst_count,
@@ -313,6 +424,7 @@ def print_json(
             "differ": differ_count,
             "error": error_count,
         },
+        "copy_counts": COPY_COUNTS if COMMAND == "copy" else {},
         "paths": {
             "missing_on_dst": missing_on_dst_paths,
             "missing_on_src": missing_on_src_paths,
@@ -328,7 +440,7 @@ def print_json(
         "autonotification": helper.build_autonotification_envelope(
             status=status,
             message=message,
-            local_dir=LOCAL_DIR,
+            local_dir=", ".join(SOURCES),
             remote_path=REMOTE_PATH,
             match_count=match_count,
             missing_on_dst_count=missing_on_dst_count,
@@ -344,6 +456,8 @@ def print_json(
             an_status_bar_icon=AN_STATUS_BAR_ICON,
             an_grouping=AN_GROUPING,
             an_category_id=AN_CATEGORY_ID,
+            copy_counts=copy_counts,
+            dry_run=DRY_RUN,
         ),
     }
 
@@ -378,7 +492,7 @@ def fail_json(
 
 def ensure_parent_dir(target: str) -> None:
     try:
-        Path(target).parent.mkdir(parents=True, exist_ok=True)
+        Path(target).expanduser().parent.mkdir(parents=True, exist_ok=True)
     except OSError:
         fail_json(f"cannot create parent dir: {Path(target).parent}", 2, -1, -1)
 
@@ -391,14 +505,78 @@ def process_exists(pid: int) -> bool:
         return False
 
 
+def cleanup_stale_lock_dirs(now: float) -> None:
+    if not LOCKS_DIR.exists():
+        return
+
+    for lock_dir in LOCKS_DIR.glob("*.lock"):
+        try:
+            pid_file = lock_dir / "pid"
+            lock_age = now - lock_dir.stat().st_mtime
+
+            if pid_file.exists():
+                raw_pid = pid_file.read_text(encoding="utf-8", errors="replace").strip()
+                if raw_pid.isdigit() and process_exists(int(raw_pid)):
+                    continue
+
+            if lock_age <= CLEANUP_MAX_AGE_SEC:
+                continue
+
+            for child in lock_dir.iterdir():
+                if child.is_file():
+                    child.unlink()
+
+            lock_dir.rmdir()
+        except OSError:
+            pass
+
+
+def cleanup_old_work_files() -> None:
+    if CLEANUP_MAX_AGE_SEC <= 0:
+        return
+
+    if not BASE_DIR_PATH.exists():
+        return
+
+    now = time.time()
+    file_prefixes = (
+        "combined-",
+        "sync-stdout-",
+        "sync-stderr-",
+        "check-stdout-",
+        "check-stderr-",
+        "precheck-",
+        "verify-",
+    )
+
+    for path in BASE_DIR_PATH.iterdir():
+        try:
+            if path.is_file() and path.name.startswith(file_prefixes):
+                age_sec = now - path.stat().st_mtime
+                if age_sec > CLEANUP_MAX_AGE_SEC:
+                    path.unlink()
+                continue
+
+            if path.is_dir() and path.name.startswith("job-logs-"):
+                age_sec = now - path.stat().st_mtime
+                if age_sec > CLEANUP_MAX_AGE_SEC:
+                    shutil.rmtree(path, ignore_errors=True)
+        except OSError:
+            pass
+
+    cleanup_stale_lock_dirs(now)
+
+
 def write_our_pid() -> None:
     global _owns_lock
+
     try:
         PID_FILE.write_text(f"{os.getpid()}\n", encoding="utf-8")
         write_lock_metadata()
     except OSError:
         remove_lock_files()
         fail_json(f"cannot write lock files in: {LOCK_DIR}", 2, -1, -1)
+
     _owns_lock = True
 
 
@@ -407,7 +585,7 @@ def acquire_lock() -> None:
         BASE_DIR_PATH.mkdir(parents=True, exist_ok=True)
         LOCKS_DIR.mkdir(parents=True, exist_ok=True)
     except OSError:
-        fail_json(f"cannot create base dir: {BASE_DIR_PATH}", 2, -1, -1)
+        fail_json(f"cannot create work dir: {BASE_DIR_PATH}", 2, -1, -1)
 
     try:
         os.mkdir(LOCK_DIR)
@@ -419,6 +597,7 @@ def acquire_lock() -> None:
         fail_json(f"cannot create lock dir: {LOCK_DIR}", 2, -1, -1)
 
     existing_pid: Optional[int] = None
+
     if PID_FILE.exists():
         try:
             raw = PID_FILE.read_text(encoding="utf-8", errors="replace").strip()
@@ -446,7 +625,7 @@ def acquire_lock() -> None:
             4,
             -1,
             -1,
-            "another instance is already running for this local/remote pair",
+            "another instance is already running for this command/source/remote set",
             0,
             0,
             0,
@@ -468,21 +647,12 @@ def acquire_lock() -> None:
     except OSError:
         fail_json(f"cannot recreate lock dir: {LOCK_DIR}", 2, -1, -1)
 
-    existing_pid = None
-    if PID_FILE.exists():
-        try:
-            raw = PID_FILE.read_text(encoding="utf-8", errors="replace").strip()
-            if raw.isdigit():
-                existing_pid = int(raw)
-        except OSError:
-            existing_pid = None
-
     print_json(
         "busy",
         4,
         -1,
         -1,
-        "could not acquire lock for this local/remote pair",
+        "could not acquire lock",
         0,
         0,
         0,
@@ -494,39 +664,262 @@ def acquire_lock() -> None:
     raise SystemExit(4)
 
 
+def make_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog=SCRIPT_NAME,
+        description="Run rclone sync/check or copy/check.",
+    )
+
+    parser.add_argument(
+        "command",
+        choices=["sync", "copy"],
+        help="Operation to run.",
+    )
+    parser.add_argument(
+        "-s",
+        "--source",
+        action="append",
+        default=[],
+        help=(
+            "Source path. For sync: pass exactly one local directory. "
+            "For copy: repeat for multiple files/directories."
+        ),
+    )
+    parser.add_argument(
+        "-r",
+        "--remote-path",
+        default=os.environ.get("REMOTE_PATH", ""),
+        required=not bool(os.environ.get("REMOTE_PATH", "")),
+        help="Remote destination path.",
+    )
+    parser.add_argument(
+        "-o",
+        "--log-file",
+        default=os.environ.get("LOG_FILE", ""),
+        required=not bool(os.environ.get("LOG_FILE", "")),
+        help="rclone log file path.",
+    )
+    parser.add_argument(
+        "-w",
+        "--work-dir",
+        "--base-dir",
+        dest="work_dir",
+        default=WORK_DIR,
+        help="Directory for reports, temporary check files, and locks.",
+    )
+    parser.add_argument(
+        "-c",
+        "--cleanup-max-age-sec",
+        default=CLEANUP_MAX_AGE_SEC_RAW,
+        help="Delete generated report/temp files older than this many seconds. Use 0 to disable.",
+    )
+    parser.add_argument(
+        "-n",
+        "--dry-run",
+        action="store_true",
+        help="Preview what would be synced/copied without changing the remote.",
+    )
+    parser.add_argument(
+        "-v",
+        "--log-level",
+        default=LOG_LEVEL,
+        help="rclone log level.",
+    )
+    parser.add_argument(
+        "-a",
+        "--lock-max-age-sec",
+        default=LOCK_MAX_AGE_SEC_RAW,
+        help="Maximum lock age before treating it as stale.",
+    )
+    parser.add_argument(
+        "-m",
+        "--max-paths",
+        default=MAX_PATHS_RAW,
+        help="Maximum paths to include in JSON/notification output.",
+    )
+    parser.add_argument(
+        "-j",
+        "--jobs",
+        default=RCLONE_JOBS_RAW,
+        help="Copy-mode parallel jobs. Default: 4. Use 1 for sequential copy/check.",
+    )
+    parser.add_argument(
+        "-R",
+        "--rclone-bin",
+        default=RCLONE_BIN,
+        help="rclone binary name or absolute path.",
+    )
+    parser.add_argument(
+        "-F",
+        "--fast-list",
+        action="store_true",
+        default=is_trueish(RCLONE_FAST_LIST),
+        help="Pass --fast-list to rclone.",
+    )
+    parser.add_argument(
+        "-x",
+        "--exclude",
+        action="append",
+        default=[],
+        help="rclone exclude pattern. Repeat for multiple excludes.",
+    )
+    parser.add_argument(
+        "-g",
+        "--glob",
+        action="append",
+        default=[],
+        help="Copy-mode include glob. Example: -g '*.jpg'.",
+    )
+    parser.add_argument(
+        "-e",
+        "--regex",
+        action="append",
+        default=[],
+        help="Copy-mode include regex. Example: -e '\\.(jpg|png)$'.",
+    )
+
+    return parser
+
+
+def apply_args(args: argparse.Namespace) -> None:
+    global RCLONE_BIN
+    global BASE_DIR_PATH
+    global LOCKS_DIR
+    global COMMAND
+    global REMOTE_PATH
+    global LOG_FILE
+    global SOURCES
+    global INCLUDE_GLOBS
+    global INCLUDE_REGEXES
+    global EXCLUDES
+    global LOCK_MAX_AGE_SEC
+    global CLEANUP_MAX_AGE_SEC
+    global MAX_PATHS
+    global JOBS
+    global USE_FAST_LIST
+    global DRY_RUN
+    global LOCK_KEY
+    global LOCK_DIR
+    global PID_FILE
+    global LOCK_INFO_FILE
+    global COMBINED_FILE
+    global SYNC_STDOUT_FILE
+    global SYNC_STDERR_FILE
+    global CHECK_STDOUT_FILE
+    global CHECK_STDERR_FILE
+    global JOB_LOGS_DIR
+    global LOG_LEVEL
+
+    RCLONE_BIN = args.rclone_bin
+    COMMAND = args.command
+    REMOTE_PATH = args.remote_path
+    LOG_FILE = args.log_file
+    SOURCES = args.source
+    INCLUDE_GLOBS = args.glob
+    INCLUDE_REGEXES = args.regex
+    LOG_LEVEL = args.log_level
+    USE_FAST_LIST = bool(args.fast_list)
+    DRY_RUN = bool(args.dry_run)
+    EXCLUDES = parse_excludes(RCLONE_EXCLUDES) + list(args.exclude)
+    LOCK_MAX_AGE_SEC = parse_non_negative_int("LOCK_MAX_AGE_SEC", args.lock_max_age_sec)
+    CLEANUP_MAX_AGE_SEC = parse_non_negative_int("CLEANUP_MAX_AGE_SEC", args.cleanup_max_age_sec)
+    MAX_PATHS = parse_non_negative_int("MAX_PATHS", args.max_paths)
+    JOBS = parse_positive_int("RCLONE_JOBS", args.jobs)
+
+    BASE_DIR_PATH = Path(args.work_dir).expanduser()
+    LOCKS_DIR = BASE_DIR_PATH / "locks"
+
+    LOCK_KEY = build_lock_key(COMMAND, SOURCES, REMOTE_PATH)
+    LOCK_DIR = LOCKS_DIR / f"{LOCK_KEY}.lock"
+    PID_FILE = LOCK_DIR / "pid"
+    LOCK_INFO_FILE = LOCK_DIR / "job.json"
+
+    COMBINED_FILE = BASE_DIR_PATH / f"combined-{STAMP}.txt"
+    SYNC_STDOUT_FILE = BASE_DIR_PATH / f"sync-stdout-{STAMP}.txt"
+    SYNC_STDERR_FILE = BASE_DIR_PATH / f"sync-stderr-{STAMP}.txt"
+    CHECK_STDOUT_FILE = BASE_DIR_PATH / f"check-stdout-{STAMP}.txt"
+    CHECK_STDERR_FILE = BASE_DIR_PATH / f"check-stderr-{STAMP}.txt"
+    JOB_LOGS_DIR = BASE_DIR_PATH / f"job-logs-{STAMP}"
+
+
 def validate_inputs() -> None:
     if shutil.which(RCLONE_BIN) is None:
         fail_json(f"rclone not found: {RCLONE_BIN}", 2, -1, -1)
-    if not LOCAL_DIR:
-        fail_json("missing local_dir argument", 2, -1, -1)
+
     if not REMOTE_PATH:
-        fail_json("missing remote_path argument", 2, -1, -1)
+        fail_json("missing -r/--remote-path", 2, -1, -1)
+
     if not LOG_FILE:
-        fail_json("missing log_file argument", 2, -1, -1)
-    if not Path(LOCAL_DIR).is_dir():
-        fail_json(f"local dir not found: {LOCAL_DIR}", 2, -1, -1)
+        fail_json("missing -o/--log-file", 2, -1, -1)
+
+    if not SOURCES:
+        fail_json("missing -s/--source", 2, -1, -1)
+
+    if COMMAND == "sync":
+        if len(SOURCES) != 1:
+            fail_json("sync requires exactly one -s/--source directory", 2, -1, -1)
+
+        source = Path(SOURCES[0]).expanduser()
+        if not source.is_dir():
+            fail_json(f"sync source dir not found: {SOURCES[0]}", 2, -1, -1)
+
+    if COMMAND == "copy":
+        for pattern in INCLUDE_REGEXES:
+            try:
+                re.compile(pattern)
+            except re.error as exc:
+                fail_json(f"invalid -e/--regex {pattern!r}: {exc}", 2, -1, -1)
+
+
+def safe_log_stem(value: str) -> str:
+    clean = re.sub(r"[^A-Za-z0-9._-]+", "-", value).strip(".-")
+    return clean[:64] or "item"
+
+
+def copy_job_log_paths(kind: str, item: CopyItem) -> tuple[Path, Path]:
+    digest = hashlib.sha256(
+        f"{kind}\0{item.local_file}\0{item.remote_file}".encode("utf-8")
+    ).hexdigest()[:16]
+    stem = f"{kind}-{safe_log_stem(item.display_path)}-{digest}"
+    return JOB_LOGS_DIR / f"{stem}.stdout.txt", JOB_LOGS_DIR / f"{stem}.stderr.txt"
+
+
+def run_command(command: list[str], stdout_file: Path, stderr_file: Path) -> int:
+    stdout_file.parent.mkdir(parents=True, exist_ok=True)
+
+    with stdout_file.open("ab") as stdout_fh, stderr_file.open("ab") as stderr_fh:
+        stdout_fh.write(("\n$ " + " ".join(command) + "\n").encode("utf-8", errors="replace"))
+        stderr_fh.write(("\n$ " + " ".join(command) + "\n").encode("utf-8", errors="replace"))
+        completed = subprocess.run(command, stdout=stdout_fh, stderr=stderr_fh, check=False)
+
+    return completed.returncode
 
 
 def run_sync() -> int:
     command = [
         RCLONE_BIN,
         "sync",
-        LOCAL_DIR,
+        SOURCES[0],
         REMOTE_PATH,
         "--checksum",
         *build_rclone_common_args(),
     ]
 
-    with SYNC_STDOUT_FILE.open("wb") as stdout_fh, SYNC_STDERR_FILE.open("wb") as stderr_fh:
-        completed = subprocess.run(command, stdout=stdout_fh, stderr=stderr_fh, check=False)
-    return completed.returncode
+    if DRY_RUN:
+        command.append("--dry-run")
+
+    return run_command(command, SYNC_STDOUT_FILE, SYNC_STDERR_FILE)
 
 
-def run_check() -> int:
+def run_sync_check() -> int:
+    if DRY_RUN:
+        append_combined("=", f"dry-run sync preview: {SOURCES[0]} -> {REMOTE_PATH}")
+        return 0
+
     command = [
         RCLONE_BIN,
         "check",
-        LOCAL_DIR,
+        SOURCES[0],
         REMOTE_PATH,
         "--checksum",
         "--combined",
@@ -534,22 +927,377 @@ def run_check() -> int:
         *build_rclone_common_args(),
     ]
 
-    with CHECK_STDOUT_FILE.open("wb") as stdout_fh, CHECK_STDERR_FILE.open("wb") as stderr_fh:
-        completed = subprocess.run(command, stdout=stdout_fh, stderr=stderr_fh, check=False)
-    return completed.returncode
+    return run_command(command, CHECK_STDOUT_FILE, CHECK_STDERR_FILE)
 
 
-def main() -> int:
-    validate_inputs()
-    ensure_parent_dir(LOG_FILE)
-    acquire_lock()
+def remote_join(base: str, *parts: str) -> str:
+    clean_parts = [part.strip("/") for part in parts if part.strip("/")]
 
-    sync_rc = run_sync()
+    if not clean_parts:
+        return base
+
+    return f"{base.rstrip('/')}/{'/'.join(clean_parts)}"
+
+
+def has_magic(path_text: str) -> bool:
+    return any(char in path_text for char in "*?[")
+
+
+def is_content_dir_source(raw_source: str) -> bool:
+    raw = raw_source.rstrip()
+    stripped = raw.rstrip("*").rstrip("/")
+
+    if not raw.endswith("*"):
+        return False
+
+    return Path(stripped).expanduser().is_dir()
+
+
+def normalize_content_dir_path(raw_source: str) -> Path:
+    return Path(raw_source.rstrip().rstrip("*").rstrip("/")).expanduser()
+
+
+def path_matches_filters(relative_path: str) -> bool:
+    if not INCLUDE_GLOBS and not INCLUDE_REGEXES:
+        return True
+
+    name = Path(relative_path).name
+
+    glob_matches = any(
+        fnmatch.fnmatch(relative_path, pattern) or fnmatch.fnmatch(name, pattern)
+        for pattern in INCLUDE_GLOBS
+    )
+    regex_matches = any(
+        re.search(pattern, relative_path) or re.search(pattern, name)
+        for pattern in INCLUDE_REGEXES
+    )
+
+    return glob_matches or regex_matches
+
+
+def iter_files_from_dir(root: Path) -> list[Path]:
+    files: list[Path] = []
+
+    for current_root, dir_names, file_names in os.walk(root):
+        dir_names.sort()
+
+        for file_name in sorted(file_names):
+            file_path = Path(current_root) / file_name
+            if file_path.is_file():
+                files.append(file_path)
+
+    return files
+
+
+def expand_source_candidates(raw_source: str) -> list[Path]:
+    if is_content_dir_source(raw_source):
+        return [normalize_content_dir_path(raw_source)]
+
+    if has_magic(raw_source):
+        matches = sorted(Path(match).expanduser() for match in glob.glob(os.path.expanduser(raw_source)))
+        if matches:
+            return matches
+
+    return [Path(raw_source).expanduser()]
+
+
+def build_copy_items_for_source(raw_source: str) -> list[CopyItem]:
+    items: list[CopyItem] = []
+
+    if is_content_dir_source(raw_source):
+        root = normalize_content_dir_path(raw_source)
+
+        if not root.is_dir():
+            fail_json(f"source content directory not found: {raw_source}", 2, -1, -1)
+
+        for file_path in iter_files_from_dir(root):
+            relative_path = file_path.relative_to(root).as_posix()
+
+            if path_matches_filters(relative_path):
+                items.append(
+                    CopyItem(
+                        local_file=file_path,
+                        remote_file=remote_join(REMOTE_PATH, relative_path),
+                        display_path=relative_path,
+                    )
+                )
+
+        return items
+
+    for candidate in expand_source_candidates(raw_source):
+        candidate = candidate.expanduser()
+
+        if candidate.is_file():
+            relative_path = candidate.name
+
+            if path_matches_filters(relative_path):
+                items.append(
+                    CopyItem(
+                        local_file=candidate,
+                        remote_file=remote_join(REMOTE_PATH, candidate.name),
+                        display_path=candidate.name,
+                    )
+                )
+            continue
+
+        if candidate.is_dir():
+            root_name = candidate.name
+
+            for file_path in iter_files_from_dir(candidate):
+                relative_path = file_path.relative_to(candidate).as_posix()
+                display_path = f"{root_name}/{relative_path}"
+
+                if path_matches_filters(display_path):
+                    items.append(
+                        CopyItem(
+                            local_file=file_path,
+                            remote_file=remote_join(REMOTE_PATH, display_path),
+                            display_path=display_path,
+                        )
+                    )
+            continue
+
+        fail_json(f"source not found: {raw_source}", 2, -1, -1)
+
+    return items
+
+
+def build_copy_items() -> list[CopyItem]:
+    items: list[CopyItem] = []
+    seen: set[tuple[str, str]] = set()
+
+    for raw_source in SOURCES:
+        for item in build_copy_items_for_source(raw_source):
+            key = (str(item.local_file.resolve()), item.remote_file)
+
+            if key in seen:
+                continue
+
+            seen.add(key)
+            items.append(item)
+
+    return items
+
+
+def run_file_check(
+    local_file: Path,
+    remote_file: str,
+    combined_file: Optional[Path] = None,
+    stdout_file: Optional[Path] = None,
+    stderr_file: Optional[Path] = None,
+) -> int:
+    command = [
+        RCLONE_BIN,
+        "check",
+        str(local_file),
+        remote_file,
+        "--checksum",
+        *build_rclone_common_args(),
+    ]
+
+    if combined_file is not None:
+        command.extend(["--combined", str(combined_file)])
+
+    return run_command(
+        command,
+        stdout_file or CHECK_STDOUT_FILE,
+        stderr_file or CHECK_STDERR_FILE,
+    )
+
+
+def destination_already_matches(item: CopyItem) -> bool:
+    temp_combined = BASE_DIR_PATH / f"precheck-{hashlib.sha256(item.remote_file.encode()).hexdigest()[:16]}.txt"
+    stdout_file, stderr_file = copy_job_log_paths("precheck", item)
+
+    try:
+        temp_combined.unlink(missing_ok=True)
+    except TypeError:
+        if temp_combined.exists():
+            temp_combined.unlink()
+    except OSError:
+        pass
+
+    rc = run_file_check(
+        item.local_file,
+        item.remote_file,
+        temp_combined,
+        stdout_file,
+        stderr_file,
+    )
+
+    if rc != 0:
+        return False
+
+    if not temp_combined.exists():
+        return True
+
+    with temp_combined.open("r", encoding="utf-8", errors="replace") as fh:
+        return all(line.startswith("= ") for line in fh if line.strip())
+
+
+def run_copyto(item: CopyItem) -> int:
+    stdout_file, stderr_file = copy_job_log_paths("copyto", item)
+    command = [
+        RCLONE_BIN,
+        "copyto",
+        str(item.local_file),
+        item.remote_file,
+        "--checksum",
+        *build_rclone_common_args(),
+    ]
+
+    return run_command(command, stdout_file, stderr_file)
+
+
+def combined_has_prefix(file_path: Path, prefixes: set[str]) -> bool:
+    if not file_path.exists():
+        return False
+
+    with file_path.open("r", encoding="utf-8", errors="replace") as fh:
+        for raw_line in fh:
+            if raw_line[:1] in prefixes:
+                return True
+
+    return False
+
+
+def run_verified_copy_item(item: CopyItem) -> tuple[bool, int, int]:
+    increment_copy_count("planned")
+
+    if DRY_RUN:
+        increment_copy_count("dry_run")
+        append_combined("=", f"dry-run copy preview: {item.display_path} -> {item.remote_file}")
+        return True, 0, 0
+
+    if destination_already_matches(item):
+        increment_copy_count("already_present")
+        increment_copy_count("verified")
+        append_combined("=", item.display_path)
+        return True, 0, 0
+
+    sync_rc = run_copyto(item)
+
     if sync_rc != 0:
-        fail_json("sync failed", 3, sync_rc, -1)
+        increment_copy_count("failed")
+        append_combined("!", item.display_path)
+        return False, sync_rc, -1
 
-    check_rc = run_check()
+    increment_copy_count("copied")
 
+    temp_combined = BASE_DIR_PATH / f"verify-{hashlib.sha256(item.remote_file.encode()).hexdigest()[:16]}.txt"
+
+    try:
+        temp_combined.unlink(missing_ok=True)
+    except TypeError:
+        if temp_combined.exists():
+            temp_combined.unlink()
+    except OSError:
+        pass
+
+    verify_stdout_file, verify_stderr_file = copy_job_log_paths("verify", item)
+    check_rc = run_file_check(
+        item.local_file,
+        item.remote_file,
+        temp_combined,
+        verify_stdout_file,
+        verify_stderr_file,
+    )
+
+    if check_rc == 0 and not combined_has_prefix(temp_combined, {"*", "+", "-", "!"}):
+        increment_copy_count("verified")
+        append_combined("=", item.display_path)
+        return True, sync_rc, check_rc
+
+    increment_copy_count("failed")
+
+    if temp_combined.exists():
+        saw_report_line = False
+
+        with temp_combined.open("r", encoding="utf-8", errors="replace") as fh:
+            for raw_line in fh:
+                line = raw_line.rstrip("\r\n")
+
+                if not line:
+                    continue
+
+                saw_report_line = True
+                prefix = line[:1]
+
+                if prefix in {"=", "+", "-", "*", "!"}:
+                    append_combined(prefix, item.display_path)
+                else:
+                    append_combined("!", item.display_path)
+
+        if saw_report_line:
+            return False, sync_rc, check_rc
+
+    append_combined("!", item.display_path)
+    return False, sync_rc, check_rc
+
+
+def update_worst_copy_rc(
+    ok: bool,
+    sync_rc: int,
+    check_rc: int,
+    worst_sync_rc: int,
+    worst_check_rc: int,
+) -> tuple[int, int]:
+    if sync_rc != 0:
+        worst_sync_rc = sync_rc
+
+    if check_rc not in {-1, 0}:
+        worst_check_rc = check_rc
+
+    if not ok and worst_sync_rc == 0 and worst_check_rc == 0:
+        worst_check_rc = 1
+
+    return worst_sync_rc, worst_check_rc
+
+
+def run_copy() -> tuple[int, int]:
+    items = build_copy_items()
+
+    if not items:
+        fail_json("no files matched the provided source, glob, or regex filters", 2, -1, -1)
+
+    worst_sync_rc = 0
+    worst_check_rc = 0
+
+    if JOBS == 1 or len(items) == 1:
+        for item in items:
+            ok, sync_rc, check_rc = run_verified_copy_item(item)
+            worst_sync_rc, worst_check_rc = update_worst_copy_rc(
+                ok,
+                sync_rc,
+                check_rc,
+                worst_sync_rc,
+                worst_check_rc,
+            )
+
+        return worst_sync_rc, worst_check_rc
+
+    with ThreadPoolExecutor(max_workers=min(JOBS, len(items))) as executor:
+        futures = [executor.submit(run_verified_copy_item, item) for item in items]
+
+        for future in as_completed(futures):
+            try:
+                ok, sync_rc, check_rc = future.result()
+            except Exception:
+                increment_copy_count("failed")
+                ok, sync_rc, check_rc = False, 1, -1
+
+            worst_sync_rc, worst_check_rc = update_worst_copy_rc(
+                ok,
+                sync_rc,
+                check_rc,
+                worst_sync_rc,
+                worst_check_rc,
+            )
+
+    return worst_sync_rc, worst_check_rc
+
+
+def output_final_status(sync_rc: int, check_rc: int) -> int:
     if not COMBINED_FILE.exists():
         fail_json("combined report not created", 3, sync_rc, check_rc)
 
@@ -565,14 +1313,12 @@ def main() -> int:
             3,
             sync_rc,
             check_rc,
-            "sync completed, but check reported read/hash/backend errors",
+            "operation finished, but verification reported read/hash/backend errors",
             match_count,
             missing_on_dst_count,
             missing_on_src_count,
             differ_count,
             error_count,
-            None,
-            0,
         )
         return 3
 
@@ -582,31 +1328,27 @@ def main() -> int:
             1,
             sync_rc,
             check_rc,
-            "sync completed, but verification found differences",
+            "operation finished, but verification found differences",
             match_count,
             missing_on_dst_count,
             missing_on_src_count,
             differ_count,
             error_count,
-            None,
-            0,
         )
         return 1
 
-    if check_rc == 0:
+    if sync_rc == 0 and check_rc == 0:
         print_json(
             "ok",
             0,
             sync_rc,
             check_rc,
-            "sync and check completed successfully",
+            "operation completed and verified successfully",
             match_count,
             missing_on_dst_count,
             missing_on_src_count,
             differ_count,
             error_count,
-            None,
-            0,
         )
         return 0
 
@@ -615,16 +1357,41 @@ def main() -> int:
         3,
         sync_rc,
         check_rc,
-        "sync completed, but check returned non-zero without reportable diffs",
+        "operation returned non-zero without reportable diffs",
         match_count,
         missing_on_dst_count,
         missing_on_src_count,
         differ_count,
         error_count,
-        None,
-        0,
     )
     return 3
+
+
+def main() -> int:
+    parser = make_parser()
+    args = parser.parse_args()
+    apply_args(args)
+
+    validate_inputs()
+    ensure_parent_dir(LOG_FILE)
+    cleanup_old_work_files()
+    acquire_lock()
+
+    if COMMAND == "sync":
+        sync_rc = run_sync()
+
+        if sync_rc != 0:
+            fail_json("sync failed", 3, sync_rc, -1)
+
+        check_rc = run_sync_check()
+        return output_final_status(sync_rc, check_rc)
+
+    if COMMAND == "copy":
+        sync_rc, check_rc = run_copy()
+        return output_final_status(sync_rc, check_rc)
+
+    fail_json(f"unsupported command: {COMMAND}", 2, -1, -1)
+    return 2
 
 
 if __name__ == "__main__":

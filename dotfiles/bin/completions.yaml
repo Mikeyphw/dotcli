@@ -573,3 +573,12 @@ completions:
     aliases: []
     generated_by: ''
     binary: repln
+  chrootctl:
+    enabled: true
+    scope: common
+    target_name: chrootctl
+    source_path: common/completions/_chrootctl
+    kind: zsh
+    description: ''
+    tags: []
+    aliases: []
