@@ -1,5 +1,5 @@
 #!/data/data/com.termux/files/usr/bin/env python3
-# FILE: rclone_sync_check.py
+# FILE: cloudvault
 
 from __future__ import annotations
 
@@ -9,9 +9,11 @@ import fnmatch
 import glob
 import hashlib
 import threading
+import urllib.parse
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import importlib.util
 import json
+import mimetypes
 import os
 import re
 import shutil
@@ -21,13 +23,14 @@ import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 
 SCRIPT_NAME = Path(sys.argv[0]).name
 STAMP = time.strftime("%Y%m%d-%H%M%S")
 
 RCLONE_BIN = os.environ.get("RCLONE_BIN", "rclone")
+RESTIC_BIN = os.environ.get("RESTIC_BIN", "restic")
 WORK_DIR = os.environ.get("WORK_DIR", os.environ.get("BASE_DIR", "/sdcard/Tasker/rclone-check"))
 LOCK_MAX_AGE_SEC_RAW = os.environ.get("LOCK_MAX_AGE_SEC", "21600")
 CLEANUP_MAX_AGE_SEC_RAW = os.environ.get("CLEANUP_MAX_AGE_SEC", "604800")
@@ -36,19 +39,31 @@ MAX_PATHS_RAW = os.environ.get("MAX_PATHS", "100")
 RCLONE_JOBS_RAW = os.environ.get("RCLONE_JOBS", "4")
 RCLONE_FAST_LIST = os.environ.get("RCLONE_FAST_LIST", "0")
 COPY_PRECHECK_RAW = os.environ.get("COPY_PRECHECK", "0")
+RESTIC_AUTO_INIT_RAW = os.environ.get("RESTIC_AUTO_INIT", "0")
+RESTIC_PRUNE_RAW = os.environ.get("RESTIC_PRUNE", "0")
+RESTIC_KEEP_LAST_RAW = os.environ.get("RESTIC_KEEP_LAST", "")
+RESTIC_KEEP_HOURLY_RAW = os.environ.get("RESTIC_KEEP_HOURLY", "")
+RESTIC_KEEP_DAILY_RAW = os.environ.get("RESTIC_KEEP_DAILY", "")
+RESTIC_KEEP_WEEKLY_RAW = os.environ.get("RESTIC_KEEP_WEEKLY", "")
+RESTIC_KEEP_MONTHLY_RAW = os.environ.get("RESTIC_KEEP_MONTHLY", "")
+RESTIC_KEEP_YEARLY_RAW = os.environ.get("RESTIC_KEEP_YEARLY", "")
+RESTIC_PASSWORD_FILE_RAW = os.environ.get("RESTIC_PASSWORD_FILE", "")
+RESTIC_REPOSITORY_FILE_RAW = os.environ.get("RESTIC_REPOSITORY_FILE", "")
 RCLONE_EXCLUDES = os.environ.get("RCLONE_EXCLUDES", "")
-AN_ID = os.environ.get("AN_ID", "rclone_sync_check")
+AN_ID = os.environ.get("AN_ID", "cloudvault")
 AN_STATUS_BAR_ICON = os.environ.get("AN_STATUS_BAR_ICON", "ic_action_done")
-AN_GROUPING = os.environ.get("AN_GROUPING", "rclone_sync_check")
-AN_CATEGORY_ID = os.environ.get("AN_CATEGORY_ID", "rclone_sync_check")
+AN_GROUPING = os.environ.get("AN_GROUPING", "cloudvault")
+AN_CATEGORY_ID = os.environ.get("AN_CATEGORY_ID", "cloudvault")
 AN_TASKER_PREFIX = os.environ.get("AN_TASKER_PREFIX", "an_")
 AN_COMPACT = os.environ.get("AN_COMPACT", "1")
+AN_GENERIC_HELPER = os.environ.get("AN_GENERIC_HELPER", "autonotification_generic_helper_json_only.py")
 
 BASE_DIR_PATH = Path(WORK_DIR)
 LOCKS_DIR = BASE_DIR_PATH / "locks"
 
 COMMAND = ""
 REMOTE_PATH = ""
+REMOTE_PATHS: list[str] = []
 LOG_FILE = ""
 SOURCES: list[str] = []
 INCLUDE_GLOBS: list[str] = []
@@ -61,15 +76,46 @@ JOBS = 4
 USE_FAST_LIST = False
 DRY_RUN = False
 COPY_PRECHECK = False
+RESTIC_TAGS: list[str] = []
+RESTIC_HOST = ""
+RESTIC_OPTIONS: list[str] = []
+RESTIC_AUTO_INIT = False
+RESTIC_PRUNE = False
+RESTIC_FORGET_OPTIONS: list[str] = []
+RESTIC_PASSWORD_FILE = ""
+RESTIC_REPOSITORY_FILES: list[str] = []
+RESTIC_COUNTS_LOCK = threading.Lock()
+RESTIC_COUNTS: dict[str, int] = {
+    "repositories": 0,
+    "initialized": 0,
+    "init_failed": 0,
+    "backup_ok": 0,
+    "backup_failed": 0,
+    "check_ok": 0,
+    "check_failed": 0,
+    "retention_ok": 0,
+    "retention_failed": 0,
+    "dry_run": 0,
+}
+RESTIC_RESULTS: list[dict[str, object]] = []
 
 COPY_COUNTS: dict[str, int] = {
     "planned": 0,
     "dry_run": 0,
     "already_present": 0,
+    "copyto_ok": 0,
     "copied": 0,
+    "skipped": 0,
+    "unknown": 0,
     "verified": 0,
     "failed": 0,
 }
+
+COPY_ITEM_TOTAL = 0
+SINGLE_COPY_DISPLAY_PATH = ""
+SINGLE_COPY_LOCAL_FILE = ""
+SINGLE_COPY_REMOTE_FILE = ""
+SINGLE_COPY_IMAGE_URI = ""
 
 COMBINED_LOCK = threading.Lock()
 COPY_COUNTS_LOCK = threading.Lock()
@@ -128,8 +174,30 @@ def load_helper_module(filename: str, module_name: str) -> Any:
     return module
 
 
+def load_autonotification_helper() -> Any:
+    helper_filenames = [AN_GENERIC_HELPER]
+
+    for fallback in (
+        "autonotification_generic_helper_json_only.py",
+        "autonotification_generic_helper_json_only_updated.py",
+        "autonotification_generic_helper.py",
+    ):
+        if fallback not in helper_filenames:
+            helper_filenames.append(fallback)
+
+    errors: list[str] = []
+
+    for helper_filename in helper_filenames:
+        try:
+            return load_helper_module(helper_filename, "autonotification_generic")
+        except Exception as exc:
+            errors.append(f"{helper_filename}: {exc}")
+
+    raise ImportError("; ".join(errors))
+
+
 try:
-    generic = load_helper_module("autonotification_generic_helper.py", "autonotification_generic")
+    generic = load_autonotification_helper()
 except Exception as exc:
     sys.stdout.write(
         json.dumps(
@@ -139,7 +207,7 @@ except Exception as exc:
                 "sync_rc": -1,
                 "check_rc": -1,
                 "rclone_rc": -1,
-                "message": f"failed to load autonotification generic helper: {exc}",
+                "message": f"failed to load autonotification JSON helper: {exc}",
             },
             ensure_ascii=False,
             separators=(",", ":"),
@@ -151,10 +219,8 @@ except Exception as exc:
 _REQUIRED_GENERIC_ATTRS = (
     "html_escape",
     "build_autonotification_fields",
-    "prefix_tasker_fields",
-    "export_tasker_tsv",
-    "ordered_tasker_field_names",
-    "legacy_var_transport",
+    "build_tasker_fields_dict",
+    "build_tasker_fields_payload",
     "DEFAULT_FIELD_ORDER",
     "DEFAULT_DESCRIPTIVE_TASKER_NAME_MAP",
 )
@@ -168,7 +234,7 @@ if missing_attrs:
                 "sync_rc": -1,
                 "check_rc": -1,
                 "rclone_rc": -1,
-                "message": "generic helper missing required attributes: " + ", ".join(missing_attrs),
+                "message": "AutoNotification JSON helper missing required attributes: " + ", ".join(missing_attrs),
             },
             ensure_ascii=False,
             separators=(",", ":"),
@@ -216,18 +282,14 @@ STATUS_META: Dict[str, Dict[str, str]] = {
 @dataclass(frozen=True, slots=True)
 class AutoNotificationPayload:
     fields: Dict[str, str]
-    field_order: List[str]
     tasker_fields: Dict[str, str]
-    tasker_tsv: str
-    legacy: Dict[str, str]
+    tasker_json: str
 
-    def as_dict(self) -> Dict[str, object]:
+    def as_dict(self, *, toast_html: str = "") -> Dict[str, object]:
         return {
-            "fields": dict(self.fields),
-            "field_order": list(self.field_order),
-            "tasker_fields": dict(self.tasker_fields),
-            "tasker_tsv": self.tasker_tsv,
-            "legacy": dict(self.legacy),
+            "toast_html": toast_html,
+            "json_payload": self.tasker_fields,
+            "json_payload_text": self.tasker_json,
         }
 
 
@@ -294,6 +356,20 @@ def _summary_text(
     return " · ".join(items) if items else "No file details were reported."
 
 
+def _single_copy_name() -> str:
+    if COMMAND != "copy" or COPY_ITEM_TOTAL != 1:
+        return ""
+
+    return Path(SINGLE_COPY_DISPLAY_PATH).name or SINGLE_COPY_DISPLAY_PATH
+
+
+def _single_copy_kind() -> str:
+    if not SINGLE_COPY_IMAGE_URI:
+        return "file"
+
+    return "image"
+
+
 def _copy_summary_text(copy_counts: Mapping[str, int] | None, dry_run: bool) -> str:
     if not copy_counts:
         return ""
@@ -302,20 +378,43 @@ def _copy_summary_text(copy_counts: Mapping[str, int] | None, dry_run: bool) -> 
     dry_run_count = copy_counts.get("dry_run", 0)
     already_present = copy_counts.get("already_present", 0)
     copied = copy_counts.get("copied", 0)
+    skipped = copy_counts.get("skipped", 0)
+    unknown = copy_counts.get("unknown", 0)
     verified = copy_counts.get("verified", 0)
     failed = copy_counts.get("failed", 0)
-
-    parts: List[str] = []
+    single_name = _single_copy_name()
+    single_kind = _single_copy_kind()
 
     if dry_run:
-        parts.append(f"🧪 {_plural(dry_run_count or planned, 'file')} would be copied")
-        return " · ".join(parts)
+        if single_name:
+            return f"🧪 {single_kind.title()} would be copied: {single_name}"
+        return f"🧪 {_plural(dry_run_count or planned, 'file')} would be copied"
+
+    if single_name:
+        if failed > 0:
+            return f"🚫 {single_kind.title()} failed: {single_name}"
+        if copied > 0:
+            return f"⬆️ {single_kind.title()} copied and verified: {single_name}"
+        if already_present > 0 or skipped > 0:
+            return f"✅ {single_kind.title()} already on remote: {single_name}"
+        if unknown > 0:
+            return f"✅ {single_kind.title()} copy command succeeded and verified: {single_name}"
+        if verified > 0:
+            return f"🔐 {single_kind.title()} verified: {single_name}"
+
+    parts: List[str] = []
 
     if copied > 0:
         parts.append(f"⬆️ {_plural(copied, 'file')} copied")
 
     if already_present > 0:
         parts.append(f"✅ {_plural(already_present, 'file')} already there")
+
+    if skipped > 0:
+        parts.append(f"⏭️ {_plural(skipped, 'file')} skipped")
+
+    if unknown > 0:
+        parts.append(f"✅ {_plural(unknown, 'file')} copy command succeeded")
 
     if verified > 0:
         parts.append(f"🔐 {_plural(verified, 'file')} verified")
@@ -335,8 +434,24 @@ def status_color(status: str) -> str:
 
 
 def build_title(status: str, *, dry_run: bool = False) -> str:
+    single_name = _single_copy_name()
+    single_kind = _single_copy_kind()
+
+    if single_name and dry_run:
+        return f"🧪 {single_kind.title()} copy preview"
+
+    if single_name and status == "ok":
+        return f"✅ {single_kind.title()} ready on remote"
+
+    if single_name and status == "different":
+        return f"⚠️ {single_kind.title()} needs review"
+
+    if single_name and status == "error":
+        return f"❌ {single_kind.title()} copy failed"
+
     if dry_run:
         return "🧪 Dry run complete"
+
     meta = _status_meta(status)
     return f"{meta['emoji']} {meta['label']}"
 
@@ -533,15 +648,6 @@ def build_text_expanded(
     return "".join(parts)
 
 
-def _ordered_tasker_field_names(
-    tasker_fields: Mapping[str, str],
-    *,
-    prefix: str,
-) -> List[str]:
-    ordered = [f"{prefix}{name}" for name in DEFAULT_FIELD_ORDER if f"{prefix}{name}" in tasker_fields]
-    remaining = [name for name in tasker_fields if name not in ordered]
-    return ordered + remaining
-
 
 def build_autonotification_payload(
     *,
@@ -611,30 +717,28 @@ def build_autonotification_payload(
         category_id=an_category_id,
         use_html=True,
     )
-    field_order = list(DEFAULT_FIELD_ORDER)
-    tasker_fields = generic.prefix_tasker_fields(
+
+    if SINGLE_COPY_IMAGE_URI:
+        fields["picture"] = SINGLE_COPY_IMAGE_URI
+        fields["big_picture"] = SINGLE_COPY_IMAGE_URI
+        fields["large_icon"] = SINGLE_COPY_IMAGE_URI
+    tasker_fields = generic.build_tasker_fields_dict(
         fields,
-        prefix=tasker_prefix,
-        field_order=field_order,
+        tasker_prefix=tasker_prefix,
         compact=compact,
         tasker_name_map=TASKER_NAME_MAP,
     )
-    tasker_tsv = generic.export_tasker_tsv(
-        tasker_fields,
-        field_order=generic.ordered_tasker_field_names(
-            tasker_fields,
-            field_names=field_order,
-            prefix=tasker_prefix,
-            tasker_name_map=TASKER_NAME_MAP,
-        ),
+    tasker_json = generic.build_tasker_fields_payload(
+        fields,
+        tasker_prefix=tasker_prefix,
+        compact=compact,
+        tasker_name_map=TASKER_NAME_MAP,
     )
 
     return AutoNotificationPayload(
         fields=fields,
-        field_order=field_order,
         tasker_fields=tasker_fields,
-        tasker_tsv=tasker_tsv,
-        legacy=generic.legacy_var_transport(fields, field_order=field_order),
+        tasker_json=tasker_json,
     )
 
 
@@ -680,6 +784,50 @@ def increment_copy_count(name: str, amount: int = 1) -> None:
         COPY_COUNTS[name] += amount
 
 
+def increment_restic_count(name: str, amount: int = 1) -> None:
+    with RESTIC_COUNTS_LOCK:
+        RESTIC_COUNTS[name] += amount
+
+
+def add_restic_result(
+    repository: str,
+    *,
+    backup_rc: int = -1,
+    check_rc: int = -1,
+    retention_rc: int = -1,
+    init_rc: int = -1,
+    status: str,
+    message: str,
+) -> None:
+    with RESTIC_COUNTS_LOCK:
+        RESTIC_RESULTS.append(
+            {
+                "repository": repository,
+                "backup_rc": backup_rc,
+                "check_rc": check_rc,
+                "retention_rc": retention_rc,
+                "init_rc": init_rc,
+                "status": status,
+                "message": message,
+            }
+        )
+
+
+def read_restic_repository_file(path_text: str) -> str:
+    path = Path(path_text).expanduser()
+
+    try:
+        for raw_line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            line = raw_line.strip()
+            if line:
+                return line
+    except OSError as exc:
+        fail_json(f"cannot read restic repository file {path_text}: {exc}", 2, -1, -1)
+
+    fail_json(f"restic repository file is empty: {path_text}", 2, -1, -1)
+    return ""
+
+
 def is_trueish(raw: str) -> bool:
     return raw.strip().lower() in {"1", "true", "yes", "on"}
 
@@ -688,6 +836,22 @@ def parse_excludes(raw: str) -> list[str]:
     if not raw.strip():
         return []
     return [item.strip() for item in raw.splitlines() if item.strip()]
+
+
+def parse_remote_paths(cli_values: Sequence[str], env_value: str) -> list[str]:
+    raw_values = list(cli_values) if cli_values else env_value.splitlines()
+    remote_paths = [value.strip() for value in raw_values if value.strip()]
+    seen: set[str] = set()
+    unique_paths: list[str] = []
+
+    for remote_path in remote_paths:
+        if remote_path in seen:
+            continue
+
+        seen.add(remote_path)
+        unique_paths.append(remote_path)
+
+    return unique_paths
 
 
 def build_lock_key(command: str, sources: list[str], remote_path: str) -> str:
@@ -758,6 +922,32 @@ def append_combined(prefix: str, path: str) -> None:
     with COMBINED_LOCK:
         with COMBINED_FILE.open("a", encoding="utf-8") as fh:
             fh.write(f"{prefix} {path}\n")
+
+
+def append_combined_file(source_file: Path, remote_path: str) -> None:
+    if not source_file.exists():
+        return
+
+    with COMBINED_LOCK:
+        with COMBINED_FILE.open("a", encoding="utf-8") as combined_fh:
+            with source_file.open("r", encoding="utf-8", errors="replace") as source_fh:
+                for raw_line in source_fh:
+                    line = raw_line.rstrip("\r\n")
+
+                    if not line:
+                        continue
+
+                    prefix = line[:1]
+                    path = line[2:] if len(line) > 2 and line[1] == " " else line
+
+                    if prefix in {"=", "+", "-", "*", "!"}:
+                        combined_fh.write(f"{prefix} {remote_path}: {path}\n")
+                    else:
+                        combined_fh.write(f"! {remote_path}: {path}\n")
+
+
+def remote_safe_stem(remote_path: str) -> str:
+    return f"{safe_log_stem(remote_path)}-{hashlib.sha256(remote_path.encode('utf-8')).hexdigest()[:8]}"
 
 
 def remove_lock_files() -> None:
@@ -833,8 +1023,19 @@ def write_lock_metadata() -> None:
         "source": SOURCES[0] if len(SOURCES) == 1 else "",
         "sources": SOURCES,
         "remote_path": REMOTE_PATH,
+        "remote_paths": REMOTE_PATHS,
         "dry_run": DRY_RUN,
         "copy_precheck": COPY_PRECHECK,
+        "restic_bin": RESTIC_BIN if COMMAND == "restic" else "",
+        "restic_repositories": REMOTE_PATHS if COMMAND == "restic" else [],
+        "restic_tags": RESTIC_TAGS,
+        "restic_host": RESTIC_HOST,
+        "restic_options": RESTIC_OPTIONS,
+        "restic_auto_init": RESTIC_AUTO_INIT,
+        "restic_prune": RESTIC_PRUNE,
+        "restic_forget_options": RESTIC_FORGET_OPTIONS,
+        "restic_password_file": RESTIC_PASSWORD_FILE,
+        "restic_repository_files": RESTIC_REPOSITORY_FILES,
         "jobs": JOBS,
         "created_at_epoch": int(time.time()),
     }
@@ -889,12 +1090,24 @@ def print_json(
         compact=is_trueish(AN_COMPACT),
     )
 
+    toast_html = build_toast_html(
+        status,
+        match_count,
+        missing_on_dst_count,
+        missing_on_src_count,
+        differ_count,
+        error_count,
+        copy_counts,
+        DRY_RUN,
+    )
+
     payload = {
         "status": status,
         "script_rc": script_rc,
         "sync_rc": sync_rc,
         "check_rc": check_rc,
         "rclone_rc": check_rc if check_rc != -1 else sync_rc,
+        "restic_rc": check_rc if COMMAND == "restic" and check_rc != -1 else sync_rc if COMMAND == "restic" else -1,
         "message": message,
         "toast_text": build_toast_text(
             status,
@@ -906,25 +1119,27 @@ def print_json(
             copy_counts,
             DRY_RUN,
         ),
-        "toast_html": build_toast_html(
-            status,
-            match_count,
-            missing_on_dst_count,
-            missing_on_src_count,
-            differ_count,
-            error_count,
-            copy_counts,
-            DRY_RUN,
-        ),
+        "toast_html": toast_html,
         "command": COMMAND,
         "source": SOURCES[0] if len(SOURCES) == 1 else "",
         "sources": SOURCES,
         "remote_path": REMOTE_PATH,
+        "remote_paths": REMOTE_PATHS,
         "log_file": LOG_FILE,
         "log_level": LOG_LEVEL,
         "fast_list": USE_FAST_LIST,
         "dry_run": DRY_RUN,
         "copy_precheck": COPY_PRECHECK,
+        "restic_bin": RESTIC_BIN if COMMAND == "restic" else "",
+        "restic_repositories": REMOTE_PATHS if COMMAND == "restic" else [],
+        "restic_tags": RESTIC_TAGS,
+        "restic_host": RESTIC_HOST,
+        "restic_options": RESTIC_OPTIONS,
+        "restic_auto_init": RESTIC_AUTO_INIT,
+        "restic_prune": RESTIC_PRUNE,
+        "restic_forget_options": RESTIC_FORGET_OPTIONS,
+        "restic_password_file": RESTIC_PASSWORD_FILE,
+        "restic_repository_files": RESTIC_REPOSITORY_FILES,
         "jobs": JOBS,
         "excludes": EXCLUDES,
         "include_globs": INCLUDE_GLOBS,
@@ -954,6 +1169,10 @@ def print_json(
             "error": error_count,
         },
         "copy_counts": COPY_COUNTS if COMMAND == "copy" else {},
+        "restic_counts": RESTIC_COUNTS if COMMAND == "restic" else {},
+        "restic_results": RESTIC_RESULTS if COMMAND == "restic" else [],
+        "restic_password_file": RESTIC_PASSWORD_FILE if COMMAND == "restic" else "",
+        "restic_repository_files": RESTIC_REPOSITORY_FILES if COMMAND == "restic" else [],
         "paths": {
             "missing_on_dst": missing_on_dst_paths,
             "missing_on_src": missing_on_src_paths,
@@ -966,7 +1185,7 @@ def print_json(
             "differ": differ_count > MAX_PATHS,
             "error": error_count > MAX_PATHS,
         },
-        "autonotification": autonotification_payload.as_dict(),
+        "autonotification": autonotification_payload.as_dict(toast_html=toast_html),
     }
 
     sys.stdout.write(json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + "\n")
@@ -1053,8 +1272,11 @@ def cleanup_old_work_files() -> None:
         "sync-stderr-",
         "check-stdout-",
         "check-stderr-",
+        "check-combined-",
         "precheck-",
         "verify-",
+        "restic-backup-",
+        "restic-check-",
     )
 
     for path in BASE_DIR_PATH.iterdir():
@@ -1175,13 +1397,13 @@ def acquire_lock() -> None:
 def make_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog=SCRIPT_NAME,
-        description="Run rclone sync/check or copy/check.",
+        description="Run rclone sync/check, copy/check, or restic backup/check.",
     )
 
     parser.add_argument(
         "command",
-        choices=["sync", "copy"],
-        help="Operation to run.",
+        choices=["sync", "copy", "restic"],
+        help="Operation to run. restic performs restic backup followed by restic check.",
     )
     parser.add_argument(
         "-s",
@@ -1190,15 +1412,16 @@ def make_parser() -> argparse.ArgumentParser:
         default=[],
         help=(
             "Source path. For sync: pass exactly one local directory. "
-            "For copy: repeat for multiple files/directories."
+            "For copy/restic: repeat for multiple files/directories."
         ),
     )
     parser.add_argument(
         "-r",
         "--remote-path",
-        default=os.environ.get("REMOTE_PATH", ""),
-        required=not bool(os.environ.get("REMOTE_PATH", "")),
-        help="Remote destination path.",
+        action="append",
+        default=[],
+        required=False,
+        help="Remote destination path. Repeat for multiple rclone remotes. For restic, this is the repository URI/path; repeat for multiple repositories.",
     )
     parser.add_argument(
         "-o",
@@ -1267,6 +1490,90 @@ def make_parser() -> argparse.ArgumentParser:
         help="rclone binary name or absolute path.",
     )
     parser.add_argument(
+        "--restic-bin",
+        default=RESTIC_BIN,
+        help="restic binary name or absolute path.",
+    )
+    parser.add_argument(
+        "--restic-tag",
+        action="append",
+        default=[],
+        help="Restic backup tag. Repeat for multiple tags.",
+    )
+    parser.add_argument(
+        "--restic-host",
+        default=os.environ.get("RESTIC_HOST", ""),
+        help="Restic host name override.",
+    )
+    parser.add_argument(
+        "--restic-password-file",
+        default=RESTIC_PASSWORD_FILE_RAW,
+        help="Path to a restic password file. Same as restic --password-file.",
+    )
+    parser.add_argument(
+        "--restic-repository-file",
+        action="append",
+        default=[],
+        help=(
+            "Path to a file containing a restic repository URI/path. "
+            "Repeat for multiple repository files."
+        ),
+    )
+    parser.add_argument(
+        "--restic-option",
+        action="append",
+        default=[],
+        help="Extra restic option. Repeat to pass multiple options before the restic command.",
+    )
+    parser.add_argument(
+        "--restic-auto-init",
+        action="store_true",
+        default=is_trueish(RESTIC_AUTO_INIT_RAW),
+        help="Run `restic init` when a repository is not initialized before backup.",
+    )
+    parser.add_argument(
+        "--restic-prune",
+        action="store_true",
+        default=is_trueish(RESTIC_PRUNE_RAW),
+        help="Prune repository data after successful backup/check. With retention options, this uses `restic forget --prune`; without them, it runs `restic prune`.",
+    )
+    parser.add_argument(
+        "--restic-keep-last",
+        default=RESTIC_KEEP_LAST_RAW,
+        help="Restic retention: keep the last N snapshots.",
+    )
+    parser.add_argument(
+        "--restic-keep-hourly",
+        default=RESTIC_KEEP_HOURLY_RAW,
+        help="Restic retention: keep hourly snapshots.",
+    )
+    parser.add_argument(
+        "--restic-keep-daily",
+        default=RESTIC_KEEP_DAILY_RAW,
+        help="Restic retention: keep daily snapshots.",
+    )
+    parser.add_argument(
+        "--restic-keep-weekly",
+        default=RESTIC_KEEP_WEEKLY_RAW,
+        help="Restic retention: keep weekly snapshots.",
+    )
+    parser.add_argument(
+        "--restic-keep-monthly",
+        default=RESTIC_KEEP_MONTHLY_RAW,
+        help="Restic retention: keep monthly snapshots.",
+    )
+    parser.add_argument(
+        "--restic-keep-yearly",
+        default=RESTIC_KEEP_YEARLY_RAW,
+        help="Restic retention: keep yearly snapshots.",
+    )
+    parser.add_argument(
+        "--restic-forget-option",
+        action="append",
+        default=[],
+        help="Extra option for `restic forget`. Repeat for multiple options.",
+    )
+    parser.add_argument(
         "-F",
         "--fast-list",
         action="store_true",
@@ -1300,10 +1607,12 @@ def make_parser() -> argparse.ArgumentParser:
 
 def apply_args(args: argparse.Namespace) -> None:
     global RCLONE_BIN
+    global RESTIC_BIN
     global BASE_DIR_PATH
     global LOCKS_DIR
     global COMMAND
     global REMOTE_PATH
+    global REMOTE_PATHS
     global LOG_FILE
     global SOURCES
     global INCLUDE_GLOBS
@@ -1316,6 +1625,14 @@ def apply_args(args: argparse.Namespace) -> None:
     global USE_FAST_LIST
     global DRY_RUN
     global COPY_PRECHECK
+    global RESTIC_TAGS
+    global RESTIC_HOST
+    global RESTIC_OPTIONS
+    global RESTIC_AUTO_INIT
+    global RESTIC_PRUNE
+    global RESTIC_FORGET_OPTIONS
+    global RESTIC_PASSWORD_FILE
+    global RESTIC_REPOSITORY_FILES
     global LOCK_KEY
     global LOCK_DIR
     global PID_FILE
@@ -1329,8 +1646,10 @@ def apply_args(args: argparse.Namespace) -> None:
     global LOG_LEVEL
 
     RCLONE_BIN = args.rclone_bin
+    RESTIC_BIN = args.restic_bin
     COMMAND = args.command
-    REMOTE_PATH = args.remote_path
+    REMOTE_PATHS = parse_remote_paths(args.remote_path, os.environ.get("REMOTE_PATH", ""))
+    REMOTE_PATH = ", ".join(REMOTE_PATHS)
     LOG_FILE = args.log_file
     SOURCES = args.source
     INCLUDE_GLOBS = args.glob
@@ -1339,6 +1658,23 @@ def apply_args(args: argparse.Namespace) -> None:
     USE_FAST_LIST = bool(args.fast_list)
     DRY_RUN = bool(args.dry_run)
     COPY_PRECHECK = bool(args.copy_precheck)
+    RESTIC_TAGS = list(args.restic_tag)
+    RESTIC_HOST = args.restic_host
+    RESTIC_PASSWORD_FILE = args.restic_password_file
+    RESTIC_REPOSITORY_FILES = [
+        value.strip()
+        for value in [*RESTIC_REPOSITORY_FILE_RAW.splitlines(), *args.restic_repository_file]
+        if value.strip()
+    ]
+    RESTIC_OPTIONS = list(args.restic_option)
+    RESTIC_AUTO_INIT = bool(args.restic_auto_init)
+    RESTIC_PRUNE = bool(args.restic_prune)
+    RESTIC_FORGET_OPTIONS = build_restic_forget_options(args)
+
+    for repository_file in RESTIC_REPOSITORY_FILES:
+        REMOTE_PATHS.append(read_restic_repository_file(repository_file))
+
+    REMOTE_PATH = ", ".join(REMOTE_PATHS)
     EXCLUDES = parse_excludes(RCLONE_EXCLUDES) + list(args.exclude)
     LOCK_MAX_AGE_SEC = parse_non_negative_int("LOCK_MAX_AGE_SEC", args.lock_max_age_sec)
     CLEANUP_MAX_AGE_SEC = parse_non_negative_int("CLEANUP_MAX_AGE_SEC", args.cleanup_max_age_sec)
@@ -1361,12 +1697,41 @@ def apply_args(args: argparse.Namespace) -> None:
     JOB_LOGS_DIR = BASE_DIR_PATH / f"job-logs-{STAMP}"
 
 
+def add_positive_restic_option(options: list[str], flag: str, raw_value: str) -> None:
+    if not raw_value:
+        return
+
+    value = parse_positive_int(flag, raw_value)
+    options.extend([flag, str(value)])
+
+
+def build_restic_forget_options(args: argparse.Namespace) -> list[str]:
+    options: list[str] = []
+
+    add_positive_restic_option(options, "--keep-last", args.restic_keep_last)
+    add_positive_restic_option(options, "--keep-hourly", args.restic_keep_hourly)
+    add_positive_restic_option(options, "--keep-daily", args.restic_keep_daily)
+    add_positive_restic_option(options, "--keep-weekly", args.restic_keep_weekly)
+    add_positive_restic_option(options, "--keep-monthly", args.restic_keep_monthly)
+    add_positive_restic_option(options, "--keep-yearly", args.restic_keep_yearly)
+
+    options.extend(args.restic_forget_option)
+
+    if RESTIC_PRUNE and "--prune" not in options:
+        options.append("--prune")
+
+    return options
+
+
 def validate_inputs() -> None:
-    if shutil.which(RCLONE_BIN) is None:
+    if COMMAND in {"sync", "copy"} and shutil.which(RCLONE_BIN) is None:
         fail_json(f"rclone not found: {RCLONE_BIN}", 2, -1, -1)
 
-    if not REMOTE_PATH:
-        fail_json("missing -r/--remote-path", 2, -1, -1)
+    if COMMAND == "restic" and shutil.which(RESTIC_BIN) is None:
+        fail_json(f"restic not found: {RESTIC_BIN}", 2, -1, -1)
+
+    if not REMOTE_PATHS:
+        fail_json("missing -r/--remote-path or --restic-repository-file", 2, -1, -1)
 
     if not LOG_FILE:
         fail_json("missing -o/--log-file", 2, -1, -1)
@@ -1381,6 +1746,15 @@ def validate_inputs() -> None:
         source = Path(SOURCES[0]).expanduser()
         if not source.is_dir():
             fail_json(f"sync source dir not found: {SOURCES[0]}", 2, -1, -1)
+
+    if COMMAND == "restic":
+        if RESTIC_PASSWORD_FILE and not Path(RESTIC_PASSWORD_FILE).expanduser().is_file():
+            fail_json(f"restic password file not found: {RESTIC_PASSWORD_FILE}", 2, -1, -1)
+
+        for raw_source in SOURCES:
+            source = Path(raw_source).expanduser()
+            if not source.exists():
+                fail_json(f"restic source not found: {raw_source}", 2, -1, -1)
 
     if COMMAND == "copy":
         for pattern in INCLUDE_REGEXES:
@@ -1414,12 +1788,98 @@ def run_command(command: list[str], stdout_file: Path, stderr_file: Path) -> int
     return completed.returncode
 
 
-def run_sync() -> int:
+def read_text_if_exists(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
+    except OSError:
+        return ""
+
+
+def classify_copyto_result(stdout_file: Path, stderr_file: Path) -> str:
+    log_text = f"{read_text_if_exists(stdout_file)}\n{read_text_if_exists(stderr_file)}".lower()
+
+    copied_markers = (
+        " copied (new",
+        " copied (replaced",
+        " copied (server side copy",
+        " copied (",
+        ": copied",
+    )
+    skipped_markers = (
+        "unchanged skipping",
+        "skipped copy",
+        "already exists",
+        "destination already exists",
+        "not copying as destination",
+        "sizes identical",
+        "size and modification time the same",
+    )
+
+    if any(marker in log_text for marker in copied_markers):
+        return "copied"
+
+    if any(marker in log_text for marker in skipped_markers):
+        return "skipped"
+
+    return "unknown"
+
+
+def is_image_file(path: Path) -> bool:
+    mime_type, _encoding = mimetypes.guess_type(str(path))
+    if mime_type and mime_type.startswith("image/"):
+        return True
+
+    return path.suffix.lower() in {
+        ".jpg",
+        ".jpeg",
+        ".png",
+        ".gif",
+        ".webp",
+        ".bmp",
+        ".heic",
+        ".heif",
+        ".tif",
+        ".tiff",
+        ".avif",
+    }
+
+
+def file_uri_for_path(path: Path) -> str:
+    resolved = path.expanduser().resolve()
+    return "file://" + urllib.parse.quote(str(resolved))
+
+
+def set_copy_context(items: Sequence[CopyItem]) -> None:
+    global COPY_ITEM_TOTAL
+    global SINGLE_COPY_DISPLAY_PATH
+    global SINGLE_COPY_LOCAL_FILE
+    global SINGLE_COPY_REMOTE_FILE
+    global SINGLE_COPY_IMAGE_URI
+
+    COPY_ITEM_TOTAL = len(items)
+    SINGLE_COPY_DISPLAY_PATH = ""
+    SINGLE_COPY_LOCAL_FILE = ""
+    SINGLE_COPY_REMOTE_FILE = ""
+    SINGLE_COPY_IMAGE_URI = ""
+
+    if len(items) != 1:
+        return
+
+    item = items[0]
+    SINGLE_COPY_DISPLAY_PATH = item.display_path
+    SINGLE_COPY_LOCAL_FILE = str(item.local_file)
+    SINGLE_COPY_REMOTE_FILE = item.remote_file
+
+    if is_image_file(item.local_file):
+        SINGLE_COPY_IMAGE_URI = file_uri_for_path(item.local_file)
+
+
+def run_sync(remote_path: str) -> int:
     command = [
         RCLONE_BIN,
         "sync",
         SOURCES[0],
-        REMOTE_PATH,
+        remote_path,
         "--checksum",
         *build_rclone_common_args(),
     ]
@@ -1430,23 +1890,26 @@ def run_sync() -> int:
     return run_command(command, SYNC_STDOUT_FILE, SYNC_STDERR_FILE)
 
 
-def run_sync_check() -> int:
+def run_sync_check(remote_path: str) -> int:
     if DRY_RUN:
-        append_combined("=", f"dry-run sync preview: {SOURCES[0]} -> {REMOTE_PATH}")
+        append_combined("=", f"dry-run sync preview: {SOURCES[0]} -> {remote_path}")
         return 0
 
+    remote_combined_file = BASE_DIR_PATH / f"check-combined-{remote_safe_stem(remote_path)}-{STAMP}.txt"
     command = [
         RCLONE_BIN,
         "check",
         SOURCES[0],
-        REMOTE_PATH,
+        remote_path,
         "--checksum",
         "--combined",
-        str(COMBINED_FILE),
+        str(remote_combined_file),
         *build_rclone_common_args(),
     ]
 
-    return run_command(command, CHECK_STDOUT_FILE, CHECK_STDERR_FILE)
+    rc = run_command(command, CHECK_STDOUT_FILE, CHECK_STDERR_FILE)
+    append_combined_file(remote_combined_file, remote_path)
+    return rc
 
 
 def remote_join(base: str, *parts: str) -> str:
@@ -1538,7 +2001,7 @@ def expand_source_candidates(raw_source: str) -> list[Path]:
     return [Path(raw_source).expanduser()]
 
 
-def build_copy_items_for_source(raw_source: str) -> list[CopyItem]:
+def build_copy_items_for_source(raw_source: str, remote_path: str) -> list[CopyItem]:
     items: list[CopyItem] = []
 
     if is_content_dir_source(raw_source):
@@ -1554,7 +2017,7 @@ def build_copy_items_for_source(raw_source: str) -> list[CopyItem]:
                 items.append(
                     CopyItem(
                         local_file=file_path,
-                        remote_file=remote_join(REMOTE_PATH, relative_path),
+                        remote_file=remote_join(remote_path, relative_path),
                         display_path=relative_path,
                     )
                 )
@@ -1571,7 +2034,7 @@ def build_copy_items_for_source(raw_source: str) -> list[CopyItem]:
                 items.append(
                     CopyItem(
                         local_file=candidate,
-                        remote_file=remote_join(REMOTE_PATH, candidate.name),
+                        remote_file=remote_join(remote_path, candidate.name),
                         display_path=candidate.name,
                     )
                 )
@@ -1588,7 +2051,7 @@ def build_copy_items_for_source(raw_source: str) -> list[CopyItem]:
                     items.append(
                         CopyItem(
                             local_file=file_path,
-                            remote_file=remote_join(REMOTE_PATH, display_path),
+                            remote_file=remote_join(remote_path, display_path),
                             display_path=display_path,
                         )
                     )
@@ -1603,15 +2066,16 @@ def build_copy_items() -> list[CopyItem]:
     items: list[CopyItem] = []
     seen: set[tuple[str, str]] = set()
 
-    for raw_source in SOURCES:
-        for item in build_copy_items_for_source(raw_source):
-            key = (str(item.local_file.resolve()), item.remote_file)
+    for remote_path in REMOTE_PATHS:
+        for raw_source in SOURCES:
+            for item in build_copy_items_for_source(raw_source, remote_path):
+                key = (str(item.local_file.resolve()), item.remote_file)
 
-            if key in seen:
-                continue
+                if key in seen:
+                    continue
 
-            seen.add(key)
-            items.append(item)
+                seen.add(key)
+                items.append(item)
 
     return items
 
@@ -1713,6 +2177,7 @@ def run_verified_copy_item(item: CopyItem) -> tuple[bool, int, int]:
         append_combined("=", item.display_path)
         return True, 0, 0
 
+    copy_stdout_file, copy_stderr_file = copy_job_log_paths("copyto", item)
     sync_rc = run_copyto(item)
 
     if sync_rc != 0:
@@ -1720,7 +2185,16 @@ def run_verified_copy_item(item: CopyItem) -> tuple[bool, int, int]:
         append_combined("!", item.display_path)
         return False, sync_rc, -1
 
-    increment_copy_count("copied")
+    increment_copy_count("copyto_ok")
+    copy_result = classify_copyto_result(copy_stdout_file, copy_stderr_file)
+
+    if copy_result == "copied":
+        increment_copy_count("copied")
+    elif copy_result == "skipped":
+        increment_copy_count("skipped")
+        increment_copy_count("already_present")
+    else:
+        increment_copy_count("unknown")
 
     temp_combined = BASE_DIR_PATH / f"verify-{hashlib.sha256(item.remote_file.encode()).hexdigest()[:16]}.txt"
 
@@ -1794,6 +2268,7 @@ def update_worst_copy_rc(
 
 def run_copy() -> tuple[int, int]:
     items = build_copy_items()
+    set_copy_context(items)
 
     if not items:
         fail_json("no files matched the provided source, glob, or regex filters", 2, -1, -1)
@@ -1833,6 +2308,261 @@ def run_copy() -> tuple[int, int]:
             )
 
     return worst_sync_rc, worst_check_rc
+
+
+
+def safe_remote_stem(value: str) -> str:
+    digest = hashlib.sha256(value.encode("utf-8")).hexdigest()[:12]
+    stem = safe_log_stem(value)
+    return f"{stem}-{digest}"
+
+
+def build_restic_base_args(repository: str) -> list[str]:
+    args = [RESTIC_BIN, "-r", repository]
+
+    if RESTIC_PASSWORD_FILE:
+        args.extend(["--password-file", RESTIC_PASSWORD_FILE])
+
+    args.extend(RESTIC_OPTIONS)
+    return args
+
+
+def build_restic_backup_args(repository: str) -> list[str]:
+    args = [
+        *build_restic_base_args(repository),
+        "backup",
+    ]
+
+    if DRY_RUN:
+        args.append("--dry-run")
+
+    for tag in RESTIC_TAGS:
+        args.extend(["--tag", tag])
+
+    if RESTIC_HOST:
+        args.extend(["--host", RESTIC_HOST])
+
+    for pattern in EXCLUDES:
+        args.extend(["--exclude", pattern])
+
+    args.extend(SOURCES)
+    return args
+
+
+def run_restic_init(repository: str) -> int:
+    stem = safe_remote_stem(repository)
+    stdout_file = BASE_DIR_PATH / f"restic-init-{stem}-{STAMP}.stdout.txt"
+    stderr_file = BASE_DIR_PATH / f"restic-init-{stem}-{STAMP}.stderr.txt"
+    command = [
+        *build_restic_base_args(repository),
+        "init",
+    ]
+    return run_command(command, stdout_file, stderr_file)
+
+
+def run_restic_config_check(repository: str) -> int:
+    stem = safe_remote_stem(repository)
+    stdout_file = BASE_DIR_PATH / f"restic-config-{stem}-{STAMP}.stdout.txt"
+    stderr_file = BASE_DIR_PATH / f"restic-config-{stem}-{STAMP}.stderr.txt"
+    command = [
+        *build_restic_base_args(repository),
+        "cat",
+        "config",
+    ]
+    return run_command(command, stdout_file, stderr_file)
+
+
+def ensure_restic_repository(repository: str) -> tuple[bool, int]:
+    config_rc = run_restic_config_check(repository)
+
+    if config_rc == 0:
+        return True, -1
+
+    if not RESTIC_AUTO_INIT:
+        append_combined("!", f"restic repository is not initialized or not reachable: {repository}")
+        return False, -1
+
+    init_rc = run_restic_init(repository)
+
+    if init_rc == 0:
+        increment_restic_count("initialized")
+        append_combined("=", f"restic repository initialized: {repository}")
+        return True, init_rc
+
+    increment_restic_count("init_failed")
+    append_combined("!", f"restic repository init failed: {repository}")
+    return False, init_rc
+
+
+def run_restic_backup(repository: str) -> int:
+    stem = safe_remote_stem(repository)
+    stdout_file = BASE_DIR_PATH / f"restic-backup-{stem}-{STAMP}.stdout.txt"
+    stderr_file = BASE_DIR_PATH / f"restic-backup-{stem}-{STAMP}.stderr.txt"
+    return run_command(build_restic_backup_args(repository), stdout_file, stderr_file)
+
+
+def run_restic_check(repository: str) -> int:
+    stem = safe_remote_stem(repository)
+    stdout_file = BASE_DIR_PATH / f"restic-check-{stem}-{STAMP}.stdout.txt"
+    stderr_file = BASE_DIR_PATH / f"restic-check-{stem}-{STAMP}.stderr.txt"
+    command = [
+        *build_restic_base_args(repository),
+        "check",
+    ]
+    return run_command(command, stdout_file, stderr_file)
+
+
+def run_restic_forget(repository: str) -> int:
+    stem = safe_remote_stem(repository)
+    stdout_file = BASE_DIR_PATH / f"restic-forget-{stem}-{STAMP}.stdout.txt"
+    stderr_file = BASE_DIR_PATH / f"restic-forget-{stem}-{STAMP}.stderr.txt"
+    command = [
+        *build_restic_base_args(repository),
+        "forget",
+        *RESTIC_FORGET_OPTIONS,
+    ]
+    return run_command(command, stdout_file, stderr_file)
+
+
+def run_restic_prune(repository: str) -> int:
+    stem = safe_remote_stem(repository)
+    stdout_file = BASE_DIR_PATH / f"restic-prune-{stem}-{STAMP}.stdout.txt"
+    stderr_file = BASE_DIR_PATH / f"restic-prune-{stem}-{STAMP}.stderr.txt"
+    command = [
+        *build_restic_base_args(repository),
+        "prune",
+    ]
+    return run_command(command, stdout_file, stderr_file)
+
+
+def run_restic_retention(repository: str) -> int:
+    if RESTIC_FORGET_OPTIONS:
+        return run_restic_forget(repository)
+
+    if RESTIC_PRUNE:
+        return run_restic_prune(repository)
+
+    return 0
+
+
+def run_restic() -> tuple[int, int]:
+    worst_backup_rc = 0
+    worst_check_rc = 0
+
+    for repository in REMOTE_PATHS:
+        increment_restic_count("repositories")
+
+        if DRY_RUN:
+            backup_rc = run_restic_backup(repository)
+
+            if backup_rc != 0:
+                worst_backup_rc = backup_rc
+                increment_restic_count("backup_failed")
+                add_restic_result(
+                    repository,
+                    backup_rc=backup_rc,
+                    status="error",
+                    message="dry-run backup failed",
+                )
+                append_combined("!", f"restic dry-run backup failed: {repository}")
+                continue
+
+            increment_restic_count("dry_run")
+            add_restic_result(
+                repository,
+                backup_rc=backup_rc,
+                status="ok",
+                message="dry-run backup preview completed",
+            )
+            append_combined("=", f"dry-run restic preview: {', '.join(SOURCES)} -> {repository}")
+            continue
+
+        repo_ok, init_rc = ensure_restic_repository(repository)
+
+        if not repo_ok:
+            worst_backup_rc = 1
+            add_restic_result(
+                repository,
+                init_rc=init_rc,
+                status="error",
+                message="repository is not initialized, not reachable, or init failed",
+            )
+            continue
+
+        backup_rc = run_restic_backup(repository)
+
+        if backup_rc != 0:
+            worst_backup_rc = backup_rc
+            increment_restic_count("backup_failed")
+            add_restic_result(
+                repository,
+                backup_rc=backup_rc,
+                init_rc=init_rc,
+                status="error",
+                message="backup failed",
+            )
+            append_combined("!", f"restic backup failed: {repository}")
+            continue
+
+        increment_restic_count("backup_ok")
+        check_rc = run_restic_check(repository)
+
+        if check_rc != 0:
+            worst_check_rc = check_rc
+            increment_restic_count("check_failed")
+            add_restic_result(
+                repository,
+                backup_rc=backup_rc,
+                check_rc=check_rc,
+                init_rc=init_rc,
+                status="error",
+                message="check failed",
+            )
+            append_combined("!", f"restic check failed: {repository}")
+            continue
+
+        increment_restic_count("check_ok")
+        retention_rc = run_restic_retention(repository)
+
+        if retention_rc != 0:
+            worst_check_rc = retention_rc
+            increment_restic_count("retention_failed")
+            add_restic_result(
+                repository,
+                backup_rc=backup_rc,
+                check_rc=check_rc,
+                retention_rc=retention_rc,
+                init_rc=init_rc,
+                status="error",
+                message="retention/prune failed",
+            )
+            append_combined("!", f"restic retention/prune failed: {repository}")
+            continue
+
+        if RESTIC_FORGET_OPTIONS or RESTIC_PRUNE:
+            increment_restic_count("retention_ok")
+
+        if RESTIC_FORGET_OPTIONS:
+            message = "backup, check, and retention completed"
+            append_combined("=", f"restic backup, check, and retention ok: {repository}")
+        elif RESTIC_PRUNE:
+            message = "backup, check, and prune completed"
+            append_combined("=", f"restic backup, check, and prune ok: {repository}")
+        else:
+            message = "backup and check completed"
+            append_combined("=", f"restic backup and check ok: {repository}")
+
+        add_restic_result(
+            repository,
+            backup_rc=backup_rc,
+            check_rc=check_rc,
+            retention_rc=retention_rc,
+            init_rc=init_rc,
+            status="ok",
+            message=message,
+        )
+
+    return worst_backup_rc, worst_check_rc
 
 
 def output_final_status(sync_rc: int, check_rc: int) -> int:
@@ -1916,17 +2646,31 @@ def main() -> int:
     acquire_lock()
 
     if COMMAND == "sync":
-        sync_rc = run_sync()
+        worst_sync_rc = 0
+        worst_check_rc = 0
 
-        if sync_rc != 0:
-            fail_json("sync failed", 3, sync_rc, -1)
+        for remote_path in REMOTE_PATHS:
+            sync_rc = run_sync(remote_path)
 
-        check_rc = run_sync_check()
-        return output_final_status(sync_rc, check_rc)
+            if sync_rc != 0:
+                worst_sync_rc = sync_rc
+                append_combined("!", f"sync failed: {SOURCES[0]} -> {remote_path}")
+                continue
+
+            check_rc = run_sync_check(remote_path)
+
+            if check_rc not in {0, -1}:
+                worst_check_rc = check_rc
+
+        return output_final_status(worst_sync_rc, worst_check_rc)
 
     if COMMAND == "copy":
         sync_rc, check_rc = run_copy()
         return output_final_status(sync_rc, check_rc)
+
+    if COMMAND == "restic":
+        backup_rc, check_rc = run_restic()
+        return output_final_status(backup_rc, check_rc)
 
     fail_json(f"unsupported command: {COMMAND}", 2, -1, -1)
     return 2

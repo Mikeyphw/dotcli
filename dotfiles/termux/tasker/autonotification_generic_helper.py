@@ -380,74 +380,6 @@ def prefix_tasker_fields(
     return prefixed
 
 
-def ordered_tasker_field_names(
-    tasker_fields: Mapping[str, str],
-    *,
-    field_names: Sequence[str],
-    prefix: str = "an_",
-    tasker_name_map: Mapping[str, str] | None = None,
-) -> list[str]:
-    ordered = [
-        tasker_name_for_field(name, prefix=prefix, tasker_name_map=tasker_name_map)
-        for name in field_names
-        if tasker_name_for_field(name, prefix=prefix, tasker_name_map=tasker_name_map) in tasker_fields
-    ]
-    ordered.extend(name for name in tasker_fields if name not in ordered)
-    return ordered
-
-
-def encode_tasker_tsv_value(value: str) -> str:
-    return (
-        str(value)
-        .replace("\\", "\\\\")
-        .replace("\t", "\\t")
-        .replace("\n", "\\n")
-        .replace("\r", "\\r")
-    )
-
-
-def export_tasker_tsv(
-    fields: Mapping[str, str],
-    *,
-    field_order: Sequence[str] | None = None,
-) -> str:
-    order = list(field_order) if field_order is not None else list(fields.keys())
-    seen: set[str] = set()
-    lines: list[str] = []
-
-    for name in order:
-        if name in seen or name not in fields:
-            continue
-        seen.add(name)
-        lines.append(f"{name}\t{encode_tasker_tsv_value(fields[name])}")
-
-    for name, value in fields.items():
-        if name in seen:
-            continue
-        lines.append(f"{name}\t{encode_tasker_tsv_value(value)}")
-
-    return "\n".join(lines)
-
-
-def legacy_var_transport(
-    fields: Mapping[str, str],
-    *,
-    field_order: Sequence[str] | None = None,
-    separator: str = "¦",
-) -> Dict[str, str]:
-    order = ordered_field_names(fields, field_order=field_order)
-
-    def sanitize(value: str) -> str:
-        if separator in value:
-            raise ValueError(f"Field value contains reserved separator {separator!r}: {value!r}")
-        return value
-
-    return {
-        "var_names": separator.join(sanitize(name) for name in order),
-        "var_values": separator.join(sanitize(fields.get(name, "")) for name in order),
-    }
-
-
 def export_debug_json(
     fields: Mapping[str, str],
     *,
@@ -468,34 +400,49 @@ def export_debug_json(
         "fields": dict(fields),
         "field_order": ordered,
         "tasker_fields": tasker_fields,
-        "tasker_tsv": export_tasker_tsv(
-            tasker_fields,
-            field_order=ordered_tasker_field_names(
-                tasker_fields,
-                field_names=ordered,
-                prefix=tasker_prefix,
-                tasker_name_map=tasker_name_map,
-            ),
-        ),
-        "legacy": legacy_var_transport(fields, field_order=ordered),
     }
     return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
 
-AUTONOTIFICATION_TASKER_IMPORT_JSLET = r"""// Tasker JavaScriptlet
+AUTONOTIFICATION_TASKER_IMPORT_JSLET = r"""// Tasker JavaScriptlet: AutoNotification JSON flat payload importer from %par1
 (function () {
   var SOURCE_VAR = "par1";
   var OUTPUT_PREFIX = "an_";
+  var SCRIPTLET_VERSION = "json_flat_24_routes_percent_setlocal_2026_05_30";
+  var DEFAULT_ICON = "android.resource://net.dinglisch.android.taskerm/hd_content_discard";
+
+  function requireTaskerApi() {
+    if (typeof local !== "function") {
+      throw new Error("Tasker local() is not available. Use Code → JavaScriptlet.");
+    }
+
+    if (typeof setLocal !== "function") {
+      throw new Error("Tasker setLocal() is not available. Use Code → JavaScriptlet.");
+    }
+  }
+
+  function normalizeTaskerName(name) {
+    return String(name || "").trim().replace(/^%+/, "");
+  }
 
   function getTaskerVar(name) {
+    var cleanName = normalizeTaskerName(name);
+
     try {
-      return local(name) || "";
+      return local("%" + cleanName) || local(cleanName) || "";
     } catch (error) {
-      return "";
+      try {
+        return local(cleanName) || "";
+      } catch (ignored) {
+        return "";
+      }
     }
   }
 
   function setTaskerVar(name, value) {
-    setLocal(name, value == null ? "" : String(value));
+    var cleanName = normalizeTaskerName(name);
+    var text = value == null ? "" : String(value);
+
+    setLocal("%" + cleanName, text);
   }
 
   function normalizeBoolText(value) {
@@ -503,91 +450,17 @@ AUTONOTIFICATION_TASKER_IMPORT_JSLET = r"""// Tasker JavaScriptlet
     return text === "true" || text === "1" || text === "yes" || text === "on";
   }
 
-  var DEBUG_LINES = [];
-
   function debugEnabled() {
     return normalizeBoolText(getTaskerVar("an_debug_flash"));
   }
 
-  function debugFileEnabled() {
-    var value = String(getTaskerVar("an_debug_to_file") || "").trim().toLowerCase();
-
-    if (!value) {
-      return debugEnabled();
-    }
-
-    return normalizeBoolText(value);
-  }
-
-  function debugLogPath() {
-    return getTaskerVar("an_debug_log_path") || "/sdcard/Download/an_notify_from_payload_debug.log";
-  }
-
-  function timestampText() {
-    try {
-      return new Date().toISOString();
-    } catch (error) {
-      return String(Date.now());
-    }
-  }
-
-  function appendDebugFile(message) {
-    var path;
-    var text;
-    var writer;
-
-    if (!debugFileEnabled()) {
-      return;
-    }
-
-    path = debugLogPath();
-    text = timestampText() + " " + String(message).replace(/\r?\n/g, "\\n") + "\n";
-
-    try {
-      if (typeof writeFile === "function") {
-        writeFile(path, text, true);
-        return;
-      }
-    } catch (error) {
-    }
-
-    try {
-      writer = new java.io.FileWriter(path, true);
-      writer.write(text);
-      writer.close();
-    } catch (error) {
-      try {
-        setTaskerVar("an_debug_file_error", error.message || String(error));
-      } catch (ignored) {
-      }
-    }
-  }
-
   function debugFlash(message) {
-    var text = String(message);
-
-    if (debugEnabled()) {
-      DEBUG_LINES.push(text);
-    }
-
-    appendDebugFile(text);
-  }
-
-  function flushDebugSummary() {
-    var text;
-
-    if (!debugEnabled() || DEBUG_LINES.length < 1) {
+    if (!debugEnabled()) {
       return;
     }
 
-    text = DEBUG_LINES.join("\n\n");
-
-    if (text.length > 3500) {
-      text = text.slice(0, 3500) + "\n…(" + text.length + " chars total; see log file)";
-    }
-
     try {
-      flash(text);
+      flash(String(message));
     } catch (error) {
     }
   }
@@ -620,7 +493,9 @@ AUTONOTIFICATION_TASKER_IMPORT_JSLET = r"""// Tasker JavaScriptlet
     "an_notification_group_key",
     "an_notification_category_id",
     "an_notification_priority",
+    "an_notification_visibility",
     "an_notification_persistent",
+    "an_notification_update_existing",
     "an_notification_timeout",
     "an_notification_number",
     "an_notification_content_info",
@@ -632,9 +507,12 @@ AUTONOTIFICATION_TASKER_IMPORT_JSLET = r"""// Tasker JavaScriptlet
     "an_notification_url",
     "an_notification_big_picture",
     "an_notification_show_share_button",
+    "an_notification_use_newlines",
+    "an_notification_unlock_screen",
     "an_notification_progress_current",
     "an_notification_progress_max",
     "an_notification_progress_indeterminate",
+    "an_notification_time_epoch_ms",
     "an_button_1_command",
     "an_button_1_label",
     "an_button_1_icon_name",
@@ -649,17 +527,17 @@ AUTONOTIFICATION_TASKER_IMPORT_JSLET = r"""// Tasker JavaScriptlet
     "an_button_4_icon_name",
     "an_button_5_command",
     "an_button_5_label",
-    "an_button_5_icon_name"
+    "an_button_5_icon_name",
+    "an_toast_text",
+    "an_toast_html"
   ];
 
   var ROUTE_VARS = [
     "an_route_big_picture_valid",
     "an_route_progress_valid",
     "an_route_progress_mode",
-    "an_route_url_valid",
     "an_route_button_count",
     "an_route_variant",
-    "an_route_action_variant",
     "an_button_1_valid",
     "an_button_2_valid",
     "an_button_3_valid",
@@ -669,6 +547,7 @@ AUTONOTIFICATION_TASKER_IMPORT_JSLET = r"""// Tasker JavaScriptlet
 
   function clearVars(names) {
     var index;
+
     for (index = 0; index < names.length; index += 1) {
       setTaskerVar(names[index], "");
     }
@@ -709,13 +588,13 @@ AUTONOTIFICATION_TASKER_IMPORT_JSLET = r"""// Tasker JavaScriptlet
   }
 
   function applyDefaults() {
+    setDefault("an_use_html", "true");
     setDefault("an_notification_persistent", "false");
     setDefault("an_notification_priority", "1");
     setDefault("an_notification_show_share_button", "false");
-    setDefault(
-      "an_status_bar_icon_name",
-      "android.resource://net.dinglisch.android.taskerm/hd_action_about"
-    );
+    setDefault("an_notification_icon", DEFAULT_ICON);
+    setDefault("an_notification_icon_when_expanded", DEFAULT_ICON);
+    setDefault("an_status_bar_icon_name", DEFAULT_ICON);
     setDefault("an_notification_id", makeRandomId("an_notif"));
     setDefault("an_notification_group_key", makeRandomId("an_group"));
     setDefault("an_notification_category_id", "notification");
@@ -726,21 +605,10 @@ AUTONOTIFICATION_TASKER_IMPORT_JSLET = r"""// Tasker JavaScriptlet
     setDefault("an_notification_text", "");
   }
 
-  function normalizePictureAndUrl() {
+  function normalizePicture() {
     var pictureValid = isSet(getTaskerVar("an_notification_big_picture"));
-    var urlValid = isSet(getTaskerVar("an_notification_url"));
-
-    if (urlValid) {
-      setTaskerVar("an_command_on_touch", "");
-    }
-
     setTaskerVar("an_route_big_picture_valid", pictureValid ? "true" : "false");
-    setTaskerVar("an_route_url_valid", urlValid ? "true" : "false");
-
-    return {
-      pictureValid: pictureValid,
-      urlValid: urlValid
-    };
+    return pictureValid;
   }
 
   function normalizeProgress() {
@@ -784,7 +652,11 @@ AUTONOTIFICATION_TASKER_IMPORT_JSLET = r"""// Tasker JavaScriptlet
   }
 
   function clearButton(index) {
-    setButton(index, { command: "", label: "", icon: "" });
+    setButton(index, {
+      command: "",
+      label: "",
+      icon: ""
+    });
   }
 
   function normalizeButtons() {
@@ -793,7 +665,7 @@ AUTONOTIFICATION_TASKER_IMPORT_JSLET = r"""// Tasker JavaScriptlet
     var button;
     var valid;
 
-    for (index = 1; index <= 5; index += 1) {
+    for (index = 1; index <= 3; index += 1) {
       button = getButton(index);
       valid = isSet(button.command) && (isSet(button.label) || isSet(button.icon));
 
@@ -802,7 +674,7 @@ AUTONOTIFICATION_TASKER_IMPORT_JSLET = r"""// Tasker JavaScriptlet
       }
     }
 
-    for (index = 1; index <= 5; index += 1) {
+    for (index = 1; index <= 3; index += 1) {
       if (index <= validButtons.length) {
         setButton(index, validButtons[index - 1]);
         setTaskerVar("an_button_" + index + "_valid", "true");
@@ -812,75 +684,44 @@ AUTONOTIFICATION_TASKER_IMPORT_JSLET = r"""// Tasker JavaScriptlet
       }
     }
 
+    for (index = 4; index <= 5; index += 1) {
+      clearButton(index);
+      setTaskerVar("an_button_" + index + "_valid", "false");
+    }
+
     setTaskerVar("an_route_button_count", String(validButtons.length));
     return validButtons.length;
   }
 
-  function buildRouteVariant(pictureValid, progressMode, buttonCount, urlValid) {
+  function buildRouteVariant(pictureValid, progressMode, buttonCount) {
     return [
       pictureValid ? "picture" : "normal",
       progressMode,
-      "buttons_" + buttonCount,
-      urlValid ? "url" : "no_url"
+      "buttons_" + buttonCount
     ].join("__");
   }
 
-  function buildRouteActionVariant(pictureValid, progressMode) {
-    if (pictureValid && progressMode === "progress") {
-      return "picture_progress";
-    }
-
-    if (pictureValid && progressMode === "progress_indeterminate") {
-      return "picture_indeterminate";
-    }
-
-    if (pictureValid) {
-      return "picture";
-    }
-
-    if (progressMode === "progress") {
-      return "progress";
-    }
-
-    if (progressMode === "progress_indeterminate") {
-      return "indeterminate";
-    }
-
-    return "normal";
-  }
-
   function normalizeAndRouteNotification() {
-    var pictureAndUrl;
+    var pictureValid;
     var progressMode;
     var buttonCount;
     var routeVariant;
 
     applyDefaults();
-    pictureAndUrl = normalizePictureAndUrl();
+
+    pictureValid = normalizePicture();
     progressMode = normalizeProgress();
     buttonCount = normalizeButtons();
 
-    routeVariant = buildRouteVariant(
-      pictureAndUrl.pictureValid,
-      progressMode,
-      buttonCount,
-      pictureAndUrl.urlValid
-    );
-
+    routeVariant = buildRouteVariant(pictureValid, progressMode, buttonCount);
     setTaskerVar("an_route_variant", routeVariant);
-    setTaskerVar(
-      "an_route_action_variant",
-      buildRouteActionVariant(pictureAndUrl.pictureValid, progressMode)
-    );
 
     debugFlash(
       "AN route\n" +
         routeVariant + "\n" +
-        "Action: " + getTaskerVar("an_route_action_variant") + "\n" +
-        "Picture: " + pictureAndUrl.pictureValid + "\n" +
+        "Picture: " + pictureValid + "\n" +
         "Progress: " + progressMode + "\n" +
-        "Buttons: " + buttonCount + "\n" +
-        "URL: " + pictureAndUrl.urlValid
+        "Buttons: " + buttonCount
     );
   }
 
@@ -893,8 +734,7 @@ AUTONOTIFICATION_TASKER_IMPORT_JSLET = r"""// Tasker JavaScriptlet
       setTaskerVar("an_payload_parse_error", "Route error: " + error.message);
       setTaskerVar("an_notification_title", "AutoNotification route error");
       setTaskerVar("an_notification_text", error.message);
-      setTaskerVar("an_route_variant", "normal__none__buttons_0__no_url");
-      setTaskerVar("an_route_action_variant", "normal");
+      setTaskerVar("an_route_variant", "normal__none__buttons_0");
       debugFlash("AN route FAILED\n" + error.message);
       return false;
     }
@@ -907,11 +747,9 @@ AUTONOTIFICATION_TASKER_IMPORT_JSLET = r"""// Tasker JavaScriptlet
     setTaskerVar("an_payload_field_count", "0");
     setTaskerVar("an_notification_title", "AutoNotification payload error");
     setTaskerVar("an_notification_text", message);
-    safeNormalizeAndRoute();
 
+    safeNormalizeAndRoute();
     debugFlash("AN payload FAILED\n" + message);
-    flushDebugSummary();
-    return;
   }
 
   function setPayloadMeta(formatName, fieldCount) {
@@ -922,156 +760,80 @@ AUTONOTIFICATION_TASKER_IMPORT_JSLET = r"""// Tasker JavaScriptlet
 
     debugFlash(
       "AN payload OK\n" +
+        "Version: " + SCRIPTLET_VERSION + "\n" +
         "Format: " + formatName + "\n" +
         "Fields: " + fieldCount + "\n" +
         "Route: " + getTaskerVar("an_route_variant") + "\n" +
-        "Action: " + getTaskerVar("an_route_action_variant") + "\n" +
-        "Title: " + previewText(getTaskerVar("an_notification_title"), 80) + "\n" +
-        "Log: " + debugLogPath()
+        "Title: " + previewText(getTaskerVar("an_notification_title"), 80)
     );
-    flushDebugSummary();
   }
 
   function finishImport(formatName, importedCount) {
     safeNormalizeAndRoute();
     setPayloadMeta(formatName, importedCount);
-    return;
   }
 
   function importMap(dataMap, formatName) {
     var keys = Object.keys(dataMap || {});
     var importedCount = 0;
-    var i;
+    var index;
     var name;
     var value;
 
-    debugFlash("AN payload\nImporting map: " + formatName + "\nKeys: " + keys.length);
+    debugFlash("AN payload\nImporting JSON map: " + formatName + "\nKeys: " + keys.length);
 
-    for (i = 0; i < keys.length; i += 1) {
-      name = sanitizeName(keys[i]);
+    for (index = 0; index < keys.length; index += 1) {
+      name = sanitizeName(keys[index]);
+
       if (!name) {
         continue;
       }
 
-      value = dataMap[keys[i]];
+      value = dataMap[keys[index]];
       setTaskerVar(name, value);
       importedCount += 1;
+    }
+
+    if (importedCount < 1) {
+      fail("JSON payload did not contain any importable fields");
+      return;
     }
 
     finishImport(formatName, importedCount);
   }
 
-  function decodeEscapedValue(value) {
-    var result = "";
-    var i = 0;
-    var nextChar = "";
-
-    value = String(value);
-
-    while (i < value.length) {
-      if (value.charAt(i) !== "\\") {
-        result += value.charAt(i);
-        i += 1;
-        continue;
-      }
-
-      if (i + 1 >= value.length) {
-        result += "\\";
-        i += 1;
-        continue;
-      }
-
-      nextChar = value.charAt(i + 1);
-
-      if (nextChar === "n") {
-        result += "\n";
-      } else if (nextChar === "t") {
-        result += "\t";
-      } else if (nextChar === "r") {
-        result += "\r";
-      } else if (nextChar === "\\") {
-        result += "\\";
-      } else {
-        result += nextChar;
-      }
-
-      i += 2;
-    }
-
-    return result;
+  function hasOwn(dataMap, key) {
+    return Object.prototype.hasOwnProperty.call(dataMap, key);
   }
 
-  function importTsv(tsvText, formatName) {
-    var lines = String(tsvText || "").split("\n");
-    var imported = 0;
-    var i;
-    var line;
-    var tabIndex;
-    var name;
-    var value;
-
-    debugFlash("AN payload\nImporting TSV\nLines: " + lines.length);
-
-    for (i = 0; i < lines.length; i += 1) {
-      line = lines[i];
-      if (!line || !line.trim()) {
-        continue;
-      }
-
-      tabIndex = line.indexOf("\t");
-      if (tabIndex === -1) {
-        continue;
-      }
-
-      name = sanitizeName(line.slice(0, tabIndex));
-      if (!name) {
-        continue;
-      }
-
-      value = decodeEscapedValue(line.slice(tabIndex + 1));
-      setTaskerVar(name, value);
-      imported += 1;
+  function failIfLegacyPayload(parsed) {
+    if (hasOwn(parsed, "tasker_tsv")) {
+      fail("Unsupported JSON payload: tasker_tsv was removed. Use a flat JSON object instead.");
+      return true;
     }
 
-    if (imported < 1) {
-      fail("TSV payload did not contain any tasker variables");
-      return;
+    if (hasOwn(parsed, "var_names") || hasOwn(parsed, "var_values")) {
+      fail("Unsupported JSON payload: legacy var_names/var_values was removed. Use a flat JSON object instead.");
+      return true;
     }
 
-    finishImport(formatName || "tsv", imported);
-  }
-
-  function importLegacyEnvelope(envelope, formatName) {
-    var delimiter = "¦";
-    var names = String(envelope.var_names || "").split(delimiter);
-    var values = String(envelope.var_values || "").split(delimiter);
-    var imported = 0;
-    var i;
-    var name;
-
-    if (!envelope.var_names || !envelope.var_values) {
-      fail("Legacy envelope must contain var_names and var_values");
-      return;
-    }
-
-    debugFlash("AN payload\nImporting legacy envelope\nNames: " + names.length);
-
-    for (i = 0; i < names.length; i += 1) {
-      name = sanitizeName(names[i]);
-      if (!name) {
-        continue;
+    if (parsed.autonotification && typeof parsed.autonotification === "object") {
+      if (hasOwn(parsed.autonotification, "tasker_tsv")) {
+        fail("Unsupported JSON payload: autonotification.tasker_tsv was removed. Use tasker_fields or a flat JSON object.");
+        return true;
       }
 
-      setTaskerVar(name, values[i] || "");
-      imported += 1;
+      if (hasOwn(parsed.autonotification, "var_names") || hasOwn(parsed.autonotification, "var_values")) {
+        fail("Unsupported JSON payload: autonotification var_names/var_values was removed. Use tasker_fields or a flat JSON object.");
+        return true;
+      }
     }
 
-    finishImport(formatName || "legacy_envelope", imported);
+    return false;
   }
 
   function parseJsonPayload(rawJson) {
     var parsed;
-    var directMap = null;
 
     debugFlash("AN payload\nParsing JSON\n" + previewText(rawJson, 250));
 
@@ -1082,62 +844,48 @@ AUTONOTIFICATION_TASKER_IMPORT_JSLET = r"""// Tasker JavaScriptlet
       return;
     }
 
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-      if (parsed.autonotification && parsed.autonotification.tasker_fields) {
-        importMap(parsed.autonotification.tasker_fields, "json.autonotification.tasker_fields");
-        return;
-      }
-
-      if (parsed.tasker_fields) {
-        importMap(parsed.tasker_fields, "json.tasker_fields");
-        return;
-      }
-
-      if (parsed.autonotification && parsed.autonotification.tasker_tsv) {
-        importTsv(parsed.autonotification.tasker_tsv, "json.autonotification.tasker_tsv");
-        return;
-      }
-
-      if (parsed.tasker_tsv) {
-        importTsv(parsed.tasker_tsv, "json.tasker_tsv");
-        return;
-      }
-
-      if (parsed.autonotification && parsed.autonotification.var_names && parsed.autonotification.var_values) {
-        importLegacyEnvelope(parsed.autonotification, "json.autonotification.legacy_envelope");
-        return;
-      }
-
-      if (parsed.var_names && parsed.var_values) {
-        importLegacyEnvelope(parsed, "json.legacy_envelope");
-        return;
-      }
-
-      directMap = {};
-      Object.keys(parsed).forEach(function (key) {
-        if (key === "autonotification") {
-          return;
-        }
-        directMap[key] = parsed[key];
-      });
-
-      if (Object.keys(directMap).length > 0) {
-        importMap(directMap, "json.flat_object");
-        return;
-      }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      fail("JSON payload must be an object");
+      return;
     }
 
-    fail("JSON payload format is not supported");
+    if (failIfLegacyPayload(parsed)) {
+      return;
+    }
+
+    if (parsed.tasker_fields && typeof parsed.tasker_fields === "object" && !Array.isArray(parsed.tasker_fields)) {
+      importMap(parsed.tasker_fields, "json.tasker_fields");
+      return;
+    }
+
+    if (
+      parsed.autonotification &&
+      parsed.autonotification.tasker_fields &&
+      typeof parsed.autonotification.tasker_fields === "object" &&
+      !Array.isArray(parsed.autonotification.tasker_fields)
+    ) {
+      importMap(parsed.autonotification.tasker_fields, "json.autonotification.tasker_fields");
+      return;
+    }
+
+    importMap(parsed, "json.flat_object");
   }
 
   function main() {
-    var rawPayload = getTaskerVar(SOURCE_VAR);
+    var rawPayload;
 
-    debugFlash("AN payload\nStarting import from %" + SOURCE_VAR);
+    requireTaskerApi();
+
+    setTaskerVar("an_scriptlet_version", SCRIPTLET_VERSION);
+
+    rawPayload = getTaskerVar(SOURCE_VAR);
+
+    debugFlash("AN payload\nStarting JSON import from %" + SOURCE_VAR);
 
     clearVars(KNOWN_NOTIFICATION_VARS);
     clearVars(ROUTE_VARS);
 
+    setTaskerVar("an_scriptlet_version", SCRIPTLET_VERSION);
     setTaskerVar("an_payload_parse_ok", "false");
     setTaskerVar("an_payload_parse_error", "");
     setTaskerVar("an_payload_source_format", "");
@@ -1153,32 +901,31 @@ AUTONOTIFICATION_TASKER_IMPORT_JSLET = r"""// Tasker JavaScriptlet
       "AN payload\nRaw length: " + rawPayload.length + "\nPreview:\n" + previewText(rawPayload, 300)
     );
 
-    if (/^\s*[\{\[]/.test(rawPayload)) {
-      debugFlash("AN payload\nDetected JSON payload");
-      parseJsonPayload(rawPayload);
+    if (!/^\s*\{/.test(rawPayload)) {
+      fail("Unsupported payload format in %" + SOURCE_VAR + ": only JSON object payloads are supported");
       return;
     }
 
-    if (rawPayload.indexOf("\t") !== -1) {
-      debugFlash("AN payload\nDetected TSV payload");
-      importTsv(rawPayload, "tsv");
-      return;
-    }
-
-    fail("Unsupported payload format in %" + SOURCE_VAR);
+    parseJsonPayload(rawPayload);
   }
 
   try {
     main();
   } catch (error) {
-    setTaskerVar("an_payload_parse_ok", "false");
-    setTaskerVar("an_payload_parse_error", "JS exception: " + error.message);
-    setTaskerVar("an_notification_title", "AutoNotification JS exception");
-    setTaskerVar("an_notification_text", error.message);
-    setTaskerVar("an_route_variant", "normal__none__buttons_0__no_url");
-    setTaskerVar("an_route_action_variant", "normal");
-    debugFlash("AN JS EXCEPTION\n" + error.message);
-    return;
+    try {
+      setTaskerVar("an_scriptlet_version", SCRIPTLET_VERSION);
+      setTaskerVar("an_payload_parse_ok", "false");
+      setTaskerVar("an_payload_parse_error", "JS exception: " + error.message);
+      setTaskerVar("an_notification_title", "AutoNotification JS exception");
+      setTaskerVar("an_notification_text", error.message);
+      setTaskerVar("an_route_variant", "normal__none__buttons_0");
+      debugFlash("AN JS EXCEPTION\n" + error.message);
+    } catch (innerError) {
+      try {
+        flash("AN JS EXCEPTION\n" + error.message);
+      } catch (ignored) {
+      }
+    }
   }
 })();
 """
@@ -1189,14 +936,33 @@ def build_tasker_fields_payload(
     compact: bool = True,
     tasker_name_map: Mapping[str, str] | None = None,
 ) -> str:
-    """Return the JSON shape consumed by the Tasker JavaScriptlet."""
-    tasker_fields = prefix_tasker_fields(
+    """Return a flat Tasker-variable JSON payload consumed by the JavaScriptlet."""
+    return json.dumps(
+        build_tasker_fields_dict(
+            fields,
+            tasker_prefix=tasker_prefix,
+            compact=compact,
+            tasker_name_map=tasker_name_map,
+        ),
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+
+
+def build_tasker_fields_dict(
+    fields: Mapping[str, str],
+    *,
+    tasker_prefix: str = "an_",
+    compact: bool = True,
+    tasker_name_map: Mapping[str, str] | None = None,
+) -> Dict[str, str]:
+    """Return a flat dict of Tasker variable names to values."""
+    return prefix_tasker_fields(
         fields,
         prefix=tasker_prefix,
         compact=compact,
         tasker_name_map=tasker_name_map or DEFAULT_DESCRIPTIVE_TASKER_NAME_MAP,
     )
-    return json.dumps({"tasker_fields": tasker_fields}, ensure_ascii=False, separators=(",", ":"))
 
 
 def candidate_tasker_output_dirs() -> list[Path]:
@@ -1237,7 +1003,7 @@ def write_javascriptlet_library(
     filename: str = "autonotification_payload_importer.js",
     overwrite: bool = True,
 ) -> Path:
-    """Write the embedded Tasker JavaScriptlet to the selected output directory."""
+    """Write the embedded callable Tasker JavaScriptlet library to the selected output directory."""
     target_dir = Path(output_dir).expanduser() if output_dir else default_tasker_output_dir()
     target_dir.mkdir(parents=True, exist_ok=True)
 
@@ -1258,7 +1024,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     jslet_parser = subparsers.add_parser(
         "write-jslet-library",
         aliases=["jslet-library", "write-javascriptlet-library"],
-        help="Write the embedded Tasker JavaScriptlet to the output directory.",
+        help="Write the embedded callable Tasker JavaScriptlet library to the output directory.",
     )
     jslet_parser.add_argument(
         "-o",
@@ -1287,7 +1053,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     print_parser = subparsers.add_parser(
         "print-jslet-library",
         aliases=["print-javascriptlet-library", "print-jslet"],
-        help="Print the embedded Tasker JavaScriptlet to stdout.",
+        help="Print the embedded callable Tasker JavaScriptlet library to stdout.",
     )
     print_parser.add_argument(
         "-o",
