@@ -1,19 +1,20 @@
-#!/bin/bash
+#!/usr/bin/env bash
 
-# Paths
-TERABOX_RCLONE="$HOME/.local/bin/rclone"
-SYSTEM_RCLONE="rclone"
-LOG_FILE="$HOME/rclone_wrapper.log"
+set -o pipefail
 
-# Command categories
+TERABOX_RCLONE="${TERABOX_RCLONE:-$HOME/.local/bin/rclone}"
+SYSTEM_RCLONE="${SYSTEM_RCLONE:-rclone}"
+LOG_FILE="${RCW_LOG_FILE:-$HOME/rclone_wrapper.log}"
+RCW_COMPLETION_CACHE_DIR="${RCW_COMPLETION_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/rcw-completion}"
+RCLONE_COMPLETION_CACHE_DIR="${RCLONE_COMPLETION_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/zsh-rclone-completion}"
+
 NEEDS_PROGRESS=("copy" "sync" "move" "copyto" "moveto")
 UPLOAD_COMMANDS=("copy" "sync" "move" "copyto" "moveto")
 DESTRUCTIVE_COMMANDS=("delete" "purge")
+HELPER_COMMANDS=("cache-clear" "doctor")
 
-# Remotes that require Terabox binary
 TERABOX_REMOTES=("Terabox" "All")
 
-# Flags
 NO_DEFAULT_FLAGS=false
 NO_PROGRESS=false
 DRY_RUN=false
@@ -24,49 +25,281 @@ CRON_MODE=false
 AUTO_CONFIRM=false
 NOTIFY=false
 
-# Notification function
+join_by_pipe() {
+    local IFS="|"
+    echo "$*"
+}
+
+show_help() {
+    cat <<EOF
+Usage:
+  rcw <command> [wrapper-options] [rclone-options] [paths...]
+
+Commands:
+  Any rclone command, plus:
+  cache-clear           Clear rcw/rclone shell completion caches
+  doctor                Check wrapper, rclone binaries, config, and Terabox remotes
+
+Wrapper options:
+  --no-default-flags    Disable wrapper default flags
+  --no-progress         Suppress wrapper-added progress output
+  --dry-run-wrapper     Add rclone's --dry-run flag
+  --verbose, -v         Enable verbose wrapper output
+  --preview             Print generated command and exit
+  --simulate            Simulate command execution
+  --cron                Run in cron mode without interactive prompts
+  -y, --yes             Auto-confirm destructive prompts
+  --notify              Enable notifications
+  -h, --help            Show this help
+
+Metadata:
+  --completion-metadata Print machine-readable shell completion metadata
+
+Examples:
+  rcw copy ./file Terabox:/backup --preview
+  rcw sync All:/folder ./folder --no-progress
+  rcw delete Terabox:/old --yes --dry-run-wrapper
+  rcw cache-clear
+  rcw doctor
+EOF
+}
+
+print_completion_metadata() {
+    printf 'version=2\n'
+    printf 'system_rclone=%s\n' "$SYSTEM_RCLONE"
+    printf 'terabox_rclone=%s\n' "$TERABOX_RCLONE"
+    printf 'terabox_remotes=%s\n' "$(join_by_pipe "${TERABOX_REMOTES[@]}")"
+    printf 'needs_progress=%s\n' "$(join_by_pipe "${NEEDS_PROGRESS[@]}")"
+    printf 'upload_commands=%s\n' "$(join_by_pipe "${UPLOAD_COMMANDS[@]}")"
+    printf 'destructive_commands=%s\n' "$(join_by_pipe "${DESTRUCTIVE_COMMANDS[@]}")"
+    printf 'helper_commands=%s\n' "$(join_by_pipe "${HELPER_COMMANDS[@]}")"
+    printf 'wrapper_options=%s\n' "$(join_by_pipe \
+        "--no-default-flags" \
+        "--no-progress" \
+        "--dry-run-wrapper" \
+        "--verbose" \
+        "-v" \
+        "--preview" \
+        "--simulate" \
+        "--cron" \
+        "-y" \
+        "--yes" \
+        "--notify" \
+        "--help" \
+        "-h")"
+}
+
 send_notification() {
-    if [ "$NOTIFY" = false ]; then return 0; fi
+    if [[ "$NOTIFY" == false ]]; then
+        return 0
+    fi
+
     local title="$1"
     local message="$2"
+
     if command -v termux-notification >/dev/null 2>&1; then
         termux-notification -t "$title" -c "$message"
     elif command -v notify-send >/dev/null 2>&1; then
         notify-send "$title" "$message"
-    else
-        [ "$VERBOSE" = true ] && echo "Notification: $title - $message"
+    elif [[ "$VERBOSE" == true ]]; then
+        echo "Notification: $title - $message"
     fi
 }
 
-# Expand environment variables safely
 expand_env_vars() {
     local input="$1"
-    local expanded
-    expanded=$(eval "echo \"${input}\"")
-    echo "$expanded"
+
+    if command -v envsubst >/dev/null 2>&1; then
+        printf '%s' "$input" | envsubst
+        return 0
+    fi
+
+    printf '%s' "$input"
 }
 
-# Parse command
-if [ "$#" -lt 1 ]; then
-    echo -e "\033[1;31mUsage:\033[0m $0 <rclone-command> [options]"
-    echo "Options:"
-    echo "  --no-default-flags    Disable default flags"
-    echo "  --no-progress         Suppress progress output"
-    echo "  --dry-run-wrapper     Enable rclone's dry-run mode"
-    echo "  --verbose, -v         Enable verbose output"
-    echo "  --preview             Show the command that would be run"
-    echo "  --simulate            Simulate command execution"
-    echo "  --cron                Run in cron mode (no interactive prompts)"
-    echo "  -y, --yes             Auto-confirm prompts"
-    echo "  --notify              Enable notifications"
-    exit 1
+is_in_array() {
+    local needle="$1"
+    shift
+
+    local item
+    for item in "$@"; do
+        [[ "$item" == "$needle" ]] && return 0
+    done
+
+    return 1
+}
+
+is_terabox_path() {
+    local arg="$1"
+    local remote
+
+    for remote in "${TERABOX_REMOTES[@]}"; do
+        [[ "$arg" == "$remote:"* ]] && return 0
+    done
+
+    return 1
+}
+
+quote_command() {
+    printf '%q ' "$@"
+}
+
+resolve_command_path() {
+    local candidate="$1"
+
+    if [[ "$candidate" == */* ]]; then
+        printf '%s\n' "${candidate/#\~/$HOME}"
+        return 0
+    fi
+
+    command -v "$candidate" 2>/dev/null || true
+}
+
+rclone_config_file() {
+    local bin="$1"
+    local line
+    local default_config="${XDG_CONFIG_HOME:-$HOME/.config}/rclone/rclone.conf"
+
+    if [[ -n "${RCLONE_CONFIG:-}" && -r "$RCLONE_CONFIG" ]]; then
+        printf '%s\n' "$RCLONE_CONFIG"
+        return 0
+    fi
+
+    if command -v "$bin" >/dev/null 2>&1 || [[ -x "$bin" ]]; then
+        line="$("$bin" config file 2>/dev/null | tail -n 1)"
+        if [[ -n "$line" && -r "$line" ]]; then
+            printf '%s\n' "$line"
+            return 0
+        fi
+    fi
+
+    [[ -r "$default_config" ]] && printf '%s\n' "$default_config"
+}
+
+cache_clear() {
+    local removed=0
+    local dirs=(
+        "$RCW_COMPLETION_CACHE_DIR"
+        "$RCLONE_COMPLETION_CACHE_DIR"
+    )
+
+    local dir
+    for dir in "${dirs[@]}"; do
+        if [[ -n "$dir" && -e "$dir" ]]; then
+            rm -rf -- "$dir"
+            printf 'removed: %s\n' "$dir"
+            removed=1
+        fi
+    done
+
+    if [[ "$removed" -eq 0 ]]; then
+        printf 'no completion caches found\n'
+    fi
+}
+
+doctor() {
+    local status=0
+    local system_path terabox_path config_file remote remotes_output
+
+    printf 'rcw doctor\n'
+    printf '----------\n'
+
+    printf 'wrapper: %s\n' "$(resolve_command_path "${0}")"
+    printf 'log file: %s\n' "$LOG_FILE"
+    printf 'rcw completion cache: %s\n' "$RCW_COMPLETION_CACHE_DIR"
+    printf 'rclone completion cache: %s\n' "$RCLONE_COMPLETION_CACHE_DIR"
+
+    system_path="$(resolve_command_path "$SYSTEM_RCLONE")"
+    if [[ -n "$system_path" && -x "$system_path" ]]; then
+        printf 'system rclone: ok (%s)\n' "$system_path"
+    else
+        printf 'system rclone: missing or not executable (%s)\n' "$SYSTEM_RCLONE"
+        status=1
+    fi
+
+    terabox_path="$(resolve_command_path "$TERABOX_RCLONE")"
+    if [[ -n "$terabox_path" && -x "$terabox_path" ]]; then
+        printf 'terabox rclone: ok (%s)\n' "$terabox_path"
+    else
+        printf 'terabox rclone: missing or not executable (%s)\n' "$TERABOX_RCLONE"
+        status=1
+    fi
+
+    config_file="$(rclone_config_file "$SYSTEM_RCLONE")"
+    if [[ -n "$config_file" && -r "$config_file" ]]; then
+        printf 'rclone config: ok (%s)\n' "$config_file"
+    else
+        printf 'rclone config: missing or unreadable\n'
+        status=1
+    fi
+
+    if [[ -n "$system_path" ]]; then
+        if remotes_output="$("$SYSTEM_RCLONE" listremotes 2>/dev/null)"; then
+            printf 'listremotes: ok\n'
+        else
+            printf 'listremotes: failed\n'
+            status=1
+        fi
+    else
+        remotes_output=""
+    fi
+
+    for remote in "${TERABOX_REMOTES[@]}"; do
+        if grep -qxF "${remote}:" <<< "$remotes_output"; then
+            printf 'terabox remote "%s": ok\n' "$remote"
+        else
+            printf 'terabox remote "%s": not found in config\n' "$remote"
+            status=1
+        fi
+    done
+
+    if command -v fzf >/dev/null 2>&1; then
+        printf 'fzf: ok\n'
+    else
+        printf 'fzf: missing\n'
+    fi
+
+    if command -v zoxide >/dev/null 2>&1; then
+        printf 'zoxide: ok\n'
+    else
+        printf 'zoxide: missing\n'
+    fi
+
+    if command -v bat >/dev/null 2>&1; then
+        printf 'bat: ok\n'
+    else
+        printf 'bat: missing\n'
+    fi
+
+    return "$status"
+}
+
+if [[ "${1:-}" == "--completion-metadata" ]]; then
+    print_completion_metadata
+    exit 0
 fi
 
-COMMAND=$1
+if [[ $# -lt 1 || "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
+    show_help
+    exit 0
+fi
+
+COMMAND="$1"
 shift
 
-# Parse arguments
+case "$COMMAND" in
+    cache-clear)
+        cache_clear
+        exit $?
+        ;;
+    doctor)
+        doctor
+        exit $?
+        ;;
+esac
+
 ARGS=()
+
 for arg in "$@"; do
     case "$arg" in
         --no-default-flags) NO_DEFAULT_FLAGS=true ;;
@@ -78,46 +311,45 @@ for arg in "$@"; do
         --cron) CRON_MODE=true ;;
         -y|--yes) AUTO_CONFIRM=true ;;
         --notify) NOTIFY=true ;;
+        --help|-h)
+            show_help
+            exit 0
+            ;;
         *) ARGS+=("$(expand_env_vars "$arg")") ;;
     esac
 done
 
-# Detect if any remote matches Terabox list
 IS_TERABOX=false
 IS_UPLOAD=false
 IS_DOWNLOAD=false
 
-for ((i=0; i<${#ARGS[@]}; i++)); do
-    for remote in "${TERABOX_REMOTES[@]}"; do
-        if [[ "${ARGS[$i]}" == "$remote:"* ]]; then
-            IS_TERABOX=true
-            [ $i -eq 0 ] && IS_DOWNLOAD=true
-            [ $i -eq 1 ] && IS_UPLOAD=true
-            break 2
-        fi
-    done
+for index in "${!ARGS[@]}"; do
+    if is_terabox_path "${ARGS[$index]}"; then
+        IS_TERABOX=true
+        [[ "$index" -eq 0 ]] && IS_DOWNLOAD=true
+        [[ "$index" -eq 1 ]] && IS_UPLOAD=true
+        break
+    fi
 done
 
-# Select binary
 RCLONE_BIN="$SYSTEM_RCLONE"
-if [ "$IS_TERABOX" = true ]; then
+
+if [[ "$IS_TERABOX" == true ]]; then
     RCLONE_BIN="$TERABOX_RCLONE"
-    [ "$VERBOSE" = true ] && echo -e "\033[1;34mUsing Terabox-specific rclone binary\033[0m"
+    [[ "$VERBOSE" == true ]] && echo -e "\033[1;34mUsing Terabox-specific rclone binary\033[0m"
 fi
 
-# Build command
 CMD_ARRAY=("$RCLONE_BIN" "$COMMAND")
 
-# Add default flags unless disabled
-if [ "$NO_DEFAULT_FLAGS" = false ]; then
-    if [[ " ${NEEDS_PROGRESS[@]} " =~ " ${COMMAND} " && "$NO_PROGRESS" = false ]]; then
+if [[ "$NO_DEFAULT_FLAGS" == false ]]; then
+    if is_in_array "$COMMAND" "${NEEDS_PROGRESS[@]}" && [[ "$NO_PROGRESS" == false ]]; then
         CMD_ARRAY+=("--progress")
     fi
 
-    if [[ " ${UPLOAD_COMMANDS[@]} " =~ " ${COMMAND} " ]]; then
-        if [[ "$IS_UPLOAD" = true && "$IS_TERABOX" = true ]]; then
+    if is_in_array "$COMMAND" "${UPLOAD_COMMANDS[@]}"; then
+        if [[ "$IS_UPLOAD" == true && "$IS_TERABOX" == true ]]; then
             CMD_ARRAY+=("--terabox-upload-threads" "3")
-        elif [[ "$IS_DOWNLOAD" = true && "$IS_TERABOX" = true ]]; then
+        elif [[ "$IS_DOWNLOAD" == true && "$IS_TERABOX" == true ]]; then
             CMD_ARRAY+=("--multi-thread-streams" "1")
         else
             CMD_ARRAY+=("--transfers" "2")
@@ -125,45 +357,48 @@ if [ "$NO_DEFAULT_FLAGS" = false ]; then
     fi
 fi
 
-# Add optional flags
-$DRY_RUN && CMD_ARRAY+=("--dry-run")
-$VERBOSE && CMD_ARRAY+=("-vv")
+[[ "$DRY_RUN" == true ]] && CMD_ARRAY+=("--dry-run")
+[[ "$VERBOSE" == true ]] && CMD_ARRAY+=("-vv")
 
-# Add remaining arguments
 CMD_ARRAY+=("${ARGS[@]}")
 
-# Interactive confirmation for destructive commands
-if [[ " ${DESTRUCTIVE_COMMANDS[@]} " =~ " ${COMMAND} " && "$CRON_MODE" = false && "$AUTO_CONFIRM" = false ]]; then
-    [ "$VERBOSE" = true ] && echo -e "\033[1;33mWarning:\033[0m This will permanently delete data. Continue? [y/N]"
+if is_in_array "$COMMAND" "${DESTRUCTIVE_COMMANDS[@]}" &&
+   [[ "$CRON_MODE" == false && "$AUTO_CONFIRM" == false ]]; then
+    echo -e "\033[1;33mWarning:\033[0m This will permanently delete data. Continue? [y/N]"
     read -r CONFIRM
-    [[ "$CONFIRM" != "y" && "$CONFIRM" != "Y" ]] && [ "$VERBOSE" = true ] && echo "Aborted." && exit 1
+    if [[ "$CONFIRM" != "y" && "$CONFIRM" != "Y" ]]; then
+        [[ "$VERBOSE" == true ]] && echo "Aborted."
+        exit 1
+    fi
 fi
 
-# Preview mode
-if [ "$PREVIEW" = true ]; then
-    echo -e "\033[1;36mPreview:\033[0m ${CMD_ARRAY[@]}"
+if [[ "$PREVIEW" == true ]]; then
+    echo -e "\033[1;36mPreview:\033[0m $(quote_command "${CMD_ARRAY[@]}")"
     exit 0
 fi
 
-# Simulate mode
-if [ "$SIMULATE" = true ]; then
-    echo -e "\033[1;32mSimulating:\033[0m ${CMD_ARRAY[@]}"
+if [[ "$SIMULATE" == true ]]; then
+    echo -e "\033[1;32mSimulating:\033[0m $(quote_command "${CMD_ARRAY[@]}")"
     echo "Pretending to run command..."
     exit 0
 fi
 
-# Execute and log
-[ "$VERBOSE" = true ] && echo -e "\033[1;32mExecuting:\033[0m ${CMD_ARRAY[@]}"
-script -q -c "$(printf '%q ' "${CMD_ARRAY[@]}")" "$LOG_FILE"
-EXIT_CODE=${PIPESTATUS[0]}
+[[ "$VERBOSE" == true ]] && echo -e "\033[1;32mExecuting:\033[0m $(quote_command "${CMD_ARRAY[@]}")"
 
-# Exit status + notification
-if [ $EXIT_CODE -eq 0 ]; then
-    [ "$VERBOSE" = true ] && echo -e "\033[1;32mSuccess.\033[0m"
+if command -v script >/dev/null 2>&1; then
+    script -q -c "$(quote_command "${CMD_ARRAY[@]}")" "$LOG_FILE"
+    EXIT_CODE=$?
+else
+    "${CMD_ARRAY[@]}" 2>&1 | tee -a "$LOG_FILE"
+    EXIT_CODE=${PIPESTATUS[0]}
+fi
+
+if [[ "$EXIT_CODE" -eq 0 ]]; then
+    [[ "$VERBOSE" == true ]] && echo -e "\033[1;32mSuccess.\033[0m"
     send_notification "Rclone Wrapper" "✅ Success: $COMMAND completed."
 else
-    [ "$VERBOSE" = true ] && echo -e "\033[1;31mError: Command failed with exit code $EXIT_CODE\033[0m"
+    [[ "$VERBOSE" == true ]] && echo -e "\033[1;31mError: Command failed with exit code $EXIT_CODE\033[0m"
     send_notification "Rclone Wrapper" "❌ Error: $COMMAND failed with exit code $EXIT_CODE."
 fi
 
-exit $EXIT_CODE
+exit "$EXIT_CODE"
