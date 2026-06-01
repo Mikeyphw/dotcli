@@ -1046,6 +1046,110 @@ def write_lock_metadata() -> None:
     )
 
 
+
+def _log_candidate_lines(text: str) -> list[str]:
+    results: list[str] = []
+
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("$ "):
+            continue
+        results.append(line)
+
+    return results
+
+
+def _interesting_error_lines(lines: Sequence[str]) -> list[str]:
+    keywords = (
+        "error",
+        "fatal",
+        "failed",
+        "not found",
+        "does not exist",
+        "doesn't exist",
+        "cannot",
+        "can't",
+        "could not",
+        "couldn't",
+        "directory not found",
+        "no such file",
+        "permission denied",
+        "access denied",
+        "unreachable",
+    )
+    matches: list[str] = []
+
+    for line in lines:
+        lowered = line.lower()
+        if any(keyword in lowered for keyword in keywords):
+            matches.append(line)
+
+    return matches
+
+
+def summarize_command_failure(
+    *,
+    stdout_file: Path | None = None,
+    stderr_file: Path | None = None,
+    fallback: str = "",
+    max_lines: int = 3,
+) -> str:
+    stderr_lines = _log_candidate_lines(read_text_if_exists(stderr_file)) if stderr_file else []
+    stdout_lines = _log_candidate_lines(read_text_if_exists(stdout_file)) if stdout_file else []
+    candidates = _interesting_error_lines(stderr_lines) or _interesting_error_lines(stdout_lines)
+
+    if not candidates:
+        candidates = stderr_lines or stdout_lines
+
+    if not candidates:
+        return fallback
+
+    summary_lines = candidates[-max_lines:]
+    summary = " | ".join(summary_lines)
+    summary = re.sub(r"\s+", " ", summary).strip()
+    return summary or fallback
+
+
+def build_final_error_message(
+    *,
+    base_message: str,
+    sync_rc: int,
+    check_rc: int,
+) -> str:
+    details: list[str] = []
+
+    if sync_rc not in {0, -1}:
+        details.append(
+            summarize_command_failure(
+                stdout_file=SYNC_STDOUT_FILE,
+                stderr_file=SYNC_STDERR_FILE,
+            )
+        )
+
+    if check_rc not in {0, -1}:
+        details.append(
+            summarize_command_failure(
+                stdout_file=CHECK_STDOUT_FILE,
+                stderr_file=CHECK_STDERR_FILE,
+            )
+        )
+
+    cleaned_details = [detail for detail in details if detail]
+    if not cleaned_details:
+        return base_message
+
+    unique_details: list[str] = []
+    seen: set[str] = set()
+
+    for detail in cleaned_details:
+        if detail in seen:
+            continue
+        seen.add(detail)
+        unique_details.append(detail)
+
+    return f"{base_message}: {' | '.join(unique_details)}"
+
+
 def print_json(
     status: str,
     script_rc: int,
@@ -1109,6 +1213,7 @@ def print_json(
         "rclone_rc": check_rc if check_rc != -1 else sync_rc,
         "restic_rc": check_rc if COMMAND == "restic" and check_rc != -1 else sync_rc if COMMAND == "restic" else -1,
         "message": message,
+        "error_detail": message if status == "error" else "",
         "toast_text": build_toast_text(
             status,
             match_count,
@@ -2581,7 +2686,11 @@ def output_final_status(sync_rc: int, check_rc: int) -> int:
             3,
             sync_rc,
             check_rc,
-            "operation finished, but verification reported read/hash/backend errors",
+            build_final_error_message(
+                base_message="operation finished, but verification reported read/hash/backend errors",
+                sync_rc=sync_rc,
+                check_rc=check_rc,
+            ),
             match_count,
             missing_on_dst_count,
             missing_on_src_count,
@@ -2625,7 +2734,11 @@ def output_final_status(sync_rc: int, check_rc: int) -> int:
         3,
         sync_rc,
         check_rc,
-        "operation returned non-zero without reportable diffs",
+        build_final_error_message(
+            base_message="operation returned non-zero without reportable diffs",
+            sync_rc=sync_rc,
+            check_rc=check_rc,
+        ),
         match_count,
         missing_on_dst_count,
         missing_on_src_count,
