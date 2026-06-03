@@ -8,6 +8,7 @@ from dotcli.cli.assets import (
     load_cli_diagnostics_state,
     load_cli_operations_state,
     load_cli_shell_assets_state,
+    load_cli_tools_state,
     load_cli_zsh_state,
     normalize_cli_zsh_sources,
     run_cli_git_action,
@@ -26,6 +27,7 @@ from dotcli.tui.services import (
     load_hosts_state,
     load_operations_state,
     load_shell_assets_state,
+    load_tools_state,
     load_zsh_state,
     normalize_tui_zsh_sources,
     plan_tui_symlinks,
@@ -266,6 +268,30 @@ def test_cli_and_tui_operations_state_share_base_shape():
     assert cli_state["rsync_available"] == tui_state.rsync_available is True
     assert cli_state["git_available"] == tui_state.git_available is True
     assert cli_state["recent_actions"] == tui_state.recent_actions == []
+
+
+def test_cli_and_tui_tools_state_share_normalized_service_shape(monkeypatch):
+    rows = [
+        {"name": "fzf", "enabled": True, "phase": "completion", "order": 70},
+        {"name": "pyenv", "enabled": False, "phase": "completion", "order": 10},
+    ]
+    diagnostics = [
+        {"name": "fzf", "available": True, "active_for_host": True, "phase": "completion", "order": 70, "problems": []},
+        {"name": "pyenv", "available": False, "active_for_host": False, "phase": "completion", "order": 10, "problems": ["missing command: pyenv"]},
+    ]
+
+    monkeypatch.setattr("dotcli.cli.assets.zsh_service.tool_rows", lambda host, context: rows)
+    monkeypatch.setattr("dotcli.cli.assets.zsh_service.tool_doctor", lambda name, host, context: diagnostics)
+    monkeypatch.setattr("dotcli.tui.services.zsh_service.tool_rows", lambda host, context: rows)
+    monkeypatch.setattr("dotcli.tui.services.zsh_service.tool_doctor", lambda name, host, context: diagnostics)
+
+    cli_state = load_cli_tools_state("alpha", "login")
+    tui_state = load_tools_state("alpha", "login")
+
+    assert cli_state["current_host"] == tui_state.current_host == "alpha"
+    assert cli_state["context"] == tui_state.context == "login"
+    assert cli_state["rows"] == tui_state.rows
+    assert cli_state["diagnostics"] == tui_state.diagnostics
 
 
 def test_cli_and_tui_rsync_actions_share_operation_results(monkeypatch):

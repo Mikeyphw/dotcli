@@ -9,6 +9,7 @@ from .hosts import HostsScreenModel
 from .operations import OperationsScreenModel
 from .shell_assets import ShellAssetsScreenModel
 from .symlinks import SymlinksScreenModel
+from .tools import ToolsScreenModel
 from .zsh import ZshScreenModel
 
 __all__ = [
@@ -21,5 +22,6 @@ __all__ = [
     "OperationsScreenModel",
     "ShellAssetsScreenModel",
     "SymlinksScreenModel",
+    "ToolsScreenModel",
     "ZshScreenModel",
 ]

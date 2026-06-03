@@ -27,6 +27,7 @@ from dotcli.tui.services import (
     load_dashboard_state,
     load_operations_state,
     load_shell_assets_state,
+    load_tools_state,
     load_zsh_state,
 )
 
@@ -131,6 +132,12 @@ def build_operations_model(host: str | None = None) -> OperationsScreenModel:
     return OperationsScreenModel.from_state(load_operations_state(host))
 
 
+def build_tools_model(host: str | None = None, context: str | None = None):
+    from dotcli.tui.screens import ToolsScreenModel
+
+    return ToolsScreenModel.from_state(load_tools_state(host, context))
+
+
 def build_diagnostics_model(host: str | None = None, context: str | None = None) -> DiagnosticsScreenModel:
     state = load_dashboard_state(host, context)
     return DiagnosticsScreenModel.from_state(state["diagnostics_state"])
@@ -161,12 +168,14 @@ def create_app(host: str | None = None, context: str | None = None) -> dict[str,
         "completions": build_completions_model(),
         "shell_assets": build_shell_assets_model(host, context),
         "zsh": build_zsh_model(host, context),
+        "tools": build_tools_model(host, context),
         "operations": build_operations_model(host),
         "diagnostics": build_diagnostics_model(host, context),
         "available_pages": [
             "dashboard",
             "hosts",
             "config-fragments",
+            "tools",
             "symlinks",
             "binaries",
             "completions",

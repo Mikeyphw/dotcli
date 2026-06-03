@@ -93,6 +93,17 @@ def load_cli_operations_state(host: str) -> dict[str, Any]:
     }
 
 
+def load_cli_tools_state(host: str, context: str) -> dict[str, Any]:
+    rows = _normalize_rows(list(zsh_service.tool_rows(host, context)))
+    diagnostics = list(zsh_service.tool_doctor(None, host, context))
+    return {
+        "current_host": host,
+        "context": context,
+        "rows": rows,
+        "diagnostics": diagnostics,
+    }
+
+
 def run_cli_rsync_sync(host: str, *, dry_run: bool = False, verbose: bool = False) -> dict[str, str]:
     rsync_service.rsync_sync(host, dry_run=dry_run, verbose=verbose)
     mode = "dry-run " if dry_run else ""

@@ -113,6 +113,14 @@ class OperationsPageState:
 
 
 @dataclass(frozen=True)
+class ToolsPageState:
+    current_host: str
+    context: str
+    rows: list[dict[str, str]]
+    diagnostics: list[dict[str, Any]]
+
+
+@dataclass(frozen=True)
 class OperationResult:
     action: str
     host: str
@@ -392,6 +400,18 @@ def load_operations_state(host: str | None = None) -> OperationsPageState:
     )
 
 
+def load_tools_state(host: str | None = None, context: str | None = None) -> ToolsPageState:
+    runtime = resolve_tui_runtime(host, context)
+    rows = _normalize_rows(list(zsh_service.tool_rows(runtime["host"], runtime["context"])))
+    diagnostics = list(zsh_service.tool_doctor(None, runtime["host"], runtime["context"]))
+    return ToolsPageState(
+        current_host=runtime["host"],
+        context=runtime["context"],
+        rows=rows,
+        diagnostics=diagnostics,
+    )
+
+
 def run_tui_rsync_sync(host: str, *, dry_run: bool = False, verbose: bool = False) -> OperationResult:
     rsync_service.rsync_sync(host, dry_run=dry_run, verbose=verbose)
     mode = "dry-run " if dry_run else ""
@@ -444,6 +464,8 @@ def load_dashboard_state(host: str | None = None, context: str | None = None) ->
     shell_assets_state = load_shell_assets_state(runtime["host"], runtime["context"])
     zsh_state = load_zsh_state(runtime["host"], runtime["context"])
     operations_state = load_operations_state(runtime["host"])
+    tools_state = load_tools_state(runtime["host"], runtime["context"])
+    recent_actions = list(operations_state.recent_actions)
     return {
         "host": runtime["host"],
         "context": runtime["context"],
@@ -451,6 +473,7 @@ def load_dashboard_state(host: str | None = None, context: str | None = None) ->
             "dashboard",
             "hosts",
             "config fragments",
+            "tools",
             "symlinks",
             "binaries",
             "completions",
@@ -463,8 +486,10 @@ def load_dashboard_state(host: str | None = None, context: str | None = None) ->
         "config_fragment_count": 1 + len(config_state.host_fragments),
         "symlink_summary": symlink_state.summary,
         "diagnostics": list(diagnostics_state.messages),
+        "recent_actions": recent_actions,
         "shell_assets_summary": str(len(shell_assets_state.aliases) + len(shell_assets_state.env) + len(shell_assets_state.functions)),
         "zsh_summary": str(len(zsh_state.sources)),
+        "tools_summary": str(len(tools_state.rows)),
         "hosts_state": hosts_state,
         "config_state": config_state,
         "symlink_state": symlink_state,
@@ -474,6 +499,7 @@ def load_dashboard_state(host: str | None = None, context: str | None = None) ->
         "shell_assets_state": shell_assets_state,
         "zsh_state": zsh_state,
         "operations_state": operations_state,
+        "tools_state": tools_state,
     }
 
 
@@ -483,6 +509,7 @@ def build_dashboard_cards(state: dict[str, Any]) -> list[Any]:
         {"id": "context", "title": "Context", "value": str(state.get("context", "default")), "status": "info"},
         {"id": "screens", "title": "Screens", "value": str(len(state.get("screens", []))), "status": "success"},
         {"id": "diag", "title": "Diagnostics", "value": str(len(state.get("diagnostics", []))), "status": "warning"},
+        {"id": "recent", "title": "Recent Ops", "value": str(len(state.get("recent_actions", []))), "status": "info"},
     ]
     if StatusCardData is None:
         return cards

@@ -7,6 +7,7 @@ from dotcli.tui.services import (
     load_config_fragments_state,
     load_diagnostics_state,
     load_hosts_state,
+    load_tools_state,
     plan_tui_symlinks,
     run_tui_git_action,
     run_tui_rsync_exec,
@@ -185,3 +186,13 @@ def test_load_diagnostics_state_falls_back_to_default_message(monkeypatch):
     monkeypatch.setattr("dotcli.tui.services.completions_service.completion_doctor", lambda: [])
     state = load_diagnostics_state()
     assert state.messages == ["No diagnostics reported by shared services."]
+
+
+def test_load_tools_state(monkeypatch):
+    monkeypatch.setattr("dotcli.tui.services.zsh_service.tool_rows", lambda host, context: [{"name": "fzf", "enabled": True, "phase": "completion", "order": 70}])
+    monkeypatch.setattr("dotcli.tui.services.zsh_service.tool_doctor", lambda name, host, context: [{"name": "fzf", "available": True, "active_for_host": True, "phase": "completion", "order": 70, "problems": []}])
+    state = load_tools_state("alpha", "login")
+    assert state.current_host == "alpha"
+    assert state.context == "login"
+    assert state.rows[0]["name"] == "fzf"
+    assert state.diagnostics[0]["name"] == "fzf"

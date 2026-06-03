@@ -1,9 +1,10 @@
 {
-  "version": "1.0.0",
+  "version": "1.1.0",
   "commands": [
-    {"id": "nav.dashboard", "title": "Go: Dashboard", "keywords": ["dashboard", "home", "overview"], "group": "Navigate", "meta": {"route": "dashboard"}},
+    {"id": "nav.dashboard", "title": "Go: Repo Map", "keywords": ["dashboard", "home", "overview"], "group": "Navigate", "meta": {"route": "dashboard"}},
     {"id": "nav.hosts", "title": "Go: Hosts", "keywords": ["hosts", "inventory"], "group": "Navigate", "meta": {"route": "hosts"}},
     {"id": "nav.config", "title": "Go: Config Fragments", "keywords": ["config", "fragments", "dotclirc"], "group": "Navigate", "meta": {"route": "config-fragments"}},
+    {"id": "nav.tools", "title": "Go: Tools", "keywords": ["tools", "tooling", "zinit"], "group": "Navigate", "meta": {"route": "tools"}},
     {"id": "nav.symlinks", "title": "Go: Symlinks", "keywords": ["symlinks", "apply", "generate"], "group": "Navigate", "meta": {"route": "symlinks"}},
     {"id": "nav.binaries", "title": "Go: Binaries", "keywords": ["binaries", "tools"], "group": "Navigate", "meta": {"route": "binaries"}},
     {"id": "nav.completions", "title": "Go: Completions", "keywords": ["completion", "shell"], "group": "Navigate", "meta": {"route": "completions"}},
@@ -11,7 +12,19 @@
     {"id": "nav.zsh", "title": "Go: Zsh", "keywords": ["zsh", "plugins", "startup"], "group": "Navigate", "meta": {"route": "zsh"}},
     {"id": "nav.operations", "title": "Go: Operations", "keywords": ["rsync", "git", "operations"], "group": "Navigate", "meta": {"route": "operations"}},
     {"id": "nav.diagnostics", "title": "Go: Diagnostics", "keywords": ["doctor", "diagnostics", "errors"], "group": "Navigate", "meta": {"route": "diagnostics"}},
-    {"id": "action.symlinks.apply", "title": "Symlinks: Request Apply", "keywords": ["apply", "symlinks"], "group": "Actions", "meta": {"action": "request_apply_symlink_plan"}},
-    {"id": "action.diagnostics.clear", "title": "Diagnostics: Clear", "keywords": ["diagnostics", "clear"], "group": "Actions", "meta": {"action": "clear_diagnostics"}}
+
+    {"id": "inspect.tools", "title": "Inspect: Tools", "keywords": ["inspect", "tool rows", "doctor"], "group": "Inspect", "meta": {"route": "tools"}},
+    {"id": "inspect.operations", "title": "Inspect: Operations", "keywords": ["operations", "recent"], "group": "Inspect", "meta": {"route": "operations"}},
+
+    {"id": "action.symlinks.apply", "title": "Symlinks: Request Apply", "keywords": ["apply", "symlinks"], "group": "Mutate", "meta": {"action": "request_apply_symlink_plan"}},
+    {"id": "action.diagnostics.clear", "title": "Diagnostics: Clear", "keywords": ["diagnostics", "clear"], "group": "Mutate", "meta": {"action": "clear_diagnostics"}},
+    {"id": "action.zsh.normalize", "title": "Zsh: Normalize Sources", "keywords": ["zsh", "normalize", "sources"], "group": "Mutate", "meta": {"action": "normalize_zsh_sources", "kwargs": {"write_filename_prefixes": true}}},
+    {"id": "action.operations.rsync-sync", "title": "Rsync: Sync Host", "keywords": ["rsync", "sync"], "group": "Mutate", "meta": {"action": "run_rsync_sync"}},
+    {"id": "action.operations.git-status", "title": "Git: Status", "keywords": ["git", "status"], "group": "Mutate", "meta": {"action": "run_git_action", "args": ["status"]}},
+
+    {"id": "maint.tools.sync-init", "title": "Tools: Sync Init", "keywords": ["tools", "sync", "init"], "group": "Maintenance", "meta": {"action": "sync_tool_init"}},
+    {"id": "maint.tools.toggle-fzf", "title": "Tools: Toggle fzf", "keywords": ["tools", "fzf", "toggle"], "group": "Maintenance", "meta": {"action": "set_tool_enabled", "kwargs": {"name": "fzf", "toggle": true}}},
+    {"id": "maint.operations.refresh", "title": "Operations: Refresh State", "keywords": ["operations", "refresh"], "group": "Maintenance", "meta": {"action": "refresh_operations_page"}},
+    {"id": "maint.tools.refresh", "title": "Tools: Refresh State", "keywords": ["tools", "refresh"], "group": "Maintenance", "meta": {"action": "refresh_tools_page"}}
   ]
 }

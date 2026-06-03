@@ -114,6 +114,36 @@ def startup_doctor(host: str, context: str):
     return _map_legacy_errors(legacy_zsh.startup_doctor, host, context)
 
 
+def tool_rows(host: str | None = None, context: str = "user"):
+    resolved_host = host or legacy_zsh.get_host()
+    return _map_legacy_errors(legacy_zsh.tool_rows, resolved_host, context)
+
+
+def tool_doctor(name: str | None = None, host: str | None = None, context: str = "user"):
+    resolved_host = host or legacy_zsh.get_host()
+    return _map_legacy_errors(legacy_zsh.tool_doctor, name, resolved_host, context)
+
+
+def sync_tool_init(host: str | None = None, context: str | None = None):
+    resolved_host = host or legacy_zsh.get_host()
+    return _map_legacy_errors(legacy_zsh.sync_tool_init, resolved_host, context)
+
+
+def set_tool_enabled(
+    name: str,
+    enabled: bool | None = None,
+    toggle: bool = False,
+    host: str | None = None,
+    context: str | None = None,
+):
+    resolved_host = host or legacy_zsh.get_host()
+    return _map_legacy_errors(legacy_zsh.set_tool_enabled, name, enabled, toggle, resolved_host, context)
+
+
+def run_tool_lifecycle(name: str, action: str):
+    return _map_legacy_errors(legacy_zsh.run_tool_lifecycle, name, action)
+
+
 def set_source_order(logical_name: str, order: int, scope_host: str | None = None) -> dict[str, Any]:
     logical_name = _require_text(logical_name, "logical_name")
     return _map_legacy_errors(legacy_zsh.set_source_order, logical_name, order, scope_host=scope_host)
