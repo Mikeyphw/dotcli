@@ -61,6 +61,14 @@ def get_host():
     return resolve_current_host()
 
 
+def _legacy_stdout(message: object) -> None:
+    print(message)
+
+
+def _legacy_stderr(message: object) -> None:
+    print(message, file=sys.stderr)
+
+
 
 def _entry_for_host(entry: dict[str, Any], host: str) -> bool:
     only_hosts = set(entry.get("only_hosts", []) or [])
@@ -196,7 +204,7 @@ def get_hosts():
     try:
         data = _load_hosts_config()
     except ValueError as exc:
-        print(f"Warning: {exc}", file=sys.stderr)
+        _legacy_stderr(f"Warning: {exc}")
         return [get_host()]
 
     enabled_hosts = [
@@ -248,7 +256,7 @@ def load_ignore_patterns(dotfiles_dir: Path, host: str) -> tuple[list[re.Pattern
     try:
         data = _load_ignore_config(dotfiles_dir)
     except ValueError as exc:
-        print(f"Warning: {exc}", file=sys.stderr)
+        _legacy_stderr(f"Warning: {exc}")
         return _compile_ignore_patterns(mapping_patterns), _compile_ignore_patterns(sourcing_patterns)
 
     common = data.get("common", {})
@@ -662,7 +670,7 @@ def generate_dotsyncrc(dotfiles_dir, mappings: Dict[str, Any], host: str, existi
         all_metadata = _load_hosts_config()
         metadata = cast(Dict[str, Any], all_metadata.get(host, {}))
     except ValueError as exc:
-        print(f"Warning: {exc}", file=sys.stderr)
+        _legacy_stderr(f"Warning: {exc}")
 
     existing_common = existing_config.get("common", {}) if isinstance(existing_config.get("common"), dict) else {}
     for key, value in mappings.get("common", {}).items():
@@ -737,8 +745,8 @@ def generate_sourcing_sh(dotfiles_dir, host, files, dry_run=False):
         content += f'[ -f "{item["target"]}" ] && source "{item["target"]}"\n'
 
     if dry_run:
-        print(f"Would write sourcing file to {sourcing_file_path}")
-        print(content)
+        _legacy_stdout(f"Would write sourcing file to {sourcing_file_path}")
+        _legacy_stdout(content)
         return
 
     sourcing_file_path.write_text(content, encoding="utf-8")
@@ -785,15 +793,15 @@ def _generate_impl(args, *, apply_targets: bool = False) -> dict[str, Any]:
         raise ValueError(f"Host '{current_host}' is not enabled in hosts.yaml")
 
     if getattr(args, "verbose", False):
-        print(f"Hosts: {hosts}")
-        print(f"Selected host: {current_host}")
-        print(f"Target hosts: {target_hosts}")
-        print(f"Dotfiles dir: {dotfiles_dir}")
+        _legacy_stdout(f"Hosts: {hosts}")
+        _legacy_stdout(f"Selected host: {current_host}")
+        _legacy_stdout(f"Target hosts: {target_hosts}")
+        _legacy_stdout(f"Dotfiles dir: {dotfiles_dir}")
 
     state_file_path = state_file()
     refresh = bool(getattr(args, "refresh", False))
     if not getattr(args, "dry_run", False) and not should_build_for_hosts(args, dotfiles_dir, hosts, state_file_path) and not refresh:
-        print("Generation skipped: No changes detected")
+        _legacy_stdout("Generation skipped: No changes detected")
         return {"host": current_host, "generated": False, "applied": False}
 
     if not getattr(args, "dry_run", False):
@@ -812,7 +820,7 @@ def _generate_impl(args, *, apply_targets: bool = False) -> dict[str, Any]:
     try:
         existing_config = _load_dotclirc_config()
     except ValueError as exc:
-        print(f"Warning: {exc}", file=sys.stderr)
+        _legacy_stderr(f"Warning: {exc}")
 
     new_config = {"common": {}, "hosts": {}}
     for host_name in hosts:
@@ -822,7 +830,7 @@ def _generate_impl(args, *, apply_targets: bool = False) -> dict[str, Any]:
         new_config["hosts"][host_name] = host_config["hosts"][host_name]
 
     if getattr(args, "dry_run", False):
-        print(f"Would write split dotclirc fragments under {dotclirc_dir(config_file_path)}")
+        _legacy_stdout(f"Would write split dotclirc fragments under {dotclirc_dir(config_file_path)}")
         dump_yaml_to_stream(new_config, sys.stdout)
     else:
         save_dotclirc(new_config, config_file_path)
@@ -847,7 +855,7 @@ def _generate_impl(args, *, apply_targets: bool = False) -> dict[str, Any]:
         issues = startup_doctor(current_host)
         if issues:
             for issue in issues:
-                print(f"apply doctor: {issue}")
+                _legacy_stdout(f"apply doctor: {issue}")
 
     state = {}
     common_dir_path = common_dir()
@@ -864,7 +872,7 @@ def _generate_impl(args, *, apply_targets: bool = False) -> dict[str, Any]:
         with open(state_file_path, "w", encoding="utf-8") as f:
             json.dump(state, f, indent=2)
 
-    print("Apply complete" if apply_targets else "Generate complete")
+    _legacy_stdout("Apply complete" if apply_targets else "Generate complete")
     return {"host": current_host, "generated": True, "applied": apply_targets}
 
 

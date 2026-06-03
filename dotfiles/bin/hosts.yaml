@@ -22,3 +22,9 @@ manjaro_chroot:
   ip: 192.168.15.15
   port: 22
   home: /home/mike
+newhost:
+  enabled: true
+  user: alice
+  ip: 10.0.0.8
+  port: 22
+  home: /home/alice

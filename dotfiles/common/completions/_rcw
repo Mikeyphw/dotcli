@@ -1,835 +1,337 @@
 #compdef rcw
 
-zmodload -F zsh/stat b:zstat 2>/dev/null || true
+# ---------------------------
+# Embedded official _rclone completion function
+# ---------------------------
 
-typeset -g RCW_COMPLETION_BIN="${RCW_COMPLETION_BIN:-rcw}"
-typeset -g RCW_COMPLETION_CACHE_DIR="${RCW_COMPLETION_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/rcw-completion}"
-typeset -g RCW_COMPLETION_METADATA_TTL="${RCW_COMPLETION_METADATA_TTL:-30}"
-typeset -g RCW_COMPLETION_REMOTE_TTL="${RCW_COMPLETION_REMOTE_TTL:-60}"
-typeset -g RCW_COMPLETION_PATH_TTL="${RCW_COMPLETION_PATH_TTL:-300}"
-typeset -g RCW_COMPLETION_LSF_DEPTH="${RCW_COMPLETION_LSF_DEPTH:-1}"
-
-typeset -ga RCW_TERABOX_REMOTES
-typeset -ga RCW_HELPER_COMMANDS
-typeset -ga RCW_WRAPPER_OPTION_NAMES
-typeset -ga RCW_REMOTE_CACHE
-typeset -ga RCW_REMOTE_DESC_CACHE
-
-typeset -g RCW_SYSTEM_RCLONE="rclone"
-typeset -g RCW_TERABOX_RCLONE="$HOME/.local/bin/rclone"
-typeset -g RCW_METADATA_KEY=""
-typeset -g RCW_METADATA_TIME=0
-typeset -g RCW_REMOTE_KEY=""
-typeset -g RCW_REMOTE_TIME=0
-
-_rcw_has_command() {
-  (( $+commands[$1] ))
-}
-
-_rcw_now() {
-  print -r -- "$EPOCHSECONDS"
-}
-
-_rcw_cache_dir() {
-  [[ -d "$RCW_COMPLETION_CACHE_DIR" ]] || mkdir -p "$RCW_COMPLETION_CACHE_DIR" 2>/dev/null
-}
-
-_rcw_bin_path() {
-  if (( $+commands[$RCW_COMPLETION_BIN] )); then
-    print -r -- "$commands[$RCW_COMPLETION_BIN]"
-  else
-    print -r -- "$RCW_COMPLETION_BIN"
-  fi
-}
-
-_rcw_file_fingerprint() {
-  local file="$1"
-  local -A st
-
-  [[ -n "$file" && -r "$file" ]] || {
-    print -r -- "missing:0:0"
-    return 0
-  }
-
-  if zstat -H st -- "$file" 2>/dev/null; then
-    print -r -- "${file}:${st[mtime]}:${st[size]}"
-    return 0
-  fi
-
-  print -r -- "${file}:$(wc -c < "$file" 2>/dev/null):0"
-}
-
-_rcw_hash() {
-  local raw="$1"
-
-  if _rcw_has_command shasum; then
-    print -r -- "$raw" | shasum | awk '{print $1}'
-    return 0
-  fi
-
-  if _rcw_has_command sha1sum; then
-    print -r -- "$raw" | sha1sum | awk '{print $1}'
-    return 0
-  fi
-
-  print -r -- "${raw//[^A-Za-z0-9_.-]/_}"
-}
-
-_rcw_split_pipe() {
-  local value="$1"
-  local -a parts
-
-  parts=("${(@ps:|:)value}")
-  print -r -- "${parts[@]}"
-}
-
-_rcw_parse_array_from_source() {
-  local name="$1"
-  local file="$2"
-  local line value
-
-  [[ -r "$file" ]] || return 1
-
-  line="$(grep -E "^${name}=\(" "$file" 2>/dev/null | head -n 1)"
-  [[ -n "$line" ]] || return 1
-
-  value="${line#*\(}"
-  value="${value%\)*}"
-  value="${value//\"/}"
-
-  print -r -- "${(@z)value}"
-}
-
-_rcw_load_metadata_from_source() {
-  local file="$1"
-
-  RCW_TERABOX_REMOTES=("${(@f)$(_rcw_parse_array_from_source TERABOX_REMOTES "$file")}")
-  RCW_HELPER_COMMANDS=("${(@f)$(_rcw_parse_array_from_source HELPER_COMMANDS "$file")}")
-
-  (( ${#RCW_TERABOX_REMOTES[@]} )) || RCW_TERABOX_REMOTES=("Terabox" "All")
-  (( ${#RCW_HELPER_COMMANDS[@]} )) || RCW_HELPER_COMMANDS=("cache-clear" "doctor")
-
-  RCW_WRAPPER_OPTION_NAMES=(
-    --no-default-flags
-    --no-progress
-    --dry-run-wrapper
-    --verbose
-    -v
-    --preview
-    --simulate
-    --cron
-    -y
-    --yes
-    --notify
-    --help
-    -h
-  )
-}
-
-_rcw_refresh_metadata() {
-  local now file key line k v
-  local -a rows
-
-  now="$(_rcw_now)"
-  file="$(_rcw_bin_path)"
-  key="$(_rcw_file_fingerprint "$file")"
-
-  if [[ "$RCW_METADATA_KEY" == "$key" ]] &&
-     (( now - RCW_METADATA_TIME < RCW_COMPLETION_METADATA_TTL )) &&
-     (( ${#RCW_TERABOX_REMOTES[@]} )); then
-    return 0
-  fi
-
-  RCW_SYSTEM_RCLONE="rclone"
-  RCW_TERABOX_RCLONE="$HOME/.local/bin/rclone"
-  RCW_TERABOX_REMOTES=()
-  RCW_HELPER_COMMANDS=()
-  RCW_WRAPPER_OPTION_NAMES=()
-
-  if _rcw_has_command "$RCW_COMPLETION_BIN"; then
-    rows=("${(@f)$("$RCW_COMPLETION_BIN" --completion-metadata 2>/dev/null)}")
-  fi
-
-  if (( ${#rows[@]} )); then
-    for line in "${rows[@]}"; do
-      k="${line%%=*}"
-      v="${line#*=}"
-
-      case "$k" in
-        system_rclone) RCW_SYSTEM_RCLONE="$v" ;;
-        terabox_rclone) RCW_TERABOX_RCLONE="${~v}" ;;
-        terabox_remotes) RCW_TERABOX_REMOTES=("${(@f)$(_rcw_split_pipe "$v")}") ;;
-        helper_commands) RCW_HELPER_COMMANDS=("${(@f)$(_rcw_split_pipe "$v")}") ;;
-        wrapper_options) RCW_WRAPPER_OPTION_NAMES=("${(@f)$(_rcw_split_pipe "$v")}") ;;
-      esac
-    done
-  else
-    _rcw_load_metadata_from_source "$file"
-  fi
-
-  (( ${#RCW_TERABOX_REMOTES[@]} )) || RCW_TERABOX_REMOTES=("Terabox" "All")
-  (( ${#RCW_HELPER_COMMANDS[@]} )) || RCW_HELPER_COMMANDS=("cache-clear" "doctor")
-  (( ${#RCW_WRAPPER_OPTION_NAMES[@]} )) || RCW_WRAPPER_OPTION_NAMES=(--no-default-flags --no-progress --dry-run-wrapper --verbose -v --preview --simulate --cron -y --yes --notify --help -h)
-
-  RCW_METADATA_KEY="$key"
-  RCW_METADATA_TIME="$now"
-}
-
-_rcw_rclone_for_remote() {
-  local remote="$1"
-  local item
-
-  _rcw_refresh_metadata
-
-  for item in "${RCW_TERABOX_REMOTES[@]}"; do
-    if [[ "$remote" == "$item" ]]; then
-      print -r -- "$RCW_TERABOX_RCLONE"
-      return 0
+__rclone_debug()
+{
+    local file="$BASH_COMP_DEBUG_FILE"
+    if [[ -n ${file} ]]; then
+        echo "$*" >> "${file}"
     fi
-  done
-
-  print -r -- "$RCW_SYSTEM_RCLONE"
 }
 
-_rcw_config_file() {
-  local bin="${1:-$RCW_SYSTEM_RCLONE}"
-  local file line
+_rclone()
+{
+    local shellCompDirectiveError=1
+    local shellCompDirectiveNoSpace=2
+    local shellCompDirectiveNoFileComp=4
+    local shellCompDirectiveFilterFileExt=8
+    local shellCompDirectiveFilterDirs=16
+    local shellCompDirectiveKeepOrder=32
 
-  if [[ -n "$RCLONE_CONFIG" && -r "$RCLONE_CONFIG" ]]; then
-    print -r -- "$RCLONE_CONFIG"
-    return 0
-  fi
+    local lastParam lastChar flagPrefix requestComp out directive comp lastComp noSpace keepOrder
+    local -a completions
 
-  if _rcw_has_command "$bin" || [[ -x "$bin" ]]; then
-    line="$("$bin" config file 2>/dev/null | tail -n 1)"
-    [[ -n "$line" && -r "$line" ]] && {
-      print -r -- "$line"
-      return 0
-    }
-  fi
+    __rclone_debug "\n========= starting completion logic =========="
+    __rclone_debug "CURRENT: ${CURRENT}, words[*]: ${words[*]}"
 
-  file="${XDG_CONFIG_HOME:-$HOME/.config}/rclone/rclone.conf"
-  [[ -r "$file" ]] && print -r -- "$file"
-}
+    # The user could have moved the cursor backwards on the command-line.
+    # We need to trigger completion from the $CURRENT location, so we need
+    # to truncate the command-line ($words) up to the $CURRENT location.
+    # (We cannot use $CURSOR as its value does not work when a command is an alias.)
+    words=("${=words[1,CURRENT]}")
+    __rclone_debug "Truncated words[*]: ${words[*]},"
 
-_rcw_read_remotes_from_config() {
-  local file="$1"
-  local line section type
-  local -A types
+    lastParam=${words[-1]}
+    lastChar=${lastParam[-1]}
+    __rclone_debug "lastParam: ${lastParam}, lastChar: ${lastChar}"
 
-  [[ -r "$file" ]] || return 1
-
-  section=""
-  while IFS= read -r line || [[ -n "$line" ]]; do
-    line="${line%%$'\r'}"
-    line="${line##[[:space:]]##}"
-    line="${line%%[[:space:]]##}"
-
-    [[ -z "$line" || "$line" == \#* || "$line" == \;* ]] && continue
-
-    if [[ "$line" == \[*\] ]]; then
-      section="${line#[}"
-      section="${section%]}"
-      continue
+    # For zsh, when completing a flag with an = (e.g., rclone -n=<TAB>)
+    # completions must be prefixed with the flag
+    setopt local_options BASH_REMATCH
+    if [[ "${lastParam}" =~ '-.*=' ]]; then
+        # We are dealing with a flag with an =
+        flagPrefix="-P ${BASH_REMATCH}"
     fi
 
-    if [[ -n "$section" && "$line" == type[[:space:]]#=* ]]; then
-      type="${line#*=}"
-      type="${type##[[:space:]]##}"
-      type="${type%%[[:space:]]##}"
-      types[$section]="$type"
+    # Prepare the command to obtain completions
+    requestComp="${words[1]} __complete ${words[2,-1]}"
+    if [ "${lastChar}" = "" ]; then
+        # If the last parameter is complete (there is a space following it)
+        # We add an extra empty parameter so we can indicate this to the go completion code.
+        __rclone_debug "Adding extra empty parameter"
+        requestComp="${requestComp} \"\""
     fi
-  done < "$file"
 
-  for section type in "${(@kv)types}"; do
-    print -r -- "${section}:${type:-remote}"
-  done | sort
+    __rclone_debug "About to call: eval ${requestComp}"
+
+    # Use eval to handle any environment variables and such
+    out=$(eval ${requestComp} 2>/dev/null)
+    __rclone_debug "completion output: ${out}"
+
+    # Extract the directive integer following a : from the last line
+    local lastLine
+    while IFS=$'\n' read -r line; do
+        lastLine=${line}
+    done < <(printf "%s\n" "${out[@]}")
+    __rclone_debug "last line: ${lastLine}"
+
+    if [[ "${lastLine:0:1}" = ":" ]]; then
+        directive=${lastLine:1}
+        # Remove the directive including the : and the newline
+        local suffix
+        (( suffix=${#lastLine}+2))
+        out=${out[1,-$suffix]}
+    else
+        # There is no directive specified.  Leave $out as is.
+        __rclone_debug "No directive found.  Setting do default"
+        directive=0
+    fi
+
+    __rclone_debug "directive: ${directive}"
+    __rclone_debug "completions: ${out}"
+    __rclone_debug "flagPrefix: ${flagPrefix}"
+
+    if (( directive & shellCompDirectiveError )); then
+        __rclone_debug "Completion received error. Ignoring completions."
+        return
+    fi
+
+    local activeHelpMarker="_activeHelp_ "
+    local endIndex=${#activeHelpMarker}
+    local startIndex=$((endIndex + 1))
+    local hasActiveHelp=0
+    while IFS=$'\n' read -r comp; do
+        # Check if this is an activeHelp statement (i.e., prefixed with $activeHelpMarker)
+        if [[ "${comp:0:endIndex}" == "$activeHelpMarker" ]]; then
+            __rclone_debug "ActiveHelp found: $comp"
+            comp="${comp:startIndex}"
+            if [[ -n "$comp" ]]; then
+                compadd -x "${comp}"
+                __rclone_debug "ActiveHelp will need delimiter"
+                hasActiveHelp=1
+            fi
+            continue
+        fi
+
+        if [[ -n "$comp" ]]; then
+            # If requested, completions are returned with a description.
+            # The description is preceded by a TAB character.
+            # For zsh's _describe, we need to use a : instead of a TAB.
+            # We first need to escape any : as part of the completion itself.
+            comp=${comp//:/\\:}
+
+            local tab=$'\t'
+            comp=${comp//$tab/:}
+
+            __rclone_debug "Adding completion: ${comp}"
+            completions+=${comp}
+            lastComp=$comp
+        fi
+    done < <(printf "%s\n" "${out[@]}")
+
+    # Add a delimiter after the activeHelp statements, but only if:
+    # - there are completions following the activeHelp statements, or
+    # - file completion will be performed (so there will be choices after the activeHelp)
+    if (( hasActiveHelp == 1 )); then
+        if (( ${#completions} != 0 )) || (( (directive & shellCompDirectiveNoFileComp) == 0 )); then
+            __rclone_debug "Adding activeHelp delimiter"
+            compadd -x "--"
+            hasActiveHelp=0
+        fi
+    fi
+
+    if (( directive & shellCompDirectiveNoSpace )); then
+        __rclone_debug "Activating nospace."
+        noSpace="-S ''"
+    fi
+
+    if (( directive & shellCompDirectiveKeepOrder )); then
+        __rclone_debug "Activating keep order."
+        keepOrder="-V"
+    fi
+
+    if (( directive & shellCompDirectiveFilterFileExt )); then
+        # File extension filtering
+        local filteringCmd
+        filteringCmd='_files'
+        for filter in ${completions[@]}; do
+            if [[ ${filter[1]} != '*' ]]; then
+                # zsh requires a glob pattern to do file filtering
+                filter="*.$filter"
+            fi
+            filteringCmd+=" -g $filter"
+        done
+        filteringCmd+=" ${flagPrefix}"
+
+        __rclone_debug "File filtering command: $filteringCmd"
+        _arguments '*:filename:'"$filteringCmd"
+    elif (( directive & shellCompDirectiveFilterDirs )); then
+        # File completion for directories only
+        local subdir
+        subdir="${completions[1]}"
+        if [[ -n "$subdir" ]]; then
+            __rclone_debug "Listing directories in $subdir"
+            pushd "${subdir}" >/dev/null 2>&1
+        else
+            __rclone_debug "Listing directories in ."
+        fi
+
+        local result
+        _arguments '*:dirname:_files -/'" ${flagPrefix}"
+        result=$?
+        if [[ -n "$subdir" ]]; then
+            popd >/dev/null 2>&1
+        fi
+        return $result
+    else
+        __rclone_debug "Calling _describe"
+        if eval _describe $keepOrder "completions" completions $flagPrefix $noSpace; then
+            __rclone_debug "_describe found some completions"
+            return 0
+        else
+            __rclone_debug "_describe did not find completions."
+            __rclone_debug "Checking if we should do file completion."
+            if (( (directive & shellCompDirectiveNoFileComp) != 0 )); then
+                __rclone_debug "deactivating file completion"
+                return 1
+            else
+                __rclone_debug "Activating file completion"
+                _arguments '*:filename:_files'" ${flagPrefix}"
+            fi
+        fi
+    fi
 }
 
-_rcw_refresh_remotes() {
-  local now config key line remote type label tb
-  local -a rows
+# ---------------------------
+# Wrapper-specific completion logic
+# ---------------------------
 
-  _rcw_refresh_metadata
+# Wrapper custom flags with short options
+local -a _rcw_wrapper_flags=(
+  '--no-default-flags[Disable default flags]'
+  '-n[Disable default flags]'
+  '--no-progress[Suppress progress output]'
+  '-p[Suppress progress output]'
+  '--no-automatic-progress[Disable automatic progress]'
+  '-a[Disable automatic progress]'
+  '--dry-run-wrapper[Enable rclone dry-run mode]'
+  '-d[Enable rclone dry-run mode]'
+  '--verbose[Enable verbose output]'
+  '-v[Enable verbose output]'
+  '--preview[Show the command that would be run]'
+  '-P[Show the command that would be run]'
+  '--simulate[Simulate command execution]'
+  '-s[Simulate command execution]'
+  '--cron[Run in cron mode]'
+  '-c[Run in cron mode]'
+  '-y[Auto-confirm prompts]'
+  '--yes[Auto-confirm prompts]'
+  '--notify[Enable notifications]'
+  '-t[Enable notifications]'
+)
 
-  now="$(_rcw_now)"
-  config="$(_rcw_config_file "$RCW_SYSTEM_RCLONE")"
-  key="$(_rcw_file_fingerprint "$config")|$RCW_METADATA_KEY"
-
-  if [[ "$RCW_REMOTE_KEY" == "$key" ]] &&
-     (( now - RCW_REMOTE_TIME < RCW_COMPLETION_REMOTE_TTL )) &&
-     (( ${#RCW_REMOTE_CACHE[@]} )); then
-    return 0
-  fi
-
-  RCW_REMOTE_CACHE=()
-  RCW_REMOTE_DESC_CACHE=()
-
-  rows=("${(@f)$(_rcw_read_remotes_from_config "$config")}")
-
-  for line in "${rows[@]}"; do
-    remote="${line%%:*}"
-    type="${line#*:}"
-    label="${type:-remote}"
-
-    for tb in "${RCW_TERABOX_REMOTES[@]}"; do
-      [[ "$remote" == "$tb" ]] && label="${label}, Terabox binary"
-    done
-
-    RCW_REMOTE_CACHE+=("${remote}:")
-    RCW_REMOTE_DESC_CACHE+=("${remote}:${label}")
-  done
-
-  RCW_REMOTE_KEY="$key"
-  RCW_REMOTE_TIME="$now"
-
-  (( ${#RCW_REMOTE_CACHE[@]} ))
+# Helper: get rclone remotes dynamically
+_rcw_get_remotes() {
+  local remotes
+  remotes=("${(@f)$(rclone listremotes 2>/dev/null)}")
+  # Remove trailing colon from remotes
+  remotes=(${remotes//:/})
+  echo $remotes
 }
 
-_rcw_cached_lsf() {
-  local target="$1"
-  local remote bin config key file now header made cached_key
-  local -a out
-
-  _rcw_cache_dir || return 1
-
-  remote="${target%%:*}"
-  bin="$(_rcw_rclone_for_remote "$remote")"
-  config="$(_rcw_config_file "$bin")"
-  key="$(_rcw_hash "$target|$bin|$(_rcw_file_fingerprint "$config")|$RCW_METADATA_KEY|$RCW_COMPLETION_LSF_DEPTH")"
-  file="$RCW_COMPLETION_CACHE_DIR/path-${key}.cache"
-  now="$(_rcw_now)"
-
-  if [[ -r "$file" ]]; then
-    IFS= read -r header < "$file"
-    made="${header%%	*}"
-    cached_key="${header#*	}"
-
-    if [[ "$cached_key" == "$key" ]] &&
-       [[ "$made" == <-> ]] &&
-       (( now - made < RCW_COMPLETION_PATH_TTL )); then
-      tail -n +2 "$file"
+# Helper: fzf selection for completion (if fzf is installed)
+_rcw_fzf_select() {
+  if (( $+commands[fzf] )); then
+    local selected
+    selected=$(printf '%s\n' "$@" | fzf --height=10 --reverse --border --prompt="Select> ")
+    if [[ -n $selected ]]; then
+      echo $selected
       return 0
     fi
   fi
-
-  (_rcw_has_command "$bin" || [[ -x "$bin" ]]) || return 1
-
-  out=("${(@f)$("$bin" lsf --max-depth "$RCW_COMPLETION_LSF_DEPTH" "$target" 2>/dev/null)}")
-
-  {
-    print -r -- "${now}	${key}"
-    print -r -- "${out[@]}"
-  } >| "$file" 2>/dev/null
-
-  print -r -- "${out[@]}"
+  return 1
 }
 
-_rcw_commands() {
-  local -a commands
-
-  commands=(
-    'cache-clear:clear rcw and rclone completion caches'
-    'doctor:check wrapper, binaries, config, remotes, and optional tools'
-    'about:show quota and usage information'
-    'authorize:remote authorization helper'
-    'backend:run backend-specific command'
-    'bisync:bidirectional sync between two paths'
-    'cat:concatenate remote files to stdout'
-    'check:check source and destination match'
-    'checksum:check source against checksum file'
-    'cleanup:clean remote trash or old versions'
-    'completion:generate shell completion script'
-    'config:manage rclone configuration'
-    'copy:copy files'
-    'copyto:copy to destination file'
-    'copyurl:copy URL content'
-    'cryptcheck:check crypt remote'
-    'cryptdecode:decode crypted names'
-    'dedupe:deduplicate files'
-    'delete:delete files'
-    'deletefile:delete one file'
-    'hashsum:produce hashsum file'
-    'link:create public link'
-    'listremotes:list configured remotes'
-    'ls:list objects'
-    'lsd:list directories'
-    'lsf:list parseable files'
-    'lsjson:list as JSON'
-    'lsl:list with modtime'
-    'md5sum:produce md5sum'
-    'mkdir:make directory'
-    'mount:mount remote'
-    'move:move files'
-    'moveto:move file or directory'
-    'ncdu:explore remote'
-    'obscure:obscure password'
-    'purge:remove path and contents'
-    'rc:run remote-control command'
-    'rcat:copy stdin to remote'
-    'rcd:run remote-control daemon'
-    'rmdir:remove empty directory'
-    'rmdirs:remove empty directories'
-    'selfupdate:update rclone'
-    'serve:serve remote'
-    'settier:change storage tier'
-    'sha1sum:produce sha1sum'
-    'size:print size and count'
-    'sync:sync source to destination'
-    'touch:create or update modtime'
-    'tree:list as tree'
-    'version:show version'
-  )
-
-  _describe -t commands 'rcw command' commands
-}
-
-_rcw_wrapper_options() {
-  local -a opts
-
-  opts=(
-    '--no-default-flags[disable wrapper default flags]'
-    '--no-progress[suppress progress output]'
-    '--dry-run-wrapper[enable rclone dry-run]'
-    '(-v --verbose)'{-v,--verbose}'[enable verbose wrapper output]'
-    '--preview[print generated command and exit]'
-    '--simulate[simulate command execution]'
-    '--cron[cron mode without prompts]'
-    '(-y --yes)'{-y,--yes}'[auto-confirm prompts]'
-    '--notify[enable notifications]'
-    '(-h --help)'{-h,--help}'[show wrapper help]'
-  )
-
-  print -r -- "${opts[@]}"
-}
-
-_rcw_rclone_options() {
-  local -a opts
-
-  opts=(
-    '(-h --help)'{-h,--help}'[show rclone help]'
-    '(-V --version)'{-V,--version}'[show rclone version]'
-    '(-i --interactive)'{-i,--interactive}'[ask before destructive operations]'
-    '(-n --dry-run)'{-n,--dry-run}'[show what would be done]'
-    '(-P --progress)'{-P,--progress}'[show transfer progress]'
-    '(-v --verbose)'{-v,--verbose}'[increase rclone verbosity]'
-    '(-q --quiet)'{-q,--quiet}'[reduce output]'
-    '--backup-dir[backup destination]:remote path:_rcw_path_arg'
-    '--bwlimit[bandwidth limit]:limit:'
-    '--cache-dir[cache directory]:directory:_files -/'
-    '--checkers[number of checkers]:number:'
-    '--checksum[compare by checksum and size]'
-    '--config[rclone config path]:file:_files'
-    '--copy-dest[copy destination]:remote path:_rcw_path_arg'
-    '--delete-excluded[delete excluded destination files]'
-    '--exclude[exclude pattern]:pattern:'
-    '--exclude-from[exclude pattern file]:file:_files'
-    '--files-from[file list]:file:_files'
-    '--filter[filter rule]:rule:'
-    '--filter-from[filter file]:file:_files'
-    '--ignore-existing[skip existing destination files]'
-    '--ignore-size[ignore size differences]'
-    '--ignore-times[do not skip matching size and time]'
-    '--include[include pattern]:pattern:'
-    '--include-from[include pattern file]:file:_files'
-    '--log-file[log file]:file:_files'
-    '--log-level[log level]:level:(DEBUG INFO NOTICE ERROR)'
-    '--max-age[only files younger than duration]:duration:'
-    '--max-depth[maximum recursion depth]:number:'
-    '--max-size[only files smaller than size]:size:'
-    '--max-transfer[maximum transfer size]:size:'
-    '--metadata[preserve metadata]'
-    '--min-age[only files older than duration]:duration:'
-    '--min-size[only files larger than size]:size:'
-    '--multi-thread-streams[number of streams]:number:'
-    '--no-check-dest[do not check destination]'
-    '--no-traverse[do not traverse destination]'
-    '--retries[number of retries]:number:'
-    '--server-side-across-configs[allow server-side cross-config operations]'
-    '--size-only[compare by size only]'
-    '--stats[stats interval]:duration:'
-    '--temp-dir[temp directory]:directory:_files -/'
-    '--terabox-upload-threads[Terabox upload threads]:number:'
-    '--timeout[I/O timeout]:duration:'
-    '--transfers[number of transfers]:number:'
-    '--update[skip newer destination files]'
-  )
-
-  print -r -- "${opts[@]}"
-}
-
-_rcw_command_options() {
-  local command="$1"
-  local -a opts
-
-  case "$command" in
-    copy|copyto|sync|move|moveto|bisync)
-      opts=(
-        '--create-empty-src-dirs[create empty source directories]'
-        '--delete-before[delete before transfer]'
-        '--delete-during[delete during transfer]'
-        '--delete-after[delete after transfer]'
-        '--track-renames[track renames]'
-      )
-      ;;
-    ls|lsl|lsd|lsf|lsjson|tree)
-      opts=(
-        '(-R --recursive)'{-R,--recursive}'[recurse into directories]'
-        '--dirs-only[only list directories]'
-        '--files-only[only list files]'
-        '--format[output format]:format:'
-        '--separator[path separator]:separator:'
-      )
-      ;;
-    cat)
-      opts=(
-        '--head[first N characters]:number:'
-        '--offset[start offset]:offset:'
-        '--tail[last N characters]:number:'
-      )
-      ;;
-    check|checksum|cryptcheck)
-      opts=(
-        '--combined[combined report]:file:_files'
-        '--differ[differing files report]:file:_files'
-        '--download[check by downloading]'
-        '--missing-on-dst[missing on destination report]:file:_files'
-        '--missing-on-src[missing on source report]:file:_files'
-        '--one-way[check one way only]'
-      )
-      ;;
-    mount)
-      opts=(
-        '--allow-other[allow access to other users]'
-        '--allow-non-empty[allow non-empty mount point]'
-        '--daemon[run mount as daemon]'
-        '--dir-cache-time[directory cache duration]:duration:'
-        '--poll-interval[poll interval]:duration:'
-        '--read-only[mount read-only]'
-        '--vfs-cache-mode[VFS cache mode]:mode:(off minimal writes full)'
-        '--vfs-cache-max-size[max VFS cache size]:size:'
-        '--vfs-cache-max-age[max VFS cache age]:duration:'
-      )
-      ;;
-    serve|rc|rcd)
-      opts=(
-        '--addr[address to listen on]:address:'
-        '--cert[TLS certificate]:file:_files'
-        '--key[TLS private key]:file:_files'
-        '--pass[password]:password:'
-        '--user[username]:username:'
-        '--no-auth[disable authentication]'
-      )
-      ;;
-  esac
-
-  print -r -- "${opts[@]}"
-}
-
-_rcw_remote_colons() {
-  _rcw_refresh_remotes || return 1
-  compadd -S '' -a RCW_REMOTE_CACHE
-}
-
-_rcw_remote_names() {
-  _rcw_refresh_remotes || return 1
-  _describe -t remotes 'rclone remote' RCW_REMOTE_DESC_CACHE
-}
-
-_rcw_remote_path() {
-  local word remote path dir partial target entry candidate
-  local -a entries candidates
-
-  word="${words[CURRENT]}"
-
-  if [[ "$word" != *:* ]]; then
-    _rcw_remote_colons
-    return
-  fi
-
-  remote="${word%%:*}"
-  path="${word#*:}"
-
-  if [[ "$path" == */* ]]; then
-    dir="${path%/*}/"
-    partial="${path##*/}"
-  else
-    dir=""
-    partial="$path"
-  fi
-
-  target="${remote}:${dir}"
-  entries=("${(@f)$(_rcw_cached_lsf "$target")}")
-
-  for entry in "${entries[@]}"; do
-    [[ -z "$entry" ]] && continue
-    [[ "$entry" != "$partial"* ]] && continue
-    candidate="${remote}:${dir}${entry}"
-    candidates+=("$candidate")
-  done
-
-  if (( ${#candidates[@]} )); then
-    compadd -S '' -a candidates
-    return 0
-  fi
-
-  _rcw_remote_colons
-}
-
-_rcw_zoxide_dirs() {
-  local -a dirs
-  local dir
-
-  _rcw_has_command zoxide || return 1
-
-  while IFS= read -r dir; do
-    [[ -d "$dir" ]] && dirs+=("$dir")
-  done < <(zoxide query -l 2>/dev/null)
-
-  (( ${#dirs[@]} )) || return 1
-  _describe -t zoxide-directories 'zoxide directory' dirs
-}
-
-_rcw_path_arg() {
-  _alternative \
-    'remote-paths:rclone remote path:_rcw_remote_path' \
-    'local-files:local file:_files' \
-    'zoxide-directories:zoxide directory:_rcw_zoxide_dirs'
-}
-
-_rcw_config_subcommands() {
-  local -a commands
-
-  commands=(
-    'create:create new remote'
-    'delete:delete remote'
-    'disconnect:disconnect remote'
-    'dump:dump config as JSON'
-    'file:show config file path'
-    'password:update config password'
-    'paths:show config paths'
-    'providers:list providers'
-    'reconnect:reauthorize remote'
-    'redacted:print redacted config'
-    'show:show config'
-    'touch:ensure config file exists'
-    'update:update remote'
-    'userinfo:print remote user info'
-  )
-
-  _describe -t config-subcommands 'rclone config command' commands
-}
-
-_rcw_serve_subcommands() {
-  local -a commands
-
-  commands=(
-    'dlna:serve over DLNA'
-    'docker:serve Docker volume plugin'
-    'ftp:serve over FTP'
-    'http:serve over HTTP'
-    'nfs:serve over NFS'
-    'restic:serve for restic'
-    's3:serve over S3'
-    'sftp:serve over SFTP'
-    'webdav:serve over WebDAV'
-  )
-
-  _describe -t serve-subcommands 'rclone serve protocol' commands
-}
-
-_rcw_completion_subcommands() {
-  local -a commands
-
-  commands=(
-    'bash:generate bash completion'
-    'fish:generate fish completion'
-    'powershell:generate powershell completion'
-    'zsh:generate zsh completion'
-  )
-
-  _describe -t completion-subcommands 'completion shell' commands
-}
-
-_rcw_command_args() {
-  local command="$1"
-  local subcommand="$2"
-
-  case "$command" in
-    cache-clear|doctor)
-      return
-      ;;
-
-    config)
-      if (( CURRENT == 3 )); then
-        _rcw_config_subcommands
-        return
-      fi
-
-      case "$subcommand" in
-        delete|disconnect|reconnect|show|update|userinfo)
-          _rcw_remote_names
-          return
-          ;;
-      esac
-      ;;
-
-    completion)
-      if (( CURRENT == 3 )); then
-        _rcw_completion_subcommands
-        return
-      fi
-      ;;
-
-    serve)
-      if (( CURRENT == 3 )); then
-        _rcw_serve_subcommands
-        return
-      fi
-      _rcw_path_arg
-      return
-      ;;
-
-    authorize|obscure|version|help|selfupdate|listremotes)
-      return
-      ;;
-
-    copy|copyto|sync|move|moveto|bisync|check|checksum|cryptcheck)
-      _rcw_path_arg
-      return
-      ;;
-
-    copyurl)
-      if (( CURRENT == 3 )); then
-        _message 'URL'
-        return
-      fi
-      _rcw_path_arg
-      return
-      ;;
-
-    mount)
-      if (( CURRENT == 3 )); then
-        _rcw_path_arg
-        return
-      fi
-      _files -/
-      return
-      ;;
-
-    *)
-      _rcw_path_arg
-      return
-      ;;
-  esac
-}
-
-_rcw_clear_cache_widget() {
-  "$RCW_COMPLETION_BIN" cache-clear >/dev/null 2>&1 || rm -rf -- "$RCW_COMPLETION_CACHE_DIR" 2>/dev/null
-  RCW_METADATA_KEY=""
-  RCW_REMOTE_KEY=""
-  RCW_REMOTE_CACHE=()
-  RCW_REMOTE_DESC_CACHE=()
-  zle -M "rcw completion cache cleared"
-  zle reset-prompt
-}
-
-_rcw_fzf_remote_widget() {
-  local remote
-
-  _rcw_has_command fzf || return 1
-  _rcw_refresh_remotes || return 1
-
-  remote="$(
-    printf '%s\n' "${RCW_REMOTE_CACHE[@]}" |
-      fzf --height="${FZF_TMUX_HEIGHT:-40%}" \
-          --reverse \
-          --prompt='rcw remote> '
-  )"
-
-  [[ -z "$remote" ]] && return 0
-  LBUFFER+="${(q)remote}"
-  zle reset-prompt
-}
-
-_rcw_fzf_remote_path_widget() {
-  local remote selected path bin preview_cmd
-
-  _rcw_has_command fzf || return 1
-  _rcw_refresh_remotes || return 1
-
-  remote="$(
-    printf '%s\n' "${RCW_REMOTE_CACHE[@]}" |
-      fzf --height="${FZF_TMUX_HEIGHT:-40%}" \
-          --reverse \
-          --prompt='rcw remote> '
-  )"
-
-  [[ -z "$remote" ]] && return 0
-
-  bin="$(_rcw_rclone_for_remote "${remote%:}")"
-
-  if _rcw_has_command bat; then
-    preview_cmd="$bin cat ${(q)remote}{} 2>/dev/null | bat --style=plain --color=always --line-range=:200 2>/dev/null || $bin lsd ${(q)remote}{} 2>/dev/null | head -200"
-  else
-    preview_cmd="$bin cat ${(q)remote}{} 2>/dev/null | head -200 || $bin lsd ${(q)remote}{} 2>/dev/null | head -200"
-  fi
-
-  selected="$(
-    "$bin" lsf -R "$remote" 2>/dev/null |
-      fzf --height="${FZF_TMUX_HEIGHT:-60%}" \
-          --reverse \
-          --prompt="${remote}> " \
-          --preview="$preview_cmd"
-  )"
-
-  [[ -z "$selected" ]] && return 0
-
-  path="${remote}${selected}"
-  LBUFFER+="${(q)path}"
-  zle reset-prompt
-}
-
+# Main completion function for rcw
 _rcw() {
-  local state command subcommand
-  local -a wrapper_opts rclone_opts command_opts all_opts
+  local curcontext="$curcontext" state line ret=1
   typeset -A opt_args
 
-  _rcw_refresh_metadata
+  # Current word and previous word
+  local cur="${words[CURRENT]}"
+  local prev="${words[CURRENT-1]}"
 
-  wrapper_opts=("${(@f)$(_rcw_wrapper_options)}")
-  rclone_opts=("${(@f)$(_rcw_rclone_options)}")
+  # If no command yet (only rcw typed), complete rclone commands
+  if (( CURRENT == 2 )); then
+    # Get rclone commands by calling rclone __complete
+    local rclone_cmds
+    rclone_cmds=("${(@f)$(rclone __complete 2>/dev/null)}")
 
-  _arguments -C -s -S \
-    "${wrapper_opts[@]}" \
-    '1:rcw command:_rcw_commands' \
-    '*::argument:->args' && return 0
+    # If no commands found, fallback to static list
+    if [[ -z $rclone_cmds ]]; then
+      rclone_cmds=(
+        copy sync move copyto moveto delete purge ls lsl lsd md5sum sha1sum check mount serve version help
+      )
+    fi
 
-  command="${words[2]}"
-  subcommand="${words[3]}"
-  command_opts=("${(@f)$(_rcw_command_options "$command")}")
-  all_opts=("${wrapper_opts[@]}" "${rclone_opts[@]}" "${command_opts[@]}")
+    # Use fzf if available for interactive selection
+    if _rcw_fzf_select "${rclone_cmds[@]}"; then
+      compadd $selected
+    else
+      compadd -Q -- $rclone_cmds
+    fi
+    ret=0
+    return ret
+  fi
 
-  case "$state" in
-    args)
-      if [[ "$words[CURRENT]" == -* ]]; then
-        _arguments -s -S "${all_opts[@]}"
-        return
+  # After command, parse the command name
+  local cmd="${words[2]}"
+
+  # If completing flags (words starting with -), add wrapper flags + rclone flags
+  if [[ "$cur" == -* ]]; then
+    # Get rclone flags for the command by calling rclone __complete
+    # We call rclone __complete with the command and -- to get flags
+    local rclone_flags
+    rclone_flags=("${(@f)$(rclone __complete "$cmd" -- 2>/dev/null)}")
+
+    # Combine wrapper flags and rclone flags
+    compadd -Q -- "${_rcw_wrapper_flags[@]}" $rclone_flags
+    ret=0
+    return ret
+  fi
+
+  # Complete remotes if current word looks like remote or remote:path
+  if [[ "$cur" == *:* || "$cur" == * ]]; then
+    local remotes
+    remotes=($(_rcw_get_remotes))
+
+    # Compose remote completions with colon
+    local remote_completions=(${remotes/#/%f:})
+
+    # If current word contains colon, complete remote part
+    if [[ "$cur" == *:* ]]; then
+      local prefix=${cur%%:*}
+      local suffix=${cur#*:}
+      local matches=(${remotes:#$prefix*})
+      if (( ${#matches} > 0 )); then
+        compadd -Q -- "${matches[@]/#/$prefix}"
+        ret=0
+        return ret
       fi
+    else
+      # Complete remotes if current word is empty or partial remote
+      local matches=(${remotes:#$cur*})
+      if (( ${#matches} > 0 )); then
+        compadd -Q -- "${matches[@]/#/$cur}"
+        ret=0
+        return ret
+      fi
+    fi
+  fi
 
-      _rcw_command_args "$command" "$subcommand"
-      ;;
-  esac
+  # For all other cases, delegate to official rclone completion function
+  # Trick: temporarily replace words[1] with "rclone" to reuse _rclone logic
+  local -a saved_words
+  saved_words=("${words[@]}")
+  words[1]="rclone"
+  _rclone
+  ret=$?
+  words=("${saved_words[@]}")
+
+  return ret
 }
 
-if [[ "${RCW_COMPLETION_BIND_KEYS:-1}" == 1 && -o interactive ]]; then
-  zle -N rcw-fzf-remote _rcw_fzf_remote_widget
-  zle -N rcw-fzf-remote-path _rcw_fzf_remote_path_widget
-  zle -N rcw-clear-completion-cache _rcw_clear_cache_widget
-
-  bindkey '^[r' rcw-fzf-remote
-  bindkey '^[p' rcw-fzf-remote-path
-  bindkey '^[R' rcw-clear-completion-cache
-fi
-
-_rcw "$@"
+compdef _rcw rcw

@@ -582,12 +582,3 @@ completions:
     description: ''
     tags: []
     aliases: []
-  _rcw:
-    enabled: true
-    scope: common
-    target_name: rcw
-    source_path: common/completions/_rcw
-    kind: zsh
-    description: ''
-    tags: []
-    aliases: []

@@ -1,0 +1,214 @@
+from __future__ import annotations
+
+"""CLI bindings for the thin dotcli entrypoint."""
+
+import sys
+from pathlib import Path
+
+from rich.console import Console
+
+from dotcli.builder import apply_main, generate_main, get_hosts
+from dotcli.host_resolution import get_host, host_detection_details
+from dotcli.services.hosts import (
+    load_hosts_manifest as service_load_hosts_manifest,
+    metadata_from_values as service_host_metadata_from_values,
+    plan_host_scaffold as service_plan_host_scaffold,
+)
+from dotcli.cli.dispatch import (
+    handle_apply_command,
+    handle_config_command,
+    handle_generate_command,
+    handle_git_command,
+    handle_host_command,
+    handle_host_info_command,
+    handle_prune_command,
+    handle_rsync_command,
+    handle_shell_asset_command,
+    handle_symlinks_command,
+    handle_tui_command,
+    handle_zsh_command,
+)
+from dotcli.cli.ops import dispatch_ops_command
+from dotcli.cli.shell_assets_command import dispatch_shell_asset_family
+from dotcli.cli.zsh_command import dispatch_zsh_command
+from dotcli.cli.bins_command import dispatch_bin_command
+from dotcli.cli.completion_command import dispatch_completion_command
+from dotcli.cli.tools_command import dispatch_tool_command
+from dotcli.rsync import rsync_sync_main, rsync_exec_main
+from dotcli.git import git_push_main, git_pull_main, git_status_main, resolve_conflicts_main
+from dotcli.config_io import dump_yaml, load_yaml_with_legacy_migration
+from dotcli.dotclirc_manager import (
+    dotclirc_dir,
+    dotclirc_fragments_exist,
+    load_dotclirc,
+    remove_dotclirc_host_fragment,
+    save_dotclirc,
+    save_dotclirc_fragment,
+    split_dotclirc,
+)
+from dotcli.paths import (
+    DOTFILES_DIR,
+    completions_file,
+    config_file,
+    legacy_config_files,
+    hosts_file,
+    legacy_hosts_files,
+    tools_file,
+)
+from dotcli.config_validation import format_config_error, validate_dotclirc_config, validate_hosts_config
+from dotcli.bin_manager import (
+    DEFAULT_COMPLETION_KINDS,
+    DEFAULT_INTERPRETERS,
+    add_binary,
+    backup_binary,
+    binary_doctor,
+    binary_names,
+    binary_rows,
+    binary_tags,
+    edit_binary_targets,
+    import_binary,
+    inventory_rows,
+    move_binary,
+    remove_binary,
+    rename_binary,
+    restore_binary,
+    set_binary_enabled,
+    show_binary,
+)
+from dotcli.completion_manager import (
+    add_completion,
+    completion_doctor as managed_completion_doctor,
+    completion_inventory,
+    completion_names,
+    completion_rows as managed_completion_rows,
+    edit_completion_targets,
+    generate_completion as generate_managed_completion,
+    move_completion,
+    remove_completion,
+    rename_completion,
+    set_completion_enabled,
+    show_completion,
+)
+from dotcli.shell_assets import (
+    add_shell_asset,
+    alias_doctor,
+    alias_inventory,
+    alias_rows,
+    env_doctor,
+    env_inventory,
+    env_rows,
+    function_doctor,
+    function_inventory,
+    function_rows,
+    manifest_path_for_kind,
+    migrate_shell_assets,
+    move_shell_asset,
+    remove_shell_asset,
+    rename_shell_asset,
+    shell_asset_editor_state,
+    set_shell_asset_enabled,
+    shell_asset_names,
+    shell_asset_tags,
+    show_shell_asset,
+    update_shell_asset_content,
+)
+from dotcli.cli.runtime import stdout_console
+from dotcli.cli.parser import RichArgumentParser, build_parser, normalize_argv
+from dotcli.cli.interaction import (
+    console,
+    edit_shell_asset_entry as _edit_shell_asset_entry,
+    ensure_dotclirc_host_block as _ensure_dotclirc_host_block,
+    guarded as _guarded,
+    host_metadata_from_args as _host_metadata_from_args,
+    interactive_menu,
+    load_dotclirc_manifest as _load_dotclirc_manifest,
+    open_in_editor as _open_in_editor,
+    pick_or_prompt_name as _pick_or_prompt_name,
+    print_host_scaffold as _print_host_scaffold,
+    prompt_context_selection as _prompt_context_selection,
+    prompt_host_selection as _prompt_host_selection,
+    prune_backups,
+    resolve_cli_runtime as _resolve_cli_runtime,
+    run_fzf,
+    run_fzf_multi,
+    write_host_scaffold as _write_host_scaffold,
+    render_kv_table as _render_kv_table,
+    render_table as _render_table,
+)
+from dotcli.tui.app import run_tui
+from dotcli.cli.presenters import (
+    print_cancelled,
+    render_action_result,
+    render_issue_list,
+    render_shell_asset_details,
+    render_shell_asset_doctor,
+    render_shell_asset_inventory,
+    render_shell_asset_rows,
+)
+from dotcli.zsh import (
+    add_group,
+    add_plugin,
+    add_tool,
+    completion_candidates,
+    completion_doctor,
+    completion_install,
+    completion_script,
+    group_why,
+    group_rows,
+    hook_status,
+    install_hook,
+    load_zsh_plugins_manifest,
+    load_tools_manifest,
+    move_plugin,
+    move_source,
+    plugin_rows,
+    remove_plugins_by_pattern,
+    remove_group,
+    remove_hook,
+    remove_plugin,
+    remove_tool,
+    render_zsh,
+    resolve_plugins,
+    rename_group,
+    set_group_enabled,
+    set_group_order,
+    set_mode,
+    set_plugin_lazy,
+    set_plugin_lucid,
+    set_plugin_order,
+    set_plugin_phase,
+    set_plugin_enabled,
+    set_plugins_enabled_by_pattern,
+    set_source_order,
+    set_source_phase,
+    set_tool_enabled,
+    startup_doctor,
+    startup_plan,
+    startup_trace,
+    startup_why,
+    source_order,
+    source_rows,
+    sync_tool_init,
+    tool_doctor,
+    tool_rows,
+    tool_show,
+    resolve_runtime,
+    run_tool_lifecycle,
+    normalize_sources,
+    zsh_unused,
+    zinit_blocks,
+    zinit_why,
+    zsh_doctor,
+    zsh_files,
+    zsh_missing,
+    zsh_overrides,
+    zsh_phases,
+    zsh_why,
+)
+
+# Keep the active bindings module addressable for the CLI entrypoint's type expectations.
+bindings_module = sys.modules[__name__]
+
+
+def _print_host_scaffold_result(result: dict[str, list[Path]], dry_run: bool = False) -> None:
+    _print_host_scaffold(console, result, dry_run=dry_run)

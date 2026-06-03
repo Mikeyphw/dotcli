@@ -12,7 +12,35 @@ import shutil
 from pathlib import Path
 from typing import Any, MutableMapping
 
-from ruamel.yaml import YAML
+try:
+    from ruamel.yaml import YAML
+except ImportError:  # pragma: no cover - fallback for reduced test/runtime environments
+    import yaml as _pyyaml
+
+    class CommentedMap(dict):
+        """Minimal stand-in for ruamel.yaml.comments.CommentedMap."""
+
+    class YAML:  # type: ignore[override]
+        """Minimal fallback with a subset of the ruamel YAML API."""
+
+        def __init__(self) -> None:
+            self.preserve_quotes = True
+            self.default_flow_style = False
+
+        def indent(self, mapping: int = 2, sequence: int = 4, offset: int = 2) -> None:
+            return None
+
+        def load(self, stream):
+            data = _pyyaml.safe_load(stream)
+            if data is None:
+                return CommentedMap()
+            if isinstance(data, dict):
+                return CommentedMap(data)
+            return data
+
+        def dump(self, data, stream) -> None:
+            serializable = dict(data) if isinstance(data, dict) else data
+            _pyyaml.safe_dump(serializable, stream, sort_keys=False, default_flow_style=False)
 
 try:
     import json5  # type: ignore

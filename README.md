@@ -1,16 +1,34 @@
 # DotCLI
 
+## Refactor status
+
+This repository is mid-refactor toward a help-first, service-backed CLI and a
+`mikomn` TUI. See `docs/REFACTOR_PHASE_STATUS.md` for the current proven status.
+
+To validate the current refactor gates locally:
+
+```bash
+python scripts/check_phase_gates.py phase1
+python scripts/check_phase_gates.py phase2
+python scripts/check_phase_gates.py phase3
+python scripts/check_phase_gates.py phase4
+python scripts/check_phase_gates.py phase5
+python scripts/check_phase_gates.py all
+```
+
+Passing a phase gate here is supportive evidence only. Before declaring a phase
+done, run the broader test suite in a normal development environment.
+
 A command-line tool for managing dotfiles with host-specific configurations, special mapping rules, and automatic sourcing.sh generation.
 
 ## Features
 
-- **Host-specific configurations**: Manage different dotfile setups for different machines
-- **Interactive menu**: Use fzf for an interactive command-line interface with Dracula theme
-- **Symlink management**: Create and manage symlinks from your dotfiles to their target locations
-- **Build system**: Automatically generate configuration files and sourcing scripts
-- **Rich output**: Beautiful console output with colors and tables
-- **Ignore mechanism**: Use `.dotignore` file to exclude files/folders from mapping
-- **Symlink content handling**: Special handling for folders with `.symlink_content` marker
+- **Help-first CLI**: `dotcli` is non-interactive by default and prints help with no args
+- **Optional interactive mode**: the legacy interactive flow remains opt-in via `dotcli interactive`
+- **Additive TUI**: launch the `mikomn`-based Textual interface with `dotcli tui`
+- **Shared service layer**: CLI and TUI route the same core host, config, symlink, zsh, rsync, and git services
+- **Stable error handling**: typed errors and exit-code mapping back the canonical command paths
+- **Rich output**: presenters keep terminal formatting separate from service logic
 
 ## Installation
 
@@ -57,10 +75,24 @@ dotcli zsh startup doctor -H mike_550XDA
 
 ### Interactive Mode
 
-Run `dotcli` without arguments to enter interactive mode using fzf:
+The CLI is help-first by default:
 
 ```bash
 dotcli
+```
+
+Use the legacy interactive flow only when you opt into it:
+
+```bash
+dotcli interactive
+```
+
+### TUI
+
+Launch the additive `mikomn`/Textual TUI with:
+
+```bash
+dotcli tui
 ```
 
 ### Command Line
@@ -69,14 +101,14 @@ dotcli
 # Show host information
 dotcli host-info
 
-# Build dotfiles
-dotcli build run --verbose
+# Generate output
+dotcli generate --verbose
 
 # Create symlinks
 dotcli symlinks create --all --verbose
 
-# Show build information
-dotcli build info
+# Apply generated outputs
+dotcli apply --verbose
 
 # Show symlink status
 dotcli symlinks info
@@ -115,7 +147,7 @@ Sync is manual-first through `dotcli rsync ...` and `dotcli git ...`; the older 
 
 ```bash
 export DOTCLI_CONFIG_FILE=myconfig.yaml
-dotcli build run
+dotcli generate --verbose
 ```
 
 ## Dependencies
@@ -124,7 +156,7 @@ dotcli build run
 - `rich` for console output
 - `ruamel.yaml` for round-trip YAML parsing
 - `json5` for legacy migration support
-- `fzf` for interactive mode (optional, falls back to help)
+- `fzf` for the explicit legacy interactive mode only
 
 ## Development
 

@@ -1,12 +1,11 @@
+
 from __future__ import annotations
 
 import os
 import subprocess
 from typing import Any
 
-from .config_io import load_validated_yaml_with_legacy_migration
-from .config_validation import format_config_error, validate_hosts_config
-from .paths import hosts_file, legacy_hosts_files
+from .services.hosts import load_hosts_manifest
 
 
 def normalize_host_name(value: str | None) -> str:
@@ -30,17 +29,11 @@ def _hostname_command() -> str:
 
 
 def _configured_host_names() -> set[str]:
-    path = hosts_file()
-    if not path.exists():
-        return set()
     try:
-        data = load_validated_yaml_with_legacy_migration(path, legacy_hosts_files(), validate_hosts_config)
-    except (OSError, RuntimeError, TypeError, ValueError) as exc:
-        _ = format_config_error(exc, path)
+        _, data = load_hosts_manifest()
+    except Exception:
         return set()
-    if not isinstance(data, dict):
-        return set()
-    return {str(name) for name in data.keys()}
+    return set(data.keys())
 
 
 def host_detection_details() -> dict[str, Any]:

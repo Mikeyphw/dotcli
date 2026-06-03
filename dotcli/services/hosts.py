@@ -1,0 +1,149 @@
+
+"""Host config and scaffold services shared by CLI and future TUI."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any, Mapping
+
+from dotcli.config_io import dump_yaml, load_validated_yaml_with_legacy_migration
+from dotcli.config_validation import validate_hosts_config
+from dotcli.dotclirc_manager import dotclirc_dir, save_dotclirc_fragment
+from dotcli.errors import NotFoundError, ValidationError
+from dotcli.paths import DOTFILES_DIR, hosts_file, legacy_hosts_files
+
+
+HOST_SCAFFOLD_FILES: dict[str, str] = {
+    "home_sourcing/aliases.sh": "# Host aliases for {host}.\n",
+    "home_sourcing/exports.sh": "# Host environment for {host}.\n",
+    "home_sourcing/functions.sh": "# Host functions for {host}.\n",
+    "home_sourcing/autostart.sh": "# Host autostart for {host}.\n",
+    "sourcing/20-host-shell.zsh": "# Host-specific zsh state for {host}.\n",
+}
+
+
+def load_hosts_manifest(path: Path | None = None, legacy_paths: list[Path] | None = None) -> tuple[Path, dict[str, dict[str, Any]]]:
+    """Load and validate the hosts manifest."""
+    resolved_path = Path(path or hosts_file())
+    data = load_validated_yaml_with_legacy_migration(
+        resolved_path,
+        legacy_paths if legacy_paths is not None else legacy_hosts_files(),
+        validate_hosts_config,
+    )
+    if not isinstance(data, dict):
+        raise ValidationError(f"Invalid hosts config shape in {resolved_path}")
+    normalized: dict[str, dict[str, Any]] = {}
+    for name, metadata in data.items():
+        if isinstance(metadata, dict):
+            normalized[str(name)] = dict(metadata)
+    return resolved_path, normalized
+
+
+def metadata_from_values(
+    *,
+    user: str,
+    ip: str,
+    port: int,
+    home: str,
+    disabled: bool = False,
+    kind: str | None = None,
+    ssh_host: str | None = None,
+    chroot_path: str | None = None,
+    wake_method: str | None = None,
+    wake_port: int | None = None,
+) -> dict[str, Any]:
+    """Build a validated host metadata record."""
+    if not str(user).strip():
+        raise ValidationError("Host user is required")
+    if not str(ip).strip():
+        raise ValidationError("Host IP is required")
+    if int(port) <= 0:
+        raise ValidationError("Host port must be a positive integer")
+    if not str(home).strip():
+        raise ValidationError("Host home is required")
+
+    metadata: dict[str, Any] = {
+        "enabled": not disabled,
+        "user": str(user),
+        "ip": str(ip),
+        "port": int(port),
+        "home": str(home),
+    }
+    optional = {
+        "kind": kind,
+        "ssh_host": ssh_host,
+        "chroot_path": chroot_path,
+        "wake_method": wake_method,
+        "wake_port": wake_port,
+    }
+    for key, value in optional.items():
+        if value is not None:
+            metadata[key] = value
+    return metadata
+
+
+def register_host(
+    *,
+    hosts_data: Mapping[str, Mapping[str, Any]],
+    host_name: str,
+    metadata: Mapping[str, Any],
+    update: bool = False,
+    force: bool = False,
+) -> dict[str, dict[str, Any]]:
+    """Return updated hosts data with the host registered."""
+    if not str(host_name).strip():
+        raise ValidationError("Host name is required")
+    next_data = {str(name): dict(value) for name, value in hosts_data.items()}
+    exists = isinstance(next_data.get(host_name), dict)
+    if exists and not (update or force):
+        raise ValidationError(f"Host already exists: {host_name}")
+    next_data[host_name] = dict(metadata)
+    return next_data
+
+
+def remove_host(*, hosts_data: Mapping[str, Mapping[str, Any]], host_name: str) -> dict[str, dict[str, Any]]:
+    """Return updated hosts data with the host removed."""
+    next_data = {str(name): dict(value) for name, value in hosts_data.items()}
+    if host_name not in next_data:
+        raise NotFoundError(f"Host not found: {host_name}")
+    next_data.pop(host_name, None)
+    return next_data
+
+
+def write_hosts_manifest(path: Path, hosts_data: Mapping[str, Mapping[str, Any]]) -> Path:
+    """Persist the hosts manifest."""
+    dump_yaml(path, dict(hosts_data))
+    return path
+
+
+def plan_host_scaffold(host: str, *, dotfiles_dir: Path | None = None, force: bool = False, dry_run: bool = False) -> dict[str, list[Path]]:
+    """Plan or apply the standard host scaffold under dotfiles/<host>."""
+    host_root = (dotfiles_dir or DOTFILES_DIR) / host
+    created: list[Path] = []
+    skipped: list[Path] = []
+    overwritten: list[Path] = []
+
+    for rel_dir in ("bin", "completions"):
+        dir_path = host_root / rel_dir
+        if not dir_path.exists():
+            if not dry_run:
+                dir_path.mkdir(parents=True, exist_ok=True)
+            created.append(dir_path)
+
+    for rel_path, template in HOST_SCAFFOLD_FILES.items():
+        target = host_root / rel_path
+        content = template.format(host=host)
+        if target.exists():
+            existing = target.read_text(encoding="utf-8")
+            if existing and not force:
+                skipped.append(target)
+                continue
+            if not dry_run:
+                target.write_text(content, encoding="utf-8")
+            overwritten.append(target)
+            continue
+        if not dry_run:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(content, encoding="utf-8")
+        created.append(target)
+    return {"created": created, "skipped": skipped, "overwritten": overwritten}
