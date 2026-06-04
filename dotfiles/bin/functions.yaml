@@ -812,7 +812,7 @@ functions:
       then\n      failed_list+=(\"$zip :: upload failed\")\n      print -u2 \"   \
       \ upload failed\"\n      continue\n    fi\n\n    install_output=\"$(\n     \
       \ ssh -p \"$ssh_port\" \"$ssh_target\" \"\n        su -c 'ksud module install
-      \\\"$remote_zip\\\"'\n      \" 2>&1\n    )\"\n    rc=$?\n\n    ssh -p \"$ssh_port\"\
+      \\\"$remote_zip\\\"'\n      \"\n    )\"\n    rc=$?\n\n    ssh -p \"$ssh_port\"\
       \ \"$ssh_target\" \"rm -f -- '$remote_zip'\" >/dev/null 2>&1\n\n    if (( rc
       == 0 )); then\n      success_list+=(\"$zip\")\n      print \"    ok\"\n    else\n\
       \      failed_list+=(\"$zip :: install failed\")\n      print -u2 \"    failed\"\
