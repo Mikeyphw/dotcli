@@ -70,6 +70,36 @@ def test_rsync_exec_wakes_named_termux_host_after_ssh_failure(mock_hosts, mock_r
     mock_trigger.assert_called_once_with("termux", False)
 
 
+@patch("dotcli.rsync.time.sleep")
+@patch("dotcli.rsync._send_command_paths")
+@patch("dotcli.rsync.subprocess.run")
+@patch("dotcli.rsync.get_host_metadata")
+def test_named_termux_trigger_uses_send_command_without_wake_port(mock_metadata, mock_run, mock_paths, mock_sleep, tmp_path):
+    helper = tmp_path / "send_command"
+    helper.write_text("#!/bin/sh\n", encoding="utf-8")
+    mock_paths.return_value = [helper]
+    mock_metadata.return_value = {"ip": "192.0.2.10", "user": "u", "port": 8022}
+    mock_run.side_effect = [
+        MagicMock(stdout="✅ Trigger sent via SSH\n", stderr=""),
+        MagicMock(returncode=0),
+    ]
+
+    assert rsync.termux_trigger("termux", verbose=True) is True
+
+    assert mock_run.call_args_list[0].args[0] == [str(helper), "termux-wake-lock && sshd && exit 0"]
+    assert mock_run.call_args_list[1].args[0] == [
+        "ssh",
+        "-o",
+        "ConnectTimeout=2",
+        "-o",
+        "BatchMode=yes",
+        "-p",
+        "8022",
+        "u@192.0.2.10",
+        "date",
+    ]
+
+
 @patch("dotcli.rsync.termux_trigger")
 @patch("dotcli.rsync.subprocess.run", side_effect=subprocess.CalledProcessError(127, ["ssh"]))
 @patch("dotcli.rsync._load_hosts_config")

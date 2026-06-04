@@ -67,13 +67,15 @@ def _wake_method(host_or_metadata: HostRef) -> str:
     method = metadata.get("wake_method")
     if isinstance(method, str) and method:
         return method
-    if is_termux_host(host_or_metadata):
+    if isinstance(metadata.get("wake_port"), int):
         return "http_post"
+    if is_termux_host(host_or_metadata):
+        return "send_command"
     return "none"
 
 
-def _uses_send_command_wake(host_or_metadata: HostRef) -> bool:
-    return _wake_method(host_or_metadata) == "http_post"
+def _uses_wake(host_or_metadata: HostRef) -> bool:
+    return _wake_method(host_or_metadata) in {"http_post", "send_command"}
 
 
 def _should_attempt_wake(exc: subprocess.CalledProcessError) -> bool:
@@ -126,34 +128,10 @@ def _ssh_test_cmd(metadata: dict[str, str]) -> list[str] | None:
     return cmd
 
 
-def termux_trigger(host, verbose=False):
-    """Attempt to wake up a Termux host using an HTTP POST request."""
+def _wait_for_ssh(host: str, metadata: dict, verbose: bool, wake_label: str) -> bool:
     console = Console()
-    metadata = get_host_metadata(host)
-    ip = metadata.get("ip")
-    port = metadata.get("wake_port") or metadata.get("port")
-    if not isinstance(ip, str) or not ip or not isinstance(port, int):
-        if verbose:
-            console.print(f"[yellow]No IP/wake port for {host}, skipping trigger[/yellow]")
-        return False
-
-    url = f"http://{ip}:{port}"
-    request = urllib.request.Request(
-        url,
-        data=b"wake-ssh",
-        method="POST",
-        headers={"Content-Type": "text/plain"},
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=3) as response:
-            response.read()
-    except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError) as exc:
-        if verbose:
-            console.print(f"[yellow]Wake POST failed for {host}: {exc}[/yellow]")
-        return False
-
     if verbose:
-        console.print(f"[blue]Wake POST sent for {host}, waiting for SSH to become available[/blue]")
+        console.print(f"[blue]{wake_label} sent for {host}, waiting for SSH to become available[/blue]")
     test_cmd = _ssh_test_cmd(metadata)
     if not test_cmd:
         if verbose:
@@ -169,7 +147,85 @@ def termux_trigger(host, verbose=False):
         except subprocess.CalledProcessError:
             continue
     if verbose:
-        console.print(f"[red]SSH connection to {host} not restored after wake POST[/red]")
+        console.print(f"[red]SSH connection to {host} not restored after {wake_label}[/red]")
+    return False
+
+
+def _http_post_termux_trigger(host: str, metadata: dict, verbose: bool) -> bool:
+    console = Console()
+    ip = metadata.get("ip")
+    port = metadata.get("wake_port")
+    if not isinstance(ip, str) or not ip or not isinstance(port, int):
+        if verbose:
+            console.print(f"[yellow]No IP/wake port for {host}, skipping HTTP wake trigger[/yellow]")
+        return False
+    url = f"http://{ip}:{port}"
+    request = urllib.request.Request(
+        url,
+        data=b"wake-ssh",
+        method="POST",
+        headers={"Content-Type": "text/plain"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=3) as response:
+            response.read()
+    except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError) as exc:
+        if verbose:
+            console.print(f"[yellow]Wake POST failed for {host}: {exc}[/yellow]")
+        return False
+
+    return _wait_for_ssh(host, metadata, verbose, "Wake POST")
+
+
+def _send_command_paths() -> list[Path]:
+    return [
+        DOTFILES_DIR / "common" / "bin" / "send_command",
+        Path.home() / ".dotfiles" / "common" / "bin" / "send_command",
+    ]
+
+
+def _send_command_termux_trigger(host: str, metadata: dict, verbose: bool) -> bool:
+    console = Console()
+    send_command = next((path for path in _send_command_paths() if path.exists()), None)
+    if not send_command:
+        if verbose:
+            console.print(f"[yellow]send_command helper not found for {host}[/yellow]")
+        return False
+    trigger_command = "termux-wake-lock && sshd && exit 0"
+    try:
+        result = subprocess.run(
+            [str(send_command), trigger_command],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=3,
+        )
+        output = f"{result.stdout or ''}\n{result.stderr or ''}"
+    except subprocess.TimeoutExpired as exc:
+        output = f"{exc.stdout or ''}\n{exc.stderr or ''}"
+    except OSError as exc:
+        if verbose:
+            console.print(f"[yellow]send_command wake failed for {host}: {exc}[/yellow]")
+        return False
+
+    if "Trigger sent" not in output:
+        if verbose:
+            console.print(f"[yellow]send_command did not report a trigger for {host}[/yellow]")
+        return False
+    return _wait_for_ssh(host, metadata, verbose, "send_command wake")
+
+
+def termux_trigger(host, verbose=False):
+    """Attempt to wake up a Termux host using its configured wake method."""
+    console = Console()
+    metadata = get_host_metadata(host)
+    method = _wake_method(host)
+    if method == "http_post":
+        return _http_post_termux_trigger(host, metadata, verbose)
+    if method == "send_command":
+        return _send_command_termux_trigger(host, metadata, verbose)
+    if verbose:
+        console.print(f"[yellow]No wake method configured for {host}[/yellow]")
     return False
 
 
@@ -314,7 +370,7 @@ def rsync_exec(host, command, dry_run=False, verbose=False):
             console.print(f"[green]Executed on {host}: {command}[/green]")
         return True
     except subprocess.CalledProcessError as e:
-        if is_termux_related_host(host) and _uses_send_command_wake(host) and _should_attempt_wake(e):
+        if is_termux_related_host(host) and _uses_wake(host) and _should_attempt_wake(e):
             if verbose:
                 console.print(f"[yellow]Host {host} appears down, attempting configured wake trigger...[/yellow]")
             if termux_trigger(host, verbose):
