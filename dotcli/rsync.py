@@ -4,6 +4,7 @@ Rsync module for syncing dotfiles and executing commands on remote hosts via SSH
 """
 
 import argparse
+import http.client
 import os
 import subprocess
 import shlex
@@ -75,6 +76,10 @@ def _uses_send_command_wake(host_or_metadata: HostRef) -> bool:
     return _wake_method(host_or_metadata) == "http_post"
 
 
+def _should_attempt_wake(exc: subprocess.CalledProcessError) -> bool:
+    return exc.returncode == 255
+
+
 def _ssh_host_for(metadata: dict[str, str]) -> str | None:
     ssh_host = metadata.get("ssh_host")
     if isinstance(ssh_host, str) and ssh_host:
@@ -142,7 +147,7 @@ def termux_trigger(host, verbose=False):
     try:
         with urllib.request.urlopen(request, timeout=3) as response:
             response.read()
-    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+    except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError) as exc:
         if verbose:
             console.print(f"[yellow]Wake POST failed for {host}: {exc}[/yellow]")
         return False
@@ -223,7 +228,7 @@ def rsync_sync(host, dry_run=False, verbose=False):
             console.print(f"[green]Synced dotfiles to {host}[/green]")
         return True
     except subprocess.CalledProcessError as e:
-        if is_termux_related_host(host) and not dry_run:
+        if is_termux_related_host(host) and _should_attempt_wake(e) and not dry_run:
             if verbose:
                 console.print(f"[yellow]Host {host} appears down, attempting Termux trigger...[/yellow]")
             if termux_trigger(host, verbose):
@@ -309,7 +314,7 @@ def rsync_exec(host, command, dry_run=False, verbose=False):
             console.print(f"[green]Executed on {host}: {command}[/green]")
         return True
     except subprocess.CalledProcessError as e:
-        if is_termux_related_host(host) and _uses_send_command_wake(host):
+        if is_termux_related_host(host) and _uses_send_command_wake(host) and _should_attempt_wake(e):
             if verbose:
                 console.print(f"[yellow]Host {host} appears down, attempting configured wake trigger...[/yellow]")
             if termux_trigger(host, verbose):

@@ -763,3 +763,64 @@ functions:
       \n}"
     style: block
     shell: zsh
+  kmi:
+    enabled: true
+    scope: common
+    name: kmi
+    description: function kmi (common)
+    tags:
+      - common
+    order: 50
+    body: "kmi() {\n  emulate -L zsh\n  setopt extended_glob null_glob\n\n  local
+      ssh_host=\"${KSU_SSH_HOST:-192.168.15.27}\"\n  local ssh_port=\"${KSU_SSH_PORT:-8022}\"\
+      \n  local ssh_user=\"${KSU_SSH_USER:-$USER}\"\n  local ssh_target=\"${ssh_user}@${ssh_host}\"\
+      \n\n  local -a inputs\n  local -a candidates\n  local -a zips\n  local -a valid_zips\n\
+      \  local -a success_list\n  local -a failed_list\n\n  local item child zip\n\
+      \  local remote_tmpdir\n  local remote_base\n  local remote_zip\n  local zip_name\n\
+      \  local zip_abs\n  local zip_id\n  local install_output\n  local rc\n\n  if
+      (( $# == 0 )); then\n    print -u2 \"usage: ksu_install_modules_ssh <file|dir|glob>
+      [...]\"\n    return 2\n  fi\n\n  inputs=(\"$@\")\n\n  for item in \"${inputs[@]}\"\
+      ; do\n    if [[ -d \"$item\" ]]; then\n      for child in \"$item\"/*.zip(N-.);
+      do\n        candidates+=(\"$child\")\n      done\n    elif [[ -f \"$item\" &&
+      \"$item\" == *.zip ]]; then\n      candidates+=(\"$item\")\n    fi\n  done\n\
+      \n  if (( ${#candidates[@]} == 0 )); then\n    print -u2 \"no .zip files found
+      in input\"\n    return 1\n  fi\n\n  typeset -A seen\n  for zip in \"${candidates[@]}\"\
+      ; do\n    zip_abs=\"${zip:A}\"\n    if [[ -n \"${seen[$zip_abs]}\" ]]; then\n\
+      \      continue\n    fi\n    seen[$zip_abs]=1\n    zips+=(\"$zip_abs\")\n  done\n\
+      \n  for zip in \"${zips[@]}\"; do\n    if ! unzip -tqq -- \"$zip\" >/dev/null
+      2>&1; then\n      failed_list+=(\"$zip :: invalid zip\")\n      continue\n \
+      \   fi\n\n    if ! zipinfo -1 -- \"$zip\" 2>/dev/null | grep -qx 'module\\.prop';
+      then\n      failed_list+=(\"$zip :: missing module.prop at archive root\")\n\
+      \      continue\n    fi\n\n    valid_zips+=(\"$zip\")\n  done\n\n  if (( ${#valid_zips[@]}
+      == 0 )); then\n    print -u2 \"no valid KernelSU module zips found\"\n    print\n\
+      \    print \"Summary:\"\n    print \"  Success: 0\"\n    print \"  Failed: \
+      \ ${#failed_list[@]}\"\n    local entry\n    for entry in \"${failed_list[@]}\"\
+      ; do\n      print \"    - $entry\"\n    done\n    return 1\n  fi\n\n  if ! ssh
+      -p \"$ssh_port\" \"$ssh_target\" \"true\" >/dev/null 2>&1; then\n    print -u2
+      \"ssh connection failed: $ssh_target:$ssh_port\"\n    return 1\n  fi\n\n  remote_tmpdir=\"\
+      $(\n    ssh -p \"$ssh_port\" \"$ssh_target\" '\n      tmp=\"${TMPDIR:-/data/local/tmp}\"\
+      \n      mkdir -p \"$tmp\" 2>/dev/null || exit 1\n      printf \"%s\\n\" \"$tmp\"\
+      \n    ' 2>/dev/null\n  )\"\n\n  if [[ -z \"$remote_tmpdir\" ]]; then\n    print
+      -u2 \"failed to resolve remote TMPDIR\"\n    return 1\n  fi\n\n  if ! ssh -p
+      \"$ssh_port\" \"$ssh_target\" \"su -c 'command -v ksud >/dev/null 2>&1'\" >/dev/null
+      2>&1; then\n    print -u2 \"remote ksud not found via: su -c 'command -v ksud'\"\
+      \n    print -u2 \"cannot install KernelSU modules on remote without ksud\"\n\
+      \    return 1\n  fi\n\n  for zip in \"${valid_zips[@]}\"; do\n    zip_name=\"\
+      ${zip:t}\"\n    zip_id=\"$(date +%s)-$$-$RANDOM\"\n    remote_base=\"$remote_tmpdir/ksu-module-$zip_id-$zip_name\"\
+      \n    remote_zip=\"$remote_base.zip\"\n\n    print \"==> Installing: $zip_name\"\
+      \n\n    if ! scp -P \"$ssh_port\" -- \"$zip\" \"$ssh_target:$remote_zip\" >/dev/null;
+      then\n      failed_list+=(\"$zip :: upload failed\")\n      print -u2 \"   \
+      \ upload failed\"\n      continue\n    fi\n\n    install_output=\"$(\n     \
+      \ ssh -p \"$ssh_port\" \"$ssh_target\" \"\n        su -c 'ksud module install
+      \\\"$remote_zip\\\"'\n      \" 2>&1\n    )\"\n    rc=$?\n\n    ssh -p \"$ssh_port\"\
+      \ \"$ssh_target\" \"rm -f -- '$remote_zip'\" >/dev/null 2>&1\n\n    if (( rc
+      == 0 )); then\n      success_list+=(\"$zip\")\n      print \"    ok\"\n    else\n\
+      \      failed_list+=(\"$zip :: install failed\")\n      print -u2 \"    failed\"\
+      \n      print -u2 \"$install_output\"\n    fi\n  done\n\n  print\n  print \"\
+      Summary:\"\n  print \"  Success: ${#success_list[@]}\"\n  local entry\n  for
+      entry in \"${success_list[@]}\"; do\n    print \"    - $entry\"\n  done\n\n\
+      \  print \"  Failed:  ${#failed_list[@]}\"\n  for entry in \"${failed_list[@]}\"\
+      ; do\n    print \"    - $entry\"\n  done\n\n  (( ${#failed_list[@]} == 0 ))\n\
+      }"
+    style: block
+    shell: zsh

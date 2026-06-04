@@ -93,7 +93,7 @@ def test_resolve_conflicts_dry_run_lists_conflicted_files(mock_run, mock_console
 @patch("dotcli.git.git_push", return_value=True)
 def test_git_push_main_propagates_to_other_hosts(mock_push, mock_get_host, mock_get_hosts, mock_is_chroot, mock_rsync_exec):
     git.git_push_main(Namespace(dry_run=False, verbose=False, auto_add=False, all=True, hosts=[], message="dotcli update"))
-    mock_rsync_exec.assert_called_once_with("remote1", "dotcli git pull", dry_run=False, verbose=False)
+    mock_rsync_exec.assert_called_once_with("remote1", "zsh -lc '~/.local/bin/dotcli git pull'", dry_run=False, verbose=False)
 
 
 @patch("dotcli.git.rsync_exec", side_effect=[False, True])
@@ -102,8 +102,8 @@ def test_git_push_main_propagates_to_other_hosts(mock_push, mock_get_host, mock_
 def test_git_push_main_explicit_hosts_continue_after_remote_failure(mock_push, mock_get_hosts, mock_rsync_exec):
     git.git_push_main(Namespace(dry_run=False, verbose=False, auto_add=False, all=False, hosts=["termux", "newhost"], message="sync"))
     assert mock_rsync_exec.call_args_list == [
-        call("termux", "dotcli git pull", dry_run=False, verbose=False),
-        call("newhost", "dotcli git pull", dry_run=False, verbose=False),
+        call("termux", "zsh -lc '~/.local/bin/dotcli git pull'", dry_run=False, verbose=False),
+        call("newhost", "zsh -lc '~/.local/bin/dotcli git pull'", dry_run=False, verbose=False),
     ]
 
 

@@ -5,6 +5,7 @@ Git module for pushing and pulling the dotcli repo.
 
 import subprocess
 import sys
+import shlex
 from pathlib import Path
 from .paths import DOTCLI_DIR
 from .rsync import rsync_exec, is_chroot_host, get_hosts
@@ -13,6 +14,12 @@ from rich.console import Console
 
 
 DEFAULT_PUSH_MESSAGE = "dotcli update"
+REMOTE_DOTCLI_BIN = "~/.local/bin/dotcli"
+
+
+def _remote_dotcli_command(*args: str) -> str:
+    dotcli_command = " ".join([REMOTE_DOTCLI_BIN, *(shlex.quote(arg) for arg in args)])
+    return f"zsh -lc {shlex.quote(dotcli_command)}"
 
 
 def git_push(dry_run=False, verbose=False, auto_add=False, message=DEFAULT_PUSH_MESSAGE):
@@ -161,7 +168,7 @@ def git_push_main(args):
         failed_hosts = []
         for host in target_hosts:
             console.print(f"[blue]Running dotcli pull on {host}...[/blue]")
-            if not rsync_exec(host, "dotcli git pull", dry_run=args.dry_run, verbose=args.verbose):
+            if not rsync_exec(host, _remote_dotcli_command("git", "pull"), dry_run=args.dry_run, verbose=args.verbose):
                 failed_hosts.append(host)
         if failed_hosts:
             console.print(f"[yellow]Remote pull failed on: {', '.join(failed_hosts)}[/yellow]")
@@ -176,7 +183,7 @@ def git_pull_main(args):
         other_hosts = [h for h in hosts if h != current_host and not is_chroot_host(h)]
         for host in other_hosts:
             console.print(f"[blue]Running dotcli push on {host}...[/blue]")
-            rsync_exec(host, "dotcli git push", dry_run=args.dry_run, verbose=args.verbose)
+            rsync_exec(host, _remote_dotcli_command("git", "push"), dry_run=args.dry_run, verbose=args.verbose)
 
     success = git_pull(dry_run=args.dry_run, verbose=args.verbose)
     if not success and not args.dry_run:
