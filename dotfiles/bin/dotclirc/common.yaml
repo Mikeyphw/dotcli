@@ -1,57 +1,3 @@
-bin:
-  target: .local/bin/common
-  type: dir
-  ignore_hosts: []
-completions:
-  target: .completions/common
-  type: dir
-  ignore_hosts: []
-config/atuin.toml:
-  target:
-  type: file
-  ignore_hosts: []
-config/dotcli:
-  target: .config/dotcli
-  type: dir
-  ignore_hosts: []
-config/hosty:
-  target:
-  type: dir
-  ignore_hosts: []
-config/micro:
-  target:
-  type: dir
-  ignore_hosts: []
-config/nvim:
-  target: .config/nvim
-  type: dir
-  ignore_hosts: []
-config/ripgreprc:
-  target: .ripgreprc
-  type: file
-  ignore_hosts: []
-config/tmux.conf:
-  target: .tmux.conf
-  type: file
-  ignore_hosts: []
-config/topgrade.toml:
-  target:
-  type: file
-  ignore_hosts: []
-config/yazi:
-  target: .config/yazi
-  type: dir
-  ignore_hosts: []
-home_sourcing/.aliases:
-  target: .aliases
-  type: file
-  category: home_sourcing
-  ignore_hosts: []
-  phase: post_zinit
-mycli:
-  target:
-  type: dir
-  ignore_hosts: []
 sourcing/10-zsh-env.zsh:
   target: .config/dotcli/sourcing/10-zsh-env.zsh
   type: file
@@ -147,3 +93,57 @@ sourcing/zoxide.zsh:
     - user
     - chroot:debian
   order: 80
+home_sourcing/.aliases:
+  target: .aliases
+  type: file
+  category: home_sourcing
+  ignore_hosts: []
+  phase: post_zinit
+config/hosty:
+  target:
+  type: dir
+  ignore_hosts: []
+config/micro:
+  target:
+  type: dir
+  ignore_hosts: []
+config/atuin.toml:
+  target:
+  type: file
+  ignore_hosts: []
+config/tmux.conf:
+  target: .tmux.conf
+  type: file
+  ignore_hosts: []
+config/ripgreprc:
+  target: .ripgreprc
+  type: file
+  ignore_hosts: []
+config/topgrade.toml:
+  target:
+  type: file
+  ignore_hosts: []
+config/dotcli:
+  target: .config/dotcli
+  type: dir
+  ignore_hosts: []
+config/yazi:
+  target: .config/yazi
+  type: dir
+  ignore_hosts: []
+config/nvim:
+  target: .config/nvim
+  type: dir
+  ignore_hosts: []
+completions:
+  target: .completions/common
+  type: dir
+  ignore_hosts: []
+mycli:
+  target:
+  type: dir
+  ignore_hosts: []
+bin:
+  target: .local/bin/common
+  type: dir
+  ignore_hosts: []

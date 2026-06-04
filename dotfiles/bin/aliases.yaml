@@ -919,3 +919,75 @@ aliases:
       - termux
     order: 24
     host: termux
+  dt_add_bin_c:
+    enabled: true
+    scope: common
+    name: dt_add_bin_c
+    description: alias dt_add_bin_c (common)
+    tags:
+      - common
+    order: 50
+    value: "'dotcli bin add --scope common '"
+  dt_add_bin_s:
+    enabled: true
+    scope: common
+    name: dt_add_bin_s
+    description: alias dt_add_bin_s (common)
+    tags:
+      - common
+    order: 50
+    value: "'dotcli bin add '"
+  dt_add_completion_s:
+    enabled: true
+    scope: common
+    name: dt_add_completion_s
+    description: alias dt_add_completion_s (common)
+    tags:
+      - common
+    order: 50
+    value: "'dotcli completion add '"
+  dt_add_completion_c:
+    enabled: true
+    scope: common
+    name: dt_add_completion_c
+    description: alias dt_add_completion_c (common)
+    tags:
+      - common
+    order: 50
+    value: "'dotcli completion add --scope common '"
+  dt_add_env_c:
+    enabled: true
+    scope: common
+    name: dt_add_env_c
+    description: alias dt_add_env_c (common)
+    tags:
+      - common
+    order: 50
+    value: "'dotcli env add --scope common '"
+  dt_add_env_s:
+    enabled: true
+    scope: common
+    name: dt_add_env_s
+    description: alias dt_add_env_s (common)
+    tags:
+      - common
+    order: 50
+    value: "'dotcli env add '"
+  dt_add_func_s:
+    enabled: true
+    scope: common
+    name: dt_add_func_s
+    description: alias dt_add_func_s (common)
+    tags:
+      - common
+    order: 50
+    value: "'dotcli function add '"
+  dt_add_func_c:
+    enabled: true
+    scope: common
+    name: dt_add_func_c
+    description: alias dt_add_func_c (common)
+    tags:
+      - common
+    order: 50
+    value: "'dotcli function add --scope common'"

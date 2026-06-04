@@ -12,8 +12,11 @@ from .builder import get_host
 from rich.console import Console
 
 
-def git_push(dry_run=False, verbose=False, auto_add=False):
-    """Push changes to the remote git repository."""
+DEFAULT_PUSH_MESSAGE = "dotcli update"
+
+
+def git_push(dry_run=False, verbose=False, auto_add=False, message=DEFAULT_PUSH_MESSAGE):
+    """Stage, commit, and push changes to the remote git repository."""
     console = Console()
     repo_dir = DOTCLI_DIR
 
@@ -21,46 +24,45 @@ def git_push(dry_run=False, verbose=False, auto_add=False):
         console.print(f"[red]Error: DOTCLI directory {repo_dir} does not exist[/red]")
         return False
 
-    if auto_add:
-        # Auto-add all untracked and modified files
-        if dry_run:
-            console.print(f"Would run: cd {repo_dir} && git add .")
-        else:
-            try:
-                add_result = subprocess.run(["git", "add", "."], cwd=repo_dir, check=True, capture_output=not verbose)
-                if verbose:
-                    console.print("[blue]Added all files to staging area[/blue]")
-            except subprocess.CalledProcessError as e:
-                console.print(f"[red]Error adding files: {e}[/red]")
-                return False
-
-    cmd = ["git", "push"]
+    commit_message = str(message or DEFAULT_PUSH_MESSAGE).strip() or DEFAULT_PUSH_MESSAGE
+    commands = [
+        ["git", "add", "-A"],
+        ["git", "commit", "-m", commit_message],
+        ["git", "push"],
+    ]
     if verbose:
-        cmd.append("--verbose")
+        commands[-1].append("--verbose")
 
     if dry_run:
-        console.print(f"Would run: cd {repo_dir} && {' '.join(cmd)}")
+        for cmd in commands:
+            console.print(f"Would run: cd {repo_dir} && {' '.join(cmd)}")
         return True
 
-    try:
-        result = subprocess.run(cmd, cwd=repo_dir, check=True, capture_output=not verbose)
-        console.print("[green]Pushed changes to remote repository[/green]")
-        return True
-    except subprocess.CalledProcessError as e:
-        console.print(f"[red]Error pushing: {e}[/red]")
-        error_details = " ".join(
-            str(part)
-            for part in (
-                e.stderr,
-                e.stdout,
-                e.output,
-                str(e),
+    for cmd in commands:
+        try:
+            subprocess.run(cmd, cwd=repo_dir, check=True, capture_output=not verbose)
+            if verbose and cmd[:2] == ["git", "add"]:
+                console.print("[blue]Added all files to staging area[/blue]")
+            if verbose and cmd[:2] == ["git", "commit"]:
+                console.print(f"[blue]Committed changes: {commit_message}[/blue]")
+        except subprocess.CalledProcessError as e:
+            console.print(f"[red]Error running {' '.join(cmd)}: {e}[/red]")
+            error_details = " ".join(
+                str(part)
+                for part in (
+                    e.stderr,
+                    e.stdout,
+                    e.output,
+                    str(e),
+                )
+                if part
             )
-            if part
-        )
-        if "non-fast-forward" in error_details or "Updates were rejected" in error_details:
-            console.print("[yellow]Push failed due to conflicts. You may need to pull first.[/yellow]")
-        return False
+            if cmd[:2] == ["git", "push"] and ("non-fast-forward" in error_details or "Updates were rejected" in error_details):
+                console.print("[yellow]Push failed due to conflicts. You may need to pull first.[/yellow]")
+            return False
+
+    console.print("[green]Pushed changes to remote repository[/green]")
+    return True
 
 
 def git_pull(dry_run=False, verbose=False):
@@ -120,20 +122,49 @@ def git_status(dry_run=False, verbose=False):
     return True
 
 
+def _resolve_push_targets(args) -> list[str]:
+    selected_hosts = list(getattr(args, "hosts", []) or [])
+    if selected_hosts:
+        enabled_hosts = get_hosts()
+        invalid = [host for host in selected_hosts if host not in enabled_hosts]
+        if invalid:
+            raise ValueError(f"Unknown or disabled host(s): {', '.join(invalid)}")
+        return selected_hosts
+    if getattr(args, 'all', False):
+        current_host = get_host()
+        hosts = get_hosts()
+        return [h for h in hosts if h != current_host and not is_chroot_host(h)]
+    return []
+
+
 def git_push_main(args):
     """Main function for git push subcommand."""
-    success = git_push(dry_run=args.dry_run, verbose=args.verbose, auto_add=getattr(args, 'auto_add', False))
+    try:
+        target_hosts = _resolve_push_targets(args)
+    except ValueError as exc:
+        Console().print(f"[red]{exc}[/red]")
+        if not args.dry_run:
+            sys.exit(1)
+        return
+
+    success = git_push(
+        dry_run=args.dry_run,
+        verbose=args.verbose,
+        auto_add=getattr(args, 'auto_add', False),
+        message=getattr(args, "message", DEFAULT_PUSH_MESSAGE),
+    )
     if not success and not args.dry_run:
         sys.exit(1)
 
-    if getattr(args, 'all', False) and success:
+    if target_hosts and success:
         console = Console()
-        current_host = get_host()
-        hosts = get_hosts()
-        other_hosts = [h for h in hosts if h != current_host and not is_chroot_host(h)]
-        for host in other_hosts:
+        failed_hosts = []
+        for host in target_hosts:
             console.print(f"[blue]Running dotcli pull on {host}...[/blue]")
-            rsync_exec(host, "dotcli git pull", dry_run=args.dry_run, verbose=args.verbose)
+            if not rsync_exec(host, "dotcli git pull", dry_run=args.dry_run, verbose=args.verbose):
+                failed_hosts.append(host)
+        if failed_hosts:
+            console.print(f"[yellow]Remote pull failed on: {', '.join(failed_hosts)}[/yellow]")
 
 
 def git_pull_main(args):

@@ -23,3 +23,12 @@ def test_build_parser_includes_shell_asset_parsers():
     assert bundle.alias_parser is not None
     assert bundle.env_parser is not None
     assert bundle.function_parser is not None
+
+
+def test_git_push_parser_accepts_message_and_repeatable_hosts():
+    bundle = build_parser()
+    args = bundle.parser.parse_args(["git", "push", "-m", "ship it", "-H", "termux", "-H", "newhost"])
+    assert args.command == "git"
+    assert args.git_command == "push"
+    assert args.message == "ship it"
+    assert args.hosts == ["termux", "newhost"]

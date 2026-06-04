@@ -1,23 +1,38 @@
+enabled: true
+user: alice
+ip: 10.0.0.8
+port: 22
+home: /home/alice
 files:
-  home_sourcing/autostart.sh:
-    target: .autostart
+  sourcing/20-host-shell.zsh:
+    target: .config/dotcli/hosts/newhost/20-host-shell.zsh
     type: file
-    category: home_sourcing
+    category: sourcing
     sourced: true
+    phase: post_zinit
   home_sourcing/aliases.sh:
     target: .aliases
     type: file
     category: home_sourcing
+    phase: post_zinit
     sourced: true
-  home_sourcing/functions.sh:
-    target: .functions
+  home_sourcing/autostart.sh:
+    target: .autostart
     type: file
     category: home_sourcing
+    phase: post_zinit
     sourced: true
   home_sourcing/exports.sh:
     target: .exports
     type: file
     category: home_sourcing
+    phase: post_zinit
+    sourced: true
+  home_sourcing/functions.sh:
+    target: .functions
+    type: file
+    category: home_sourcing
+    phase: post_zinit
     sourced: true
   completions:
     target: .completions/specific
@@ -25,8 +40,3 @@ files:
   bin:
     target: .local/bin/specific
     type: dir
-  sourcing/20-host-shell.zsh:
-    target: .config/dotcli/hosts/newhost/20-host-shell.zsh
-    type: file
-    category: sourcing
-    sourced: true

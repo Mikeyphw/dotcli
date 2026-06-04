@@ -697,10 +697,22 @@ def build_parser() -> ParserBundle:
         help="Verbose output"
     )
     git_push_parser.add_argument(
+        "-m", "--message",
+        default="dotcli update",
+        help="Commit message to use before pushing (default: dotcli update)"
+    )
+    git_push_parser.add_argument(
+        "-H", "--host",
+        dest="hosts",
+        action="append",
+        default=[],
+        help="Run dotcli git pull on this host after a successful push; repeat for multiple hosts"
+    )
+    git_push_parser.add_argument(
         "--auto-add",
         dest="auto_add",
         action="store_true",
-        help="Run git add . before pushing"
+        help="Accepted for compatibility; push always runs git add -A"
     )
     git_push_parser.add_argument(
         "-a", "--all-hosts",

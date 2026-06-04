@@ -4,12 +4,13 @@ ip: 192.168.15.27
 port: 8022
 home: /data/data/com.termux/files/home
 files:
-  bin:
-    target: .local/bin/specific
-    type: dir
-  completions:
-    target: .completions/specific
-    type: dir
+  sourcing/15-termux-shell.zsh:
+    target: .config/dotcli/hosts/termux/15-termux-shell.zsh
+    type: file
+    category: sourcing
+    sourced: true
+    phase: pre_zinit
+    order: 30
   home_sourcing/aliases.sh:
     target: .aliases
     type: file
@@ -40,13 +41,12 @@ files:
     type: file
     category: home_sourcing
     phase: post_zinit
-  sourcing/15-termux-shell.zsh:
-    target: .config/dotcli/hosts/termux/15-termux-shell.zsh
-    type: file
-    category: sourcing
-    sourced: true
-    phase: pre_zinit
-    order: 30
+  completions:
+    target: .completions/specific
+    type: dir
   tasker:
     target:
+    type: dir
+  bin:
+    target: .local/bin/specific
     type: dir
