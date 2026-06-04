@@ -61,17 +61,18 @@ def is_termux_related_host(host_or_metadata: HostRef) -> bool:
     return is_termux_host(host_or_metadata) or is_chroot_host(host_or_metadata)
 
 
-def _wake_method(metadata: dict[str, str]) -> str:
+def _wake_method(host_or_metadata: HostRef) -> str:
+    metadata = _metadata_from_ref(host_or_metadata)
     method = metadata.get("wake_method")
     if isinstance(method, str) and method:
         return method
-    if is_termux_host(metadata):
+    if is_termux_host(host_or_metadata):
         return "http_post"
     return "none"
 
 
-def _uses_send_command_wake(metadata: dict[str, str]) -> bool:
-    return _wake_method(metadata) == "http_post"
+def _uses_send_command_wake(host_or_metadata: HostRef) -> bool:
+    return _wake_method(host_or_metadata) == "http_post"
 
 
 def _ssh_host_for(metadata: dict[str, str]) -> str | None:
@@ -205,6 +206,8 @@ def rsync_sync(host, dry_run=False, verbose=False):
     if not ssh_host and isinstance(port, int):
         ssh_parts.extend(["-p", str(port)])
     cmd = ["rsync", "-avz", "--delete", "-e", " ".join(ssh_parts)]
+    if is_termux_host(host):
+        cmd.extend(["--no-owner", "--no-group"])
     if dry_run:
         cmd.append("--dry-run")
     if verbose:
@@ -306,7 +309,7 @@ def rsync_exec(host, command, dry_run=False, verbose=False):
             console.print(f"[green]Executed on {host}: {command}[/green]")
         return True
     except subprocess.CalledProcessError as e:
-        if is_termux_related_host(metadata) and _uses_send_command_wake(metadata):
+        if is_termux_related_host(host) and _uses_send_command_wake(host):
             if verbose:
                 console.print(f"[yellow]Host {host} appears down, attempting configured wake trigger...[/yellow]")
             if termux_trigger(host, verbose):

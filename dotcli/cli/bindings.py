@@ -115,6 +115,7 @@ from dotcli.shell_assets import (
 from dotcli.cli.runtime import stdout_console
 from dotcli.cli.parser import RichArgumentParser, build_parser, normalize_argv
 from dotcli.cli.interaction import (
+    checklist_options as _checklist_options,
     console,
     edit_shell_asset_entry as _edit_shell_asset_entry,
     ensure_dotclirc_host_block as _ensure_dotclirc_host_block,
