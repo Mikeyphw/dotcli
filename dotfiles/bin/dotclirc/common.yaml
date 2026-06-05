@@ -127,6 +127,8 @@ config/dotcli:
   target: .config/dotcli
   type: dir
   ignore_hosts: []
+  exclude_hosts:
+    - termux
 config/yazi:
   target: .config/yazi
   type: dir
