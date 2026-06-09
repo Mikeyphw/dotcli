@@ -6,9 +6,7 @@ unset _dotcli_shell_assets_root
 
 # Unmanaged content below.
 # home_sourcing/aliases.sh
-# Zsh aliases + small helpers (lazy definitions).
-
-have() { command -v "$1" >/dev/null 2>&1; }
+# Zsh aliases (lazy definitions). Helper functions live in functions.sh.
 
 
 

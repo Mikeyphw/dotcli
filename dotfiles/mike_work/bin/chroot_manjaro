@@ -1,0 +1,108 @@
+#!/bin/zsh
+
+# chroot_manjaro_auto - Mount a Pop!_OS VDI via NBD, run systemd-nspawn inside tmux with zsh/bash.
+# Handles Btrfs subvolumes. Requires sudo, qemu-nbd, tmux, systemd-nspawn.
+
+set -euo pipefail
+
+local vdi_path="/media/mike/HomeII/VirtualBox VMs/PopOS/PopOS.vdi"
+local device="/dev/nbd0"
+local partition="${device}p1"
+local mount_point="/mnt/manjaro"
+local start_vnc=false
+local login_as_root=false
+local use_boot=false
+local unmount_only=false
+local show_help=false
+local invalid_arg=false
+local chroot_user="mike"
+local tmux_session="chroot_manjaro"
+
+usage() {
+    cat << EOF
+Usage: ${0##*/} [OPTIONS]
+
+Mount a Pop!_OS VDI via NBD, set up chroot with systemd-nspawn inside a tmux session.
+
+Options:
+  --vnc          Start VNC server inside chroot (as \$chroot_user).
+  --root         Login as root inside chroot.
+  --boot         Boot full system (systemd) instead of shell.
+  --unmount      Cleanup mounts/NBD only.
+  --help, -h     Show help.
+
+Defaults:
+- User: 'mike' unless --root.
+- tmux session: $tmux_session
+EOF
+}
+
+# Require sudo
+if [[ $EUID -ne 0 ]]; then
+    echo "ℹ️ Needs sudo. Run with sudo recommended." >&2
+fi
+
+# Parse args
+for arg in "$@"; do
+    case "$arg" in
+        (--vnc) start_vnc=true ;;
+        (--root) login_as_root=true ;;
+        (--boot) use_boot=true ;;
+        (--unmount) unmount_only=true ;;
+        (--help|-h) show_help=true ;;
+        (*) invalid_arg=true ; echo "❌ Unknown: $arg" >&2 ;;
+    esac
+done
+
+if $show_help; then usage; exit 0; fi
+if $invalid_arg; then usage; exit 1; fi
+if $login_as_root; then chroot_user="root"; fi
+
+cleanup() {
+    echo "🚿 Cleaning up..."
+    if mountpoint -q "$mount_point" 2>/dev/null; then
+        sudo umount -R "$mount_point" || true
+    fi
+    sudo qemu-nbd --disconnect "$device" 2>/dev/null || true
+}
+if $unmount_only; then cleanup; exit 0; fi
+trap cleanup EXIT INT TERM
+
+echo "🔌 Loading nbd..."
+sudo modprobe nbd max_part=8
+
+echo "🔗 Connecting VDI..."
+sudo qemu-nbd --disconnect "$device" 2>/dev/null || true
+sudo qemu-nbd --connect="$device" "$vdi_path"
+
+echo "📦 Mounting Btrfs..."
+sudo mkdir -p "$mount_point"
+sudo mount -o subvol=@ "$partition" "$mount_point"
+sudo mkdir -p "$mount_point/home"
+sudo mount -o subvol=@home "$partition" "$mount_point/home" || true
+
+echo "📺 Starting tmux session: $tmux_session ..."
+if tmux has-session -t "$tmux_session" 2>/dev/null; then
+    echo "⚠️ Session exists, attaching..."
+    tmux attach -t "$tmux_session"
+    exit 0
+fi
+
+cmd="systemd-nspawn -D $mount_point"
+
+if $use_boot; then
+    if $login_as_root; then
+        cmd="$cmd --boot"
+    else
+        cmd="$cmd --boot --setenv=USER=$chroot_user"
+    fi
+else
+    # Always prefer zsh, fallback to bash
+    if $start_vnc; then
+        cmd="$cmd -u $chroot_user /bin/sh -c 'if [ -x /bin/zsh ]; then cd ~ && exec /bin/zsh; else cd ~ && exec /bin/bash; fi'"
+    else
+        cmd="$cmd -u $chroot_user /bin/sh -c 'if [ -x /bin/zsh ]; then cd ~ && exec /bin/zsh; else cd ~ && exec /bin/bash; fi'"
+    fi
+fi
+
+tmux new-session -s "$tmux_session" -n "chroot-$chroot_user" "$cmd"

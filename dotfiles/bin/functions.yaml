@@ -172,9 +172,7 @@ functions:
     enabled: true
     scope: common
     name: rcu
-    body: "  if [[ -f \"$HOME/.cargo/bin/coreutils\" ]]; then\n    \"$HOME/.cargo/bin/coreutils\"\
-      \ \"$@\"\n  elif command -v coreutils >/dev/null; then\n    coreutils \"$@\"\
-      \n  else\n    echo \"coreutils not found\" >&2\n    return 1\n  fi"
+    body: "  if [[ -x \"$HOME/.cargo/bin/coreutils\" ]]; then\n    \"$HOME/.cargo/bin/coreutils\" \"$@\"\n  elif command -v coreutils >/dev/null 2>&1; then\n    coreutils \"$@\"\n  else\n    command \"$@\"\n  fi"
     style: block
     shell: zsh
     description: function rcu (common)
@@ -435,6 +433,45 @@ functions:
       - mike_550XDA
     order: 17
     host: mike_550XDA
+  mike_550XDA__have:
+    enabled: true
+    scope: host
+    name: have
+    body: "  command -v \"$1\" >/dev/null 2>&1"
+    style: block
+    shell: zsh
+    description: function have (host:mike_550XDA)
+    tags:
+      - host
+      - mike_550XDA
+    order: 16
+    host: mike_550XDA
+  mike_work__have:
+    enabled: true
+    scope: host
+    name: have
+    body: "  command -v \"$1\" >/dev/null 2>&1"
+    style: block
+    shell: zsh
+    description: function have (host:mike_work)
+    tags:
+      - host
+      - mike_work
+    order: 16
+    host: mike_work
+  mike_work__alias_if_have:
+    enabled: true
+    scope: host
+    name: alias_if_have
+    body: "  local name=\"$1\"; shift\n  local bin=\"${1%% *}\"\n  have \"$bin\" || return 0\n  alias \"${name}=$*\""
+    style: block
+    shell: zsh
+    description: function alias_if_have (host:mike_work)
+    tags:
+      - host
+      - mike_work
+    order: 17
+    host: mike_work
   mike_550XDA___need_var:
     enabled: true
     scope: host
@@ -648,6 +685,19 @@ functions:
       - host
       - termux
     order: 10
+    host: termux
+  termux__have:
+    enabled: true
+    scope: host
+    name: have
+    body: "  command -v \"$1\" >/dev/null 2>&1"
+    style: block
+    shell: zsh
+    description: function have (host:termux)
+    tags:
+      - host
+      - termux
+    order: 9
     host: termux
   termux__alias_if_file:
     enabled: true

@@ -1,0 +1,139 @@
+#!/usr/bin/env python3
+"""
+Script to search for compressed files in a directory, check for manifest.json inside them,
+and either delete or move them based on the presence of the file.
+
+Usage:
+    python script.py [DIRECTORY] [--delete|-d] [--help|-h]
+
+Arguments:
+    DIRECTORY: Directory to search (default: ~/Downloads)
+
+Options:
+    -d, --delete: Delete compressed files that contain manifest.json
+    -h, --help: Show this help message
+"""
+
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+from rich.console import Console
+from rich.progress import Progress
+
+console = Console()
+
+def check_dependencies():
+    """Check if required tools are installed."""
+    missing = []
+    if not shutil.which("fd"):
+        missing.append("fdfind (fd-find)")
+    if not shutil.which("unrar"):
+        missing.append("unrar")
+    if missing:
+        console.print(f"[red]Error: Missing dependencies: {', '.join(missing)}[/red]")
+        console.print("Install instructions:")
+        console.print("  Ubuntu/Debian: sudo apt install fd-find unrar")
+        console.print("  CentOS/RHEL: sudo yum install fd-find unrar")
+        console.print("  macOS (Homebrew): brew install fd unrar")
+        sys.exit(1)
+
+def extract_file(file_path, temp_dir):
+    """Extract the compressed file to temp_dir."""
+    file_path = Path(file_path)
+    suffix = file_path.suffix.lower()
+    if suffix == ".zip":
+        import zipfile
+        with zipfile.ZipFile(file_path, 'r') as zip_ref:
+            zip_ref.extractall(temp_dir)
+    elif suffix == ".gz" and not file_path.name.endswith('.tar.gz'):
+        import gzip
+        with gzip.open(file_path, 'rb') as f_in:
+            output_file = temp_dir / file_path.stem
+            with open(output_file, 'wb') as f_out:
+                shutil.copyfileobj(f_in, f_out)
+    elif suffix in [".tar", ".gz"] and file_path.name.endswith('.tar.gz'):
+        import tarfile
+        with tarfile.open(file_path, 'r:gz') as tar_ref:
+            tar_ref.extractall(temp_dir)
+    elif suffix == ".rar":
+        result = subprocess.run(["unrar", "x", "-y", str(file_path), str(temp_dir)], 
+                                capture_output=True, text=True)
+        if result.returncode != 0:
+            console.print(f"[red]Failed to extract {file_path}: {result.stderr}[/red]")
+            return False
+    else:
+        console.print(f"[yellow]Unsupported file type: {file_path}[/yellow]")
+        return False
+    return True
+
+def check_manifest(temp_dir):
+    """Check if manifest.json exists in temp_dir."""
+    for root, dirs, files in os.walk(temp_dir):
+        if "manifest.json" in files:
+            return True
+    return False
+
+def process_file(file_path, delete_flag, target_dir):
+    """Process a single compressed file."""
+    with tempfile.TemporaryDirectory() as temp_dir:
+        if not extract_file(file_path, Path(temp_dir)):
+            return
+        if check_manifest(Path(temp_dir)):
+            console.print(f"[green]manifest.json found in {file_path}[/green]")
+            if delete_flag:
+                console.print(f"[red]Deleting {file_path}...[/red]")
+                os.remove(file_path)
+        else:
+            console.print(f"[blue]No manifest.json found in {file_path}. Moving to {target_dir}[/blue]")
+            target_dir.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(file_path), str(target_dir / file_path.name))
+
+def main():
+    parser = argparse.ArgumentParser(description="Search for compressed files and handle based on manifest.json presence.",
+                                     formatter_class=argparse.RawDescriptionHelpFormatter,
+                                     epilog=__doc__)
+    parser.add_argument("directory", nargs="?", default=str(Path.home() / "Downloads"),
+                        help="Directory to search (default: ~/Downloads)")
+    parser.add_argument("-d", "--delete", action="store_true",
+                        help="Delete compressed files that contain manifest.json")
+    args = parser.parse_args()
+
+    directory = Path(args.directory).resolve()
+    if not directory.is_dir():
+        console.print(f"[red]Error: {directory} is not a directory.[/red]")
+        sys.exit(1)
+
+    check_dependencies()
+
+    console.print(f"Searching for compressed files in: {directory} (non-recursive)")
+
+    # Find compressed files using fd
+    result = subprocess.run(["fd", "-e", "zip", "-e", "tar.gz", "-e", "tar", "-e", "gz", "-e", "rar", ".", str(directory), "--max-depth", "1"],
+                            capture_output=True, text=True)
+    if result.returncode != 0:
+        console.print(f"[red]Error running fd: {result.stderr}[/red]")
+        sys.exit(1)
+
+    files = result.stdout.strip().split('\n') if result.stdout else []
+    if not files or files == ['']:
+        console.print("[yellow]No compressed files found.[/yellow]")
+        return
+
+    target_dir = directory / "no_Manifest_SV_mods"
+
+    with Progress() as progress:
+        task = progress.add_task("Processing files...", total=len(files))
+        for file_path in files:
+            if file_path:
+                process_file(file_path, args.delete, target_dir)
+            progress.advance(task)
+
+    console.print("[green]Operation complete.[/green]")
+
+if __name__ == "__main__":
+    main()

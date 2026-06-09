@@ -20,7 +20,7 @@ hash = "14006064a6a53a1770fbdcefb97a8347"
 
 [[plugin.deps]]
 use = "yazi-rs/plugins:full-border"
-rev = "c2c16c8"
+rev = "598cdb6"
 hash = "7b625412411be411153886894d9acaf"
 
 [[plugin.deps]]
@@ -30,8 +30,8 @@ hash = "5d0ac26725d9a975bef1d0887374f10e"
 
 [[plugin.deps]]
 use = "hankertrix/augment-command"
-rev = "6c1d866"
-hash = "909cc89d6388b52c8e04026368441e30"
+rev = "0001012"
+hash = "2522f40fda971cbc03b08edaf33e510a"
 
 [[plugin.deps]]
 use = "AnirudhG07/plugins-yazi:copy-file-contents"
@@ -60,7 +60,7 @@ hash = "fbaf0adc8efc59555b748d36aab62d40"
 
 [[plugin.deps]]
 use = "yazi-rs/plugins:chmod"
-rev = "c2c16c8"
+rev = "598cdb6"
 hash = "f0c8c378184d5f8abd1b095a443d336d"
 
 [[plugin.deps]]
@@ -70,7 +70,7 @@ hash = "869884767c2ef592bfb7f5764f8fcae3"
 
 [[plugin.deps]]
 use = "yazi-rs/plugins:mount"
-rev = "c2c16c8"
+rev = "598cdb6"
 hash = "e3260d0b1feded8c8e3ae3afa1169e30"
 
 [[plugin.deps]]
@@ -100,8 +100,8 @@ hash = "d7613919ca61945879a17ffa9fda7e4a"
 
 [[plugin.deps]]
 use = "boydaihungst/mediainfo"
-rev = "4f80288"
-hash = "daf12bd7eb26044a8a5f41eeb369c27a"
+rev = "a6d30a1"
+hash = "7d4dd1afcb7ecbd3609c29a82d6dbc5c"
 
 [[plugin.deps]]
 use = "macydnah/office"
@@ -115,7 +115,7 @@ hash = "fac71f8ce9447ad509b5aad9e0d8c694"
 
 [[plugin.deps]]
 use = "AminurAlam/yazi-plugins:preview-git"
-rev = "70a03f3"
+rev = "6206bae"
 hash = "ba369f2f02be9e932cf7882c113d6844"
 
 [flavor]

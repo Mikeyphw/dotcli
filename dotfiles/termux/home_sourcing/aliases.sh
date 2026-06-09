@@ -7,8 +7,7 @@ unset _dotcli_shell_assets_root
 # Unmanaged content below.
 # home_sourcing/aliases.sh
 # Zsh-focused (uses [[ ]], print, etc). Source from zsh.
-
-have() { command -v "$1" >/dev/null 2>&1; }
+# Helper functions live in functions.sh.
 
 
 

@@ -68,22 +68,58 @@ def test_plan_host_scaffold_writes_files_when_not_dry_run(tmp_path):
     assert (tmp_path / "alpha" / "sourcing" / "20-host-shell.zsh").exists()
 
 
-def test_placeholder_host_template_is_present_and_sanitized():
+def test_mike_work_host_template_is_present_and_sanitized():
     repo_root = Path(__file__).resolve().parents[1]
     hosts_manifest = (repo_root / "dotfiles" / "bin" / "hosts.yaml").read_text(encoding="utf-8")
-    host_fragment = (repo_root / "dotfiles" / "bin" / "dotclirc" / "hosts" / "placeholder_host.yaml").read_text(encoding="utf-8")
+    functions_manifest = (repo_root / "dotfiles" / "bin" / "functions.yaml").read_text(encoding="utf-8")
+    common_fragment = (repo_root / "dotfiles" / "bin" / "dotclirc" / "common.yaml").read_text(encoding="utf-8")
+    host_fragment = (repo_root / "dotfiles" / "bin" / "dotclirc" / "hosts" / "mike_work.yaml").read_text(encoding="utf-8")
+    host_aliases = (repo_root / "dotfiles" / "mike_work" / "home_sourcing" / "aliases.sh").read_text(encoding="utf-8")
+    host_functions = (repo_root / "dotfiles" / "mike_work" / "home_sourcing" / "functions.sh").read_text(encoding="utf-8")
+    termux_aliases = (repo_root / "dotfiles" / "termux" / "home_sourcing" / "aliases.sh").read_text(encoding="utf-8")
+    termux_functions = (repo_root / "dotfiles" / "termux" / "home_sourcing" / "functions.sh").read_text(encoding="utf-8")
+    legacy_aliases = (repo_root / "dotfiles" / "mike_550XDA" / "home_sourcing" / "aliases.sh").read_text(encoding="utf-8")
+    legacy_functions = (repo_root / "dotfiles" / "mike_550XDA" / "home_sourcing" / "functions.sh").read_text(encoding="utf-8")
 
-    assert "placeholder_host:" in hosts_manifest
-    assert "placeholder_host" in host_fragment
-
-    host_root = repo_root / "dotfiles" / "placeholder_host"
+    assert "mike_work:" in hosts_manifest
+    assert "placeholder_host" not in hosts_manifest
+    assert "mike_work__have:" in functions_manifest
+    assert "mike_work__alias_if_have:" in functions_manifest
+    assert "mike_550XDA__have:" in functions_manifest
+    assert "termux__have:" in functions_manifest
+    assert "config/dotcli:" not in common_fragment
+    assert "mike_work" in host_fragment
+    assert "placeholder_host" not in host_fragment
+    assert "alias_if_have()" in host_functions
+    assert "alias_if_have()" not in host_aliases
+    assert "alias_if_have()" in termux_functions
+    assert "alias_if_file()" in termux_functions
+    assert "alias_cd()" in termux_functions
+    assert "alias_if_have()" not in termux_aliases
+    assert "alias_if_file()" not in termux_aliases
+    assert "alias_cd()" not in termux_aliases
+    assert "alias_if_have()" in legacy_functions
+    assert "alias_if_have()" not in legacy_aliases
+    host_root = repo_root / "dotfiles" / "mike_work"
     assert (host_root / "sourcing" / "20-host-shell.zsh").exists()
     assert (host_root / "home_sourcing" / "aliases.sh").exists()
     assert (host_root / "home_sourcing" / "exports.sh").exists()
     assert (host_root / "home_sourcing" / "functions.sh").exists()
     assert (host_root / "home_sourcing" / "autostart.sh").exists()
-    assert (host_root / "bin" / ".gitkeep").exists()
-    assert (host_root / "completions" / ".gitkeep").exists()
+    assert (host_root / "legacy" / ".zshrc").exists()
+    assert (host_root / "zshrc.sh").exists()
+    assert (host_root / "sourcing.sh").exists()
+    assert (host_root / "yazi" / "package.toml").exists()
+    for rel_path in (
+        "bin/brew",
+        "bin/flatpak",
+        "bin/nala",
+        "bin/normalizer",
+        "bin/snap",
+        "bin/telegram",
+        "bin/telegramUpdater",
+    ):
+        assert not (host_root / rel_path).exists()
 
     for rel_path in (
         "sourcing/20-host-shell.zsh",
@@ -93,6 +129,12 @@ def test_placeholder_host_template_is_present_and_sanitized():
     ):
         text = (host_root / rel_path).read_text(encoding="utf-8")
         assert "mike_550XDA" not in text
-        assert "/home/mike" not in text
-        assert "/media/mike" not in text
-        assert "Mikeyphw/MyDotFiles" not in text
+        assert "placeholder_host" not in text
+
+
+def test_rcu_manifest_falls_back_to_system_command_when_coreutils_is_missing():
+    repo_root = Path(__file__).resolve().parents[1]
+    functions_manifest = (repo_root / "dotfiles" / "bin" / "functions.yaml").read_text(encoding="utf-8")
+
+    assert 'command \\"$@\\"' in functions_manifest
+    assert "echo \\\"coreutils not found\\\"" not in functions_manifest

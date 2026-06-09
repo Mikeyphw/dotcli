@@ -1,0 +1,36 @@
+#!/bin/bash
+
+# Set the GitHub repository URL
+REPO="https://api.github.com/repos/Genymobile/scrcpy/releases/latest"
+
+# Fetch the latest release information
+LATEST_RELEASE=$(curl -s $REPO)
+
+# Extract the download URL for the Linux x86_64 asset
+DOWNLOAD_URL=$(echo $LATEST_RELEASE | jq -r '.assets[] | select(.name | test("scrcpy-linux-x86_64")) | .browser_download_url')
+
+# Print the captured download URL
+echo "Captured download URL: $DOWNLOAD_URL"
+
+# Download the latest release
+if [ -n "$DOWNLOAD_URL" ]; then
+    echo "Downloading latest release for Linux x86_64 from: $DOWNLOAD_URL"
+    curl -L -o scrcpy_latest_release.tar.gz "$DOWNLOAD_URL"
+    echo "Download completed."
+
+    # Create the target directory if it doesn't exist
+    mkdir -p ~/.local/share/scrcpy
+
+    # Extract the downloaded tar.gz file to ~/.local/share/scrcpy
+    echo "Extracting to ~/.local/share/scrcpy..."
+    tar -xzf scrcpy_latest_release.tar.gz -C ~/.local/share/scrcpy --strip-components=1
+    echo "Extraction completed."
+
+    # Make the scrcpy executable
+    chmod +x ~/.local/share/scrcpy/scrcpy
+
+    # Optionally, remove the downloaded tar.gz file
+    rm scrcpy_latest_release.tar.gz
+else
+    echo "Failed to find the latest release download URL for scrcpy-linux-x86_64."
+fi

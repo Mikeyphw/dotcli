@@ -16,7 +16,27 @@ from dotcli.paths import DOTFILES_DIR, hosts_file, legacy_hosts_files
 HOST_SCAFFOLD_FILES: dict[str, str] = {
     "home_sourcing/aliases.sh": "# Host aliases for {host}.\n",
     "home_sourcing/exports.sh": "# Host environment for {host}.\n",
-    "home_sourcing/functions.sh": "# Host functions for {host}.\n",
+    "home_sourcing/functions.sh": """# Host functions for {host}.
+
+have() {{ command -v "$1" >/dev/null 2>&1; }}
+alias_if_have() {{
+  local name="$1"
+  shift
+  local bin="${{1%% *}}"
+  have "$bin" || return 0
+  alias "${{name}}=$*"
+}}
+alias_if_file() {{
+  local name="$1" file="$2"
+  [[ -x "$file" ]] || return 0
+  alias "${{name}}=$file"
+}}
+alias_cd() {{
+  local name="$1" path="$2"
+  [[ -d "$path" ]] || return 0
+  alias "${{name}}=cd -- $path"
+}}
+""",
     "home_sourcing/autostart.sh": "# Host autostart for {host}.\n",
     "sourcing/20-host-shell.zsh": "# Host-specific zsh state for {host}.\n",
 }

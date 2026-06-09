@@ -45,9 +45,11 @@ def _isolated_repo_venv():
 
 def test_install_script_success_with_fake_tools(tmp_path):
     tools_dir = tmp_path / "tools"
+    home_dir = tmp_path / "home"
     venv_dir = REPO_ROOT / ".venv"
     log_path = tmp_path / "python.log"
     tools_dir.mkdir()
+    home_dir.mkdir()
 
     fake_python = tools_dir / "python3"
 
@@ -81,6 +83,7 @@ exit 1
 
     env = os.environ.copy()
     env["PATH"] = f"{tools_dir}:{env['PATH']}"
+    env["HOME"] = str(home_dir)
 
     with _isolated_repo_venv():
         result = subprocess.run(
@@ -92,21 +95,29 @@ exit 1
             check=True,
         )
 
-    log_lines = log_path.read_text(encoding="utf-8").splitlines()
-    installed_manpage = venv_dir / "share" / "man" / "man1" / "dotcli.1"
-    venv_python = venv_dir / "bin" / "python"
-    assert any(f"{fake_python} -m venv {venv_dir}" in line for line in log_lines)
-    assert any(f"{venv_python} -m pip --version" in line for line in log_lines)
-    assert any(
-        f"{venv_python} -m pip install rich>=10.0.0 ruamel.yaml>=0.18.0 json5>=0.9.0" in line
-        for line in log_lines
-    )
-    assert any(f"{venv_python} -m pip install -e {REPO_ROOT}" in line for line in log_lines)
-    assert f"dotcli path: {venv_dir}/bin/dotcli" in result.stdout
-    assert f"Manpage: {installed_manpage}" in result.stdout
-    assert "Verify with:" in result.stdout
-    assert installed_manpage.exists()
-    assert ".TH DOTCLI 1" in installed_manpage.read_text(encoding="utf-8")
+        log_lines = log_path.read_text(encoding="utf-8").splitlines()
+        installed_manpage = venv_dir / "share" / "man" / "man1" / "dotcli.1"
+        venv_python = venv_dir / "bin" / "python"
+        local_bin_dir = home_dir / ".local" / "bin"
+        local_dotcli = local_bin_dir / "dotcli"
+        local_dotcli_tui = local_bin_dir / "dotcli-tui"
+        assert any(f"{fake_python} -m venv {venv_dir}" in line for line in log_lines)
+        assert any(f"{venv_python} -m pip --version" in line for line in log_lines)
+        assert any(
+            f"{venv_python} -m pip install rich>=10.0.0 ruamel.yaml>=0.18.0 json5>=0.9.0" in line
+            for line in log_lines
+        )
+        assert any(f"{venv_python} -m pip install -e {REPO_ROOT}" in line for line in log_lines)
+        assert f"dotcli path: {venv_dir}/bin/dotcli" in result.stdout
+        assert f"dotcli on PATH: {local_dotcli}" in result.stdout
+        assert f"Manpage: {installed_manpage}" in result.stdout
+        assert "Verify with:" in result.stdout
+        assert installed_manpage.exists()
+        assert ".TH DOTCLI 1" in installed_manpage.read_text(encoding="utf-8")
+        assert local_dotcli.is_symlink()
+        assert local_dotcli.resolve() == venv_dir / "bin" / "dotcli"
+        assert local_dotcli_tui.is_symlink()
+        assert local_dotcli_tui.resolve() == venv_dir / "bin" / "dotcli-tui"
 
 
 def test_install_script_fails_when_pip_install_fails(tmp_path):

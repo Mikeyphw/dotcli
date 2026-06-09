@@ -46,6 +46,8 @@ The installer:
 - installs with the venv's `python -m pip`
 - installs runtime dependencies plus `dotcli` into that virtual environment
 - defaults to an editable install from the repo root inside the venv
+- creates `~/.local/bin/dotcli` and `~/.local/bin/dotcli-tui` shims to the venv
+  entry points so the commands are available on your normal `PATH`
 
 Set `DOTCLI_INSTALL_MODE=regular` if you want a non-editable install.
 

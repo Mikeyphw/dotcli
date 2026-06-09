@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+import subprocess
+import re
+import sys
+from rich.console import Console
+from rich.panel import Panel
+from rich.layout import Layout
+from rich.progress import Progress, SpinnerColumn, TextColumn
+
+SUMMARY_KEYS = {
+    "disk": r"Disk space recovered:\s*([0-9.]+)MiB",
+    "files": r"Files deleted:\s*(\d+)",
+    "special": r"Special operations:\s*(\d+)",
+    "errors": r"Errors:\s*(\d+)"
+}
+
+console = Console()
+
+
+def run_with_spinner(description, cmd):
+    """Run a subprocess command with a spinner."""
+    with Progress(
+        SpinnerColumn(),
+        TextColumn("[bold blue]{task.description}[/]"),
+        transient=True
+    ) as progress:
+        task = progress.add_task(description, total=None)
+
+        try:
+            proc = subprocess.run(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True
+            )
+        except Exception as e:
+            progress.stop()
+            console.print(f"[bold red]Error running {cmd}: {e}[/]")
+            sys.exit(1)
+
+        progress.update(task, completed=True)
+        return proc.stdout + proc.stderr
+
+
+def parse_summary(text):
+    """Extract summary values from BleachBit output."""
+    results = {"disk": 0.0, "files": 0, "special": 0, "errors": 0}
+    for key, pattern in SUMMARY_KEYS.items():
+        m = re.search(pattern, text)
+        if m:
+            results[key] = float(m.group(1)) if key == "disk" else int(m.group(1))
+    return results
+
+
+def add_summaries(a, b):
+    """Add two summary dictionaries."""
+    return {
+        "disk": a["disk"] + b["disk"],
+        "files": a["files"] + b["files"],
+        "special": a["special"] + b["special"],
+        "errors": a["errors"] + b["errors"],
+    }
+
+
+def make_panel(title, data, color):
+    """Build a Rich Panel."""
+    body = (
+        f"[bold white]Disk space recovered:[/bold white] {data['disk']:.2f} MiB\n"
+        f"[bold white]Files deleted:[/bold white] {data['files']}\n"
+        f"[bold white]Special operations:[/bold white] {data['special']}\n"
+        f"[bold white]Errors:[/bold white] {data['errors']}"
+    )
+    return Panel(body, title=title, border_style=color, padding=1)
+
+
+def main():
+    # Run BleachBit with spinners
+    out1 = run_with_spinner("Running BleachBit (non-sudo)…", ["bleachbit", "-c", "--preset"])
+    sum1 = parse_summary(out1)
+
+    out2 = run_with_spinner("Running BleachBit (sudo)…", ["sudo", "bleachbit", "-c", "--preset"])
+    sum2 = parse_summary(out2)
+
+    total = add_summaries(sum1, sum2)
+
+    # Build horizontal layout
+    layout = Layout()
+    layout.split_row(
+        Layout(make_panel("Non-sudo Summary", sum1, "magenta"), ratio=1),
+        Layout(make_panel("Sudo Summary", sum2, "blue"), ratio=1),
+        Layout(make_panel("TOTAL Summary", total, "green"), ratio=1),
+    )
+
+    console.print()
+    console.print(layout)
+
+
+if __name__ == "__main__":
+    main()

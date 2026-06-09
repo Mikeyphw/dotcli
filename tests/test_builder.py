@@ -5,7 +5,7 @@ Tests for dotcli.builder module.
 import tempfile
 from pathlib import Path
 
-from dotcli.builder import load_ignore_patterns, should_ignore, scan_directory
+from dotcli.builder import load_ignore_patterns, scan_directory, scan_files, should_ignore
 
 
 def test_load_ignore_patterns_yaml():
@@ -111,3 +111,16 @@ def test_scan_directory_without_symlink_content():
         scan_directory(test_dir, Path("testdir"), "common", dest_dict, [])
 
         assert "testdir" in dest_dict
+
+
+def test_scan_files_skips_runtime_dotcli_root():
+    """Test that the runtime dotcli state tree is not regenerated as a symlink target."""
+    with tempfile.TemporaryDirectory() as tmpdir:
+        dotfiles_dir = Path(tmpdir)
+        common_dir = dotfiles_dir / "common"
+        (common_dir / "config" / "dotcli").mkdir(parents=True)
+        (common_dir / "config" / "dotcli" / "README.md").write_text("docs", encoding="utf-8")
+
+        mappings = scan_files(dotfiles_dir, "testhost")
+
+        assert "config/dotcli" not in mappings["common"]

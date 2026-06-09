@@ -1,0 +1,235 @@
+# ~/.zsh/completions/_apply_and_verify
+#compdef apply_and_verify.py apply_diff
+
+# Enable fzf for this completion (pick one):
+#   zstyle ':completion:*:apply_and_verify.py:*' use-fzf yes
+#   export AAV_COMPLETION_FZF=1
+
+_apply_and_verify() {
+  emulate -L zsh
+  setopt extended_glob noshwordsplit
+
+  local -a args
+  args=(
+    '(-r --repo)'{-r,--repo}'[Path to the repository root]:repo:_aav_complete_repo'
+    '(-s --spec)'{-s,--spec}'[Path to step spec Python file (scoped to --repo if set)]:spec:_aav_complete_spec'
+    '*(-p --patch)'{-p,--patch}'[Path to a unified diff file (scoped to --repo if set)]:patch:_aav_complete_patch'
+    '--dry-run[Print would-touch summary and exit (no changes)]'
+    '--validate-only[Skip apply; only run selected validations]'
+    '*--validate[Validation steps: all,pytest,pyright,ruff,tcss]:validate:_aav_complete_validate'
+    '(-h --help)'{-h,--help}'[Show help]'
+  )
+
+  _arguments -C $args
+}
+
+_aav_use_fzf() {
+  emulate -L zsh
+  local z
+  zstyle -s ':completion:*:apply_and_verify.py:*' use-fzf z || z=""
+  [[ -n "${AAV_COMPLETION_FZF:-}" ]] && return 0
+  [[ "${z:l}" == "yes" ]] && return 0
+  return 1
+}
+
+_aav_has() { (( $+commands[$1] )); }
+
+_aav_repo_root_from_words() {
+  emulate -L zsh
+  local repo=""
+  local i w
+
+  for (( i=1; i <= $#words; i++ )); do
+    w="${words[i]}"
+    if [[ "$w" == "-r" || "$w" == "--repo" ]]; then
+      repo="${words[i+1]}"
+      break
+    fi
+    if [[ "$w" == --repo=* ]]; then
+      repo="${w#--repo=}"
+      break
+    fi
+    if [[ "$w" == -r* && "$w" != "-r" ]]; then
+      repo="${w#-r}"
+      break
+    fi
+  done
+
+  [[ -n "$repo" ]] || return 1
+
+  repo="${repo/#\~/$HOME}"
+  repo="${repo:A}"
+
+  [[ -d "$repo" ]] || return 1
+  print -r -- "$repo"
+}
+
+_aav_list_paths() {
+  emulate -L zsh
+  setopt extended_glob
+
+  local base="$1" kind="$2"
+  shift 2
+
+  local -a exts
+  exts=("$@")
+
+  [[ -n "$base" ]] || base="."
+
+  (
+    builtin cd -q -- "$base" 2>/dev/null || return 1
+
+    if _aav_has fd; then
+      if [[ "$kind" == "dir" ]]; then
+        fd --type d --hidden --follow \
+          --exclude .git --exclude node_modules --exclude .venv \
+          . . 2>/dev/null | sed '/^\.$/d'
+        return 0
+      fi
+
+      local -a fd_args
+      fd_args=(--type f --hidden --follow --exclude .git --exclude node_modules --exclude .venv)
+      if (( ${#exts[@]} )); then
+        local e
+        for e in "${exts[@]}"; do
+          fd_args+=(--extension "$e")
+        done
+      fi
+      fd "${fd_args[@]}" . . 2>/dev/null
+      return 0
+    fi
+
+    if [[ "$kind" == "dir" ]]; then
+      command find . -type d \
+        -not -path './.git/*' -not -path './node_modules/*' -not -path './.venv/*' \
+        2>/dev/null \
+        | sed 's#^\./##' | sed '/^$/d' | sed '/^\.$/d'
+      return 0
+    fi
+
+    local find_expr=()
+    if (( ${#exts[@]} )); then
+      local i=1 e
+      for e in "${exts[@]}"; do
+        (( i > 1 )) && find_expr+=(-o)
+        find_expr+=(-name "*.${e}")
+        (( i++ ))
+      done
+      command find . -type f \( "${find_expr[@]}" \) \
+        -not -path './.git/*' -not -path './node_modules/*' -not -path './.venv/*' \
+        2>/dev/null \
+        | sed 's#^\./##'
+      return 0
+    fi
+
+    command find . -type f \
+      -not -path './.git/*' -not -path './node_modules/*' -not -path './.venv/*' \
+      2>/dev/null \
+      | sed 's#^\./##'
+  )
+}
+
+_aav_fzf_pick() {
+  emulate -L zsh
+  local prompt="$1" preview_kind="$2" base="$3" kind="$4"
+  shift 4
+
+  local -a items
+  items=("${(@f)$(_aav_list_paths "$base" "$kind" "$@")}")
+  (( ${#items[@]} )) || return 1
+
+  local -x AAV_BASE="$base"
+  local preview_cmd
+  case "$preview_kind" in
+    file)
+      if _aav_has bat; then
+        preview_cmd='bat --style=numbers --color=always --line-range=:200 -- "$AAV_BASE/{}" 2>/dev/null || sed -n "1,200p" -- "$AAV_BASE/{}" 2>/dev/null'
+      else
+        preview_cmd='sed -n "1,200p" -- "$AAV_BASE/{}" 2>/dev/null'
+      fi
+      ;;
+    dir)
+      preview_cmd='ls -la -- "$AAV_BASE/{}" 2>/dev/null | sed -n "1,200p"'
+      ;;
+    *)
+      preview_cmd=':'
+      ;;
+  esac
+
+  local selected
+  selected="$(
+    printf '%s\n' "${items[@]}" | fzf \
+      --prompt "${prompt}> " \
+      --height=40% --layout=reverse --border \
+      --preview "${preview_cmd}" \
+      --preview-window=right:60%:wrap
+  )"
+
+  [[ -n "$selected" ]] || return 1
+  compadd -Q -- "$selected"
+  return 0
+}
+
+_aav_complete_repo() {
+  emulate -L zsh
+  if _aav_has fzf && _aav_use_fzf; then
+    _aav_fzf_pick "repo" dir "." dir || return 0
+    return 0
+  fi
+  _files -/
+}
+
+_aav_complete_spec() {
+  emulate -L zsh
+  local root
+  root="$(_aav_repo_root_from_words 2>/dev/null)" || root="."
+
+  if _aav_has fzf && _aav_use_fzf; then
+    _aav_fzf_pick "spec" file "$root" file py || return 0
+    return 0
+  fi
+
+  _files -W "$root" -g '*.py'
+}
+
+_aav_complete_patch() {
+  emulate -L zsh
+  local root
+  root="$(_aav_repo_root_from_words 2>/dev/null)" || root="."
+
+  if _aav_has fzf && _aav_use_fzf; then
+    _aav_fzf_pick "patch" file "$root" file patch diff || return 0
+    return 0
+  fi
+
+  _files -W "$root" -g '*.(patch|diff)'
+}
+
+_aav_complete_validate() {
+  emulate -L zsh
+  local cur="${words[CURRENT]}"
+  local -a all_vals
+  all_vals=(all pytest pyright ruff tcss)
+
+  if [[ "$cur" == *","* ]]; then
+    local head="${cur%,*},"
+    local -a used missing
+    used=("${(@s:,:)cur}")
+    used=("${(@)used:#}")
+
+    local v
+    missing=()
+    for v in "${all_vals[@]}"; do
+      (( ${used[(I)$v]} )) && continue
+      missing+=("${head}${v}")
+    done
+
+    compadd -Q -- ${missing[@]}
+    return 0
+  fi
+
+  compadd -Q -- "${all_vals[@]}"
+  return 0
+}
+
+compdef _apply_and_verify apply_and_verify.py apply_diff

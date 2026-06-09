@@ -93,12 +93,10 @@ sourcing/zoxide.zsh:
     - user
     - chroot:debian
   order: 80
-home_sourcing/.aliases:
-  target: .aliases
-  type: file
-  category: home_sourcing
+mycli:
+  target:
+  type: dir
   ignore_hosts: []
-  phase: post_zinit
 config/hosty:
   target:
   type: dir
@@ -106,6 +104,10 @@ config/hosty:
 config/micro:
   target:
   type: dir
+  ignore_hosts: []
+config/topgrade.toml:
+  target:
+  type: file
   ignore_hosts: []
 config/atuin.toml:
   target:
@@ -115,23 +117,13 @@ config/tmux.conf:
   target: .tmux.conf
   type: file
   ignore_hosts: []
-config/ripgreprc:
-  target: .ripgreprc
-  type: file
-  ignore_hosts: []
-config/topgrade.toml:
-  target:
-  type: file
-  ignore_hosts: []
-config/dotcli:
-  target: .config/dotcli
-  type: dir
-  ignore_hosts: []
-  exclude_hosts:
-    - termux
 config/yazi:
   target: .config/yazi
   type: dir
+  ignore_hosts: []
+config/ripgreprc:
+  target: .ripgreprc
+  type: file
   ignore_hosts: []
 config/nvim:
   target: .config/nvim
@@ -141,10 +133,12 @@ completions:
   target: .completions/common
   type: dir
   ignore_hosts: []
-mycli:
-  target:
-  type: dir
+home_sourcing/.aliases:
+  target: .aliases
+  type: file
+  category: home_sourcing
   ignore_hosts: []
+  phase: post_zinit
 bin:
   target: .local/bin/common
   type: dir

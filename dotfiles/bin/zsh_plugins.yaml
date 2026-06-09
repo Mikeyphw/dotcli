@@ -3,7 +3,7 @@ default_group: misc
 
 groups:
   annexes:
-    enabled: false
+    enabled: true
     order: 5
     phase: init
     contexts:
@@ -49,7 +49,7 @@ groups:
         enabled: true
         order: 10
         only_hosts:
-          - mike_550XDA
+          - mike_work
         exclude_hosts:
           - termux
         zinit:
@@ -89,7 +89,7 @@ groups:
         order: 40
         phase: completion
         only_hosts:
-          - mike_550XDA
+          - mike_work
         exclude_hosts:
           - termux
         detect:
@@ -100,7 +100,7 @@ groups:
         order: 50
         phase: completion
         only_hosts:
-          - mike_550XDA
+          - mike_work
         detect:
           command: jq
       - plugin: le0me55i/zsh-systemd
@@ -108,7 +108,7 @@ groups:
         order: 60
         phase: completion
         only_hosts:
-          - mike_550XDA
+          - mike_work
         exclude_hosts:
           - termux
         detect:
@@ -118,7 +118,7 @@ groups:
         order: 70
         phase: completion
         only_hosts:
-          - mike_550XDA
+          - mike_work
         detect:
           command: rg
       - plugin: bilelmoussaoui/flatpak-zsh-completion

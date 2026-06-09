@@ -1,0 +1,33 @@
+#!/bin/bash
+
+# Check if the required arguments are provided
+if [ "$#" -lt 2 ]; then
+    echo "Usage: $0 <bottle_name> <program_path> [file_path]"
+    exit 1
+fi
+
+# Initialize variables
+BOTTLE_NAME="$1"
+PROGRAM_PATH="$2"
+FILE_PATH=""
+
+# Extract the filename from the program path
+FILENAME=$(basename "$PROGRAM_PATH")
+
+# Export SteamAppId using only the filename
+export SteamAppId="$FILENAME"
+export WINEPREFIX=$HOME/.var/app/com.usebottles.bottles/data/bottles/bottles/Pinot
+# Check if a file path is provided
+if [ "$#" -eq 3 ]; then
+    # Get the file path from the third argument
+    FILE_PATH="$3"
+fi
+
+# Execute the command with the -p flag
+if [ -n "$FILE_PATH" ]; then
+    # Run the flatpak command with the provided program and file paths using -p
+    flatpak run --command=bottles-cli com.usebottles.bottles run -p "$PROGRAM_PATH" -b "$BOTTLE_NAME" -- $(winepath --windows "$FILE_PATH")
+else
+    # Run the flatpak command with the provided program path only using -p
+    flatpak run --command=bottles-cli com.usebottles.bottles run -p "$PROGRAM_PATH" -b "$BOTTLE_NAME" -- $(winepath --windows "$FILE_PATH")
+fi

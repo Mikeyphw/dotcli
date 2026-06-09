@@ -1,0 +1,64 @@
+#!/bin/bash
+
+# Set default values
+exePath=""
+fileParameter=""
+winePrefix=$HOME/.wine
+
+# Parse command line options
+while getopts ":p:" opt; do
+  case $opt in
+    p) winePrefix=$OPTARG;;
+    \?) echo "Invalid option: -$OPTARG"; exit 1;;
+    :) echo "Option -$OPTARG requires an argument"; exit 1;;
+  esac
+done
+
+# Shift the options out of the way
+shift $(($OPTIND - 1))
+
+# Check if the executable path is provided
+if [ $# -lt 1 ]; then
+  echo "Usage: $0 [-p prefix] <exePath> [filePath]"
+  exit 1
+fi
+
+# Get the executable path
+exePath=$1
+
+# Get the file path if provided
+if [ $# -gt 1 ]; then
+  fileParameter=$2
+fi
+
+# Check if the winePrefix is a valid directory
+if [ ! -d "$winePrefix" ]; then
+  echo "Error: winePrefix '$winePrefix' is not a valid directory"
+  exit 1
+fi
+
+# Check if the executable path is a valid file
+if [ ! -f "$exePath" ]; then
+  echo "Error: exePath '$exePath' is not a valid file"
+  exit 1
+fi
+
+# Change to the directory containing the executable
+exeDir=$(dirname "$exePath")
+cd "$exeDir" || { echo "Error: failed to change directory to '$exeDir'"; exit 1; }
+
+# Run the executable using Wine
+if [ -n "$fileParameter" ] && [ -f "$fileParameter" ]; then
+  fileParameter=$(winepath --windows "$fileParameter")
+  echo "Running '$exePath' with file '$fileParameter'"
+  if ! env WINEPREFIX="$winePrefix" /home/mike/.local/bin/wine "$(basename "$exePath")" "$fileParameter"; then
+    echo "Error: failed to run executable '$exePath'"
+    exit 1
+  fi
+else
+  echo "Running '$exePath' without additional file parameter"
+  if ! env WINEPREFIX="$winePrefix" /home/mike/.local/bin/wine "$(basename "$exePath")"; then
+    echo "Error: failed to run executable '$exePath'"
+    exit 1
+  fi
+fi

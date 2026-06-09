@@ -373,6 +373,8 @@ def scan_directory(path: Path, rel_path: Path, scope_name: str, dest_dict: Dict[
             rel_str = str(inner_rel)
             if should_ignore(rel_str, ignore_patterns):
                 continue
+            if scope_name == "common" and rel_str == "config/dotcli":
+                continue
             dest_dict[rel_str] = _make_entry(
                 apply_mapping_rules(inner_rel, scope_name, is_file=True),
                 "file",
@@ -389,6 +391,8 @@ def scan_directory(path: Path, rel_path: Path, scope_name: str, dest_dict: Dict[
             inner_rel = fp.relative_to(path.parent)
             rel_str = str(inner_rel)
             if should_ignore(rel_str, ignore_patterns):
+                continue
+            if scope_name == "common" and rel_str == "config/dotcli":
                 continue
             target = _normalize_home_sourcing_target(inner_rel)
             dest_dict[rel_str] = _make_entry(
@@ -409,6 +413,8 @@ def scan_directory(path: Path, rel_path: Path, scope_name: str, dest_dict: Dict[
             rel_str = str(inner_rel)
             if should_ignore(rel_str, ignore_patterns):
                 continue
+            if scope_name == "common" and rel_str == "config/dotcli":
+                continue
             if item.is_file():
                 target = apply_mapping_rules(inner_rel, scope_name, is_file=True)
                 dest_dict[rel_str] = _make_entry(target, "file", source=item)
@@ -419,6 +425,8 @@ def scan_directory(path: Path, rel_path: Path, scope_name: str, dest_dict: Dict[
 
     target = apply_mapping_rules(rel_path, scope_name, is_file=False)
     if target is not None or (target is None and str(rel_path) not in ["sourcing", "bin", "completions", "home_sourcing", "config"]):
+        if scope_name == "common" and str(rel_path) == "config/dotcli":
+            return
         dest_dict[str(rel_path)] = _make_entry(target, "dir", include_ignore_hosts=scope_name == "common")
 
 
@@ -463,6 +471,9 @@ def scan_files(dotfiles_dir, host) -> Dict[str, Any]:
 
             # Skip if matches ignore patterns
             if should_ignore(rel_str, mapping_patterns):
+                continue
+            # Keep the runtime dotcli state tree out of the generated symlink plan.
+            if scope_name == "common" and rel_str == "config/dotcli":
                 continue
 
             if path.is_dir():
