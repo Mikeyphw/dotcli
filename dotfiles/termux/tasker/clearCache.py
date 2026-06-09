@@ -191,7 +191,9 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--json", "-j", action="store_true", help="Output a full machine-readable JSON report.")
     parser.add_argument(
         "--autonotification-payload-only",
+        "--payload-only",
         "-n",
+        "-p",
         action="store_true",
         help=(
             "Use autonotification_generic_helper.py and output only the Tasker payload JSON "
@@ -424,7 +426,7 @@ def clean_directory(
                 continue
 
             try:
-                size = file_path.stat().st_size
+                size = file_reclaimable_size(file_path)
             except FileNotFoundError:
                 stats.files_skipped += 1
                 logger.write(f"Skipped vanished file while scanning: {file_path}")
@@ -453,7 +455,7 @@ def clean_directory(
         stats.folders.append(folder_summary)
         logger.write(
             "Folder cleaned: "
-            f"{folder_summary.display_name} · {folder_summary.mib_cleaned:.1f} MiB · "
+            f"{folder_summary.display_name} · {format_bytes(folder_summary.bytes_cleaned)} · "
             f"{folder_summary.files_deleted} files · {folder_summary.path}"
         )
 
@@ -549,21 +551,66 @@ def clean_termux(args: argparse.Namespace, logger: Logger) -> CleanStats:
     return stats
 
 
-def parse_bleachbit_recovered_bytes(output: str) -> int:
-    match = re.search(r"Disk space recovered:\s*([0-9.]+)\s*([KMGT]?B)", output, re.IGNORECASE)
-    if not match:
-        return 0
+def parse_size_to_bytes(value: str, unit: str) -> int:
+    number = float(value.replace(",", ""))
+    normalized_unit = unit.strip().lower().replace("bytes", "b").replace("byte", "b")
 
-    value = float(match.group(1))
-    unit = match.group(2).upper()
     multipliers = {
-        "B": 1,
-        "KB": 1024,
-        "MB": 1024**2,
-        "GB": 1024**3,
-        "TB": 1024**4,
+        "b": 1,
+        "kb": 1024,
+        "kib": 1024,
+        "mb": 1024**2,
+        "mib": 1024**2,
+        "gb": 1024**3,
+        "gib": 1024**3,
+        "tb": 1024**4,
+        "tib": 1024**4,
     }
-    return int(value * multipliers.get(unit, 1))
+    return int(number * multipliers.get(normalized_unit, 1))
+
+
+def parse_bleachbit_recovered_bytes(output: str) -> int:
+    patterns = (
+        r"Disk space recovered:\s*([0-9][0-9,]*(?:\.[0-9]+)?)\s*([KMGT]i?B|[KMGT]?B|bytes?)",
+        r"Recovered disk space:\s*([0-9][0-9,]*(?:\.[0-9]+)?)\s*([KMGT]i?B|[KMGT]?B|bytes?)",
+        r"disk space to be recovered:\s*([0-9][0-9,]*(?:\.[0-9]+)?)\s*([KMGT]i?B|[KMGT]?B|bytes?)",
+    )
+
+    for pattern in patterns:
+        match = re.search(pattern, output, re.IGNORECASE)
+        if match:
+            return parse_size_to_bytes(match.group(1), match.group(2))
+
+    return 0
+
+
+def format_bytes(byte_count: int, *, binary: bool = True) -> str:
+    base = 1024 if binary else 1000
+    units = ("B", "KiB", "MiB", "GiB", "TiB") if binary else ("B", "KB", "MB", "GB", "TB")
+    value = float(max(0, byte_count))
+
+    for unit in units:
+        if value < base or unit == units[-1]:
+            if unit == "B":
+                return f"{int(value)} {unit}"
+            if value < 10:
+                return f"{value:.2f} {unit}"
+            if value < 100:
+                return f"{value:.1f} {unit}"
+            return f"{value:.0f} {unit}"
+        value /= base
+
+    return f"{byte_count} B"
+
+
+def file_reclaimable_size(path: Path) -> int:
+    stat_result = path.stat()
+    allocated_blocks = getattr(stat_result, "st_blocks", 0)
+
+    if allocated_blocks > 0:
+        return int(allocated_blocks * 512)
+
+    return int(stat_result.st_size)
 
 
 def clean_chroot(args: argparse.Namespace, logger: Logger) -> CleanStats:
@@ -607,7 +654,7 @@ def clean_chroot(args: argparse.Namespace, logger: Logger) -> CleanStats:
             if args.dry_run:
                 logger.write(f"[DRY RUN] BleachBit preview completed ({label})")
             elif recovered_bytes > 0:
-                logger.write(f"BleachBit cleaned {recovered_bytes / (1024 * 1024):.1f} MiB ({label})")
+                logger.write(f"BleachBit cleaned {format_bytes(recovered_bytes)} ({label})")
             else:
                 logger.write(f"BleachBit run completed ({label}); no recovered size found")
         except Exception as exc:
@@ -638,9 +685,39 @@ def format_top_folder(folder: FolderSummary | None, *, html: bool = False) -> st
     if folder is None:
         return "None"
 
-    size_text = f"{folder.mib_cleaned:.1f} MiB"
+    size_text = format_bytes(folder.bytes_cleaned)
     text = f"{folder.display_name}: {size_text}"
     return html_escape(text) if html else text
+
+
+def build_toast_html_text(report: CleanReport) -> str:
+    total = report.total
+    mode = "Preview" if report.dry_run else "Cleaned"
+    status_icon = "⚠️" if report.status == "error" else "🧹"
+    status_text = "Cache clean issues" if report.status == "error" else "Cache clean complete"
+    top_folder = report.largest_folder
+
+    lines = [
+        f"<b>{html_escape(status_icon + ' ' + status_text)}</b>",
+        f"{html_escape(mode)}: <b>{format_bytes(total.bytes_cleaned)}</b> · {total.files_deleted} files",
+        (
+            f"Android: {format_bytes(report.android.bytes_cleaned)} · "
+            f"Termux: {format_bytes(report.termux.bytes_cleaned)} · "
+            f"Chroot: {format_bytes(report.chroot.bytes_cleaned)}"
+        ),
+    ]
+
+    if top_folder is not None:
+        lines.append(f"Top: <b>{format_top_folder(top_folder, html=True)}</b>")
+
+    if total.errors:
+        lines.append(f"Errors: <b>{len(total.errors)}</b>")
+        lines.extend(f"• {html_escape(error)}" for error in total.errors[:3])
+
+        if len(total.errors) > 3:
+            lines.append(f"… {len(total.errors) - 3} more errors")
+
+    return "<br>".join(lines)
 
 
 def build_notification_text(report: CleanReport) -> tuple[str, str, str]:
@@ -650,9 +727,9 @@ def build_notification_text(report: CleanReport) -> tuple[str, str, str]:
     top_folder = report.largest_folder
 
     if report.status == "ok":
-        text = f"{mode}: {report.total_mib:.1f} MiB · {total.files_deleted} files"
+        text = f"{mode}: {format_bytes(total.bytes_cleaned)} · {total.files_deleted} files"
     else:
-        text = f"{mode}: {report.total_mib:.1f} MiB · {len(total.errors)} errors"
+        text = f"{mode}: {format_bytes(total.bytes_cleaned)} · {len(total.errors)} errors"
 
     if top_folder is not None:
         top_label = top_folder.display_name
@@ -662,11 +739,11 @@ def build_notification_text(report: CleanReport) -> tuple[str, str, str]:
     details = [
         f"<b>{html_escape(title)}</b><br>",
         f"{html_escape(text)}<br><br>",
-        f"<b>Total:</b> {report.total_mib:.1f} MiB · {total.files_deleted} files<br>",
+        f"<b>Total:</b> {format_bytes(total.bytes_cleaned)} · {total.files_deleted} files<br>",
         f"<b>Top cleaned folder:</b> {format_top_folder(top_folder, html=True)}<br>",
-        f"<b>Android:</b> {report.android.mib_cleaned:.1f} MiB · {report.android.files_deleted} files<br>",
-        f"<b>Termux:</b> {report.termux.mib_cleaned:.1f} MiB · {report.termux.files_deleted} files<br>",
-        f"<b>Chroot:</b> {report.chroot.mib_cleaned:.1f} MiB · {report.chroot.files_deleted} runs<br>",
+        f"<b>Android:</b> {format_bytes(report.android.bytes_cleaned)} · {report.android.files_deleted} files<br>",
+        f"<b>Termux:</b> {format_bytes(report.termux.bytes_cleaned)} · {report.termux.files_deleted} files<br>",
+        f"<b>Chroot:</b> {format_bytes(report.chroot.bytes_cleaned)} · {report.chroot.files_deleted} runs<br>",
         f"<b>Mode:</b> {'dry run' if report.dry_run else 'cleanup'}<br>",
         f"<b>Log:</b> {html_escape(report.log_file)}",
     ]
@@ -715,8 +792,9 @@ def build_tasker_fields(report: CleanReport, args: argparse.Namespace) -> dict[s
         "an_notification_persistent": "false",
         "an_notification_timeout": "2147483647",
         "an_notification_number": str(report.total.files_deleted),
-        "an_notification_content_info": f"{report.total_mib:.1f} MiB",
+        "an_notification_content_info": format_bytes(report.total.bytes_cleaned),
         "an_notification_extra_info": format_top_folder(report.largest_folder),
+        "toast_html_text": build_toast_html_text(report),
         "an_dismiss_on_touch": "false",
         "an_button_1_command": f"{args.open_log_command_prefix}=:={report.log_file}",
         "an_button_1_label": "Open Log",
@@ -820,7 +898,7 @@ def build_helper_fields(report: CleanReport, args: argparse.Namespace, helper: A
         update=False,
         timeout="2147483647",
         number=str(report.total.files_deleted),
-        content_info=f"{report.total_mib:.1f} MiB",
+        content_info=format_bytes(report.total.bytes_cleaned),
         extra_info=format_top_folder(report.largest_folder),
         dismiss_on_touch=False,
         share=False,
@@ -856,8 +934,10 @@ def build_autonotification_payload(
         helper_fields = build_helper_fields(report, args, helper)
 
         if helper_fields:
+            tasker_fields = helper_tasker_fields(helper, helper_fields)
+            tasker_fields["toast_html_text"] = build_toast_html_text(report)
             return {
-                "tasker_fields": helper_tasker_fields(helper, helper_fields),
+                "tasker_fields": tasker_fields,
             }
 
     if require_helper:
@@ -877,16 +957,18 @@ def report_to_dict(report: CleanReport) -> dict[str, Any]:
     payload = asdict(report)
     payload["total"] = asdict(report.total)
     payload["total_mib"] = report.total_mib
+    payload["total_formatted"] = format_bytes(report.total.bytes_cleaned)
+    payload["toast_html_text"] = build_toast_html_text(report)
     payload["status"] = report.status
     payload["largest_folder"] = asdict(report.largest_folder) if report.largest_folder else None
     return payload
 
 
 def print_human_summary(report: CleanReport, logger: Logger) -> None:
-    logger.write(f"Android folders cleaned: {report.android.mib_cleaned:.1f} MiB", always_print=True)
-    logger.write(f"Termux folders cleaned: {report.termux.mib_cleaned:.1f} MiB", always_print=True)
-    logger.write(f"BleachBit cleaned: {report.chroot.mib_cleaned:.1f} MiB", always_print=True)
-    logger.write(f"Total cleaned: {report.total_mib:.1f} MiB", always_print=True)
+    logger.write(f"Android folders cleaned: {format_bytes(report.android.bytes_cleaned)}", always_print=True)
+    logger.write(f"Termux folders cleaned: {format_bytes(report.termux.bytes_cleaned)}", always_print=True)
+    logger.write(f"BleachBit cleaned: {format_bytes(report.chroot.bytes_cleaned)}", always_print=True)
+    logger.write(f"Total cleaned: {format_bytes(report.total.bytes_cleaned)}", always_print=True)
     logger.write(f"Cleanup complete (dry-run: {report.dry_run})", always_print=True)
     logger.write(f"Top cleaned folder: {format_top_folder(report.largest_folder)}", always_print=True)
     logger.write(f"Log file: {report.log_file}", always_print=True)
