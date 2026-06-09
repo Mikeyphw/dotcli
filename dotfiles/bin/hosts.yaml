@@ -28,3 +28,9 @@ newhost:
   ip: 10.0.0.8
   port: 22
   home: /home/alice
+placeholder_host:
+  enabled: false
+  user: placeholder
+  ip: 192.0.2.1
+  port: 22
+  home: /home/placeholder

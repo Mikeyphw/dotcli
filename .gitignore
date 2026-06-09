@@ -15,5 +15,6 @@ htmlcov/
 .eggs/
 build/
 dist/
+.venv/
 site/
 pip-wheel-metadata/

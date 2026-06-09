@@ -1,6 +1,8 @@
 import os
 import stat
 import subprocess
+import shutil
+from contextlib import contextmanager
 from pathlib import Path
 
 
@@ -13,28 +15,63 @@ def _write_executable(path: Path, content: str) -> None:
     path.chmod(path.stat().st_mode | stat.S_IXUSR)
 
 
+@contextmanager
+def _isolated_repo_venv():
+    repo_venv = REPO_ROOT / ".venv"
+    backup_venv = None
+
+    if repo_venv.exists() or repo_venv.is_symlink():
+        backup_venv = repo_venv.parent / ".venv.test-backup"
+        if backup_venv.exists():
+            shutil.rmtree(backup_venv)
+        repo_venv.rename(backup_venv)
+
+    try:
+        if repo_venv.exists():
+            if repo_venv.is_dir():
+                shutil.rmtree(repo_venv)
+            else:
+                repo_venv.unlink()
+        yield repo_venv
+    finally:
+        if repo_venv.exists():
+            if repo_venv.is_dir():
+                shutil.rmtree(repo_venv)
+            else:
+                repo_venv.unlink()
+        if backup_venv is not None and backup_venv.exists():
+            backup_venv.rename(repo_venv)
+
+
 def test_install_script_success_with_fake_tools(tmp_path):
     tools_dir = tmp_path / "tools"
-    user_base = tmp_path / "user-base"
+    venv_dir = REPO_ROOT / ".venv"
     log_path = tmp_path / "python.log"
     tools_dir.mkdir()
-    user_base.mkdir()
 
     fake_python = tools_dir / "python3"
 
     _write_executable(
         fake_python,
         f"""#!/usr/bin/env zsh
-print -r -- "$@" >> "{log_path}"
+print -r -- "$0 $@" >> "{log_path}"
+if [[ "$1" == "-m" && "$2" == "venv" ]]; then
+  mkdir -p "$3/bin"
+  _write_fake_python="$3/bin/python"
+  cat > "$_write_fake_python" <<'EOF'
+#!/usr/bin/env zsh
+print -r -- "$0 $@" >> "{log_path}"
 if [[ "$1" == "-m" && "$2" == "pip" && "$3" == "--version" ]]; then
-  print -r -- "pip 25.0 from fake"
+  print -r -- "pip 25.0 from fake-venv"
   exit 0
 fi
 if [[ "$1" == "-m" && "$2" == "pip" && "$3" == "install" ]]; then
   exit 0
 fi
-if [[ "$1" == "-m" && "$2" == "site" && "$3" == "--user-base" ]]; then
-  print -r -- "{user_base}"
+print -u2 -- "unexpected venv python args: $@"
+exit 1
+EOF
+  chmod +x "$_write_fake_python"
   exit 0
 fi
 print -u2 -- "unexpected python args: $@"
@@ -45,21 +82,27 @@ exit 1
     env = os.environ.copy()
     env["PATH"] = f"{tools_dir}:{env['PATH']}"
 
-    result = subprocess.run(
-        ["/usr/bin/env", "zsh", str(SCRIPT)],
-        cwd=REPO_ROOT,
-        env=env,
-        text=True,
-        capture_output=True,
-        check=True,
-    )
+    with _isolated_repo_venv():
+        result = subprocess.run(
+            ["/usr/bin/env", "zsh", str(SCRIPT)],
+            cwd=REPO_ROOT,
+            env=env,
+            text=True,
+            capture_output=True,
+            check=True,
+        )
 
     log_lines = log_path.read_text(encoding="utf-8").splitlines()
-    installed_manpage = user_base / "share" / "man" / "man1" / "dotcli.1"
-    assert any("-m pip --version" in line for line in log_lines)
-    assert any("-m pip install --user rich>=10.0.0 ruamel.yaml>=0.18.0 json5>=0.9.0" in line for line in log_lines)
-    assert any(f"-m pip install --user -e {REPO_ROOT}" in line for line in log_lines)
-    assert f"dotcli path: {user_base}/bin/dotcli" in result.stdout
+    installed_manpage = venv_dir / "share" / "man" / "man1" / "dotcli.1"
+    venv_python = venv_dir / "bin" / "python"
+    assert any(f"{fake_python} -m venv {venv_dir}" in line for line in log_lines)
+    assert any(f"{venv_python} -m pip --version" in line for line in log_lines)
+    assert any(
+        f"{venv_python} -m pip install rich>=10.0.0 ruamel.yaml>=0.18.0 json5>=0.9.0" in line
+        for line in log_lines
+    )
+    assert any(f"{venv_python} -m pip install -e {REPO_ROOT}" in line for line in log_lines)
+    assert f"dotcli path: {venv_dir}/bin/dotcli" in result.stdout
     assert f"Manpage: {installed_manpage}" in result.stdout
     assert "Verify with:" in result.stdout
     assert installed_manpage.exists()
@@ -68,39 +111,51 @@ exit 1
 
 def test_install_script_fails_when_pip_install_fails(tmp_path):
     tools_dir = tmp_path / "tools"
-    user_base = tmp_path / "user-base"
+    venv_dir = REPO_ROOT / ".venv"
+    log_path = tmp_path / "python.log"
     tools_dir.mkdir()
-    user_base.mkdir()
 
     fake_python = tools_dir / "python3"
 
     _write_executable(
         fake_python,
         f"""#!/usr/bin/env zsh
+print -r -- "$0 $@" >> "{log_path}"
+if [[ "$1" == "-m" && "$2" == "venv" ]]; then
+  mkdir -p "$3/bin"
+  cat > "$3/bin/python" <<'EOF'
+#!/usr/bin/env zsh
+print -r -- "$0 $@" >> "{log_path}"
 if [[ "$1" == "-m" && "$2" == "pip" && "$3" == "--version" ]]; then
-  print -r -- "pip 25.0 from fake"
+  print -r -- "pip 25.0 from fake-venv"
   exit 0
 fi
 if [[ "$1" == "-m" && "$2" == "pip" && "$3" == "install" ]]; then
   exit 23
 fi
-if [[ "$1" == "-m" && "$2" == "site" && "$3" == "--user-base" ]]; then
-print -r -- "{user_base}"
+print -u2 -- "unexpected venv python args: $@"
+exit 1
+EOF
+  chmod +x "$3/bin/python"
   exit 0
 fi
+print -u2 -- "unexpected python args: $@"
+exit 1
 """,
     )
 
     env = os.environ.copy()
     env["PATH"] = f"{tools_dir}:{env['PATH']}"
 
-    result = subprocess.run(
-        ["/usr/bin/env", "zsh", str(SCRIPT)],
-        cwd=REPO_ROOT,
-        env=env,
-        text=True,
-        capture_output=True,
-    )
+    with _isolated_repo_venv():
+        result = subprocess.run(
+            ["/usr/bin/env", "zsh", str(SCRIPT)],
+            cwd=REPO_ROOT,
+            env=env,
+            text=True,
+            capture_output=True,
+        )
 
     assert result.returncode == 23
+    assert any(f"{fake_python} -m venv {venv_dir}" in line for line in log_path.read_text(encoding="utf-8").splitlines())
     assert "Installing runtime dependencies with:" in result.stdout

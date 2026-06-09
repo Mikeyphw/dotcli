@@ -42,17 +42,19 @@ The installer:
 
 - runs with `zsh`
 - discovers `python3`/`python` from your `PATH`
-- installs with `python -m pip`
-- installs runtime dependencies plus `dotcli` into your user site-packages
-- defaults to an editable install from the repo root
+- creates or reuses a repo-local `.venv`
+- installs with the venv's `python -m pip`
+- installs runtime dependencies plus `dotcli` into that virtual environment
+- defaults to an editable install from the repo root inside the venv
 
 Set `DOTCLI_INSTALL_MODE=regular` if you want a non-editable install.
 
 ### Manual source install
 
 ```bash
-python3 -m pip install --user rich 'ruamel.yaml>=0.18.0' 'json5>=0.9.0'
-python3 -m pip install --user -e .
+python3 -m venv .venv
+.venv/bin/python -m pip install rich 'ruamel.yaml>=0.18.0' 'json5>=0.9.0'
+.venv/bin/python -m pip install -e .
 ```
 
 ## Usage

@@ -66,3 +66,33 @@ def test_plan_host_scaffold_writes_files_when_not_dry_run(tmp_path):
     assert result["created"]
     assert (tmp_path / "alpha" / "bin").exists()
     assert (tmp_path / "alpha" / "sourcing" / "20-host-shell.zsh").exists()
+
+
+def test_placeholder_host_template_is_present_and_sanitized():
+    repo_root = Path(__file__).resolve().parents[1]
+    hosts_manifest = (repo_root / "dotfiles" / "bin" / "hosts.yaml").read_text(encoding="utf-8")
+    host_fragment = (repo_root / "dotfiles" / "bin" / "dotclirc" / "hosts" / "placeholder_host.yaml").read_text(encoding="utf-8")
+
+    assert "placeholder_host:" in hosts_manifest
+    assert "placeholder_host" in host_fragment
+
+    host_root = repo_root / "dotfiles" / "placeholder_host"
+    assert (host_root / "sourcing" / "20-host-shell.zsh").exists()
+    assert (host_root / "home_sourcing" / "aliases.sh").exists()
+    assert (host_root / "home_sourcing" / "exports.sh").exists()
+    assert (host_root / "home_sourcing" / "functions.sh").exists()
+    assert (host_root / "home_sourcing" / "autostart.sh").exists()
+    assert (host_root / "bin" / ".gitkeep").exists()
+    assert (host_root / "completions" / ".gitkeep").exists()
+
+    for rel_path in (
+        "sourcing/20-host-shell.zsh",
+        "home_sourcing/aliases.sh",
+        "home_sourcing/exports.sh",
+        "home_sourcing/functions.sh",
+    ):
+        text = (host_root / rel_path).read_text(encoding="utf-8")
+        assert "mike_550XDA" not in text
+        assert "/home/mike" not in text
+        assert "/media/mike" not in text
+        assert "Mikeyphw/MyDotFiles" not in text
