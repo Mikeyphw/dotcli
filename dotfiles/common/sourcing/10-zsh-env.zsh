@@ -9,7 +9,7 @@ export HOMEBREW_BUILD_FROM_SOURCE="${HOMEBREW_BUILD_FROM_SOURCE:-0}"
 export HOMEBREW_NO_ENV_HINTS="${HOMEBREW_NO_ENV_HINTS:-1}"
 export DOTNET_CLI_TELEMETRY_OPTOUT="${DOTNET_CLI_TELEMETRY_OPTOUT:-1}"
 export OMP_THEMES_DIR="${OMP_THEMES_DIR:-$HOME/.local/share/omp-themes}"
-export OMP_THEME="${OMP_THEME:-craver.sweetdracula-ui.omp.json}"
+export OMP_THEME="${OMP_THEME:-sweet_dark.omp.json}"
 
 zlong_send_notifications="${zlong_send_notifications:-false}"
 zlong_duration="${zlong_duration:-2}"

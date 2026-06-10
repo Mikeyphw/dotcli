@@ -25,7 +25,7 @@ omp_cfg="$OMP_THEMES_DIR/$OMP_THEME"
 if [[ -f "$omp_cfg" ]]; then
   smart_eval oh-my-posh init zsh --config "$omp_cfg"
 else
-  smart_eval oh-my-posh init zsh --config "$HOME/.config/oh-my-posh/themes/peru_dracula.omp.json"
+  smart_eval oh-my-posh init zsh --config "$HOME/.local/share/omp-themes/sweet_dark.omp.json"
 fi
 unset omp_cfg
 

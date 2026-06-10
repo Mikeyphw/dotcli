@@ -1,0 +1,598 @@
+#!/usr/bin/python3
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any, Optional, Tuple
+from urllib.parse import unquote, urlparse
+
+
+DEFAULT_PANIC_WALLPAPER = Path("~/Pictures/wallpaper.jpg").expanduser()
+STATE_DIR = Path.home() / ".cache" / "wallblur"
+STATE_FILE = STATE_DIR / "state.json"
+VALID_SET_ON = {"background", "lockscreen", "both"}
+
+
+def fail(message: str, code: int = 1) -> "None":
+    print(f"error: {message}", file=sys.stderr)
+    raise SystemExit(code)
+
+
+def run_command(command: list[str], capture_output: bool = False) -> subprocess.CompletedProcess[str]:
+    try:
+        return subprocess.run(
+            command,
+            check=True,
+            text=True,
+            capture_output=capture_output,
+        )
+    except subprocess.CalledProcessError as exc:
+        fail(f"command failed ({exc.returncode}): {' '.join(command)}")
+
+
+def notify(enabled: bool, title: str, body: str, urgency: str = "normal") -> None:
+    if not enabled or shutil.which("notify-send") is None:
+        return
+
+    try:
+        subprocess.run(
+            ["notify-send", "-u", urgency, title, body],
+            check=False,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except Exception:
+        pass
+
+
+def parse_size(value: str) -> Tuple[int, int]:
+    try:
+        width_str, height_str = value.lower().split("x", 1)
+        width = int(width_str)
+        height = int(height_str)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("size must look like WIDTHxHEIGHT, e.g. 1920x1080") from exc
+
+    if width <= 0 or height <= 0:
+        raise argparse.ArgumentTypeError("width and height must be positive integers")
+
+    return width, height
+
+
+def detect_size_gdk() -> Optional[Tuple[int, int]]:
+    try:
+        import gi  # type: ignore
+
+        gi.require_version("Gdk", "3.0")
+        from gi.repository import Gdk  # type: ignore
+    except Exception:
+        return None
+
+    try:
+        screen = Gdk.Screen.get_default()
+        if screen is None:
+            return None
+
+        monitor_index = screen.get_primary_monitor()
+        if monitor_index < 0:
+            monitor_index = 0
+
+        geometry = screen.get_monitor_geometry(monitor_index)
+        width = int(geometry.width)
+        height = int(geometry.height)
+
+        if width > 0 and height > 0:
+            return width, height
+    except Exception:
+        return None
+
+    return None
+
+
+def detect_size_xrandr() -> Optional[Tuple[int, int]]:
+    if shutil.which("xrandr") is None:
+        return None
+
+    try:
+        result = run_command(["xrandr"], capture_output=True)
+    except SystemExit:
+        return None
+
+    for line in result.stdout.splitlines():
+        if "*" not in line:
+            continue
+        token = line.strip().split()[0]
+        if "x" not in token:
+            continue
+        try:
+            width_str, height_str = token.split("x", 1)
+            width = int(width_str)
+            height = int(height_str)
+        except ValueError:
+            continue
+        if width > 0 and height > 0:
+            return width, height
+
+    return None
+
+
+def detect_screen_size(explicit: Optional[Tuple[int, int]]) -> Tuple[int, int]:
+    if explicit:
+        return explicit
+
+    size = detect_size_gdk()
+    if size:
+        return size
+
+    size = detect_size_xrandr()
+    if size:
+        return size
+
+    fail("could not detect screen size automatically; pass --size WIDTHxHEIGHT")
+
+
+def ensure_dependencies() -> None:
+    if shutil.which("magick") is None:
+        fail("ImageMagick not found. Install it with: sudo apt install imagemagick")
+
+
+def default_output_path(input_path: Path) -> Path:
+    return input_path.with_name(f"{input_path.stem}-blurfill{input_path.suffix}")
+
+
+def build_magick_command(
+    input_path: Path,
+    output_path: Path,
+    width: int,
+    height: int,
+    blur_sigma: int,
+    overlay_percent: int,
+) -> list[str]:
+    if overlay_percent < 0 or overlay_percent > 100:
+        fail("--overlay must be between 0 and 100")
+    if blur_sigma < 0:
+        fail("--blur must be >= 0")
+
+    overlay_alpha = overlay_percent / 100.0
+    overlay_rgba = f"rgba(0,0,0,{overlay_alpha:.2f})"
+    size = f"{width}x{height}"
+
+    return [
+        "magick",
+        str(input_path),
+        "-write",
+        "mpr:src",
+        "+delete",
+        "(",
+        "mpr:src",
+        "-resize",
+        f"{size}^",
+        "-gravity",
+        "center",
+        "-extent",
+        size,
+        "-blur",
+        f"0x{blur_sigma}",
+        ")",
+        "(",
+        "-size",
+        size,
+        f"canvas:{overlay_rgba}",
+        ")",
+        "-compose",
+        "over",
+        "-composite",
+        "(",
+        "mpr:src",
+        "-resize",
+        f"{size}>",
+        ")",
+        "-gravity",
+        "center",
+        "-compose",
+        "over",
+        "-composite",
+        str(output_path),
+    ]
+
+
+def build_wallpaper(
+    input_path: Path,
+    output_path: Path,
+    width: int,
+    height: int,
+    blur_sigma: int,
+    overlay_percent: int,
+    notify_enabled: bool,
+) -> None:
+    ensure_dependencies()
+
+    if not input_path.is_file():
+        fail(f"file not found: {input_path}")
+
+    command = build_magick_command(
+        input_path=input_path,
+        output_path=output_path,
+        width=width,
+        height=height,
+        blur_sigma=blur_sigma,
+        overlay_percent=overlay_percent,
+    )
+    run_command(command)
+    print(f"created: {output_path}")
+    notify(notify_enabled, "wallblur", f"Created {output_path.name}")
+
+
+def parse_gsettings_string(raw: str) -> str:
+    value = raw.strip()
+    if len(value) >= 2 and value[0] == "'" and value[-1] == "'":
+        return value[1:-1]
+    return value
+
+
+def get_current_picture_uri() -> Optional[str]:
+    if shutil.which("gsettings") is None:
+        return None
+
+    try:
+        result = subprocess.run(
+            ["gsettings", "get", "org.gnome.desktop.background", "picture-uri"],
+            check=True,
+            text=True,
+            capture_output=True,
+        )
+    except Exception:
+        return None
+
+    value = parse_gsettings_string(result.stdout.strip())
+    return value or None
+
+
+def path_to_file_uri(path: Path) -> str:
+    return path.resolve().as_uri()
+
+
+def file_uri_to_path(uri: str) -> Optional[Path]:
+    if not uri.startswith("file://"):
+        return None
+
+    parsed = urlparse(uri)
+    path = unquote(parsed.path)
+    if not path:
+        return None
+
+    return Path(path)
+
+
+def ensure_state_dir() -> None:
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def load_state() -> dict[str, Any]:
+    if not STATE_FILE.is_file():
+        return {}
+
+    try:
+        with STATE_FILE.open("r", encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+    return data if isinstance(data, dict) else {}
+
+
+def save_state(state: dict[str, Any]) -> None:
+    ensure_state_dir()
+    with STATE_FILE.open("w", encoding="utf-8") as handle:
+        json.dump(state, handle, indent=2)
+
+
+def set_wallpaper_via_portal(image_path: Path, set_on: str) -> None:
+    if set_on not in VALID_SET_ON:
+        fail(f"invalid --set-on: {set_on}")
+
+    if not image_path.is_file():
+        fail(f"wallpaper file not found: {image_path}")
+
+    try:
+        import gi  # type: ignore
+
+        gi.require_version("Gio", "2.0")
+        gi.require_version("GLib", "2.0")
+        from gi.repository import Gio, GLib  # type: ignore
+    except Exception as exc:
+        fail(f"PyGObject/GIO not available for D-Bus wallpaper call: {exc}")
+
+    fd: Optional[int] = None
+    loop: Optional["GLib.MainLoop"] = None
+    response_code: Optional[int] = None
+    response_details: Any = None
+    subscription_id: Optional[int] = None
+    connection: Optional["Gio.DBusConnection"] = None
+
+    def on_response(
+        _conn: "Gio.DBusConnection",
+        _sender_name: str,
+        _object_path: str,
+        _interface_name: str,
+        _signal_name: str,
+        parameters: "GLib.Variant",
+    ) -> None:
+        nonlocal response_code, response_details, loop
+        response_code, response_details = parameters.unpack()
+        if loop is not None:
+            loop.quit()
+
+    try:
+        fd = os.open(image_path, os.O_RDONLY)
+        fd_list = Gio.UnixFDList.new()
+        fd_index = fd_list.append(fd)
+
+        options = {
+            "show-preview": GLib.Variant("b", False),
+            "set-on": GLib.Variant("s", set_on),
+        }
+
+        connection = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+
+        result = connection.call_with_unix_fd_list_sync(
+            "org.freedesktop.portal.Desktop",
+            "/org/freedesktop/portal/desktop",
+            "org.freedesktop.portal.Wallpaper",
+            "SetWallpaperFile",
+            GLib.Variant("(sha{sv})", ("", fd_index, options)),
+            GLib.VariantType.new("(o)"),
+            Gio.DBusCallFlags.NONE,
+            -1,
+            fd_list,
+            None,
+        )
+
+        request_handle = result[0].unpack()[0]
+
+        subscription_id = connection.signal_subscribe(
+            "org.freedesktop.portal.Desktop",
+            "org.freedesktop.portal.Request",
+            "Response",
+            request_handle,
+            None,
+            Gio.DBusSignalFlags.NONE,
+            on_response,
+        )
+
+        loop = GLib.MainLoop()
+        loop.run()
+
+        if response_code != 0:
+            fail(f"wallpaper portal request was rejected (response={response_code}, details={response_details})")
+
+    except Exception as exc:
+        fail(f"D-Bus wallpaper call failed: {exc}")
+    finally:
+        try:
+            if subscription_id is not None and connection is not None:
+                connection.signal_unsubscribe(subscription_id)
+        except Exception:
+            pass
+        if fd is not None:
+            os.close(fd)
+
+
+def set_wallpaper(image_path: Path, set_on: str, notify_enabled: bool) -> None:
+    set_wallpaper_via_portal(image_path, set_on)
+    print(f"wallpaper set: {image_path.resolve()}")
+    notify(notify_enabled, "wallblur", f"Wallpaper set to {image_path.name}")
+
+
+def build_and_set(
+    input_path: Path,
+    output_path: Path,
+    width: int,
+    height: int,
+    blur_sigma: int,
+    overlay_percent: int,
+    set_on: str,
+    notify_enabled: bool,
+) -> None:
+    build_wallpaper(
+        input_path=input_path,
+        output_path=output_path,
+        width=width,
+        height=height,
+        blur_sigma=blur_sigma,
+        overlay_percent=overlay_percent,
+        notify_enabled=notify_enabled,
+    )
+    set_wallpaper(output_path, set_on, notify_enabled)
+
+    state = load_state()
+    state["last_set_uri"] = path_to_file_uri(output_path)
+    state["last_set_path"] = str(output_path.resolve())
+    save_state(state)
+
+
+def toggle_panic(panic_wallpaper: Path, notify_enabled: bool) -> None:
+    if not panic_wallpaper.is_file():
+        fail(f"panic wallpaper not found: {panic_wallpaper}")
+
+    state = load_state()
+    current_uri = get_current_picture_uri()
+    panic_uri = path_to_file_uri(panic_wallpaper)
+
+    panic_active = current_uri == panic_uri or bool(state.get("panic_active"))
+
+    if panic_active:
+        restore_uri = state.get("restore_uri")
+        if not isinstance(restore_uri, str) or not restore_uri:
+            fail("panic is active, but no saved wallpaper was found to restore")
+
+        restore_path = file_uri_to_path(restore_uri)
+        if restore_path is None or not restore_path.is_file():
+            fail("saved restore wallpaper is missing or is not a local file")
+
+        set_wallpaper(restore_path, "background", notify_enabled)
+        state["panic_active"] = False
+        save_state(state)
+        print(f"panic off: restored {restore_path}")
+        notify(notify_enabled, "wallblur panic off", f"Restored {restore_path.name}")
+        return
+
+    if current_uri and current_uri != panic_uri:
+        state["restore_uri"] = current_uri
+    elif not state.get("restore_uri"):
+        last_set_uri = state.get("last_set_uri")
+        if isinstance(last_set_uri, str) and last_set_uri:
+            state["restore_uri"] = last_set_uri
+
+    if not state.get("restore_uri"):
+        fail("could not determine wallpaper to restore later")
+
+    set_wallpaper(panic_wallpaper, "background", notify_enabled)
+    state["panic_active"] = True
+    state["panic_uri"] = panic_uri
+    save_state(state)
+    print(f"panic on: switched to {panic_wallpaper}")
+    notify(notify_enabled, "wallblur panic on", f"Switched to {panic_wallpaper.name}", urgency="critical")
+
+
+def panic_status(panic_wallpaper: Path) -> int:
+    state = load_state()
+    current_uri = get_current_picture_uri()
+    panic_uri = path_to_file_uri(panic_wallpaper)
+
+    active = current_uri == panic_uri or bool(state.get("panic_active"))
+
+    print(f"active: {'yes' if active else 'no'}")
+    print(f"panic_wallpaper: {panic_wallpaper.resolve()}")
+    print(f"panic_uri: {panic_uri}")
+    print(f"current_picture_uri: {current_uri or 'unknown'}")
+    print(f"saved_restore_uri: {state.get('restore_uri', 'none')}")
+    print(f"last_set_uri: {state.get('last_set_uri', 'none')}")
+
+    return 0 if active else 1
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="wallblur",
+        description="Create blurred-fill wallpapers, set them through the desktop portal, and toggle a panic wallpaper.",
+    )
+    parser.add_argument(
+        "--notify",
+        action="store_true",
+        help="enable desktop notifications",
+    )
+
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    def add_common_arguments(p: argparse.ArgumentParser) -> None:
+        p.add_argument("input", type=Path, help="input image path")
+        p.add_argument(
+            "-o",
+            "--output",
+            type=Path,
+            help="output image path (default: INPUT-blurfill.EXT)",
+        )
+        p.add_argument(
+            "-s",
+            "--size",
+            type=parse_size,
+            help="target size as WIDTHxHEIGHT; auto-detected if omitted",
+        )
+        p.add_argument(
+            "--blur",
+            type=int,
+            default=24,
+            help="background blur sigma, default: 24",
+        )
+        p.add_argument(
+            "--overlay",
+            type=int,
+            default=18,
+            help="dark overlay percentage, default: 18",
+        )
+
+    build_cmd = subparsers.add_parser("build", help="build a wallpaper image")
+    add_common_arguments(build_cmd)
+
+    set_cmd = subparsers.add_parser("set", help="build and set the wallpaper")
+    add_common_arguments(set_cmd)
+    set_cmd.add_argument(
+        "--set-on",
+        choices=sorted(VALID_SET_ON),
+        default="background",
+        help="where to apply the wallpaper, default: background",
+    )
+
+    panic_cmd = subparsers.add_parser("panic", help="toggle panic wallpaper on/off")
+    panic_cmd.add_argument(
+        "--wallpaper",
+        type=Path,
+        default=DEFAULT_PANIC_WALLPAPER,
+        help=f"panic wallpaper path, default: {DEFAULT_PANIC_WALLPAPER}",
+    )
+
+    status_cmd = subparsers.add_parser("status", help="show panic status")
+    status_cmd.add_argument(
+        "--wallpaper",
+        type=Path,
+        default=DEFAULT_PANIC_WALLPAPER,
+        help=f"panic wallpaper path, default: {DEFAULT_PANIC_WALLPAPER}",
+    )
+
+    return parser
+
+
+def main() -> None:
+    parser = build_parser()
+    args = parser.parse_args()
+    notify_enabled = bool(args.notify)
+
+    if args.command == "panic":
+        toggle_panic(args.wallpaper.expanduser(), notify_enabled)
+        return
+
+    if args.command == "status":
+        raise SystemExit(panic_status(args.wallpaper.expanduser()))
+
+    input_path: Path = args.input.expanduser()
+    output_path: Path = args.output.expanduser() if args.output else default_output_path(input_path)
+
+    if args.command == "build":
+        width, height = detect_screen_size(args.size)
+        build_wallpaper(
+            input_path=input_path,
+            output_path=output_path,
+            width=width,
+            height=height,
+            blur_sigma=args.blur,
+            overlay_percent=args.overlay,
+            notify_enabled=notify_enabled,
+        )
+        return
+
+    if args.command == "set":
+        width, height = detect_screen_size(args.size)
+        build_and_set(
+            input_path=input_path,
+            output_path=output_path,
+            width=width,
+            height=height,
+            blur_sigma=args.blur,
+            overlay_percent=args.overlay,
+            set_on=args.set_on,
+            notify_enabled=notify_enabled,
+        )
+        return
+
+    fail("unknown command")
+
+
+if __name__ == "__main__":
+    main()

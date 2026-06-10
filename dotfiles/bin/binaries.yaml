@@ -2150,3 +2150,15 @@ binaries:
     interpreter: bash
     tags: []
     backup: {}
+  wallblur:
+    asset_kind: binary
+    enabled: true
+    scope: common
+    source_path: common/bin/wallblur
+    target_name: wallblur
+    description: ''
+    kind: script
+    language: unknown
+    interpreter: ''
+    tags: []
+    backup: {}
