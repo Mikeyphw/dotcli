@@ -10,30 +10,34 @@ files:
     category: sourcing
     sourced: true
     phase: post_zinit
-  home_sourcing/aliases.sh:
-    target: .aliases
-    type: file
-    category: home_sourcing
-    phase: post_zinit
-    sourced: true
-  home_sourcing/autostart.sh:
-    target: .autostart
-    type: file
-    category: home_sourcing
-    phase: post_zinit
-    sourced: true
-  home_sourcing/exports.sh:
-    target: .exports
-    type: file
-    category: home_sourcing
-    phase: post_zinit
-    sourced: true
   home_sourcing/functions.sh:
     target: .functions
     type: file
     category: home_sourcing
     phase: post_zinit
     sourced: true
+    order: 105
+  home_sourcing/autostart.sh:
+    target: .autostart
+    type: file
+    category: home_sourcing
+    phase: post_zinit
+    sourced: true
+    order: 110
+  home_sourcing/exports.sh:
+    target: .exports
+    type: file
+    category: home_sourcing
+    phase: post_zinit
+    sourced: true
+    order: 100
+  home_sourcing/aliases.sh:
+    target: .aliases
+    type: file
+    category: home_sourcing
+    phase: post_zinit
+    sourced: true
+    order: 120
   completions:
     target: .completions/specific
     type: dir

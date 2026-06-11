@@ -34,6 +34,9 @@ SECRET_NAME_RE = re.compile(r"(secret|token|password|passwd|api[_-]?key|private[
 SHELL_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 FUNCTION_START_RE = re.compile(r"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*\(\)\s*\{\s*$")
 ASSET_KINDS = ("alias", "env", "function")
+VALID_SCOPES = {"common", "pc-common", "host"}
+PC_COMMON_SCOPE = "pc-common"
+SUPPORTED_SCOPES = ("common", PC_COMMON_SCOPE, "host")
 MANAGED_STUB_HEADER = "# Managed by dotcli. Do not edit managed entries here."
 
 
@@ -167,6 +170,8 @@ def load_yaml_from_string(text: str) -> dict[str, Any]:
 def _entry_key(name: str, scope: str, host: str | None = None) -> str:
     if scope == "host" and host:
         return f"{host}__{name}"
+    if scope == PC_COMMON_SCOPE:
+        return f"{PC_COMMON_SCOPE}__{name}"
     return name
 
 
@@ -188,6 +193,8 @@ def _resolve_runtime(host: str | None = None, context: str | None = None) -> dic
 
 def _host_matches(entry: dict[str, Any], host: str) -> bool:
     scope = str(entry.get("scope", "common"))
+    if scope == PC_COMMON_SCOPE and host == "termux":
+        return False
     if scope == "host" and str(entry.get("host", "") or "") != host:
         return False
     return True
@@ -209,7 +216,11 @@ def _entry_matches(entry: dict[str, Any], host: str, context: str) -> bool:
 
 def _scope_sort_key(entry: dict[str, Any]) -> tuple[int, str]:
     scope = str(entry.get("scope", "common"))
-    return (0 if scope == "common" else 1, str(entry.get("host", "") or ""))
+    if scope == "common":
+        return (0, "")
+    if scope == PC_COMMON_SCOPE:
+        return (1, "")
+    return (2, str(entry.get("host", "") or ""))
 
 
 def _entry_sort_key(name: str, entry: dict[str, Any]) -> tuple[int, tuple[int, str], str]:
@@ -248,6 +259,9 @@ def _save_manifest_for_kind(kind: str, data: dict[str, Any]) -> None:
 def _source_file_for(kind: str, scope: str, host: str | None = None) -> Path:
     if scope == "common":
         return DOTFILES_DIR / "common" / "sourcing" / f"{'aliases' if kind == 'alias' else 'exports' if kind == 'env' else 'functions'}.sh"
+    if scope == PC_COMMON_SCOPE:
+        suffix = "aliases" if kind == "alias" else "exports" if kind == "env" else "functions"
+        return DOTFILES_DIR / "common" / "sourcing" / f"{PC_COMMON_SCOPE}-{suffix}.sh"
     if not host:
         raise ValueError("host-scoped source files require host")
     return DOTFILES_DIR / host / "home_sourcing" / f"{'aliases' if kind == 'alias' else 'exports' if kind == 'env' else 'functions'}.sh"
@@ -441,13 +455,13 @@ def render_shell_assets(host: str, context: str, *, write: bool = True) -> dict[
                 raise
             print(f"dotcli: warning: {exc}; rendering shell assets without secret-backed env exports", file=sys.stderr)
     outputs: dict[str, str] = {}
-    for scope in ("common", "host"):
+    for scope in SUPPORTED_SCOPES:
         outputs[_rendered_asset_relative(scope, "alias")] = "\n".join(_render_alias_lines(alias_entries, host, context, scope)).rstrip() + "\n"
         outputs[_rendered_asset_relative(scope, "env")] = "\n".join(_render_env_lines(env_entries, host, context, scope, secrets)).rstrip() + "\n"
         outputs[_rendered_asset_relative(scope, "function")] = "\n".join(_render_function_lines(function_entries, host, context, scope)).rstrip() + "\n"
     if write:
         for relative_name, content in outputs.items():
-            scope, _, file_name = relative_name.partition("-")
+            scope, file_name = relative_name.rsplit("-", 1)
             kind = "alias" if "aliases" in file_name else "env" if "exports" in file_name else "function"
             target = _generated_asset_file(host, context, scope, kind)
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -459,23 +473,38 @@ def _stub_content(scope: str, kind: str, leftovers: str) -> str:
     rel_name = _rendered_asset_relative(scope, kind)
     unmanaged = leftovers.strip("\n")
     lines = ["# Managed by dotcli. Do not edit managed entries here."]
-    if kind == "alias":
-        lines.extend(
-            [
-                '_dotcli_shell_assets_root="${XDG_CONFIG_HOME:-$HOME/.config}/dotcli/generated/shell-assets/${DOTCLI_CURRENT_HOST:-unknown}/${DOTCLI_CURRENT_CONTEXT:-user}"',
-                f'[[ -r "$_dotcli_shell_assets_root/{_rendered_asset_relative(scope, "function")}" ]] && source "$_dotcli_shell_assets_root/{_rendered_asset_relative(scope, "function")}"',
-                f'[[ -r "$_dotcli_shell_assets_root/{rel_name}" ]] && source "$_dotcli_shell_assets_root/{rel_name}"',
-                "unset _dotcli_shell_assets_root",
-            ]
-        )
+    root_line = '_dotcli_shell_assets_root="${XDG_CONFIG_HOME:-$HOME/.config}/dotcli/generated/shell-assets/${DOTCLI_CURRENT_HOST:-unknown}/${DOTCLI_CURRENT_CONTEXT:-user}"'
+
+    def source_generated(relative_name: str, *, indent: str = "") -> None:
+        lines.append(f'{indent}[[ -r "$_dotcli_shell_assets_root/{relative_name}" ]] && source "$_dotcli_shell_assets_root/{relative_name}"')
+
+    if scope == "common":
+        lines.append(root_line)
+        if kind == "alias":
+            source_generated(_rendered_asset_relative("common", "function"))
+            source_generated(_rendered_asset_relative("common", "alias"))
+            lines.append('if [[ "${DOTCLI_CURRENT_HOST:-}" != "termux" ]]; then')
+            source_generated(_rendered_asset_relative(PC_COMMON_SCOPE, "function"), indent="  ")
+            source_generated(_rendered_asset_relative(PC_COMMON_SCOPE, "alias"), indent="  ")
+            lines.append("fi")
+        elif kind == "env":
+            source_generated(_rendered_asset_relative("common", "env"))
+            lines.append('if [[ "${DOTCLI_CURRENT_HOST:-}" != "termux" ]]; then')
+            source_generated(_rendered_asset_relative(PC_COMMON_SCOPE, "function"), indent="  ")
+            source_generated(_rendered_asset_relative(PC_COMMON_SCOPE, "env"), indent="  ")
+            lines.append("fi")
+        else:
+            source_generated(_rendered_asset_relative("common", "function"))
+            lines.append('if [[ "${DOTCLI_CURRENT_HOST:-}" != "termux" ]]; then')
+            source_generated(_rendered_asset_relative(PC_COMMON_SCOPE, "function"), indent="  ")
+            lines.append("fi")
+        lines.append("unset _dotcli_shell_assets_root")
     else:
-        lines.extend(
-            [
-                '_dotcli_shell_assets_root="${XDG_CONFIG_HOME:-$HOME/.config}/dotcli/generated/shell-assets/${DOTCLI_CURRENT_HOST:-unknown}/${DOTCLI_CURRENT_CONTEXT:-user}"',
-                f'[[ -r "$_dotcli_shell_assets_root/{rel_name}" ]] && source "$_dotcli_shell_assets_root/{rel_name}"',
-                "unset _dotcli_shell_assets_root",
-            ]
-        )
+        lines.append(root_line)
+        if kind == "alias":
+            source_generated(_rendered_asset_relative(scope, "function"))
+        source_generated(rel_name)
+        lines.append("unset _dotcli_shell_assets_root")
     if unmanaged:
         lines.extend(["", "# Unmanaged content below.", unmanaged])
     else:
@@ -580,7 +609,7 @@ def _strip_managed_stub(text: str) -> str:
 
 
 def _default_description(kind: str, name: str, scope: str, host: str | None = None) -> str:
-    location = scope if scope == "common" else f"host:{host}"
+    location = scope if scope in {"common", PC_COMMON_SCOPE} else f"host:{host}"
     return f"{kind} {name} ({location})"
 
 
@@ -756,6 +785,9 @@ def add_shell_asset(kind: str, name: str, *, value: str = "", body: str = "", sc
     data = _load_manifest_for_kind(kind)
     section_name = _manifest_section(kind)
     section = data.setdefault(section_name, {})
+    scope = str(scope or "").strip()
+    if scope not in VALID_SCOPES:
+        raise ValueError(f"scope must be one of: {', '.join(sorted(VALID_SCOPES))}")
     if scope == "host" and not host:
         host = get_host()
     key = _entry_key(name, scope, host)
@@ -825,6 +857,9 @@ def move_shell_asset(kind: str, key_or_name: str, *, scope: str, host: str | Non
     section = data[section_name]
     key, entry = _find_entry(kind, key_or_name)
     old_name = str(entry.get("name", key))
+    scope = str(scope or "").strip()
+    if scope not in VALID_SCOPES:
+        raise ValueError(f"scope must be one of: {', '.join(sorted(VALID_SCOPES))}")
     if scope == "host" and not host:
         host = get_host()
     new_key = _entry_key(old_name, scope, host)

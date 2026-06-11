@@ -13,10 +13,9 @@ from dotcli.errors import NotFoundError, ValidationError
 from dotcli.paths import DOTFILES_DIR, hosts_file, legacy_hosts_files
 
 
-HOST_SCAFFOLD_FILES: dict[str, str] = {
-    "home_sourcing/aliases.sh": "# Host aliases for {host}.\n",
-    "home_sourcing/exports.sh": "# Host environment for {host}.\n",
-    "home_sourcing/functions.sh": """# Host functions for {host}.
+def _host_functions_template(host: str) -> str:
+    if host == "termux":
+        return """# Host functions for {host}.
 
 have() {{ command -v "$1" >/dev/null 2>&1; }}
 alias_if_have() {{
@@ -36,8 +35,17 @@ alias_cd() {{
   [[ -d "$path" ]] || return 0
   alias "${{name}}=cd -- $path"
 }}
-""",
+"""
+    return """# Host functions for {host}.
+# Shared helpers now live in pc-common.
+"""
+
+
+HOST_SCAFFOLD_FILES: dict[str, str] = {
+    "home_sourcing/functions.sh": "# Host functions for {host}.\n",
     "home_sourcing/autostart.sh": "# Host autostart for {host}.\n",
+    "home_sourcing/exports.sh": "# Host environment for {host}.\n",
+    "home_sourcing/aliases.sh": "# Host aliases for {host}.\n",
     "sourcing/20-host-shell.zsh": "# Host-specific zsh state for {host}.\n",
 }
 
@@ -152,7 +160,7 @@ def plan_host_scaffold(host: str, *, dotfiles_dir: Path | None = None, force: bo
 
     for rel_path, template in HOST_SCAFFOLD_FILES.items():
         target = host_root / rel_path
-        content = template.format(host=host)
+        content = _host_functions_template(host).format(host=host) if rel_path == "home_sourcing/functions.sh" else template.format(host=host)
         if target.exists():
             existing = target.read_text(encoding="utf-8")
             if existing and not force:

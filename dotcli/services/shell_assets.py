@@ -12,6 +12,7 @@ from dotcli.errors import ExternalServiceError, NotFoundError, PermissionError, 
 
 T = TypeVar("T")
 VALID_KINDS = {"alias", "env", "function"}
+VALID_SCOPES = {"common", "pc-common", "host"}
 
 
 def _map_legacy_errors(func: Callable[..., T], *args: Any, **kwargs: Any) -> T:
@@ -38,6 +39,13 @@ def _require_text(value: str | None, field: str) -> str:
     text = str(value or "").strip()
     if not text:
         raise ValidationError(f"{field} is required")
+    return text
+
+
+def _require_scope(value: str) -> str:
+    text = str(value or "").strip()
+    if text not in VALID_SCOPES:
+        raise ValidationError(f"scope must be one of: {', '.join(sorted(VALID_SCOPES))}")
     return text
 
 

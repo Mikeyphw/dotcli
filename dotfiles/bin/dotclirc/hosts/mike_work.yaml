@@ -25,15 +25,15 @@ files:
   app-config:
     target:
     type: dir
-  home_sourcing/aliases.sh:
-    target: .aliases
+  home_sourcing/functions.sh:
+    target: .functions
     type: file
     category: home_sourcing
     phase: post_zinit
     sourced: true
     contexts:
       - user
-    order: 120
+    order: 105
   home_sourcing/autostart.sh:
     target: .autostart
     type: file
@@ -50,15 +50,15 @@ files:
     phase: post_zinit
     sourced: true
     order: 100
-  home_sourcing/functions.sh:
-    target: .functions
+  home_sourcing/aliases.sh:
+    target: .aliases
     type: file
     category: home_sourcing
     phase: post_zinit
     sourced: true
     contexts:
       - user
-    order: 130
+    order: 120
   bin:
     target: .local/bin/specific
     type: dir

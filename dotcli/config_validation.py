@@ -247,7 +247,7 @@ COMPLETIONS_ENTRY_KEYS = {
     "contexts",
     "exclude_contexts",
 }
-SHELL_ASSET_SCOPE_VALUES = {"common", "host"}
+SHELL_ASSET_SCOPE_VALUES = {"common", "pc-common", "host"}
 SHELL_ASSET_COMMON_KEYS = {
     "enabled",
     "scope",

@@ -33,15 +33,44 @@ def test_add_secret_env_and_render_assets(tmp_path, monkeypatch):
 
     shell_assets.add_shell_asset("env", "API_TOKEN", value="super-secret", secret=True)
     shell_assets.add_shell_asset("alias", "ll", value="'ls -l'")
+    shell_assets.add_shell_asset("alias", "pc", value="'echo pc'", scope="pc-common")
+    shell_assets.add_shell_asset("alias", "xcpp", value="'xclip -selection clipboard'", scope="pc-common")
+    shell_assets.add_shell_asset("alias", "cb", value="'flatpak run app.getclipboard.Clipboard'", scope="pc-common")
+    shell_assets.add_shell_asset("function", "have", body='command -v "$1" >/dev/null 2>&1', scope="pc-common")
+    shell_assets.add_shell_asset(
+        "function",
+        "alias_if_have",
+        body='  local name="$1"\n  shift\n  local bin="${1%% *}"\n  have "$bin" || return 0\n  alias "${name}=$*"',
+        scope="pc-common",
+    )
+    shell_assets.add_shell_asset(
+        "function",
+        "path_prepend",
+        body='  [ -d "$1" ] || return 0\n  case ":${PATH-}:" in\n    *":$1:"*) return 0 ;;\n    "") PATH="$1" ;;\n    *) PATH="$1:$PATH" ;;\n  esac',
+        scope="pc-common",
+    )
+    shell_assets.add_shell_asset(
+        "function",
+        "path_append",
+        body='  [ -d "$1" ] || return 0\n  case ":${PATH-}:" in\n    *":$1:"*) return 0 ;;\n    "") PATH="$1" ;;\n    *) PATH="$PATH:$1" ;;\n  esac',
+        scope="pc-common",
+    )
+    shell_assets.add_shell_asset("function", "wineRunnerMan", body='wineRunnersManager && source "$HOME/.zshrc";', scope="pc-common")
     shell_assets.add_shell_asset("function", "mkcd", body='mkdir -p "$1"\ncd "$1"')
 
     outputs = shell_assets.render_shell_assets("host1", "user", write=True)
 
     assert "common-exports.sh" in outputs
+    assert "pc-common-functions.sh" in outputs
+    assert "pc-common-aliases.sh" in outputs
     exports_path = tmp_path / "generated-assets" / "host1" / "user" / "common-exports.sh"
     assert exports_path.exists()
     assert "export API_TOKEN=" in exports_path.read_text(encoding="utf-8")
     assert "alias ll='ls -l'" in (tmp_path / "generated-assets" / "host1" / "user" / "common-aliases.sh").read_text(encoding="utf-8")
+    assert "alias pc='echo pc'" in (tmp_path / "generated-assets" / "host1" / "user" / "pc-common-aliases.sh").read_text(encoding="utf-8")
+    assert "have() {" in (tmp_path / "generated-assets" / "host1" / "user" / "pc-common-functions.sh").read_text(encoding="utf-8")
+    assert any(row["name"] == "pc" for row in shell_assets.alias_rows("host1", "user"))
+    assert not any(row["name"] == "pc" and row["active_for_runtime"] for row in shell_assets.alias_rows("termux", "user"))
 
 
 def test_migrate_shell_assets_rewrites_stubs_and_imports_entries(tmp_path, monkeypatch):

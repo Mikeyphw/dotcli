@@ -160,14 +160,14 @@ def default_dotclirc_host_files(host: str) -> dict[str, dict[str, Any]]:
             "category": "home_sourcing",
             "sourced": True,
         },
-        "home_sourcing/aliases.sh": {
-            "target": ".aliases",
+        "home_sourcing/functions.sh": {
+            "target": ".functions",
             "type": "file",
             "category": "home_sourcing",
             "sourced": True,
         },
-        "home_sourcing/functions.sh": {
-            "target": ".functions",
+        "home_sourcing/aliases.sh": {
+            "target": ".aliases",
             "type": "file",
             "category": "home_sourcing",
             "sourced": True,

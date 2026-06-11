@@ -1456,7 +1456,7 @@ def handle_shell_asset_command(
             print_cancelled(console, f"No {command_name} selected")
             return 0
         if not getattr(args, "to", None):
-            args.to = run_fzf(["common", "host"], f"Move {command_name} to scope: ")
+            args.to = run_fzf(["common", "pc-common", "host"], f"Move {command_name} to scope: ")
         if not args.to:
             print_cancelled(console, f"{command_name.title()} move cancelled")
             return 0

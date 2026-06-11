@@ -609,6 +609,24 @@ aliases:
     tags:
       - common
     order: 76
+  pc-common__xcpp:
+    enabled: true
+    scope: pc-common
+    name: xcpp
+    value: "'xclip -selection clipboard'"
+    description: alias xcpp (pc-common)
+    tags:
+      - pc-common
+    order: 10
+  pc-common__cb:
+    enabled: true
+    scope: pc-common
+    name: cb
+    value: "'flatpak run app.getclipboard.Clipboard'"
+    description: alias cb (pc-common)
+    tags:
+      - pc-common
+    order: 11
   mike_550XDA__smapi_log_scout:
     enabled: true
     scope: host

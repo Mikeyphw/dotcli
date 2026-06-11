@@ -17,6 +17,17 @@ sourcing/90-tool-init.zsh:
     - user
     - chroot:debian
   order: 90
+sourcing/functions.sh:
+  target: .config/dotcli/sourcing/functions.sh
+  type: file
+  category: sourcing
+  ignore_hosts: []
+  sourced: true
+  phase: post_zinit
+  contexts:
+    - user
+    - chroot:debian
+  order: 35
 sourcing/aliases.sh:
   target: .config/dotcli/sourcing/aliases.sh
   type: file
@@ -47,17 +58,6 @@ sourcing/exports.sh:
   sourced: true
   phase: pre_zinit
   order: 20
-sourcing/functions.sh:
-  target: .config/dotcli/sourcing/functions.sh
-  type: file
-  category: sourcing
-  ignore_hosts: []
-  sourced: true
-  phase: post_zinit
-  contexts:
-    - user
-    - chroot:debian
-  order: 50
 sourcing/fzf.zsh:
   target: .config/dotcli/sourcing/fzf.zsh
   type: file

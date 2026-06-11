@@ -18,19 +18,12 @@ if have nala; then
   alias apt-get='nala'
 fi
 
-if have flatpak; then
-fi
-
 
 # ─── Clipboard ─────────────────────────────────────────────────────
-alias_if_have xcpp 'xclip -selection clipboard'
-alias_if_have cb 'flatpak run app.getclipboard.Clipboard'
 
 # ─── Encoding helpers (fix broken quoting) ─────────────────────────
 
 # ─── Game Launchers ───────────────────────────────────────────────
-
-wineRunnerMan() { wineRunnersManager && source "$HOME/.zshrc"; }
 
 # ─── Sync helpers (convert aliases -> functions; validate vars) ────
 

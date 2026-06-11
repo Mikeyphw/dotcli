@@ -251,6 +251,61 @@ functions:
       - common
       - termux
     order: 23
+  pc-common__have:
+    enabled: true
+    scope: pc-common
+    name: have
+    body: "  command -v \"$1\" >/dev/null 2>&1"
+    style: block
+    shell: zsh
+    description: function have (pc-common)
+    tags:
+      - pc-common
+    order: 1
+  pc-common__alias_if_have:
+    enabled: true
+    scope: pc-common
+    name: alias_if_have
+    body: "  local name=\"$1\"; shift\n  local bin=\"${1%% *}\"\n  have \"$bin\" || return 0\n  alias \"${name}=$*\""
+    style: block
+    shell: zsh
+    description: function alias_if_have (pc-common)
+    tags:
+      - pc-common
+    order: 2
+  pc-common__path_prepend:
+    enabled: true
+    scope: pc-common
+    name: path_prepend
+    body: "  [ -d \"$1\" ] || return 0\n  case \":${PATH-}:\" in\n    *\":$1:\"*) return 0 ;;\n    \"\") PATH=\"$1\" ;;\n    *) PATH=\"$1:$PATH\" ;;\n  esac"
+    style: block
+    shell: zsh
+    description: function path_prepend (pc-common)
+    tags:
+      - pc-common
+    order: 3
+  pc-common__path_append:
+    enabled: true
+    scope: pc-common
+    name: path_append
+    body: "  [ -d \"$1\" ] || return 0\n  case \":${PATH-}:\" in\n    *\":$1:\"*) return 0 ;;\n    \"\") PATH=\"$1\" ;;\n    *) PATH=\"$PATH:$1\" ;;\n  esac"
+    style: block
+    shell: zsh
+    description: function path_append (pc-common)
+    tags:
+      - pc-common
+    order: 4
+  pc-common__wineRunnerMan:
+    enabled: true
+    scope: pc-common
+    name: wineRunnerMan
+    body: '  wineRunnersManager && source "$HOME/.zshrc";'
+    style: inline
+    shell: zsh
+    description: function wineRunnerMan (pc-common)
+    tags:
+      - pc-common
+    order: 5
   mike_550XDA__mkcd:
     enabled: true
     scope: host
@@ -419,59 +474,6 @@ functions:
       - zsh
     order: 16
     host: mike_550XDA
-  mike_550XDA__alias_if_have:
-    enabled: true
-    scope: host
-    name: alias_if_have
-    body: "  local name=\"$1\"; shift\n  local bin=\"${1%% *}\"\n  have \"$bin\" ||
-      return 0\n  alias \"${name}=$*\""
-    style: block
-    shell: zsh
-    description: function alias_if_have (host:mike_550XDA)
-    tags:
-      - host
-      - mike_550XDA
-    order: 17
-    host: mike_550XDA
-  mike_550XDA__have:
-    enabled: true
-    scope: host
-    name: have
-    body: "  command -v \"$1\" >/dev/null 2>&1"
-    style: block
-    shell: zsh
-    description: function have (host:mike_550XDA)
-    tags:
-      - host
-      - mike_550XDA
-    order: 16
-    host: mike_550XDA
-  mike_work__have:
-    enabled: true
-    scope: host
-    name: have
-    body: "  command -v \"$1\" >/dev/null 2>&1"
-    style: block
-    shell: zsh
-    description: function have (host:mike_work)
-    tags:
-      - host
-      - mike_work
-    order: 16
-    host: mike_work
-  mike_work__alias_if_have:
-    enabled: true
-    scope: host
-    name: alias_if_have
-    body: "  local name=\"$1\"; shift\n  local bin=\"${1%% *}\"\n  have \"$bin\" || return 0\n  alias \"${name}=$*\""
-    style: block
-    shell: zsh
-    description: function alias_if_have (host:mike_work)
-    tags:
-      - host
-      - mike_work
-    order: 17
-    host: mike_work
   mike_550XDA___need_var:
     enabled: true
     scope: host

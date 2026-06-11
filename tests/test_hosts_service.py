@@ -66,14 +66,21 @@ def test_plan_host_scaffold_writes_files_when_not_dry_run(tmp_path):
     assert result["created"]
     assert (tmp_path / "alpha" / "bin").exists()
     assert (tmp_path / "alpha" / "sourcing" / "20-host-shell.zsh").exists()
+    host_functions = (tmp_path / "alpha" / "home_sourcing" / "functions.sh").read_text(encoding="utf-8")
+    assert "have()" not in host_functions
+    assert "alias_if_have()" not in host_functions
 
 
 def test_mike_work_host_template_is_present_and_sanitized():
     repo_root = Path(__file__).resolve().parents[1]
     hosts_manifest = (repo_root / "dotfiles" / "bin" / "hosts.yaml").read_text(encoding="utf-8")
+    aliases_manifest = (repo_root / "dotfiles" / "bin" / "aliases.yaml").read_text(encoding="utf-8")
     functions_manifest = (repo_root / "dotfiles" / "bin" / "functions.yaml").read_text(encoding="utf-8")
     common_fragment = (repo_root / "dotfiles" / "bin" / "dotclirc" / "common.yaml").read_text(encoding="utf-8")
     host_fragment = (repo_root / "dotfiles" / "bin" / "dotclirc" / "hosts" / "mike_work.yaml").read_text(encoding="utf-8")
+    common_exports = (repo_root / "dotfiles" / "common" / "sourcing" / "exports.sh").read_text(encoding="utf-8")
+    common_functions_stub = (repo_root / "dotfiles" / "common" / "sourcing" / "functions.sh").read_text(encoding="utf-8")
+    common_aliases_stub = (repo_root / "dotfiles" / "common" / "sourcing" / "aliases.sh").read_text(encoding="utf-8")
     host_aliases = (repo_root / "dotfiles" / "mike_work" / "home_sourcing" / "aliases.sh").read_text(encoding="utf-8")
     host_functions = (repo_root / "dotfiles" / "mike_work" / "home_sourcing" / "functions.sh").read_text(encoding="utf-8")
     termux_aliases = (repo_root / "dotfiles" / "termux" / "home_sourcing" / "aliases.sh").read_text(encoding="utf-8")
@@ -83,23 +90,40 @@ def test_mike_work_host_template_is_present_and_sanitized():
 
     assert "mike_work:" in hosts_manifest
     assert "placeholder_host" not in hosts_manifest
-    assert "mike_work__have:" in functions_manifest
-    assert "mike_work__alias_if_have:" in functions_manifest
-    assert "mike_550XDA__have:" in functions_manifest
+    assert "pc-common__have:" in functions_manifest
+    assert "pc-common__alias_if_have:" in functions_manifest
+    assert "pc-common__path_prepend:" in functions_manifest
+    assert "pc-common__path_append:" in functions_manifest
+    assert "pc-common__wineRunnerMan:" in functions_manifest
+    assert "pc-common__xcpp:" in aliases_manifest
+    assert "pc-common__cb:" in aliases_manifest
     assert "termux__have:" in functions_manifest
     assert "config/dotcli:" not in common_fragment
+    assert "pc-common-functions.sh" in common_exports
+    assert "pc-common-functions.sh" in common_functions_stub
+    assert "pc-common-functions.sh" in common_aliases_stub
+    assert "pc-common-aliases.sh" in common_aliases_stub
     assert "mike_work" in host_fragment
     assert "placeholder_host" not in host_fragment
-    assert "alias_if_have()" in host_functions
+    assert "have()" not in host_functions
+    assert "alias_if_have()" not in host_functions
     assert "alias_if_have()" not in host_aliases
+    assert "xcpp" not in host_aliases
+    assert "cb" not in host_aliases
+    assert "wineRunnerMan" not in host_aliases
+    assert "have()" in termux_functions
     assert "alias_if_have()" in termux_functions
     assert "alias_if_file()" in termux_functions
     assert "alias_cd()" in termux_functions
     assert "alias_if_have()" not in termux_aliases
     assert "alias_if_file()" not in termux_aliases
     assert "alias_cd()" not in termux_aliases
-    assert "alias_if_have()" in legacy_functions
+    assert "have()" not in legacy_functions
+    assert "alias_if_have()" not in legacy_functions
     assert "alias_if_have()" not in legacy_aliases
+    assert "xcpp" not in legacy_aliases
+    assert "cb" not in legacy_aliases
+    assert "wineRunnerMan" not in legacy_aliases
     host_root = repo_root / "dotfiles" / "mike_work"
     assert (host_root / "sourcing" / "20-host-shell.zsh").exists()
     assert (host_root / "home_sourcing" / "aliases.sh").exists()
