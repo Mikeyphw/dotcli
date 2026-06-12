@@ -10,6 +10,13 @@ termux:
   ip: 192.168.15.27
   port: 8022
   home: /data/data/com.termux/files/home
+termux_root:
+  enabled: true
+  kind: termux
+  user: root
+  ip: 192.168.15.27
+  port: 8022
+  home: /data/data/com.termux/files/home
 chroot_env:
   enabled: true
   user: mike

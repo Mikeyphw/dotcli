@@ -38,6 +38,7 @@ VALID_SCOPES = {"common", "pc-common", "host"}
 PC_COMMON_SCOPE = "pc-common"
 SUPPORTED_SCOPES = ("common", PC_COMMON_SCOPE, "host")
 MANAGED_STUB_HEADER = "# Managed by dotcli. Do not edit managed entries here."
+TERMUX_HOSTS = {"termux", "termux_root"}
 
 
 def _empty_alias_manifest() -> dict[str, Any]:
@@ -193,7 +194,7 @@ def _resolve_runtime(host: str | None = None, context: str | None = None) -> dic
 
 def _host_matches(entry: dict[str, Any], host: str) -> bool:
     scope = str(entry.get("scope", "common"))
-    if scope == PC_COMMON_SCOPE and host == "termux":
+    if scope == PC_COMMON_SCOPE and host in TERMUX_HOSTS:
         return False
     if scope == "host" and str(entry.get("host", "") or "") != host:
         return False
@@ -483,19 +484,19 @@ def _stub_content(scope: str, kind: str, leftovers: str) -> str:
         if kind == "alias":
             source_generated(_rendered_asset_relative("common", "function"))
             source_generated(_rendered_asset_relative("common", "alias"))
-            lines.append('if [[ "${DOTCLI_CURRENT_HOST:-}" != "termux" ]]; then')
+            lines.append('if [[ "${DOTCLI_CURRENT_HOST:-}" != "termux" && "${DOTCLI_CURRENT_HOST:-}" != "termux_root" ]]; then')
             source_generated(_rendered_asset_relative(PC_COMMON_SCOPE, "function"), indent="  ")
             source_generated(_rendered_asset_relative(PC_COMMON_SCOPE, "alias"), indent="  ")
             lines.append("fi")
         elif kind == "env":
             source_generated(_rendered_asset_relative("common", "env"))
-            lines.append('if [[ "${DOTCLI_CURRENT_HOST:-}" != "termux" ]]; then')
+            lines.append('if [[ "${DOTCLI_CURRENT_HOST:-}" != "termux" && "${DOTCLI_CURRENT_HOST:-}" != "termux_root" ]]; then')
             source_generated(_rendered_asset_relative(PC_COMMON_SCOPE, "function"), indent="  ")
             source_generated(_rendered_asset_relative(PC_COMMON_SCOPE, "env"), indent="  ")
             lines.append("fi")
         else:
             source_generated(_rendered_asset_relative("common", "function"))
-            lines.append('if [[ "${DOTCLI_CURRENT_HOST:-}" != "termux" ]]; then')
+            lines.append('if [[ "${DOTCLI_CURRENT_HOST:-}" != "termux" && "${DOTCLI_CURRENT_HOST:-}" != "termux_root" ]]; then')
             source_generated(_rendered_asset_relative(PC_COMMON_SCOPE, "function"), indent="  ")
             lines.append("fi")
         lines.append("unset _dotcli_shell_assets_root")

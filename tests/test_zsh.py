@@ -187,6 +187,73 @@ def test_render_zsh_and_source_order(tmp_path, monkeypatch):
     assert any(item["category"] == "plugin" for item in order)
 
 
+def test_render_zsh_for_termux_root_skips_pc_common(tmp_path, monkeypatch):
+    config = tmp_path / "dotclirc.yaml"
+    plugins = tmp_path / "zsh_plugins.yaml"
+    hosts = tmp_path / "hosts.yaml"
+    generated = tmp_path / "generated"
+    dotfiles = tmp_path / "dotfiles"
+    (dotfiles / "common" / "sourcing").mkdir(parents=True)
+    (dotfiles / "termux_root" / "home_sourcing").mkdir(parents=True)
+    (dotfiles / "common" / "sourcing" / "aliases.sh").write_text("# aliases\n", encoding="utf-8")
+    (dotfiles / "common" / "sourcing" / "exports.sh").write_text("# exports\n", encoding="utf-8")
+    (dotfiles / "common" / "sourcing" / "functions.sh").write_text("# functions\n", encoding="utf-8")
+    (dotfiles / "termux_root" / "home_sourcing" / "functions.sh").write_text("# root functions\n", encoding="utf-8")
+    (dotfiles / "termux_root" / "home_sourcing" / "aliases.sh").write_text("# root aliases\n", encoding="utf-8")
+    (dotfiles / "termux_root" / "home_sourcing" / "exports.sh").write_text("# root exports\n", encoding="utf-8")
+    (dotfiles / "termux_root" / "home_sourcing" / "autostart.sh").write_text("# root autostart\n", encoding="utf-8")
+
+    config.write_text(
+        """
+common:
+  sourcing/exports.sh:
+      target: .config/dotcli/env/exports.sh
+      type: file
+      category: sourcing
+      sourced: true
+hosts:
+  termux_root:
+    files:
+      home_sourcing/functions.sh:
+        target: .functions
+        type: file
+        category: home_sourcing
+        sourced: true
+""".strip()
+        + "\n",
+        encoding="utf-8",
+    )
+    _write_plugins(plugins)
+    hosts.write_text(
+        """
+termux_root:
+  enabled: true
+  kind: termux
+  user: root
+  ip: 192.168.15.27
+  port: 8022
+  home: /data/data/com.termux/files/home
+""".strip()
+        + "\n",
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(zsh, "config_file", lambda: config)
+    monkeypatch.setattr(zsh, "legacy_config_files", lambda: [])
+    monkeypatch.setattr(zsh, "hosts_file", lambda: hosts)
+    monkeypatch.setattr(zsh, "legacy_hosts_files", lambda: [])
+    monkeypatch.setattr(zsh, "zsh_plugins_file", lambda: plugins)
+    monkeypatch.setattr(zsh, "generated_shell_dir", lambda: generated)
+    monkeypatch.setattr(zsh, "generated_shell_file", lambda name: generated / name)
+    monkeypatch.setattr(zsh, "DOTFILES_DIR", dotfiles)
+    monkeypatch.setattr(zsh, "DOTCLI_DIR", tmp_path / "repo_root")
+    monkeypatch.setattr(zsh, "zshrc_file", lambda: tmp_path / ".zshrc")
+
+    outputs = zsh.render_zsh("termux_root", dry_run=False)
+    assert "pc-common-functions.sh" not in outputs["user.zsh"]
+    assert "pc-common-aliases.sh" not in outputs["user.zsh"]
+
+
 def test_render_zsh_preserves_dot_prefixed_targets(tmp_path, monkeypatch):
     config = tmp_path / "dotclirc.yaml"
     plugins = tmp_path / "zsh_plugins.yaml"

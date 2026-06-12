@@ -4,27 +4,6 @@ ip: 192.168.15.15
 port: 22
 home: /home/mike
 files:
-  sourcing/20-host-shell.zsh:
-    target: .config/dotcli/hosts/mike_550XDA/20-host-shell.zsh
-    type: file
-    category: sourcing
-    sourced: true
-    phase: post_zinit
-    contexts:
-      - user
-    order: 10
-  legacy:
-    target:
-    type: dir
-  completions:
-    target: .completions/specific
-    type: dir
-  yazi:
-    target:
-    type: dir
-  app-config:
-    target:
-    type: dir
   home_sourcing/functions.sh:
     target: .functions
     type: file
@@ -32,8 +11,8 @@ files:
     phase: post_zinit
     sourced: true
     contexts:
-      - user
-    order: 105
+    - user
+    order: 90
   home_sourcing/autostart.sh:
     target: .autostart
     type: file
@@ -41,15 +20,8 @@ files:
     phase: post_zinit
     sourced: true
     contexts:
-      - user
+    - user
     order: 110
-  home_sourcing/exports.sh:
-    target: .exports
-    type: file
-    category: home_sourcing
-    phase: post_zinit
-    sourced: true
-    order: 100
   home_sourcing/aliases.sh:
     target: .aliases
     type: file
@@ -57,8 +29,36 @@ files:
     phase: post_zinit
     sourced: true
     contexts:
-      - user
+    - user
     order: 120
+  home_sourcing/exports.sh:
+    target: .exports
+    type: file
+    category: home_sourcing
+    phase: post_zinit
+    sourced: true
+    order: 100
+  completions:
+    target: .completions/specific
+    type: dir
   bin:
     target: .local/bin/specific
+    type: dir
+  sourcing/20-host-shell.zsh:
+    target: .config/dotcli/hosts/mike_550XDA/20-host-shell.zsh
+    type: file
+    category: sourcing
+    sourced: true
+    phase: post_zinit
+    contexts:
+    - user
+    order: 10
+  legacy:
+    target: null
+    type: dir
+  yazi:
+    target: null
+    type: dir
+  app-config:
+    target: null
     type: dir

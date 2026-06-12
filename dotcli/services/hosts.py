@@ -12,9 +12,11 @@ from dotcli.dotclirc_manager import dotclirc_dir, save_dotclirc_fragment
 from dotcli.errors import NotFoundError, ValidationError
 from dotcli.paths import DOTFILES_DIR, hosts_file, legacy_hosts_files
 
+TERMUX_HOSTS = {"termux", "termux_root"}
+
 
 def _host_functions_template(host: str) -> str:
-    if host == "termux":
+    if host in TERMUX_HOSTS:
         return """# Host functions for {host}.
 
 have() {{ command -v "$1" >/dev/null 2>&1; }}
@@ -47,6 +49,10 @@ HOST_SCAFFOLD_FILES: dict[str, str] = {
     "home_sourcing/exports.sh": "# Host environment for {host}.\n",
     "home_sourcing/aliases.sh": "# Host aliases for {host}.\n",
     "sourcing/20-host-shell.zsh": "# Host-specific zsh state for {host}.\n",
+}
+
+TERMUX_HOST_SCAFFOLD_FILES: dict[str, str] = {
+    "sourcing/15-termux-shell.zsh": "# Termux shell state for {host}.\n",
 }
 
 
@@ -151,14 +157,23 @@ def plan_host_scaffold(host: str, *, dotfiles_dir: Path | None = None, force: bo
     skipped: list[Path] = []
     overwritten: list[Path] = []
 
-    for rel_dir in ("bin", "completions"):
+    dir_names = ["bin", "completions"]
+    if host in TERMUX_HOSTS:
+        dir_names.append("tasker")
+
+    for rel_dir in dir_names:
         dir_path = host_root / rel_dir
         if not dir_path.exists():
             if not dry_run:
                 dir_path.mkdir(parents=True, exist_ok=True)
             created.append(dir_path)
 
-    for rel_path, template in HOST_SCAFFOLD_FILES.items():
+    file_templates = dict(HOST_SCAFFOLD_FILES)
+    if host in TERMUX_HOSTS:
+        file_templates.pop("sourcing/20-host-shell.zsh", None)
+        file_templates.update(TERMUX_HOST_SCAFFOLD_FILES)
+
+    for rel_path, template in file_templates.items():
         target = host_root / rel_path
         content = _host_functions_template(host).format(host=host) if rel_path == "home_sourcing/functions.sh" else template.format(host=host)
         if target.exists():

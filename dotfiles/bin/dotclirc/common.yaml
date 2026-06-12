@@ -14,8 +14,8 @@ sourcing/90-tool-init.zsh:
   sourced: true
   phase: post_completion
   contexts:
-    - user
-    - chroot:debian
+  - user
+  - chroot:debian
   order: 90
 sourcing/functions.sh:
   target: .config/dotcli/sourcing/functions.sh
@@ -25,8 +25,8 @@ sourcing/functions.sh:
   sourced: true
   phase: post_zinit
   contexts:
-    - user
-    - chroot:debian
+  - user
+  - chroot:debian
   order: 35
 sourcing/aliases.sh:
   target: .config/dotcli/sourcing/aliases.sh
@@ -36,8 +36,8 @@ sourcing/aliases.sh:
   sourced: true
   phase: post_zinit
   contexts:
-    - user
-    - chroot:debian
+  - user
+  - chroot:debian
   order: 40
 sourcing/config.sh:
   target: .config/dotcli/sourcing/config.sh
@@ -47,8 +47,8 @@ sourcing/config.sh:
   sourced: true
   phase: post_zinit
   contexts:
-    - user
-    - chroot:debian
+  - user
+  - chroot:debian
   order: 70
 sourcing/exports.sh:
   target: .config/dotcli/sourcing/exports.sh
@@ -66,8 +66,8 @@ sourcing/fzf.zsh:
   sourced: true
   phase: post_zinit
   contexts:
-    - user
-    - chroot:debian
+  - user
+  - chroot:debian
   order: 60
 sourcing/rust-utils.zsh:
   target: .config/dotcli/sourcing/rust-utils.zsh
@@ -77,10 +77,10 @@ sourcing/rust-utils.zsh:
   sourced: true
   phase: post_zinit
   exclude_hosts:
-    - termux
+  - termux
   contexts:
-    - user
-    - chroot:debian
+  - user
+  - chroot:debian
   order: 30
 sourcing/zoxide.zsh:
   target: .config/dotcli/sourcing/zoxide.zsh
@@ -90,27 +90,27 @@ sourcing/zoxide.zsh:
   sourced: true
   phase: post_zinit
   contexts:
-    - user
-    - chroot:debian
+  - user
+  - chroot:debian
   order: 80
 mycli:
-  target:
+  target: null
   type: dir
   ignore_hosts: []
 config/hosty:
-  target:
+  target: null
   type: dir
   ignore_hosts: []
 config/micro:
-  target:
+  target: null
   type: dir
   ignore_hosts: []
 config/topgrade.toml:
-  target:
+  target: null
   type: file
   ignore_hosts: []
 config/atuin.toml:
-  target:
+  target: null
   type: file
   ignore_hosts: []
 config/tmux.conf:

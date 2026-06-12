@@ -20,6 +20,7 @@ from rich.console import Console
 
 
 HostRef = str | dict
+TERMUX_HOST_NAMES = {"termux", "termux_root"}
 
 def _load_hosts_config() -> dict[str, dict]:
     try:
@@ -43,7 +44,7 @@ def _host_kind(host_or_metadata: HostRef) -> str:
         return str(kind)
     if metadata.get("chroot_path"):
         return "chroot"
-    if host_name == "termux":
+    if host_name in TERMUX_HOST_NAMES:
         return "termux"
     if "chroot" in host_name:
         return "chroot"

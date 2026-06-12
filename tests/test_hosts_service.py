@@ -5,6 +5,7 @@ import pytest
 
 from dotcli.errors import NotFoundError, ValidationError
 from dotcli.services.hosts import load_hosts_manifest, metadata_from_values, plan_host_scaffold, register_host, remove_host
+from dotcli.cli.interaction import default_dotclirc_host_files, ensure_dotclirc_host_block
 
 
 def test_load_hosts_manifest_returns_validated_mapping(tmp_path):
@@ -71,6 +72,57 @@ def test_plan_host_scaffold_writes_files_when_not_dry_run(tmp_path):
     assert "alias_if_have()" not in host_functions
 
 
+def test_plan_host_scaffold_writes_termux_style_files_for_termux_root(tmp_path):
+    result = plan_host_scaffold("termux_root", dotfiles_dir=tmp_path, dry_run=False)
+    assert result["created"]
+    host_root = tmp_path / "termux_root"
+    assert (host_root / "bin").exists()
+    assert (host_root / "completions").exists()
+    assert (host_root / "tasker").exists()
+    assert (host_root / "sourcing" / "15-termux-shell.zsh").exists()
+    assert not (host_root / "sourcing" / "20-host-shell.zsh").exists()
+
+    host_functions = (host_root / "home_sourcing" / "functions.sh").read_text(encoding="utf-8")
+    assert "have()" in host_functions
+    assert "alias_if_have()" in host_functions
+    assert "pc-common" not in host_functions
+
+
+def test_default_dotclirc_host_files_sources_functions_before_exports_for_termux_family():
+    termux_files = default_dotclirc_host_files("termux")
+    termux_root_files = default_dotclirc_host_files("termux_root")
+
+    assert termux_files["home_sourcing/functions.sh"]["order"] < termux_files["home_sourcing/exports.sh"]["order"]
+    assert termux_root_files["home_sourcing/functions.sh"]["order"] < termux_root_files["home_sourcing/exports.sh"]["order"]
+
+
+def test_ensure_dotclirc_host_block_rewrites_existing_host_entries_in_default_order():
+    config = {
+        "hosts": {
+            "termux_root": {
+                "files": {
+                    "home_sourcing/exports.sh": {"target": ".exports", "type": "file"},
+                    "home_sourcing/functions.sh": {"target": ".functions", "type": "file"},
+                    "custom.sh": {"target": ".custom", "type": "file"},
+                }
+            }
+        }
+    }
+
+    ensure_dotclirc_host_block(config, "termux_root")
+
+    files = config["hosts"]["termux_root"]["files"]
+    assert list(files)[:4] == [
+        "home_sourcing/functions.sh",
+        "home_sourcing/autostart.sh",
+        "home_sourcing/aliases.sh",
+        "home_sourcing/exports.sh",
+    ]
+    assert files["home_sourcing/functions.sh"]["order"] == 90
+    assert files["home_sourcing/exports.sh"]["order"] == 100
+    assert "custom.sh" in files
+
+
 def test_mike_work_host_template_is_present_and_sanitized():
     repo_root = Path(__file__).resolve().parents[1]
     hosts_manifest = (repo_root / "dotfiles" / "bin" / "hosts.yaml").read_text(encoding="utf-8")
@@ -85,10 +137,12 @@ def test_mike_work_host_template_is_present_and_sanitized():
     host_functions = (repo_root / "dotfiles" / "mike_work" / "home_sourcing" / "functions.sh").read_text(encoding="utf-8")
     termux_aliases = (repo_root / "dotfiles" / "termux" / "home_sourcing" / "aliases.sh").read_text(encoding="utf-8")
     termux_functions = (repo_root / "dotfiles" / "termux" / "home_sourcing" / "functions.sh").read_text(encoding="utf-8")
+    termux_root_fragment = (repo_root / "dotfiles" / "bin" / "dotclirc" / "hosts" / "termux_root.yaml").read_text(encoding="utf-8")
     legacy_aliases = (repo_root / "dotfiles" / "mike_550XDA" / "home_sourcing" / "aliases.sh").read_text(encoding="utf-8")
     legacy_functions = (repo_root / "dotfiles" / "mike_550XDA" / "home_sourcing" / "functions.sh").read_text(encoding="utf-8")
 
     assert "mike_work:" in hosts_manifest
+    assert "termux_root:" in hosts_manifest
     assert "placeholder_host" not in hosts_manifest
     assert "pc-common__have:" in functions_manifest
     assert "pc-common__alias_if_have:" in functions_manifest
@@ -103,6 +157,9 @@ def test_mike_work_host_template_is_present_and_sanitized():
     assert "pc-common-functions.sh" in common_functions_stub
     assert "pc-common-functions.sh" in common_aliases_stub
     assert "pc-common-aliases.sh" in common_aliases_stub
+    assert "termux_root" in termux_root_fragment
+    assert "sourcing/15-termux-shell.zsh" in termux_root_fragment
+    assert "sourcing/20-host-shell.zsh" not in termux_root_fragment
     assert "mike_work" in host_fragment
     assert "placeholder_host" not in host_fragment
     assert "have()" not in host_functions

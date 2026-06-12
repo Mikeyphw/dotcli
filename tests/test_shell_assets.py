@@ -73,6 +73,20 @@ def test_add_secret_env_and_render_assets(tmp_path, monkeypatch):
     assert not any(row["name"] == "pc" and row["active_for_runtime"] for row in shell_assets.alias_rows("termux", "user"))
 
 
+def test_termux_root_skips_pc_common_assets(tmp_path, monkeypatch):
+    _patch_paths(monkeypatch, tmp_path)
+    monkeypatch.setenv(shell_assets.SECRET_KEY_ENV, "test-passphrase")
+
+    shell_assets.add_shell_asset("alias", "pc", value="'echo pc'", scope="pc-common")
+    shell_assets.add_shell_asset("function", "have", body='command -v "$1" >/dev/null 2>&1', scope="pc-common")
+
+    outputs = shell_assets.render_shell_assets("termux_root", "user", write=True)
+
+    assert "alias pc='echo pc'" not in outputs["pc-common-aliases.sh"]
+    assert "have() {" not in outputs["pc-common-functions.sh"]
+    assert (tmp_path / "generated-assets" / "termux_root" / "user" / "pc-common-aliases.sh").exists()
+
+
 def test_migrate_shell_assets_rewrites_stubs_and_imports_entries(tmp_path, monkeypatch):
     dotfiles = _patch_paths(monkeypatch, tmp_path)
     monkeypatch.setenv(shell_assets.SECRET_KEY_ENV, "test-passphrase")

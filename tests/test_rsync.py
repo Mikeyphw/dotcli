@@ -7,6 +7,11 @@ import subprocess
 from dotcli import rsync
 
 
+def test_termux_root_is_termux_related_host():
+    assert rsync.is_termux_related_host({"kind": "termux"}) is True
+    assert rsync.is_termux_related_host("termux_root") is True
+
+
 @patch("dotcli.rsync.time.sleep")
 @patch("dotcli.rsync.subprocess.run")
 @patch("dotcli.rsync.urllib.request.urlopen")
@@ -68,6 +73,34 @@ def test_rsync_exec_wakes_named_termux_host_after_ssh_failure(mock_hosts, mock_r
     assert mock_run.call_args_list[0].args[0] == expected_cmd
     assert mock_run.call_args_list[1].args[0] == expected_cmd
     mock_trigger.assert_called_once_with("termux", False)
+
+
+@patch("dotcli.rsync.termux_trigger", return_value=True)
+@patch("dotcli.rsync.subprocess.run")
+@patch("dotcli.rsync._load_hosts_config")
+def test_rsync_exec_wakes_named_termux_root_host_after_ssh_failure(mock_hosts, mock_run, mock_trigger):
+    mock_hosts.return_value = {
+        "termux_root": {
+            "enabled": True,
+            "kind": "termux",
+            "user": "root",
+            "ip": "192.0.2.10",
+            "port": 8022,
+            "home": "/data/data/com.termux/files/home",
+        }
+    }
+    mock_run.side_effect = [
+        subprocess.CalledProcessError(255, ["ssh"]),
+        MagicMock(returncode=0),
+    ]
+
+    assert rsync.rsync_exec("termux_root", "dotcli git pull", verbose=False) is True
+
+    expected_cmd = ["ssh", "-p", "8022", "root@192.0.2.10", "dotcli git pull"]
+    assert mock_run.call_count == 2
+    assert mock_run.call_args_list[0].args[0] == expected_cmd
+    assert mock_run.call_args_list[1].args[0] == expected_cmd
+    mock_trigger.assert_called_once_with("termux_root", False)
 
 
 @patch("dotcli.rsync.time.sleep")

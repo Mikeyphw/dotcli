@@ -50,6 +50,7 @@ dracula_theme = Theme(
 )
 console = stdout_console(theme=dracula_theme)
 NARROW_TABLE_WIDTH = 100
+TERMUX_HOSTS = {"termux", "termux_root"}
 
 
 def is_narrow_terminal() -> bool:
@@ -154,29 +155,33 @@ def load_dotclirc_manifest() -> tuple[Path, dict[str, Any]]:
 
 def default_dotclirc_host_files(host: str) -> dict[str, dict[str, Any]]:
     files: dict[str, dict[str, Any]] = {
-        "home_sourcing/autostart.sh": {
-            "target": ".autostart",
-            "type": "file",
-            "category": "home_sourcing",
-            "sourced": True,
-        },
         "home_sourcing/functions.sh": {
             "target": ".functions",
             "type": "file",
             "category": "home_sourcing",
             "sourced": True,
+            "order": 90,
+        },
+        "home_sourcing/autostart.sh": {
+            "target": ".autostart",
+            "type": "file",
+            "category": "home_sourcing",
+            "sourced": True,
+            "order": 110,
         },
         "home_sourcing/aliases.sh": {
             "target": ".aliases",
             "type": "file",
             "category": "home_sourcing",
             "sourced": True,
+            "order": 120,
         },
         "home_sourcing/exports.sh": {
             "target": ".exports",
             "type": "file",
             "category": "home_sourcing",
             "sourced": True,
+            "order": 100,
         },
         "completions": {
             "target": ".completions/specific",
@@ -187,7 +192,20 @@ def default_dotclirc_host_files(host: str) -> dict[str, dict[str, Any]]:
             "type": "dir",
         },
     }
-    if host not in {"termux", "chroot_env", "manjaro_chroot"}:
+    if host in TERMUX_HOSTS:
+        files["sourcing/15-termux-shell.zsh"] = {
+            "target": f".config/dotcli/hosts/{host}/15-termux-shell.zsh",
+            "type": "file",
+            "category": "sourcing",
+            "sourced": True,
+            "phase": "pre_zinit",
+            "order": 30,
+        }
+        files["tasker"] = {
+            "target": None,
+            "type": "dir",
+        }
+    if host not in TERMUX_HOSTS | {"chroot_env", "manjaro_chroot"}:
         files["sourcing/20-host-shell.zsh"] = {
             "target": f".config/dotcli/hosts/{host}/20-host-shell.zsh",
             "type": "file",
@@ -200,9 +218,23 @@ def default_dotclirc_host_files(host: str) -> dict[str, dict[str, Any]]:
 def ensure_dotclirc_host_block(config: dict[str, Any], host: str) -> None:
     hosts = config.setdefault("hosts", {})
     host_entry = hosts.setdefault(host, {})
-    files = host_entry.setdefault("files", {})
-    for rel_path, entry in default_dotclirc_host_files(host).items():
-        files.setdefault(rel_path, entry)
+    existing_files = host_entry.get("files", {})
+    if not isinstance(existing_files, dict):
+        existing_files = {}
+    files: dict[str, Any] = {}
+    default_files = default_dotclirc_host_files(host)
+    for rel_path, default_entry in default_files.items():
+        existing_entry = existing_files.get(rel_path)
+        if isinstance(existing_entry, dict):
+            merged_entry = dict(existing_entry)
+            merged_entry.update(default_entry)
+            files[rel_path] = merged_entry
+        else:
+            files[rel_path] = dict(default_entry)
+    for rel_path, entry in existing_files.items():
+        if rel_path not in files:
+            files[rel_path] = dict(entry) if isinstance(entry, dict) else entry
+    host_entry["files"] = files
 
 
 def host_metadata_from_args(args: argparse.Namespace) -> dict[str, Any]:

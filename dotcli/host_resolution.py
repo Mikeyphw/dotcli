@@ -52,15 +52,15 @@ def host_detection_details() -> dict[str, Any]:
     if env_override_raw:
         resolved = env_override
         reason = "DOTCLI_HOST"
-    elif os.environ.get("TERMUX_VERSION"):
-        resolved = "termux"
-        reason = "TERMUX_VERSION"
     elif hostname_env != "unknown" and hostname_env in configured_hosts:
         resolved = hostname_env
         reason = "HOSTNAME"
     elif hostname_cmd != "unknown" and hostname_cmd in configured_hosts:
         resolved = hostname_cmd
         reason = "hostname command"
+    elif os.environ.get("TERMUX_VERSION"):
+        resolved = "termux"
+        reason = "TERMUX_VERSION"
 
     return {
         "resolved_host": resolved,
