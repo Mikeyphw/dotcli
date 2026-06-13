@@ -73,6 +73,15 @@ def test_add_secret_env_and_render_assets(tmp_path, monkeypatch):
     assert not any(row["name"] == "pc" and row["active_for_runtime"] for row in shell_assets.alias_rows("termux", "user"))
 
 
+def test_env_manifest_defaults_omp_themes_dir_to_config_path():
+    repo_env = Path(__file__).resolve().parent.parent / "dotfiles" / "bin" / "env.yaml"
+    data = shell_assets.load_env_manifest(repo_env)
+
+    entry = data["env"]["OMP_THEMES_DIR"]
+    assert entry["scope"] == "common"
+    assert entry["value"] == '"${OMP_THEMES_DIR:-$HOME/.config/oh-my-posh/themes}"'
+
+
 def test_termux_root_skips_pc_common_assets(tmp_path, monkeypatch):
     _patch_paths(monkeypatch, tmp_path)
     monkeypatch.setenv(shell_assets.SECRET_KEY_ENV, "test-passphrase")

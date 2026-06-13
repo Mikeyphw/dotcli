@@ -16,10 +16,21 @@ else
   exit 1
 fi
 
-if [[ ! -x "$VENV_PYTHON" ]]; then
-  print -- "Creating virtual environment at:"
-  print -- "  $VENV_DIR"
-  "$PYTHON_BIN" -m venv "$VENV_DIR"
+venv_is_valid() {
+  [[ -x "$VENV_PYTHON" ]] || return 1
+  "$VENV_PYTHON" -c 'import sys; raise SystemExit(0 if sys.prefix != sys.base_prefix else 1)' >/dev/null 2>&1
+}
+
+if ! venv_is_valid; then
+  if [[ -e "$VENV_DIR" ]]; then
+    print -- "Repairing virtual environment at:"
+    print -- "  $VENV_DIR"
+    "$PYTHON_BIN" -m venv --clear "$VENV_DIR"
+  else
+    print -- "Creating virtual environment at:"
+    print -- "  $VENV_DIR"
+    "$PYTHON_BIN" -m venv "$VENV_DIR"
+  fi
 fi
 
 if ! "$VENV_PYTHON" -m pip --version >/dev/null 2>&1; then

@@ -14,20 +14,9 @@ sourcing/90-tool-init.zsh:
   sourced: true
   phase: post_completion
   contexts:
-  - user
-  - chroot:debian
+    - user
+    - chroot:debian
   order: 90
-sourcing/functions.sh:
-  target: .config/dotcli/sourcing/functions.sh
-  type: file
-  category: sourcing
-  ignore_hosts: []
-  sourced: true
-  phase: post_zinit
-  contexts:
-  - user
-  - chroot:debian
-  order: 35
 sourcing/aliases.sh:
   target: .config/dotcli/sourcing/aliases.sh
   type: file
@@ -36,8 +25,8 @@ sourcing/aliases.sh:
   sourced: true
   phase: post_zinit
   contexts:
-  - user
-  - chroot:debian
+    - user
+    - chroot:debian
   order: 40
 sourcing/config.sh:
   target: .config/dotcli/sourcing/config.sh
@@ -47,8 +36,8 @@ sourcing/config.sh:
   sourced: true
   phase: post_zinit
   contexts:
-  - user
-  - chroot:debian
+    - user
+    - chroot:debian
   order: 70
 sourcing/exports.sh:
   target: .config/dotcli/sourcing/exports.sh
@@ -58,6 +47,17 @@ sourcing/exports.sh:
   sourced: true
   phase: pre_zinit
   order: 20
+sourcing/functions.sh:
+  target: .config/dotcli/sourcing/functions.sh
+  type: file
+  category: sourcing
+  ignore_hosts: []
+  sourced: true
+  phase: post_zinit
+  contexts:
+    - user
+    - chroot:debian
+  order: 35
 sourcing/fzf.zsh:
   target: .config/dotcli/sourcing/fzf.zsh
   type: file
@@ -66,8 +66,8 @@ sourcing/fzf.zsh:
   sourced: true
   phase: post_zinit
   contexts:
-  - user
-  - chroot:debian
+    - user
+    - chroot:debian
   order: 60
 sourcing/rust-utils.zsh:
   target: .config/dotcli/sourcing/rust-utils.zsh
@@ -77,10 +77,10 @@ sourcing/rust-utils.zsh:
   sourced: true
   phase: post_zinit
   exclude_hosts:
-  - termux
+    - termux
   contexts:
-  - user
-  - chroot:debian
+    - user
+    - chroot:debian
   order: 30
 sourcing/zoxide.zsh:
   target: .config/dotcli/sourcing/zoxide.zsh
@@ -90,40 +90,44 @@ sourcing/zoxide.zsh:
   sourced: true
   phase: post_zinit
   contexts:
-  - user
-  - chroot:debian
+    - user
+    - chroot:debian
   order: 80
-mycli:
-  target: null
-  type: dir
+home_sourcing/.aliases:
+  target: .aliases
+  type: file
+  category: home_sourcing
   ignore_hosts: []
+  phase: post_zinit
+  exclude_hosts:
+    - mike_550XDA
 config/hosty:
-  target: null
+  target:
   type: dir
   ignore_hosts: []
 config/micro:
-  target: null
+  target:
   type: dir
   ignore_hosts: []
-config/topgrade.toml:
-  target: null
-  type: file
-  ignore_hosts: []
 config/atuin.toml:
-  target: null
+  target:
   type: file
   ignore_hosts: []
 config/tmux.conf:
   target: .tmux.conf
   type: file
   ignore_hosts: []
-config/yazi:
-  target: .config/yazi
-  type: dir
-  ignore_hosts: []
 config/ripgreprc:
   target: .ripgreprc
   type: file
+  ignore_hosts: []
+config/topgrade.toml:
+  target:
+  type: file
+  ignore_hosts: []
+config/yazi:
+  target: .config/yazi
+  type: dir
   ignore_hosts: []
 config/nvim:
   target: .config/nvim
@@ -133,12 +137,10 @@ completions:
   target: .completions/common
   type: dir
   ignore_hosts: []
-home_sourcing/.aliases:
-  target: .aliases
-  type: file
-  category: home_sourcing
+mycli:
+  target:
+  type: dir
   ignore_hosts: []
-  phase: post_zinit
 bin:
   target: .local/bin/common
   type: dir

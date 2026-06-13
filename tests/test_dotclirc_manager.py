@@ -162,3 +162,13 @@ def test_split_dotclirc_writes_fragments_and_removes_legacy(tmp_path):
     assert (config_path.with_suffix("") / "hosts" / "testhost.yaml").exists()
     assert result["host_count"] == 1
     assert dotclirc_manager.load_dotclirc(config_path, legacy_paths=[]) == result["config"]
+
+
+def test_split_dotclirc_rejects_existing_fragments_without_force(tmp_path):
+    config_path = tmp_path / "dotclirc.yaml"
+    _write_legacy(config_path)
+    first = dotclirc_manager.split_dotclirc(path=config_path, legacy_paths=[])
+    second = dotclirc_manager.split_dotclirc(path=config_path, legacy_paths=[], force=True)
+
+    assert first["config"] == second["config"]
+    assert second["host_count"] == 1

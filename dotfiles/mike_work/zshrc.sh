@@ -95,7 +95,11 @@ source "$DOTFILES/$HOSTFOLDER/sourcing.sh"
 neofetch --ascii --source "$HOME/.config/neofetch/alien.sh"
 
 # ───
-smartcache eval oh-my-posh init zsh --config "$HOME/.config/oh-my-posh/themes/catppuccin_frappe.omp.json"
+omp_cfg="${OMP_THEMES_DIR:-$HOME/.config/oh-my-posh/themes}/$OMP_THEME"
+if [[ -f "$omp_cfg" ]]; then
+  smartcache eval oh-my-posh init zsh --config "$omp_cfg"
+fi
+unset omp_cfg
 autoload -Uz compinit
 compinit
 export PATH="$HOME/.rbenv/bin:$PATH"

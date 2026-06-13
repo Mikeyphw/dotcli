@@ -13,6 +13,10 @@ That dispatcher resolves the active shell context and then sources a context fil
 - `chroot-debian.zsh`
 - `chroot-root-debian.zsh`
 
+The oh-my-posh prompt init resolves themes from `OMP_THEMES_DIR/$OMP_THEME`.
+On this checkout the default theme directory is `~/.config/oh-my-posh/themes`, and
+prompt init is skipped cleanly when the resolved theme file is missing.
+
 `zsh_plugins.yaml` is group-oriented:
 
 - top-level `mode: groups|individual`

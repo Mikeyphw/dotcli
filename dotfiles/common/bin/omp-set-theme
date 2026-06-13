@@ -4,7 +4,7 @@
 
 set -euo pipefail
 
-THEMES_DIR="$HOME/.config/oh-my-posh/themes"
+THEMES_DIR="${OMP_THEMES_DIR:-$HOME/.config/oh-my-posh/themes}"
 DOTFILES_ROOT="${DOTFILES:-$HOME/.local/share/dotcli/dotfiles}"
 HOST_NAME="${HOSTNAME:-mike_550XDA}"
 EXPORTS_FILE="$DOTFILES_ROOT/$HOST_NAME/home_sourcing/exports.sh"
@@ -68,14 +68,14 @@ selected_theme="$(echo "$theme_names" | fzf \
         raw_theme="{}"
         theme=$(printf "%s" "$raw_theme" | sed "s/^'\''//; s/'\''$//")
         for ext in json yaml; do
-            path="$HOME/.config/oh-my-posh/themes/${theme}.omp.$ext"
+            path="$THEMES_DIR/${theme}.omp.$ext"
             if [ -f "$path" ]; then
                 PREFIX="${PREFIX:-/home/mike/.local}"
                 $PREFIX/bin/oh-my-posh print primary --config "$path" 2>&1
                 exit 0
             fi
         done
-        echo "Theme file not found: $HOME/.config/oh-my-posh/themes/${theme}.omp.(json|yaml)"
+        echo "Theme file not found: $THEMES_DIR/${theme}.omp.(json|yaml)"
     ' \
     --preview-window="right:60%:wrap" \
     --prompt="Select Oh My Posh theme: " \

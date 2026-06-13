@@ -101,7 +101,11 @@ fi
 # ─── Prompt Setup (Foreground) ──────────────────────────────────────
 [[ -f ~/.fzf.zsh ]] && source ~/.fzf.zsh
 
-smartcache eval oh-my-posh init zsh --config "$HOME/.config/oh-my-posh/themes/space.omp.json"  > /dev/null 2>&1
+omp_cfg="${OMP_THEMES_DIR:-$HOME/.config/oh-my-posh/themes}/$OMP_THEME"
+if [[ -f "$omp_cfg" ]]; then
+  smartcache eval oh-my-posh init zsh --config "$omp_cfg" > /dev/null 2>&1
+fi
+unset omp_cfg
 
 
 # ─── Sourcing Custom Configs (Immediate) ────────────────────────────

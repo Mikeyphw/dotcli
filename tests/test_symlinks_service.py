@@ -57,6 +57,47 @@ def test_plan_symlinks_builds_common_and_host_entries(tmp_path):
     assert {spec.target.name for spec in specs} == {".gitconfig", ".zshrc"}
 
 
+def test_plan_symlinks_excludes_common_alias_for_mike_550xda(tmp_path):
+    config = {
+        "common": {
+            "home_sourcing/.aliases": {
+                "target": ".aliases",
+                "exclude_hosts": ["mike_550XDA"],
+            }
+        },
+        "hosts": {
+            "mike_550XDA": {
+                "files": {
+                    "home_sourcing/aliases.sh": {"target": ".aliases"},
+                }
+            },
+            "workstation": {"files": {}},
+        },
+    }
+
+    plan_for_mike = plan_symlinks(
+        config,
+        target_hosts=["mike_550XDA"],
+        dotfiles_dir=tmp_path / "dotfiles",
+        home_dir=tmp_path / "home",
+    )
+    mike_specs = plan_for_mike["mike_550XDA"]
+    assert len(mike_specs) == 1
+    assert mike_specs[0].scope == "mike_550XDA"
+    assert mike_specs[0].target.name == ".aliases"
+
+    plan_for_workstation = plan_symlinks(
+        config,
+        target_hosts=["workstation"],
+        dotfiles_dir=tmp_path / "dotfiles",
+        home_dir=tmp_path / "home",
+    )
+    workstation_specs = plan_for_workstation["workstation"]
+    assert len(workstation_specs) == 1
+    assert workstation_specs[0].scope == "common"
+    assert workstation_specs[0].target.name == ".aliases"
+
+
 def test_apply_symlink_plan_creates_tracking_file(tmp_path):
     source = tmp_path / "dotfiles" / "common" / "gitconfig"
     source.parent.mkdir(parents=True)

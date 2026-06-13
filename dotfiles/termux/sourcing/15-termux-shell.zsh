@@ -1,7 +1,6 @@
 # Host-specific shell state preserved from the previous Termux ~/.zshrc.
 
 export REPO="${REPO:-https://github.com/Mikeyphw/MyDotFiles.git}"
-export OMP_THEME="${OMP_THEME:-multiverse-neon.omp.json}"
 
 if [[ -f "$HOME/.config/broot/launcher/bash/br" ]]; then
   source "$HOME/.config/broot/launcher/bash/br"

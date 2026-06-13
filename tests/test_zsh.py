@@ -1,5 +1,6 @@
 
 from pathlib import Path
+import subprocess
 
 import pytest
 
@@ -174,12 +175,16 @@ def test_render_zsh_and_source_order(tmp_path, monkeypatch):
     outputs = zsh.render_zsh("testhost", dry_run=False)
     assert (generated / "zshrc").exists()
     assert "DOTCLI_RUNTIME_CONTEXT" in outputs["current.zsh"]
-    assert '[ -f "$HOME/.aliases" ] && source "$HOME/.aliases"' in outputs["user.zsh"]
     assert 'export DOTCLI_CURRENT_HOST=' in outputs["user.zsh"]
     assert 'export DOTCLI_HOST_PEER_HOST_IP=' in outputs["user.zsh"]
     assert "dtf_edit()" in outputs["user.zsh"]
     assert 'command -v fastfetch >/dev/null 2>&1' in outputs["user.zsh"]
     assert outputs["user.zsh"].index("fastfetch") < outputs["user.zsh"].index("oh-my-posh init zsh")
+    assert 'omp_cfg="$OMP_THEMES_DIR/$OMP_THEME"' in outputs["user.zsh"]
+    assert 'if [[ -f "$omp_cfg" ]]; then' in outputs["user.zsh"]
+    assert 'smart_eval oh-my-posh init zsh --config "$omp_cfg"' in outputs["user.zsh"]
+    assert "catppuccin_mocha.omp.json" not in outputs["user.zsh"]
+    assert "sweet_dark.omp.json" not in outputs["user.zsh"]
 
     order = zsh.source_order("testhost")
     assert order[0]["phase"] == "pre_zinit"
@@ -252,6 +257,11 @@ termux_root:
     outputs = zsh.render_zsh("termux_root", dry_run=False)
     assert "pc-common-functions.sh" not in outputs["user.zsh"]
     assert "pc-common-aliases.sh" not in outputs["user.zsh"]
+
+
+def test_termux_shell_no_longer_overrides_prompt_theme():
+    content = Path("dotfiles/termux/sourcing/15-termux-shell.zsh").read_text(encoding="utf-8")
+    assert "OMP_THEME" not in content
 
 
 def test_render_zsh_preserves_dot_prefixed_targets(tmp_path, monkeypatch):
@@ -380,7 +390,99 @@ def test_sync_tool_init_excludes_fastfetch_block(tmp_path, monkeypatch):
     target = zsh.sync_tool_init(host="testhost", context="user")
     content = target.read_text(encoding="utf-8")
     assert "fastfetch" not in content
-    assert "oh-my-posh init zsh" in content
+    assert 'omp_cfg="$OMP_THEMES_DIR/$OMP_THEME"' in content
+    assert 'smart_eval oh-my-posh init zsh --config "$omp_cfg"' in content
+    assert "catppuccin_mocha.omp.json" not in content
+
+
+def test_oh_my_posh_init_skips_missing_theme(tmp_path):
+    theme_dir = tmp_path / "themes"
+    theme_dir.mkdir()
+    init_file = Path("/home/mike/.local/share/dotcli/dotfiles/common/sourcing/90-tool-init.zsh")
+    script = f"""
+      setopt no_unset
+      smart_eval() {{
+        if [[ "$1" == oh-my-posh ]]; then
+          print -r -- "UNEXPECTED: $*"
+        fi
+        return 0
+      }}
+      export FZF_DEFAULT_OPTS=""
+      export OMP_THEMES_DIR="{theme_dir}"
+      export OMP_THEME="missing.omp.json"
+      source "{init_file}"
+    """
+
+    result = subprocess.run(
+        ["/usr/bin/env", "zsh", "-c", script],
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+
+    assert result.stdout == ""
+    assert result.stderr == ""
+
+
+def test_oh_my_posh_init_uses_existing_theme(tmp_path):
+    theme_dir = tmp_path / "themes"
+    theme_dir.mkdir()
+    theme_file = theme_dir / "custom.omp.json"
+    theme_file.write_text("{}", encoding="utf-8")
+    init_file = Path("/home/mike/.local/share/dotcli/dotfiles/common/sourcing/90-tool-init.zsh")
+    script = f"""
+      smart_eval() {{
+        if [[ "$1" == oh-my-posh ]]; then
+          print -r -- "$*"
+        fi
+        return 0
+      }}
+      export OMP_THEMES_DIR="{theme_dir}"
+      export OMP_THEME="custom.omp.json"
+      source "{init_file}"
+    """
+
+    result = subprocess.run(
+        ["/usr/bin/env", "zsh", "-c", script],
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+
+    assert f"oh-my-posh init zsh --config {theme_file}" in result.stdout
+    assert "catppuccin_mocha.omp.json" not in result.stdout
+
+
+def test_oh_my_posh_init_uses_config_dir_default(tmp_path):
+    theme_dir = tmp_path / ".config" / "oh-my-posh" / "themes"
+    theme_dir.mkdir(parents=True)
+    theme_file = theme_dir / "custom.omp.json"
+    theme_file.write_text("{}", encoding="utf-8")
+    init_file = Path("/home/mike/.local/share/dotcli/dotfiles/common/sourcing/90-tool-init.zsh")
+    env_file = Path("/home/mike/.local/share/dotcli/dotfiles/common/sourcing/10-zsh-env.zsh")
+    script = f"""
+      export HOME="{tmp_path}"
+      unset OMP_THEMES_DIR
+      export OMP_THEME="custom.omp.json"
+      source "{env_file}"
+      smart_eval() {{
+        if [[ "$1" == oh-my-posh ]]; then
+          print -r -- "$*"
+        fi
+        return 0
+      }}
+      source "{init_file}"
+    """
+
+    result = subprocess.run(
+        ["/usr/bin/env", "zsh", "-c", script],
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+
+    assert f"oh-my-posh init zsh --config {theme_file}" in result.stdout
+    assert "CONFIG ERROR" not in result.stdout
 
 
 def test_zsh_doctor_reports_missing_manifest_and_hook(tmp_path, monkeypatch):

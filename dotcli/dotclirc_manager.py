@@ -14,6 +14,7 @@ from dotcli.services.dotclirc import (
     dotclirc_host_file,
     dotclirc_hosts_dir,
     load_dotclirc as _service_load_dotclirc,
+    split_dotclirc as _service_split_dotclirc,
     save_dotclirc_fragment as _service_save_dotclirc_fragment,
 )
 
@@ -67,22 +68,16 @@ def remove_dotclirc_host_fragment(host: str, path: Path | None = None) -> Path:
     return target
 
 
-def split_dotclirc(path: Path | None = None, legacy_paths: Iterable[Path] | None = None) -> dict[str, Any]:
-    config = load_dotclirc(path, legacy_paths)
-    config_path = path
-    if config_path is None:
-        from dotcli.paths import config_file
-        config_path = config_file()
-
-    written = save_dotclirc(config, config_path)
-    if config_path.exists():
-        config_path.unlink()
-
-    return {
-        "config": config,
-        "written": written,
-        "host_count": len((config.get("hosts", {}) or {}).keys()),
-    }
+def split_dotclirc(
+    path: Path | None = None,
+    legacy_paths: Iterable[Path] | None = None,
+    *,
+    force: bool = False,
+) -> dict[str, Any]:
+    try:
+        return _service_split_dotclirc(path, legacy_paths, force=force)
+    except ValidationError as exc:
+        raise _legacy_value_error(exc) from exc
 
 
 __all__ = [

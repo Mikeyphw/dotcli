@@ -15,6 +15,29 @@ def _write_executable(path: Path, content: str) -> None:
     path.chmod(path.stat().st_mode | stat.S_IXUSR)
 
 
+def _write_fake_venv_python(
+    path: Path, log_path: Path, install_exit_code: int = 0, validate_exit_code: int = 0
+) -> None:
+    _write_executable(
+        path,
+        f"""#!/usr/bin/env zsh
+print -r -- "$0 $@" >> "{log_path}"
+if [[ "$1" == "-c" ]]; then
+  exit {validate_exit_code}
+fi
+if [[ "$1" == "-m" && "$2" == "pip" && "$3" == "--version" ]]; then
+  print -r -- "pip 25.0 from fake-venv"
+  exit 0
+fi
+if [[ "$1" == "-m" && "$2" == "pip" && "$3" == "install" ]]; then
+  exit {install_exit_code}
+fi
+print -u2 -- "unexpected venv python args: $@"
+exit 1
+""",
+    )
+
+
 @contextmanager
 def _isolated_repo_venv():
     repo_venv = REPO_ROOT / ".venv"
@@ -58,8 +81,13 @@ def test_install_script_success_with_fake_tools(tmp_path):
         f"""#!/usr/bin/env zsh
 print -r -- "$0 $@" >> "{log_path}"
 if [[ "$1" == "-m" && "$2" == "venv" ]]; then
-  mkdir -p "$3/bin"
-  _write_fake_python="$3/bin/python"
+  if [[ "$3" == "--clear" ]]; then
+    _write_venv_dir="$4"
+  else
+    _write_venv_dir="$3"
+  fi
+  mkdir -p "$_write_venv_dir/bin"
+  _write_fake_python="$_write_venv_dir/bin/python"
   cat > "$_write_fake_python" <<'EOF'
 #!/usr/bin/env zsh
 print -r -- "$0 $@" >> "{log_path}"
@@ -168,5 +196,71 @@ exit 1
         )
 
     assert result.returncode == 23
-    assert any(f"{fake_python} -m venv {venv_dir}" in line for line in log_path.read_text(encoding="utf-8").splitlines())
+    assert any(f"{fake_python} -m venv" in line and str(venv_dir) in line for line in log_path.read_text(encoding="utf-8").splitlines())
     assert "Installing runtime dependencies with:" in result.stdout
+
+
+def test_install_script_repairs_invalid_existing_venv(tmp_path):
+    tools_dir = tmp_path / "tools"
+    log_path = tmp_path / "python.log"
+    tools_dir.mkdir()
+
+    fake_python = tools_dir / "python3"
+    repo_venv = REPO_ROOT / ".venv"
+
+    _write_executable(
+        fake_python,
+        f"""#!/usr/bin/env zsh
+print -r -- "$0 $@" >> "{log_path}"
+if [[ "$1" == "-m" && "$2" == "venv" ]]; then
+  if [[ "$3" == "--clear" ]]; then
+    _write_venv_dir="$4"
+  else
+    _write_venv_dir="$3"
+  fi
+  mkdir -p "$_write_venv_dir/bin"
+  cat > "$_write_venv_dir/bin/python" <<'EOF'
+#!/usr/bin/env zsh
+print -r -- "$0 $@" >> "{log_path}"
+if [[ "$1" == "-c" ]]; then
+  exit 0
+fi
+if [[ "$1" == "-m" && "$2" == "pip" && "$3" == "--version" ]]; then
+  print -r -- "pip 25.0 from fake-venv"
+  exit 0
+fi
+if [[ "$1" == "-m" && "$2" == "pip" && "$3" == "install" ]]; then
+  exit 0
+fi
+print -u2 -- "unexpected venv python args: $@"
+exit 1
+EOF
+  chmod +x "$_write_venv_dir/bin/python"
+  exit 0
+fi
+print -u2 -- "unexpected python args: $@"
+exit 1
+""",
+    )
+
+    env = os.environ.copy()
+    env["PATH"] = f"{tools_dir}:{env['PATH']}"
+
+    with _isolated_repo_venv():
+        repo_venv.mkdir()
+        (repo_venv / "bin").mkdir()
+        _write_fake_venv_python(repo_venv / "bin" / "python", log_path, validate_exit_code=1)
+
+        result = subprocess.run(
+            ["/usr/bin/env", "zsh", str(SCRIPT)],
+            cwd=REPO_ROOT,
+            env=env,
+            text=True,
+            capture_output=True,
+            check=True,
+        )
+
+    log_lines = log_path.read_text(encoding="utf-8").splitlines()
+    assert any(f"{fake_python} -m venv --clear" in line and str(repo_venv) in line for line in log_lines)
+    assert f"Repairing virtual environment at:" in result.stdout
+    assert f"dotcli path: {repo_venv}/bin/dotcli" in result.stdout

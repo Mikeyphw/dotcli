@@ -11,7 +11,7 @@ Requirements:
 - (optional) bat for JSON fallback preview
 
 Environment:
-- OMP_THEMES_DIR: themes directory (default ~/.local/share/omp-themes)
+- OMP_THEMES_DIR: themes directory (default ~/.config/oh-my-posh/themes)
 - OMP_PREVIEW_PWD_LINK: pretty symlink path for preview (default /tmp/project)
 - DOTFILES / HOSTNAME: used to resolve the repo-managed host exports file
 
@@ -66,7 +66,7 @@ def run(
 
 
 def themes_dir() -> Path:
-    return Path(os.environ.get("OMP_THEMES_DIR", str(Path.home() / ".local/share/omp-themes"))).expanduser()
+    return Path(os.environ.get("OMP_THEMES_DIR", str(Path.home() / ".config/oh-my-posh/themes"))).expanduser()
 
 
 def host_exports_path() -> Path:

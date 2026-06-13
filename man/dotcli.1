@@ -83,6 +83,10 @@ The managed zsh bootstrap is sourced from:
 \fI$HOME/.config/dotcli/generated/zsh/current.zsh\fR
 .RE
 .PP
+Oh My Posh prompt startup resolves the theme from \fI$OMP_THEMES_DIR/$OMP_THEME\fR.
+The default theme directory is \fI$HOME/.config/oh-my-posh/themes\fR, and prompt
+initialization is skipped cleanly when the resolved theme file is missing.
+.PP
 Useful zsh commands include:
 .IP \(bu 2
 \fBdotcli zsh render\fR

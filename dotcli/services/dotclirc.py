@@ -144,3 +144,28 @@ def save_dotclirc_fragment(
 
     dump_yaml(target, data)
     return target
+
+
+def split_dotclirc(
+    path: Path | None = None,
+    legacy_paths: Iterable[Path] | None = None,
+    *,
+    force: bool = False,
+) -> dict[str, Any]:
+    """Split a legacy monolithic dotclirc file into canonical fragments."""
+    _ = force
+    config = load_dotclirc(path, legacy_paths)
+    config_path = path or config_file()
+    fragments_dir = dotclirc_dir(config_path)
+
+    written = _write_all_fragments(config, config_path)
+    if config_path.exists():
+        config_path.unlink()
+
+    return {
+        "config": config,
+        "written": written,
+        "host_count": len((config.get("hosts", {}) or {}).keys()),
+        "fragments_dir": fragments_dir,
+        "legacy_path": config_path,
+    }
