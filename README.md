@@ -34,28 +34,27 @@ A command-line tool for managing dotfiles with host-specific configurations, spe
 ### Repo installer
 
 ```bash
-./install-dotcli.zsh
+./install.sh
 ```
 
 The installer:
 
-- runs with `zsh`
+- runs with `bash`
 - discovers `python3`/`python` from your `PATH`
 - creates or reuses a repo-local `.venv`
-- installs with the venv's `python -m pip`
-- installs runtime dependencies plus `dotcli` into that virtual environment
-- defaults to an editable install from the repo root inside the venv
-- creates `~/.local/bin/dotcli` and `~/.local/bin/dotcli-web` shims to the venv
-  entry points so the commands are available on your normal `PATH`
+- uses Poetry for the package install step
+- creates `~/.local/bin/dotcli` and `~/.local/bin/dotcli-web` shims that exec the
+  repo-local virtual environment
+- offers to install Poetry with `python -m pip install --user poetry` if it is
+  not already available
 
-Set `DOTCLI_INSTALL_MODE=regular` if you want a non-editable install.
+On Termux, the installer uses the alternate `pydantic` wheel source and installs
+the web dependencies with `pip` after the Poetry step.
 
 ### Manual source install
 
 ```bash
-python3 -m venv .venv
-.venv/bin/python -m pip install rich 'ruamel.yaml>=0.18.0' 'json5>=0.9.0'
-.venv/bin/python -m pip install -e .
+poetry install --extras web
 ```
 
 ## Usage
