@@ -1,0 +1,21 @@
+<section class="panel {% if error_state.tone == "warning" %}panel-warning{% else %}panel-error{% endif %} error-summary error-summary-{{ error_state.tone }}" role="alert">
+  <div class="panel-header">
+    <h2>{{ error_state.title }}</h2>
+    <span>{% if error_state.tone == "warning" %}Warning{% else %}Needs attention{% endif %}</span>
+  </div>
+  <p class="error-summary-text">{{ error_state.summary }}</p>
+  <div class="detail-grid">
+    <article class="subpanel">
+      <h3>What happened</h3>
+      <p class="muted">{{ error_state.detail }}</p>
+    </article>
+    <article class="subpanel">
+      <h3>Suggested next steps</h3>
+      <ul class="message-list">
+        {% for step in error_state.remediation %}
+        <li>{{ step }}</li>
+        {% endfor %}
+      </ul>
+    </article>
+  </div>
+</section>

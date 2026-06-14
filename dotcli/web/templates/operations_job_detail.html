@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="panel">
+  <div class="panel-header">
+    <h2>Operation job</h2>
+    <span>{{ job.status }}</span>
+  </div>
+  <div class="detail-grid">
+    <article class="subpanel">
+      <h3>Identity</h3>
+      <ul class="message-list">
+        <li><strong>Job ID:</strong> <code>{{ job.job_id }}</code></li>
+        <li><strong>Action:</strong> {{ job.action }}</li>
+        <li><strong>Scope:</strong> {{ job.scope }}</li>
+        <li><strong>Mode:</strong> {{ job.mode }}</li>
+        <li><strong>Status:</strong> {{ job.status }}</li>
+      </ul>
+    </article>
+    <article class="subpanel">
+      <h3>Timing</h3>
+      <ul class="message-list">
+        <li><strong>Started:</strong> {{ job.started_at }}</li>
+        <li><strong>Finished:</strong> {{ job.finished_at or "—" }}</li>
+        <li><strong>Duration:</strong> {{ job.duration_text }}</li>
+        <li><strong>Targets:</strong> {{ job.target_count }}</li>
+      </ul>
+    </article>
+  </div>
+</section>
+
+<section class="panel">
+  <div class="panel-header">
+    <h2>Summary</h2>
+    <span>{{ job.lines|length }} log lines</span>
+  </div>
+  <p class="muted">{{ job.summary }}</p>
+</section>
+
+<section class="panel">
+  <div class="panel-header">
+    <h2>Selected hosts</h2>
+    <span>{{ job.selected_hosts|length }}</span>
+  </div>
+  {% if job.selected_hosts %}
+  <ul class="message-list">
+    {% for target in job.selected_hosts %}
+    <li>{{ target }}</li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="muted">No explicit host list was recorded for this job.</p>
+  {% endif %}
+</section>
+
+<section class="panel">
+  <div class="panel-header">
+    <h2>Log output</h2>
+    <span>{{ job.lines|length }}</span>
+  </div>
+  {% if job.lines %}
+  <pre class="code-block">{% for line in job.lines %}{{ line }}
+{% endfor %}</pre>
+  {% else %}
+  <p class="muted">No streamed log output was captured for this job.</p>
+  {% endif %}
+</section>
+
+{% if job.result %}
+<section class="panel">
+  <div class="panel-header">
+    <h2>Structured result</h2>
+    <span>{{ "ok" if job.result.ok else "error" if job.result.ok is not none else "unknown" }}</span>
+  </div>
+  <pre class="code-block">{{ job.result | tojson(indent=2) }}</pre>
+</section>
+{% endif %}
+
+<section class="panel">
+  <div class="panel-header">
+    <h2>Recent jobs</h2>
+    <span>{{ 1 if selected_job_id else 0 }}</span>
+  </div>
+  <p><a class="button button-secondary" href="/operations?job_id={{ job.job_id }}">Back to operations history</a></p>
+</section>
+{% endblock %}

@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block content %}
+
+<section class="panel panel-inline">
+  <form class="toolbar" method="get" action="/hosts">
+    <label class="field field-grow">
+      <span>Search</span>
+      <input type="text" name="search" value="{{ state.search }}" placeholder="host, user, IP">
+    </label>
+    <label class="field">
+      <span>Sort</span>
+      <select name="sort">
+        {% for option in ["host", "user", "ip", "enabled"] %}
+        <option value="{{ option }}" {% if state.sort == option %}selected{% endif %}>{{ option }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label class="field">
+      <span>Page size</span>
+      <select name="page_size">
+        {% set current_page_size = state.pagination.page_size if state.pagination else 25 %}
+        {% for option in [10, 25, 50, 100] %}
+        <option value="{{ option }}" {% if current_page_size == option %}selected{% endif %}>{{ option }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <div class="actions toolbar-actions">
+      <button class="button button-primary" type="submit">Apply filters</button>
+      <a class="button button-secondary" href="/hosts">Reset</a>
+    </div>
+  </form>
+</section>
+
+<section class="panel">
+  <div class="panel-header">
+    <h2>Registered hosts</h2>
+    <span>{{ state.pagination.total_count if state.pagination else state.rows|length }}</span>
+  </div>
+  {% if state.rows %}
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>Host</th>
+          <th>User</th>
+          <th>IP</th>
+          <th>Enabled</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in state.rows %}
+        <tr {% if row.host == state.current_host %}class="is-current"{% endif %}>
+          <td>{{ row.host }}</td>
+          <td>{{ row.user }}</td>
+          <td>{{ row.ip }}</td>
+          <td>{{ row.enabled }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  {% set empty_state_title = "No hosts matched these filters" %}
+  {% set empty_state_body = "Try clearing search or changing the sort and page size options." %}
+  {% set empty_state_href = "/hosts" %}
+  {% set empty_state_label = "Reset filters" %}
+  {% include "partials/empty_state.html" %}
+  {% endif %}
+</section>
+{% set pagination = state.pagination %}
+{% set pagination_base = "/hosts" %}
+{% include "partials/pagination.html" %}
+{% endblock %}

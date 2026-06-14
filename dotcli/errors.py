@@ -1,4 +1,4 @@
-"""Application error types for stable CLI and TUI behavior."""
+"""Application error types for stable CLI and Web behavior."""
 
 from __future__ import annotations
 

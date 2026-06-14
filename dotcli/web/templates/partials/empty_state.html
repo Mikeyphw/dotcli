@@ -1,0 +1,11 @@
+<div class="empty-state {% if center_empty_state %}empty-state--center{% endif %}">
+  <div>
+    <h3 class="empty-state__title">{{ empty_state_title }}</h3>
+    <p class="empty-state__body">{{ empty_state_body }}</p>
+  </div>
+  {% if empty_state_href and empty_state_label %}
+  <div class="empty-state__actions">
+    <a class="button button-secondary" href="{{ empty_state_href }}">{{ empty_state_label }}</a>
+  </div>
+  {% endif %}
+</div>

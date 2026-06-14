@@ -2,8 +2,7 @@
 
 ## Refactor status
 
-This repository is mid-refactor toward a help-first, service-backed CLI and a
-`mikomn` TUI. See `docs/REFACTOR_PHASE_STATUS.md` for the current proven status.
+This repository is a help-first, service-backed CLI with a local Web UI. See `docs/REFACTOR_PHASE_STATUS.md` for the current proven status.
 
 To validate the current refactor gates locally:
 
@@ -25,8 +24,8 @@ A command-line tool for managing dotfiles with host-specific configurations, spe
 
 - **Help-first CLI**: `dotcli` is non-interactive by default and prints help with no args
 - **Optional interactive mode**: the legacy interactive flow remains opt-in via `dotcli interactive`
-- **Additive TUI**: launch the `mikomn`-based Textual interface with `dotcli tui`
-- **Shared service layer**: CLI and TUI route the same core host, config, symlink, zsh, rsync, and git services
+- **Local Web UI**: launch the browser UI with `dotcli web`
+- **Shared service layer**: CLI and Web route the same core host, config, symlink, zsh, rsync, and git services
 - **Stable error handling**: typed errors and exit-code mapping back the canonical command paths
 - **Rich output**: presenters keep terminal formatting separate from service logic
 
@@ -46,7 +45,7 @@ The installer:
 - installs with the venv's `python -m pip`
 - installs runtime dependencies plus `dotcli` into that virtual environment
 - defaults to an editable install from the repo root inside the venv
-- creates `~/.local/bin/dotcli` and `~/.local/bin/dotcli-tui` shims to the venv
+- creates `~/.local/bin/dotcli` and `~/.local/bin/dotcli-web` shims to the venv
   entry points so the commands are available on your normal `PATH`
 
 Set `DOTCLI_INSTALL_MODE=regular` if you want a non-editable install.
@@ -60,6 +59,15 @@ python3 -m venv .venv
 ```
 
 ## Usage
+
+### Web UI
+
+Launch the local browser UI with:
+
+```bash
+dotcli web --reload
+```
+
 
 After installation, you can use the `dotcli` command:
 
@@ -91,12 +99,12 @@ Use the legacy interactive flow only when you opt into it:
 dotcli interactive
 ```
 
-### TUI
+### Web UI
 
-Launch the additive `mikomn`/Textual TUI with:
+Launch the local browser UI with:
 
 ```bash
-dotcli tui
+dotcli web --reload
 ```
 
 ### Command Line

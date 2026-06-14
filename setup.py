@@ -41,9 +41,10 @@ setup(
         "json5>=0.9.0",
     ],
     extras_require={
-        "tui": [
-            "textual>=7.1",
-            "mikomn[tui]>=0.2.0",
+        "web": [
+            "fastapi>=0.115.0",
+            "jinja2>=3.1.0",
+            "uvicorn>=0.30.0",
         ],
         "dev": [
             "pytest>=6.0.0",
@@ -54,7 +55,7 @@ setup(
     entry_points={
         "console_scripts": [
             "dotcli=dotcli.__main__:main",
-            "dotcli-tui=dotcli.tui.app:run_tui",
+            "dotcli-web=dotcli.web.server:main",
         ],
     },
     include_package_data=True,

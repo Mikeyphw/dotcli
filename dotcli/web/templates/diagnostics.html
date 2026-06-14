@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="panel">
+  <div class="panel-header">
+    <h2>Shared service diagnostics</h2>
+    <span>{{ state.messages|length }}</span>
+  </div>
+  {% if state.messages %}
+  <ul class="message-list">
+    {% for message in state.messages %}
+    <li>{{ message }}</li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  {% set empty_state_title = "No diagnostics reported" %}
+  {% set empty_state_body = "The shared services are not reporting any diagnostic messages right now." %}
+  {% set empty_state_href = none %}
+  {% set empty_state_label = none %}
+  {% include "partials/empty_state.html" %}
+  {% endif %}
+</section>
+{% endblock %}

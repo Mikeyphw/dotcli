@@ -1,0 +1,136 @@
+{% extends "base.html" %}
+{% block content %}
+
+<section class="panel panel-inline">
+  <form class="toolbar" method="get" action="/binaries">
+    <label class="field field-grow">
+      <span>Search</span>
+      <input type="text" name="search" value="{{ state.search }}" placeholder="name, host, kind, language">
+    </label>
+    <label class="field">
+      <span>Sort</span>
+      <select name="sort">
+        {% for option in ["name", "scope", "host", "kind", "language", "completion_status", "enabled", "exists"] %}
+        <option value="{{ option }}" {% if state.sort == option %}selected{% endif %}>{{ option }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label class="field">
+      <span>Page size</span>
+      <select name="page_size">
+        {% set current_page_size = state.pagination.page_size if state.pagination else 25 %}
+        {% for option in [10, 25, 50, 100] %}
+        <option value="{{ option }}" {% if current_page_size == option %}selected{% endif %}>{{ option }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <div class="actions toolbar-actions">
+      <button class="button button-primary" type="submit">Apply filters</button>
+      <a class="button button-secondary" href="/binaries">Reset</a>
+    </div>
+  </form>
+</section>
+
+<section class="card-grid">
+  <article class="card">
+    <h2>Managed binaries</h2>
+    <p class="metric">{{ state.rows|length }}</p>
+    <p class="muted">Rows from binaries manifest</p>
+  </article>
+  <article class="card">
+    <h2>Inventory findings</h2>
+    <p class="metric">{{ state.inventory|length }}</p>
+    <p class="muted">Filesystem drift and unmanaged files</p>
+  </article>
+  <article class="card">
+    <h2>Diagnostics</h2>
+    <p class="metric">{{ state.diagnostics|length }}</p>
+    <p class="muted">Service doctor output</p>
+  </article>
+</section>
+
+<section class="panel">
+  <div class="panel-header">
+    <h2>Binary rows</h2>
+    <span>{{ state.pagination.total_count if state.pagination else state.rows|length }}</span>
+  </div>
+  {% if state.rows %}
+  <div class="table-wrap">
+  <table class="table">
+    <thead>
+      <tr>
+        <th>Name</th>
+        <th>Scope</th>
+        <th>Host</th>
+        <th>Kind</th>
+        <th>Language</th>
+        <th>Enabled</th>
+        <th>Exists</th>
+        <th>Completion</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in state.rows %}
+      <tr>
+        <td>{{ row.name }}</td>
+        <td>{{ row.scope }}</td>
+        <td>{{ row.host or "—" }}</td>
+        <td>{{ row.kind }}</td>
+        <td>{{ row.language }}</td>
+        <td>{{ "yes" if row.enabled else "no" }}</td>
+        <td>{{ "yes" if row.exists else "no" }}</td>
+        <td>{{ row.completion_status }}</td>
+        <td>{{ row.description }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  {% set empty_state_title = "No binaries matched these filters" %}
+  {% set empty_state_body = "Try a broader search or reset the current sort and pagination." %}
+  {% set empty_state_href = "/binaries" %}
+  {% set empty_state_label = "Reset filters" %}
+  {% include "partials/empty_state.html" %}
+  {% endif %}
+</section>
+
+<section class="detail-grid">
+  <article class="panel">
+    <div class="panel-header"><h2>Diagnostics</h2><span>{{ state.diagnostics|length }}</span></div>
+    {% if state.diagnostics %}
+    <ul class="message-list">
+      {% for message in state.diagnostics %}
+      <li>{{ message }}</li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    {% set empty_state_title = "No diagnostics for this page" %}
+    {% set empty_state_body = "The binaries view did not report any diagnostics." %}
+    {% set empty_state_href = none %}
+    {% set empty_state_label = none %}
+    {% include "partials/empty_state.html" %}
+    {% endif %}
+  </article>
+  <article class="panel">
+    <div class="panel-header"><h2>Inventory</h2><span>{{ state.inventory|length }}</span></div>
+    {% if state.inventory %}
+    <ul class="message-list">
+      {% for message in state.inventory[:40] %}
+      <li><code>{{ message }}</code></li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    {% set empty_state_title = "No inventory drift" %}
+    {% set empty_state_body = "No unmanaged binary inventory items were found." %}
+    {% set empty_state_href = none %}
+    {% set empty_state_label = none %}
+    {% include "partials/empty_state.html" %}
+    {% endif %}
+  </article>
+</section>
+{% set pagination = state.pagination %}
+{% set pagination_base = "/binaries" %}
+{% include "partials/pagination.html" %}
+{% endblock %}

@@ -1,0 +1,618 @@
+"""FastAPI application factory for the dotcli web UI."""
+
+import secrets
+from dataclasses import replace
+from pathlib import Path
+
+try:  # pragma: no cover - exercised through create_app() when web deps are installed
+    from fastapi import Request as FastAPIRequest
+except Exception:  # pragma: no cover - keeps module import-safe without web deps
+    class FastAPIRequest:  # type: ignore[no-redef]
+        pass
+
+
+CSRF_COOKIE_NAME = "dotcli_csrf_token"
+
+
+def create_app():
+    try:
+        from fastapi import FastAPI, Request
+        from fastapi.responses import HTMLResponse, StreamingResponse
+        from fastapi.staticfiles import StaticFiles
+        from fastapi.templating import Jinja2Templates
+    except ImportError as exc:  # pragma: no cover - exercised through CLI error handling
+        from dotcli.errors import ValidationError
+
+        raise ValidationError(
+            "Web UI dependencies are not installed. Install dotcli with the 'web' extra."
+        ) from exc
+
+    from dotcli.errors import DotcliError, ValidationError
+    from dotcli.web.errors import build_error_state
+    from dotcli.web.ui_models import BannerStat, PageBanner
+    from dotcli.web.operations_stream import format_duration, start_streamed_operation, stream_manager
+    from dotcli.web.state import (
+        apply_symlinks_state,
+        load_binaries_state,
+        load_completions_state,
+        load_dashboard_state,
+        load_diagnostics_state,
+        load_hosts_state,
+        load_operations_state,
+        load_shell_assets_state,
+        load_symlinks_state,
+        load_tools_state,
+        load_zsh_state,
+        run_operation_action,
+    )
+
+    package_dir = Path(__file__).resolve().parent
+    templates = Jinja2Templates(directory=str(package_dir / "templates"))
+
+    app = FastAPI(title="dotcli web", version="0.2.0")
+    app.mount("/static", StaticFiles(directory=str(package_dir / "static")), name="static")
+
+    nav_items = [
+        {"label": "Dashboard", "href": "/"},
+        {"label": "Hosts", "href": "/hosts"},
+        {"label": "Symlinks", "href": "/symlinks"},
+        {"label": "Zsh", "href": "/zsh"},
+        {"label": "Shell Assets", "href": "/shell-assets"},
+        {"label": "Binaries", "href": "/binaries"},
+        {"label": "Completions", "href": "/completions"},
+        {"label": "Tools", "href": "/tools"},
+        {"label": "Operations", "href": "/operations"},
+        {"label": "Diagnostics", "href": "/diagnostics"},
+    ]
+
+    def _csrf_token_for(request: FastAPIRequest) -> str:
+        existing = request.cookies.get(CSRF_COOKIE_NAME)
+        if existing:
+            return existing
+        token = getattr(request.state, "csrf_token", None)
+        if token:
+            return token
+        token = secrets.token_urlsafe(24)
+        request.state.csrf_token = token
+        return token
+
+    @app.middleware("http")
+    async def attach_csrf_cookie(request: FastAPIRequest, call_next):
+        request.state.csrf_token = request.cookies.get(CSRF_COOKIE_NAME) or secrets.token_urlsafe(24)
+        response = await call_next(request)
+        if request.cookies.get(CSRF_COOKIE_NAME) != request.state.csrf_token:
+            response.set_cookie(
+                CSRF_COOKIE_NAME,
+                request.state.csrf_token,
+                httponly=False,
+                secure=False,
+                samesite="lax",
+            )
+        return response
+
+    def render(request: FastAPIRequest, template_name: str, status_code: int = 200, **context):
+        page_context = {
+            "request": request,
+            "nav_items": nav_items,
+            "csrf_token": _csrf_token_for(request),
+            **context,
+        }
+        return templates.TemplateResponse(
+            request=request,
+            name=template_name,
+            context=page_context,
+            status_code=status_code,
+        )
+
+    def _is_truthy(value: object) -> bool:
+        return str(value or "").lower() in {"1", "true", "on", "yes"}
+
+    async def _validate_csrf(request: FastAPIRequest) -> None:
+        form = await request.form()
+        submitted = str(form.get("csrf_token") or "").strip()
+        expected = str(request.cookies.get(CSRF_COOKIE_NAME) or getattr(request.state, "csrf_token", "")).strip()
+        if not submitted or not expected or submitted != expected:
+            raise ValidationError("CSRF token validation failed. Reload the page and submit the form again.")
+
+    @app.exception_handler(DotcliError)
+    async def handle_dotcli_error(request: FastAPIRequest, exc: DotcliError):
+        error_state = build_error_state(exc, path=str(request.url.path))
+        return render(
+            request,
+            "error_page.html",
+            page_title=error_state.title,
+            page_subtitle="Request failed",
+            active_path=str(request.url.path),
+            error_state=error_state,
+            status_code=error_state.status_code,
+        )
+
+    @app.exception_handler(Exception)
+    async def handle_unexpected_error(request: FastAPIRequest, exc: Exception):
+        error_state = build_error_state(exc, path=str(request.url.path))
+        return render(
+            request,
+            "error_page.html",
+            page_title=error_state.title,
+            page_subtitle="Unexpected failure",
+            active_path=str(request.url.path),
+            error_state=error_state,
+            status_code=error_state.status_code,
+        )
+
+    def _render_symlinks_page(request: FastAPIRequest, state, *, error_state=None):
+        return render(
+            request,
+            "symlinks.html",
+            page_title="Symlinks",
+            page_subtitle=f"Current host: {state.current_host}",
+            state=state,
+            active_path="/symlinks",
+            error_state=error_state,
+            page_feedback=_symlinks_feedback(state),
+        )
+
+    def _render_operations_page(request: FastAPIRequest, state, *, error_state=None, stream_job=None, selected_job_id=None):
+        if getattr(state, "recent_jobs", None) is None:
+            try:
+                state = replace(state, recent_jobs=stream_manager.recent_jobs(limit=10))
+            except Exception:
+                pass
+        return render(
+            request,
+            "operations.html",
+            page_title="Operations",
+            page_subtitle=f"Current host: {state.current_host}",
+            state=state,
+            active_path="/operations",
+            error_state=error_state,
+            page_feedback=_operations_feedback(state),
+            stream_job=stream_job,
+            selected_job_id=selected_job_id,
+        )
+
+    def _banner(level: str, title: str, message: str, *, details=None, stats=None):
+        return PageBanner(
+            level=level,
+            title=title,
+            message=message,
+            details=[str(item) for item in (details or []) if str(item).strip()],
+            stats=[BannerStat(str(label), str(value)) for label, value in (stats or [])],
+        )
+
+    def _dashboard_feedback(state):
+        runtime = state.runtime
+        diagnostics = state.diagnostics_state
+        return _banner(
+            "info",
+            "Runtime overview",
+            f"dotcli is running for {runtime.label}.",
+            details=diagnostics.messages[:3],
+            stats=[
+                ("Cards", len(state.cards)),
+                ("Known hosts", len(state.known_hosts)),
+                ("Diagnostics", diagnostics.count),
+            ],
+        )
+
+    def _hosts_feedback(state):
+        query = state.query
+        total = query.total_count or len(state.rows)
+        detail_parts = [f"Sort: {query.sort}"]
+        if query.search:
+            detail_parts.insert(0, f"Search: {query.search}")
+        return _banner(
+            "info",
+            "Host inventory",
+            f"Showing {len(state.rows)} of {total} registered hosts.",
+            details=detail_parts,
+            stats=[
+                ("Current host", state.runtime.label),
+                ("Visible rows", len(state.rows)),
+                ("Total hosts", total),
+            ],
+        )
+
+    def _diagnostics_feedback(state):
+        diagnostics = state.diagnostics_state
+        if getattr(state, "warning_state", None):
+            warning = state.warning_state
+            return _banner(
+                "warning",
+                warning.title,
+                warning.summary,
+                details=warning.remediation[:3],
+                stats=[("Messages", diagnostics.count), ("Current host", state.runtime.current_host)],
+            )
+        return _banner(
+            "success",
+            "Diagnostics loaded",
+            "Shared service diagnostics completed without actionable warnings.",
+            details=diagnostics.messages[:3],
+            stats=[("Messages", diagnostics.count), ("Context", state.runtime.context or "default")],
+        )
+
+    def _symlinks_feedback(state):
+        if state.apply_summary:
+            summary = state.apply_summary
+            level = "warning" if summary.errors else "success"
+            return _banner(
+                level,
+                "Apply result",
+                f"{summary.created} link(s) created, {summary.skipped} skipped, {summary.errors} errors.",
+                details=summary.error_messages[:3],
+                stats=[
+                    ("Selected hosts", len(state.selected_hosts)),
+                    ("Planned links", state.total_links),
+                    ("Backups", summary.backups),
+                ],
+            )
+        level = "warning" if state.error else "info"
+        return _banner(
+            level,
+            "Symlink plan",
+            state.summary,
+            details=state.selected_hosts[:3],
+            stats=[
+                ("Selected hosts", len(state.selected_hosts)),
+                ("Planned links", state.total_links),
+                ("Available hosts", len(state.available_hosts)),
+            ],
+        )
+
+    def _zsh_feedback(state):
+        diagnostics = state.diagnostics_state
+        level = "warning" if diagnostics.has_actionable_messages else "info"
+        return _banner(
+            level,
+            "Shell startup plan",
+            f"Rendered {len(state.rendered_files)} file(s) for {state.runtime.label}.",
+            details=diagnostics.messages[:3],
+            stats=[
+                ("Rendered files", len(state.rendered_files)),
+                ("Source rows", len(state.source_rows)),
+                ("Tools", len(state.tools)),
+            ],
+        )
+
+    def _shell_assets_feedback(state):
+        diagnostics = state.diagnostics_state
+        inventory = state.inventory_state
+        level = "warning" if diagnostics.has_actionable_messages or inventory.count else "info"
+        return _banner(
+            level,
+            "Shell asset families",
+            f"Loaded {len(state.families)} shell asset famil{'ies' if len(state.families) != 1 else 'y'}.",
+            details=(diagnostics.messages + inventory.items)[:3],
+            stats=[
+                ("Families", len(state.families)),
+                ("Diagnostics", diagnostics.count),
+                ("Context", state.runtime.context or "default"),
+            ],
+        )
+
+    def _binaries_feedback(state):
+        query = state.query
+        diagnostics = state.diagnostics_state
+        inventory = state.inventory_state
+        total = query.total_count or len(state.rows)
+        level = "warning" if inventory.count else "info"
+        details = diagnostics.messages[:2] + inventory.items[:2]
+        return _banner(
+            level,
+            "Binary inventory",
+            f"Showing {len(state.rows)} of {total} binary rows.",
+            details=details,
+            stats=[
+                ("Visible rows", len(state.rows)),
+                ("Inventory findings", inventory.count),
+                ("Diagnostics", diagnostics.count),
+            ],
+        )
+
+    def _completions_feedback(state):
+        query = state.query
+        diagnostics = state.diagnostics_state
+        inventory = state.inventory_state
+        total = query.total_count or len(state.rows)
+        level = "warning" if inventory.count else "info"
+        details = diagnostics.messages[:2] + inventory.items[:2]
+        return _banner(
+            level,
+            "Completion inventory",
+            f"Showing {len(state.rows)} of {total} completion rows.",
+            details=details,
+            stats=[
+                ("Visible rows", len(state.rows)),
+                ("Inventory findings", inventory.count),
+                ("Diagnostics", diagnostics.count),
+            ],
+        )
+
+    def _tools_feedback(state):
+        query = state.query
+        diagnostics = state.diagnostics_state
+        total = query.total_count or len(state.rows)
+        level = "warning" if diagnostics.has_actionable_messages else "info"
+        return _banner(
+            level,
+            "Managed tools",
+            f"Showing {len(state.rows)} of {total} tool rows for {state.runtime.label}.",
+            details=diagnostics.messages[:3],
+            stats=[
+                ("Visible rows", len(state.rows)),
+                ("Total rows", total),
+                ("Diagnostics", diagnostics.count),
+            ],
+        )
+
+    def _operations_feedback(state):
+        if state.action_result:
+            result = state.action_result
+            return _banner(
+                "warning" if result.failure_count else "success",
+                "Operation result",
+                result.summary,
+                details=[entry.output for entry in result.entries[:3]],
+                stats=[
+                    ("Action", result.action),
+                    ("Scope", result.scope),
+                    ("Targets", result.target_count),
+                ],
+            )
+        diagnostics = state.diagnostics_state
+        return _banner(
+            "info",
+            "Operation controls",
+            "Choose git or rsync actions and start with dry-run enabled.",
+            details=diagnostics.messages[:3],
+            stats=[
+                ("Hosts", len(state.hosts)),
+                ("Git", "ready" if state.git_available else "unavailable"),
+                ("Rsync", "ready" if state.rsync_available else "unavailable"),
+            ],
+        )
+
+    def _job_feedback(snapshot):
+        events = snapshot.get("events", [])
+        targets = snapshot.get("targets", [])
+        return _banner(
+            "warning" if snapshot.get("status") not in {"success", "completed"} else "success",
+            "Persisted job details",
+            snapshot.get("summary") or "Operation job history entry.",
+            details=[event.get("message", "") for event in events[:3]],
+            stats=[
+                ("Status", snapshot.get("status", "unknown")),
+                ("Targets", len(targets)),
+                ("Duration", format_duration(snapshot.get("duration_seconds"))),
+            ],
+        )
+
+    @app.get("/", response_class=HTMLResponse)
+    def dashboard(request: FastAPIRequest, host: str | None = None, context: str | None = None):
+        state = load_dashboard_state(host=host, context=context)
+        return render(
+            request,
+            "dashboard.html",
+            page_title="Dashboard",
+            page_subtitle=f"{state.current_host}:{state.context}",
+            state=state,
+            page_feedback=_dashboard_feedback(state),
+            active_path="/",
+        )
+
+    @app.get("/hosts", response_class=HTMLResponse)
+    def hosts(request: FastAPIRequest, host: str | None = None, search: str | None = None, sort: str = "host", page: int = 1, page_size: int = 25):
+        state = load_hosts_state(host=host, search=search, sort=sort, page=page, page_size=page_size)
+        return render(
+            request,
+            "hosts.html",
+            page_title="Hosts",
+            page_subtitle=f"Current host: {state.current_host}",
+            state=state,
+            page_feedback=_hosts_feedback(state),
+            active_path="/hosts",
+        )
+
+    @app.get("/symlinks", response_class=HTMLResponse)
+    def symlinks(request: FastAPIRequest, host: str | None = None, all_hosts: bool = False):
+        state = load_symlinks_state(host=host, all_hosts=all_hosts)
+        error_state = build_error_state(RuntimeError(state.error), path="/symlinks", detail=state.error) if state.error else None
+        return _render_symlinks_page(request, state, error_state=error_state)
+
+    @app.post("/symlinks/preview", response_class=HTMLResponse)
+    async def symlinks_preview(request: FastAPIRequest):
+        await _validate_csrf(request)
+        form = await request.form()
+        host = str(form.get("host") or "") or None
+        all_hosts = _is_truthy(form.get("all_hosts"))
+        state = load_symlinks_state(host=host, all_hosts=all_hosts)
+        error_state = build_error_state(RuntimeError(state.error), path="/symlinks/preview", detail=state.error) if state.error else None
+        return _render_symlinks_page(request, state, error_state=error_state)
+
+    @app.post("/symlinks/apply", response_class=HTMLResponse)
+    async def symlinks_apply(request: FastAPIRequest):
+        await _validate_csrf(request)
+        form = await request.form()
+        host = str(form.get("host") or "") or None
+        all_hosts = _is_truthy(form.get("all_hosts"))
+        force = _is_truthy(form.get("force"))
+        confirm_apply = _is_truthy(form.get("confirm_apply"))
+
+        if not confirm_apply:
+            state = load_symlinks_state(host=host, all_hosts=all_hosts)
+            error_state = build_error_state(
+                ValidationError("Live symlink apply requires confirmation. Tick the confirmation checkbox before applying changes."),
+                path="/symlinks/apply",
+            )
+            return _render_symlinks_page(request, state, error_state=error_state)
+
+        state = apply_symlinks_state(host=host, all_hosts=all_hosts, force=force)
+        error_state = build_error_state(RuntimeError(state.error), path="/symlinks/apply", detail=state.error) if state.error else None
+        return _render_symlinks_page(request, state, error_state=error_state)
+
+    @app.get("/zsh", response_class=HTMLResponse)
+    def zsh_page(request: FastAPIRequest, host: str | None = None, context: str | None = None):
+        state = load_zsh_state(host=host, context=context)
+        return render(
+            request,
+            "zsh.html",
+            page_title="Zsh",
+            page_subtitle=f"{state.current_host}:{state.context}",
+            state=state,
+            page_feedback=_zsh_feedback(state) if not state.error else None,
+            active_path="/zsh",
+            error_state=build_error_state(RuntimeError(state.error), path="/zsh", detail=state.error) if state.error else None,
+        )
+
+    @app.get("/shell-assets", response_class=HTMLResponse)
+    def shell_assets_page(request: FastAPIRequest, host: str | None = None, context: str | None = None):
+        state = load_shell_assets_state(host=host, context=context)
+        return render(
+            request,
+            "shell_assets.html",
+            page_title="Shell Assets",
+            page_subtitle=f"{state.current_host}:{state.context}",
+            state=state,
+            page_feedback=_shell_assets_feedback(state),
+            active_path="/shell-assets",
+        )
+
+    @app.get("/binaries", response_class=HTMLResponse)
+    def binaries_page(request: FastAPIRequest, search: str | None = None, sort: str = "name", page: int = 1, page_size: int = 25):
+        state = load_binaries_state(search=search, sort=sort, page=page, page_size=page_size)
+        return render(
+            request,
+            "binaries.html",
+            page_title="Binaries",
+            page_subtitle="Managed executable assets",
+            state=state,
+            page_feedback=_binaries_feedback(state),
+            active_path="/binaries",
+        )
+
+    @app.get("/completions", response_class=HTMLResponse)
+    def completions_page(request: FastAPIRequest, search: str | None = None, sort: str = "name", page: int = 1, page_size: int = 25):
+        state = load_completions_state(search=search, sort=sort, page=page, page_size=page_size)
+        return render(
+            request,
+            "completions.html",
+            page_title="Completions",
+            page_subtitle="Managed completion assets",
+            state=state,
+            page_feedback=_completions_feedback(state),
+            active_path="/completions",
+        )
+
+    @app.get("/tools", response_class=HTMLResponse)
+    def tools_page(request: FastAPIRequest, host: str | None = None, context: str | None = None, search: str | None = None, sort: str = "name", page: int = 1, page_size: int = 25):
+        state = load_tools_state(host=host, context=context, search=search, sort=sort, page=page, page_size=page_size)
+        return render(
+            request,
+            "tools.html",
+            page_title="Tools",
+            page_subtitle=f"{state.current_host}:{state.context}",
+            state=state,
+            page_feedback=_tools_feedback(state),
+            active_path="/tools",
+        )
+
+    @app.get("/operations", response_class=HTMLResponse)
+    def operations_page(request: FastAPIRequest, host: str | None = None, job_id: str | None = None):
+        state = load_operations_state(host=host)
+        stream_job = stream_manager.get_job(job_id) if job_id else None
+        if stream_job and stream_job.result_state:
+            state = stream_job.result_state
+        return _render_operations_page(request, state, error_state=state.error_state, stream_job=stream_job.snapshot() if stream_job else None, selected_job_id=job_id)
+
+    @app.post("/operations/run", response_class=HTMLResponse)
+    async def operations_run(request: FastAPIRequest):
+        await _validate_csrf(request)
+        form = await request.form()
+        host = str(form.get("host") or "") or None
+        hosts = [str(value) for value in form.getlist("hosts") if str(value)]
+        all_hosts = _is_truthy(form.get("all_hosts"))
+        action = str(form.get("action") or "")
+        command = str(form.get("command") or "") or None
+        dry_run = _is_truthy(form.get("dry_run"))
+        verbose = _is_truthy(form.get("verbose"))
+        confirm_live = _is_truthy(form.get("confirm_live"))
+        stream = _is_truthy(form.get("stream"))
+        selected_hosts = hosts if hosts else ([host] if host else [])
+
+        requires_confirmation = not dry_run and str(action or "").strip().lower() != "git-status"
+        if requires_confirmation and not confirm_live:
+            state = load_operations_state(host=host, selected_hosts=selected_hosts)
+            error_state = build_error_state(
+                ValidationError("Live operations require confirmation. Leave dry-run enabled or tick the confirmation checkbox before running changes."),
+                path="/operations/run",
+            )
+            return _render_operations_page(request, state, error_state=error_state)
+
+        if stream:
+            job = start_streamed_operation(
+                action,
+                host=host,
+                hosts=hosts,
+                all_hosts=all_hosts,
+                command=command,
+                dry_run=dry_run,
+                verbose=verbose,
+            )
+            state = load_operations_state(host=host, selected_hosts=selected_hosts)
+            return _render_operations_page(request, state, stream_job=job.snapshot())
+
+        state = run_operation_action(
+            action,
+            host=host,
+            hosts=hosts,
+            all_hosts=all_hosts,
+            command=command,
+            dry_run=dry_run,
+            verbose=verbose,
+        )
+        return _render_operations_page(request, state, error_state=state.error_state)
+
+    @app.get("/operations/jobs/{job_id}/events")
+    def operations_stream_events(job_id: str):
+        return StreamingResponse(stream_manager.event_stream(job_id), media_type="text/event-stream")
+
+    @app.get("/operations/jobs/{job_id}", response_class=HTMLResponse)
+    def operations_job_detail(request: FastAPIRequest, job_id: str):
+        job = stream_manager.get_job(job_id)
+        if job is None:
+            error_state = build_error_state(ValidationError("Job not found."), path=f"/operations/jobs/{job_id}", detail=f"No persisted operation job matched id '{job_id}'.")
+            return render(
+                request,
+                "error_page.html",
+                status_code=404,
+                page_title="Operation job not found",
+                error_state=error_state,
+                active_path="/operations",
+            )
+        snapshot = job.snapshot()
+        return render(
+            request,
+            "operations_job_detail.html",
+            page_title=f"Job {job_id}",
+            page_subtitle=f"{snapshot.get('action')}: {snapshot.get('scope')}",
+            active_path="/operations",
+            job=snapshot,
+            page_feedback=_job_feedback(snapshot),
+            selected_job_id=job_id,
+        )
+
+    @app.get("/diagnostics", response_class=HTMLResponse)
+    def diagnostics(request: FastAPIRequest, host: str | None = None, context: str | None = None):
+        state = load_diagnostics_state(host=host, context=context)
+        return render(
+            request,
+            "diagnostics.html",
+            page_title="Diagnostics",
+            page_subtitle=f"{state.current_host}:{state.context}",
+            state=state,
+            page_feedback=_diagnostics_feedback(state),
+            active_path="/diagnostics",
+        )
+
+    return app

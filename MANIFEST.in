@@ -2,3 +2,6 @@ include README.md
 include LICENSE
 include pyproject.toml
 recursive-include dotcli *.py
+
+recursive-include dotcli/web/templates *
+recursive-include dotcli/web/static *

@@ -257,6 +257,7 @@ def dispatch_parsed_args(args: Any, *, parser_bundle: Any, console: Console, bin
         args,
         parser_bundle=parser_bundle,
         run_tui_fn=bindings.run_tui,
+        run_web_server_fn=bindings.run_web_server,
         rsync_sync_main_fn=bindings.rsync_sync_main,
         rsync_exec_main_fn=bindings.rsync_exec_main,
         git_push_main_fn=bindings.git_push_main,

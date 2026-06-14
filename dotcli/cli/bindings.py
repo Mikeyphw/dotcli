@@ -25,7 +25,7 @@ from dotcli.cli.dispatch import (
     handle_rsync_command,
     handle_shell_asset_command,
     handle_symlinks_command,
-    handle_tui_command,
+    handle_web_command,
     handle_zsh_command,
 )
 from dotcli.cli.ops import dispatch_ops_command
@@ -136,7 +136,7 @@ from dotcli.cli.interaction import (
     render_kv_table as _render_kv_table,
     render_table as _render_table,
 )
-from dotcli.tui.app import run_tui
+from dotcli.web.server import run_web_server
 from dotcli.cli.presenters import (
     print_cancelled,
     render_action_result,

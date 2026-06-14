@@ -74,60 +74,11 @@ Still needed before calling this fully closed everywhere:
 - a broader full-suite run in a real environment
 - centrally normalizing JSON / machine-output paths
 
-### Phase 4 — mikomn TUI
-**Status:** phase gate closed in this environment, awaiting broader non-sandbox confirmation
-
-Implemented:
-- additive `tui` entrypoint
-- `mikomn`-aware runtime bootstrap
-- dependency-first `mikomn[tui]` detection with explicit developer source fallback
-- initial pages for dashboard, hosts, config fragments, symlinks, binaries, completions, shell assets, zsh, operations, and diagnostics
-- controller/service-backed state
-- mutation/action paths for symlink plan/apply, rsync/git operations, shell-asset enable/disable, and zsh mode/plugin/source normalization
-
-Gate evidence now includes:
-- `tests/test_tui_scaffold.py`
-- declarative page registration + command config coverage aligned with the uploaded `mikomn` source layout
-- `tests/test_tui_services.py`
-- `tests/test_tui_controller.py`
-- static audit confirming `dotcli/tui/*.py` does not couple back to the CLI entrypoint, questionary prompts, or fzf flows
-
-Still needed before calling this fully closed everywhere:
-- full real `mikomn` boot/navigation proof in a real environment
-- live widget interaction coverage with installed `textual` + `mikomn`
-
-### Phase 5 — parity / cleanup / docs
-**Status:** phase gate closed in this environment, awaiting broader non-sandbox confirmation
-
-Implemented:
-- CLI/TUI parity tests for equivalent config, diagnostics, shell asset, zsh, rsync, and git intents
-- legacy interactive helpers moved into `dotcli.cli.interaction`
-- entrypoint remains a thin wrapper over `dotcli.cli.entrypoint` + `dotcli.cli.bindings`
-- guide-facing docs updated for help-first CLI and additive TUI
-
-Gate evidence now includes:
-- `tests/test_cli_tui_parity.py`
-- `tests/test_legacy_cleanup.py`
-
-Still needed before calling this fully closed everywhere:
-- a broader full-suite run in a real environment
-- final review of legacy aliases/shims that can be deleted instead of retained for compatibility
-- note: the phase-gate script is green, but the full suite has not yet completed
-  to a final exit status inside this session
-
-## Rules Going Forward
-
-1. Do not mark a phase complete unless its documented gate is proven.
-2. Do not start a new phase because “most of it is there”.
-3. Prefer “implemented but not yet proven” over overstating completion.
-4. When in doubt, update this file before changing architecture again.
-
-## Recommended Next Step
-
-Keep expanding Phase 5 parity coverage before removing more legacy entrypoint paths.
-Once parity tests are green for the remaining canonical intents, continue shrinking
-`dotcli/__main__.py` and update user-facing docs to match the help-first CLI and
-additive TUI entrypoint.
+### Phase 4 — local Web UI
+- browser-based `web` entrypoint
+- FastAPI + Jinja2 pages backed by the shared service layer
+- web state/route coverage for dashboard, hosts, symlinks, diagnostics, tools, and operations
+- cleanup coverage confirming the legacy TUI package is removed
 
 ## Phase 4 update
 

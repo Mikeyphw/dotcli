@@ -767,9 +767,10 @@ def build_parser() -> ParserBundle:
     )
 
 
-    tui_parser = subparsers.add_parser("tui", help="Launch the Textual TUI")
-    tui_parser.add_argument("--host", help="Target host")
-    tui_parser.add_argument("--context", default="default", help="Target context")
+    web_parser = subparsers.add_parser("web", help="Launch the local web UI")
+    web_parser.add_argument("--host", default="127.0.0.1", help="Bind host for the local web server")
+    web_parser.add_argument("--port", type=int, default=8080, help="Bind port for the local web server")
+    web_parser.add_argument("--reload", action="store_true", help="Enable auto-reload for development")
 
     return ParserBundle(
         parser=parser,

@@ -128,7 +128,7 @@ exit 1
         venv_python = venv_dir / "bin" / "python"
         local_bin_dir = home_dir / ".local" / "bin"
         local_dotcli = local_bin_dir / "dotcli"
-        local_dotcli_tui = local_bin_dir / "dotcli-tui"
+        local_dotcli_web = local_bin_dir / "dotcli-web"
         assert any(f"{fake_python} -m venv {venv_dir}" in line for line in log_lines)
         assert any(f"{venv_python} -m pip --version" in line for line in log_lines)
         assert any(
@@ -144,8 +144,8 @@ exit 1
         assert ".TH DOTCLI 1" in installed_manpage.read_text(encoding="utf-8")
         assert local_dotcli.is_symlink()
         assert local_dotcli.resolve() == venv_dir / "bin" / "dotcli"
-        assert local_dotcli_tui.is_symlink()
-        assert local_dotcli_tui.resolve() == venv_dir / "bin" / "dotcli-tui"
+        assert local_dotcli_web.is_symlink()
+        assert local_dotcli_web.resolve() == venv_dir / "bin" / "dotcli-web"
 
 
 def test_install_script_fails_when_pip_install_fails(tmp_path):

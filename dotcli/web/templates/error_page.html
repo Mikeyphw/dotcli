@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block content %}
+{% include "partials/error_summary.html" %}
+<section class="panel">
+  <div class="panel-header">
+    <h2>Recovery checklist</h2>
+    <span>Web UI</span>
+  </div>
+  <ul class="message-list">
+    <li>Review the failing page inputs, then retry once the underlying issue is fixed.</li>
+    <li>Open <a href="/diagnostics">Diagnostics</a> to inspect shared-service health.</li>
+    <li>Check <a href="/hosts">Hosts</a> if the failure references a missing host or offline target.</li>
+  </ul>
+</section>
+{% endblock %}

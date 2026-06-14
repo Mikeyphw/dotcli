@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="card-grid">
+  {% for family in state.families %}
+  <article class="card">
+    <h2>{{ family.kind|title }}</h2>
+    <p class="metric">{{ family.count }}</p>
+    <p class="muted">{{ family.diagnostics|length }} diagnostics · {{ family.inventory|length }} inventory items</p>
+  </article>
+  {% endfor %}
+</section>
+
+{% for family in state.families %}
+<section class="panel">
+  <div class="panel-header">
+    <h2>{{ family.kind|title }}</h2>
+    <span>{{ family.count }}</span>
+  </div>
+  {% if family.rows %}
+  <div class="table-wrap">
+  <table class="table">
+    <thead>
+      <tr>
+        <th>Name</th>
+        <th>Scope</th>
+        <th>Host</th>
+        <th>Enabled</th>
+        <th>Active</th>
+        <th>Summary</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in family.rows[:50] %}
+      <tr>
+        <td>{{ row.name }}</td>
+        <td>{{ row.scope }}</td>
+        <td>{{ row.host or "—" }}</td>
+        <td>{{ "yes" if row.enabled else "no" }}</td>
+        <td>{{ "yes" if row.active_for_runtime else "no" }}</td>
+        <td><code>{{ row.summary }}</code></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  {% set empty_state_title = "No shell assets in this family" %}
+  {% set empty_state_body = "This family has no rows for the current runtime." %}
+  {% set empty_state_href = none %}
+  {% set empty_state_label = none %}
+  {% include "partials/empty_state.html" %}
+  {% endif %}
+  <div class="detail-grid">
+    <article class="subpanel">
+      <h3>Diagnostics</h3>
+      {% if family.diagnostics %}
+      <ul class="message-list">
+        {% for message in family.diagnostics %}
+        <li>{{ message }}</li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      {% set empty_state_title = "No diagnostics for this family" %}
+      {% set empty_state_body = "dotcli did not detect any family-specific diagnostics here." %}
+      {% set empty_state_href = none %}
+      {% set empty_state_label = none %}
+      {% include "partials/empty_state.html" %}
+      {% endif %}
+    </article>
+    <article class="subpanel">
+      <h3>Inventory</h3>
+      {% if family.inventory %}
+      <ul class="message-list">
+        {% for message in family.inventory[:20] %}
+        <li><code>{{ message }}</code></li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      {% set empty_state_title = "No inventory drift in this family" %}
+      {% set empty_state_body = "No unmanaged or drifting shell assets were found for this family." %}
+      {% set empty_state_href = none %}
+      {% set empty_state_label = none %}
+      {% include "partials/empty_state.html" %}
+      {% endif %}
+    </article>
+  </div>
+</section>
+{% endfor %}
+{% endblock %}

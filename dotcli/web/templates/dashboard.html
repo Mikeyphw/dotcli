@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="card-grid">
+  {% for card in state.cards %}
+  <article class="card">
+    <h2>{{ card.title }}</h2>
+    <p class="metric">{{ card.value }}</p>
+    <p class="muted">{{ card.detail }}</p>
+  </article>
+  {% endfor %}
+</section>
+
+<section class="panel">
+  <div class="panel-header">
+    <h2>Known hosts</h2>
+    <span>{{ state.known_hosts|length }}</span>
+  </div>
+  {% if state.known_hosts %}
+  <ul class="pill-list">
+    {% for host in state.known_hosts %}
+    <li class="pill {% if host == state.current_host %}pill-active{% endif %}">{{ host }}</li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  {% set empty_state_title = "No known hosts yet" %}
+  {% set empty_state_body = "Add or enable a host to see it reflected on the dashboard." %}
+  {% set empty_state_href = "/hosts" %}
+  {% set empty_state_label = "Open hosts" %}
+  {% include "partials/empty_state.html" %}
+  {% endif %}
+</section>
+
+<section class="panel">
+  <div class="panel-header">
+    <h2>Diagnostics preview</h2>
+    <span>{{ state.diagnostics|length }}</span>
+  </div>
+  {% if state.diagnostics %}
+  <ul class="message-list">
+    {% for message in state.diagnostics[:5] %}
+    <li>{{ message }}</li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  {% set empty_state_title = "No diagnostics to review" %}
+  {% set empty_state_body = "The shared services did not surface any dashboard diagnostics." %}
+  {% set empty_state_href = "/diagnostics" %}
+  {% set empty_state_label = "Open diagnostics" %}
+  {% include "partials/empty_state.html" %}
+  {% endif %}
+</section>
+{% endblock %}

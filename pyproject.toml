@@ -14,3 +14,7 @@ testpaths = ["tests"]
 python_files = ["test_*.py"]
 python_classes = ["Test*"]
 python_functions = ["test_*"]
+
+
+[project.optional-dependencies]
+web = ["fastapi>=0.110", "jinja2>=3.1", "uvicorn>=0.29"]

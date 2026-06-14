@@ -1,0 +1,18 @@
+{% if pagination and pagination.total_count %}
+<section class="panel panel-inline pagination-panel">
+  <div class="toolbar pagination-toolbar">
+    <div class="muted">
+      Showing {{ pagination.start_index }}–{{ pagination.end_index }} of {{ pagination.total_count }}
+    </div>
+    <div class="actions toolbar-actions">
+      {% if pagination.page > 1 %}
+      <a class="button" href="{{ pagination_base }}?search={{ state.search|urlencode }}&sort={{ state.sort|urlencode }}&page={{ pagination.page - 1 }}&page_size={{ pagination.page_size }}">Previous</a>
+      {% endif %}
+      <span class="muted">Page {{ pagination.page }} / {{ pagination.total_pages }}</span>
+      {% if pagination.page < pagination.total_pages %}
+      <a class="button" href="{{ pagination_base }}?search={{ state.search|urlencode }}&sort={{ state.sort|urlencode }}&page={{ pagination.page + 1 }}&page_size={{ pagination.page_size }}">Next</a>
+      {% endif %}
+    </div>
+  </div>
+</section>
+{% endif %}

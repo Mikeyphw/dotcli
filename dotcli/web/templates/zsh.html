@@ -1,0 +1,133 @@
+{% extends "base.html" %}
+{% block content %}
+{% if state.error %}
+{% include "partials/error_summary.html" %}
+{% else %}
+<section class="card-grid">
+  <article class="card">
+    <h2>Rendered files</h2>
+    <p class="metric">{{ state.rendered_files|length }}</p>
+    <p class="muted">Dry-run render output</p>
+  </article>
+  <article class="card">
+    <h2>Startup sources</h2>
+    <p class="metric">{{ state.source_rows|length }}</p>
+    <p class="muted">Ordered source plan</p>
+  </article>
+  <article class="card">
+    <h2>Tools</h2>
+    <p class="metric">{{ state.tools|length }}</p>
+    <p class="muted">Runtime tool init entries</p>
+  </article>
+</section>
+
+<section class="panel">
+  <div class="panel-header">
+    <h2>Startup diagnostics</h2>
+    <span>{{ state.diagnostics|length }}</span>
+  </div>
+  {% if state.diagnostics %}
+  <ul class="message-list">
+    {% for message in state.diagnostics %}
+    <li>{{ message }}</li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  {% set empty_state_title = "No startup diagnostics" %}
+  {% set empty_state_body = "The zsh runtime did not report any startup issues for this view." %}
+  {% set empty_state_href = none %}
+  {% set empty_state_label = none %}
+  {% include "partials/empty_state.html" %}
+  {% endif %}
+</section>
+
+<section class="panel">
+  <div class="panel-header">
+    <h2>Startup plan</h2>
+    <span>{{ state.source_rows|length }}</span>
+  </div>
+  <div class="table-wrap">
+    <div class="table-wrap">
+    <table class="table">
+    <thead>
+      <tr>
+        <th>Order</th>
+        <th>Phase</th>
+        <th>Category</th>
+        <th>Logical name</th>
+        <th>Target</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in state.source_rows %}
+      <tr>
+        <td>{{ row.order }}</td>
+        <td>{{ row.phase }}</td>
+        <td>{{ row.category }}</td>
+        <td><code>{{ row.logical_name }}</code></td>
+        <td><code>{{ row.target }}</code></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section class="panel">
+  <div class="panel-header">
+    <h2>Managed tools</h2>
+    <span>{{ state.tools|length }}</span>
+  </div>
+  <table class="table">
+    <thead>
+      <tr>
+        <th>Name</th>
+        <th>Phase</th>
+        <th>Order</th>
+        <th>Enabled</th>
+        <th>Available</th>
+        <th>Active</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in state.tools %}
+      <tr>
+        <td>{{ row.name }}</td>
+        <td>{{ row.phase }}</td>
+        <td>{{ row.order }}</td>
+        <td>{{ "yes" if row.enabled else "no" }}</td>
+        <td>{{ "yes" if row.available else "no" }}</td>
+        <td>{{ "yes" if row.active_for_host else "no" }}</td>
+        <td>{{ row.description }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section class="panel">
+  <div class="panel-header">
+    <h2>Rendered preview</h2>
+    <span>{{ state.rendered_files|length }}</span>
+  </div>
+  {% if state.rendered_files %}
+  <div class="stack">
+    {% for name, content in state.rendered_files %}
+    <article class="subpanel">
+      <h3>{{ name }}</h3>
+      <pre class="code-block">{{ content }}</pre>
+    </article>
+    {% endfor %}
+  </div>
+  {% else %}
+  {% set empty_state_title = "No rendered preview files" %}
+  {% set empty_state_body = "This render pass did not return any preview content." %}
+  {% set empty_state_href = none %}
+  {% set empty_state_label = none %}
+  {% include "partials/empty_state.html" %}
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

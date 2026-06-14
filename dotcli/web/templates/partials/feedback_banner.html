@@ -1,0 +1,29 @@
+
+<section class="feedback-banner feedback-{{ page_feedback.level }}">
+  <div class="feedback-banner__header">
+    <div>
+      <h2>{{ page_feedback.title }}</h2>
+      <p>{{ page_feedback.message }}</p>
+    </div>
+    <span class="feedback-banner__badge">{{ page_feedback.level|capitalize }}</span>
+  </div>
+
+  {% if page_feedback.stats %}
+  <div class="feedback-banner__stats">
+    {% for stat in page_feedback.stats %}
+    <article class="feedback-stat">
+      <span class="feedback-stat__label">{{ stat.label }}</span>
+      <strong class="feedback-stat__value">{{ stat.value }}</strong>
+    </article>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  {% if page_feedback.details %}
+  <ul class="feedback-banner__details">
+    {% for detail in page_feedback.details %}
+    <li>{{ detail }}</li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</section>

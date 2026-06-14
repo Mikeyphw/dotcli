@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>{{ page_title }} · dotcli</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="stylesheet" href="{{ request.url_for('static', path='app.css') }}">
+  </head>
+  <body>
+    <div class="layout">
+      <aside class="sidebar">
+        <div class="brand">
+          <h1>dotcli</h1>
+          <p>Web UI</p>
+        </div>
+        <nav class="nav">
+          {% for item in nav_items %}
+          <a class="nav-link {% if active_path == item.href %}is-active{% endif %}" href="{{ item.href }}">{{ item.label }}</a>
+          {% endfor %}
+        </nav>
+      </aside>
+      <main class="content">
+        <header class="page-header">
+          <h1>{{ page_title }}</h1>
+          <p>{{ page_subtitle }}</p>
+        </header>
+        {% if page_feedback %}{% include "partials/feedback_banner.html" %}{% endif %}
+{% block content %}{% endblock %}
+      </main>
+    </div>
+      <script src="{{ request.url_for('static', path='app.js') }}"></script>
+  </body>
+</html>

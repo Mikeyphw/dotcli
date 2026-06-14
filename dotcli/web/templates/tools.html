@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{% block content %}
+
+<section class="panel panel-inline">
+  <form class="toolbar" method="get" action="/tools">
+    <label class="field field-grow">
+      <span>Search</span>
+      <input type="text" name="search" value="{{ state.search }}" placeholder="tool, phase, description">
+    </label>
+    <label class="field">
+      <span>Sort</span>
+      <select name="sort">
+        {% for option in ["name", "phase", "order", "enabled", "available", "active_for_host"] %}
+        <option value="{{ option }}" {% if state.sort == option %}selected{% endif %}>{{ option }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label class="field">
+      <span>Page size</span>
+      <select name="page_size">
+        {% set current_page_size = state.pagination.page_size if state.pagination else 25 %}
+        {% for option in [10, 25, 50, 100] %}
+        <option value="{{ option }}" {% if current_page_size == option %}selected{% endif %}>{{ option }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <div class="actions toolbar-actions">
+      <button class="button button-primary" type="submit">Apply filters</button>
+      <a class="button button-secondary" href="/tools">Reset</a>
+    </div>
+  </form>
+</section>
+
+<section class="card-grid">
+  <article class="card">
+    <h2>Managed tools</h2>
+    <p class="metric">{{ state.rows|length }}</p>
+    <p class="muted">Tool integrations for the selected runtime</p>
+  </article>
+  <article class="card">
+    <h2>Diagnostics</h2>
+    <p class="metric">{{ state.diagnostics|length }}</p>
+    <p class="muted">Shared zsh tool doctor output</p>
+  </article>
+</section>
+
+<section class="panel">
+  <div class="panel-header">
+    <h2>Tool rows</h2>
+    <span>{{ state.pagination.total_count if state.pagination else state.rows|length }}</span>
+  </div>
+  {% if state.rows %}
+  <div class="table-wrap">
+  <table class="table">
+    <thead>
+      <tr>
+        <th>Name</th>
+        <th>Phase</th>
+        <th>Order</th>
+        <th>Enabled</th>
+        <th>Available</th>
+        <th>Active</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in state.rows %}
+      <tr>
+        <td>{{ row.name }}</td>
+        <td>{{ row.phase }}</td>
+        <td>{{ row.order }}</td>
+        <td>{{ "yes" if row.enabled else "no" }}</td>
+        <td>{{ "yes" if row.available else "no" }}</td>
+        <td>{{ "yes" if row.active_for_host else "no" }}</td>
+        <td>{{ row.description }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  {% set empty_state_title = "No tools matched these filters" %}
+  {% set empty_state_body = "Try a broader search or reset the current sort and pagination." %}
+  {% set empty_state_href = "/tools" %}
+  {% set empty_state_label = "Reset filters" %}
+  {% include "partials/empty_state.html" %}
+  {% endif %}
+</section>
+
+<section class="panel">
+  <div class="panel-header">
+    <h2>Diagnostics</h2>
+    <span>{{ state.diagnostics|length }}</span>
+  </div>
+  {% if state.diagnostics %}
+  <ul class="message-list">
+    {% for message in state.diagnostics %}
+    <li>{{ message }}</li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  {% set empty_state_title = "No tool diagnostics" %}
+  {% set empty_state_body = "The shared zsh tool service did not report any issues for this runtime." %}
+  {% set empty_state_href = none %}
+  {% set empty_state_label = none %}
+  {% include "partials/empty_state.html" %}
+  {% endif %}
+</section>
+{% set pagination = state.pagination %}
+{% set pagination_base = "/tools" %}
+{% include "partials/pagination.html" %}
+{% endblock %}

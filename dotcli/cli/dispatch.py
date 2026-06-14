@@ -1510,5 +1510,10 @@ def handle_shell_asset_command(
     return 0
 
 
-def handle_tui_command(args: argparse.Namespace, *, run_tui_fn) -> int | None:
-    return run_tui_fn(getattr(args, "host", None), getattr(args, "context", None))
+def handle_web_command(args: argparse.Namespace, *, run_web_server_fn) -> int | None:
+    return run_web_server_fn(
+        host=str(getattr(args, "host", "127.0.0.1")),
+        port=int(getattr(args, "port", 8080)),
+        reload=bool(getattr(args, "reload", False)),
+    )
+

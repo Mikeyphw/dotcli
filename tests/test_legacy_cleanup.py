@@ -32,10 +32,8 @@ def test_main_routes_through_cli_bindings_module() -> None:
     assert "from dotcli.cli import bindings as _bindings" in main_text
 
 
-def test_tui_shell_uses_lazy_service_adapters() -> None:
-    shell_text = (Path(__file__).resolve().parents[1] / "dotcli" / "tui" / "shell.py").read_text()
-    assert "from dotcli.tui.services import" not in shell_text
-    assert "def _services():" in shell_text
+def test_tui_package_removed() -> None:
+    assert not (Path(__file__).resolve().parents[1] / 'dotcli' / 'tui').exists()
 
 
 def test_phase_gate_script_supports_phase5() -> None:

@@ -1,0 +1,255 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="card-grid">
+  <article class="card">
+    <h2>Rsync targets</h2>
+    <p class="metric">{{ state.hosts|length }}</p>
+    <p class="muted">Enabled hosts discovered from the shared rsync service</p>
+  </article>
+  <article class="card">
+    <h2>Git service</h2>
+    <p class="metric">{{ "ready" if state.git_available else "missing" }}</p>
+    <p class="muted">Local repo operations are routed through dotcli.services.git</p>
+  </article>
+  <article class="card">
+    <h2>Selected targets</h2>
+    <p class="metric">{{ state.selected_hosts|length or 1 }}</p>
+    <p class="muted">Rsync actions can run against one, many, or all hosts</p>
+  </article>
+</section>
+
+<section class="panel">
+  <div class="panel-header">
+    <h2>Run operation</h2>
+    <span>safe by default</span>
+  </div>
+  <form class="stack" method="post" action="/operations/run">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="stream" value="1">
+    <div class="form-grid">
+      <label class="field">
+        <span>Action</span>
+        <select name="action">
+          <option value="git-status">git status</option>
+          <option value="git-pull">git pull</option>
+          <option value="git-push">git push</option>
+          <option value="git-resolve">git resolve</option>
+          <option value="rsync-sync">rsync sync</option>
+          <option value="rsync-exec">rsync exec</option>
+        </select>
+      </label>
+      <label class="field">
+        <span>Fallback host</span>
+        <select name="host">
+          <option value="">Current host</option>
+          {% for row in state.hosts %}
+          <option value="{{ row.host }}">{{ row.host }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="field field-span-2">
+        <span>Remote command</span>
+        <input type="text" name="command" placeholder="Only used for rsync exec">
+      </label>
+      <label class="field field-span-2">
+        <span>Target hosts</span>
+        <select name="hosts" multiple size="{{ [state.hosts|length, 8]|min }}">
+          {% for row in state.hosts %}
+          <option value="{{ row.host }}" {% if row.host in state.selected_hosts %}selected{% endif %}>{{ row.host }} · {{ row.reachable }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="checkbox">
+        <input type="checkbox" name="all_hosts" value="1">
+        <span>All hosts</span>
+      </label>
+      <label class="checkbox">
+        <input type="checkbox" name="dry_run" value="1" checked>
+        <span>Dry run</span>
+      </label>
+      <label class="checkbox">
+        <input type="checkbox" name="verbose" value="1">
+        <span>Verbose</span>
+      </label>
+    </div>
+    <section class="panel panel-warning confirmation-panel inline-panel">
+      <div class="panel-header">
+        <h2>Live run safety</h2>
+        <span>dry run recommended</span>
+      </div>
+      <p class="muted">Leave dry run enabled to inspect the command first. Turning it off can change git state or sync files immediately.</p>
+      <label class="checkbox">
+        <input type="checkbox" name="confirm_live" value="1">
+        <span>I understand disabling dry run will make changes now</span>
+      </label>
+    </section>
+    <button class="button button-danger" type="submit">Run with live logs</button>
+  </form>
+</section>
+
+{% set page_error_state = error_state if error_state else state.error_state %}
+{% if page_error_state %}
+{% set error_state = page_error_state %}
+{% include "partials/error_summary.html" %}
+{% endif %}
+
+{% if stream_job %}
+<section class="panel panel-inline">
+  <div class="panel-header">
+    <h2>Live log stream</h2>
+    <span id="stream-status" class="status-pill status-{{ stream_job.status }}">{{ stream_job.status }}</span>
+  </div>
+  <p class="muted">Streaming {{ stream_job.action }} for {{ stream_job.scope }}.</p>
+  <div class="result-grid">
+    <article class="subpanel">
+      <h3>Mode</h3>
+      <p class="muted">{{ "Dry run" if stream_job.dry_run else "Live run" }}</p>
+    </article>
+    <article class="subpanel">
+      <h3>Targets</h3>
+      <p class="muted">{{ stream_job.selected_hosts|length or 1 }}</p>
+    </article>
+    <article class="subpanel">
+      <h3>Summary</h3>
+      <p class="muted" id="stream-summary">{{ stream_job.summary }}</p>
+    </article>
+  </div>
+  <pre class="code-block stream-log" id="stream-log" data-stream-url="/operations/jobs/{{ stream_job.job_id }}/events">{% for line in stream_job.lines %}{{ line }}
+{% endfor %}</pre>
+</section>
+{% endif %}
+
+{% if state.result %}
+<section class="panel {% if not state.result.ok %}panel-error{% else %}panel-success{% endif %}">
+  <div class="panel-header">
+    <h2>Result</h2>
+    <span>{{ state.result.action }} · {{ state.result.scope }}</span>
+  </div>
+  <div class="result-grid">
+    <article class="subpanel">
+      <h3>Mode</h3>
+      <p class="muted">{% if state.result.dry_run %}Dry run{% else %}Live run{% endif %}</p>
+    </article>
+    <article class="subpanel">
+      <h3>Targets</h3>
+      <p class="muted">{{ state.result.entries|length }}</p>
+    </article>
+    <article class="subpanel">
+      <h3>Status</h3>
+      <p class="muted">{{ state.result.summary }}</p>
+    </article>
+  </div>
+  <div class="stack">
+    {% for entry in state.result.entries %}
+    <article class="subpanel">
+      <div class="panel-header">
+        <h3>{{ entry.target }}</h3>
+        <span>{{ "ok" if entry.ok else "failed" }}</span>
+      </div>
+      <pre class="code-block">{{ entry.output }}</pre>
+    </article>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+
+<section class="panel">
+  <div class="panel-header">
+    <h2>Recent jobs</h2>
+    <span>{{ state.recent_jobs|length }}</span>
+  </div>
+  {% if state.recent_jobs %}
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>Action</th>
+          <th>Scope</th>
+          <th>Status</th>
+          <th>Mode</th>
+          <th>Started</th>
+          <th>Finished</th>
+          <th>Duration</th>
+          <th>Targets</th>
+          <th>Summary</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for job in state.recent_jobs %}
+        <tr class="{% if selected_job_id and selected_job_id == job.job_id %}row-selected{% endif %}">
+          <td><a href="/operations/jobs/{{ job.job_id }}">{{ job.action }}</a></td>
+          <td>{{ job.scope }}</td>
+          <td>{{ job.status }}</td>
+          <td>{{ job.mode }}</td>
+          <td>{{ job.started_at }}</td>
+          <td>{{ job.finished_at or "—" }}</td>
+          <td>{{ job.duration_text }}</td>
+          <td>{{ job.target_count }}</td>
+          <td>{{ job.summary }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  {% set empty_state_title = "No recent jobs yet" %}
+  {% set empty_state_body = "Run a dry-run or live operation to populate persisted job history." %}
+  {% set empty_state_href = none %}
+  {% set empty_state_label = none %}
+  {% include "partials/empty_state.html" %}
+  {% endif %}
+</section>
+
+<section class="panel">
+  <div class="panel-header">
+    <h2>Host reachability</h2>
+    <span>{{ state.hosts|length }}</span>
+  </div>
+  <div class="table-wrap">
+    <table class="table">
+    <thead>
+      <tr>
+        <th>Host</th>
+        <th>Reachability</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in state.hosts %}
+      <tr>
+        <td>{{ row.host }}</td>
+        <td>{{ row.reachable }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% if not state.hosts %}
+  {% set empty_state_title = "No reachable hosts available" %}
+  {% set empty_state_body = "Add or enable hosts before running rsync actions against remote targets." %}
+  {% set empty_state_href = "/hosts" %}
+  {% set empty_state_label = "Open hosts" %}
+  {% include "partials/empty_state.html" %}
+  {% endif %}
+</section>
+
+<section class="panel">
+  <div class="panel-header">
+    <h2>Diagnostics</h2>
+    <span>{{ state.diagnostics|length }}</span>
+  </div>
+  {% if state.diagnostics %}
+  <ul class="message-list">
+    {% for message in state.diagnostics %}
+    <li>{{ message }}</li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  {% set empty_state_title = "No operation diagnostics" %}
+  {% set empty_state_body = "No additional diagnostics were reported for operations." %}
+  {% set empty_state_href = none %}
+  {% set empty_state_label = none %}
+  {% include "partials/empty_state.html" %}
+  {% endif %}
+</section>
+{% endblock %}
