@@ -15,7 +15,6 @@ from rich.console import Console
 from rich.table import Table
 from rich.theme import Theme
 
-from dotcli.builder import get_hosts
 from dotcli.cli.presenters import print_error, print_success
 from dotcli.cli.runtime import stdout_console
 from dotcli.config_validation import validate_dotclirc_config
@@ -23,7 +22,7 @@ from dotcli.dotclirc_manager import dotclirc_dir, load_dotclirc
 from dotcli.paths import DOTFILES_DIR, config_file, legacy_config_files
 from dotcli.services.hosts import metadata_from_values, plan_host_scaffold
 from dotcli.shell_assets import shell_asset_editor_state, update_shell_asset_content
-from dotcli.zsh import completion_candidates, resolve_runtime
+from dotcli.zsh import resolve_runtime
 
 DRACULA_BG = "#282a36"
 DRACULA_FG = "#f8f8f2"
@@ -385,110 +384,3 @@ def pick_or_prompt_name(
             return entered
     return None
 
-
-def prompt_host_selection(*, include_all: bool = True) -> list[str]:
-    hosts = get_hosts()
-    if not hosts:
-        print_warning("No hosts available.")
-        return []
-    options = ["Current Host"] + hosts
-    if include_all:
-        options.insert(1, "All Hosts")
-    selected = run_fzf(options, "Select host scope: ")
-    if selected == "Current Host":
-        return []
-    if selected == "All Hosts":
-        return ["--all-hosts"]
-    if selected:
-        return ["--for-host", selected]
-    return []
-
-
-def prompt_context_selection() -> list[str]:
-    contexts = completion_candidates("runtime_contexts")
-    if not contexts:
-        return []
-    options = ["Default Context"] + contexts
-    selected = run_fzf(options, "Select shell context: ")
-    if not selected or selected == "Default Context":
-        return []
-    return ["-C", selected]
-
-
-def interactive_menu() -> list[str]:
-    command_map = {
-        "Show Host Information": "host-info",
-        "Manage Hosts": "host",
-        "Generate Local State": "generate",
-        "Apply Local State": "apply",
-        "Manage Symlinks": "symlinks",
-        "Rsync Operations": "rsync",
-        "Git Operations": "git",
-        "Prune Backup Files": "prune",
-        "Zsh / Zinit": "zsh",
-        "Manage Tools": "tool",
-        "Manage Binaries": "bin",
-        "Manage Completions": "completion",
-        "Manage Aliases": "alias",
-        "Manage Environment Variables": "env",
-        "Manage Functions": "function",
-    }
-    selected_display = run_fzf(list(command_map.keys()), "Select a command: ")
-    if not selected_display:
-        return ["--help"]
-
-    selected_command = command_map[selected_display]
-    args = [selected_command]
-
-    if selected_command in {"generate", "apply"}:
-        if selected_command == "generate":
-            args.extend(prompt_host_selection(include_all=True))
-            flag_map = {
-                "Verbose Output": "-v",
-                "Quiet Mode": "-q",
-                "Dry Run (no changes)": "--dry-run",
-                "Force Refresh": "--refresh",
-                "Regenerate compatibility files for all hosts": "--all-hosts",
-                "Delete Existing Generated Shell Files": "--delete-generated",
-            }
-        else:
-            args.extend(prompt_host_selection(include_all=False))
-            flag_map = {
-                "Verbose Output": "-v",
-                "Quiet Mode": "-q",
-                "Dry Run (no changes)": "--dry-run",
-                "Force Refresh": "--refresh",
-                "Force Replace Unmanaged Targets": "-f",
-            }
-        for display_flag in run_fzf_multi(list(flag_map.keys()), f"Toggle {selected_command} options (TAB to select): "):
-            value = flag_map[display_flag]
-            if value == "--all-hosts" and "--for-host" in args:
-                continue
-            args.append(value)
-    elif selected_command == "host":
-        host_sub_map = {
-            "List Hosts": "list",
-            "Show Host": "show",
-            "Add Host": "add",
-            "Remove Host": "remove",
-            "Edit Hosts File": "edit",
-        }
-        selected_display_sub = run_fzf(list(host_sub_map.keys()), "Select host action: ")
-        if not selected_display_sub:
-            return ["--help"]
-        selected_sub = host_sub_map[selected_display_sub]
-        args.append(selected_sub)
-
-        if selected_sub in {"show", "remove", "edit"}:
-            host_name = run_fzf(get_hosts(), "Select host: ")
-            if host_name:
-                args.append(host_name)
-        elif selected_sub == "add":
-            host_name = input("Enter host name: ").strip()
-            user = input("Enter remote user: ").strip()
-            ip = input("Enter host IP: ").strip()
-            home = input("Enter host home: ").strip()
-            if host_name and user and ip and home:
-                args.extend([host_name, "--user", user, "--ip", ip, "--home", home])
-
-    return args

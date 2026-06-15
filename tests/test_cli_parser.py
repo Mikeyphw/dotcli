@@ -2,12 +2,14 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 
+import pytest
+
 from dotcli.cli.dispatch import handle_config_command
 from dotcli.cli.parser import build_parser, normalize_argv
 
 
-def test_normalize_argv_rewrites_dash_interactive():
-    assert normalize_argv(["--interactive"]) == ["interactive"]
+def test_normalize_argv_preserves_arguments():
+    assert normalize_argv(["--interactive"]) == ["--interactive"]
 
 
 def test_build_parser_exposes_dispatch_parsers():
@@ -28,6 +30,12 @@ def test_build_parser_includes_shell_asset_parsers():
     assert bundle.alias_parser is not None
     assert bundle.env_parser is not None
     assert bundle.function_parser is not None
+
+
+def test_build_parser_no_longer_supports_interactive_selector():
+    bundle = build_parser()
+    with pytest.raises(SystemExit):
+        bundle.parser.parse_args(["interactive"])
 
 
 def test_git_push_parser_accepts_message_and_repeatable_hosts():

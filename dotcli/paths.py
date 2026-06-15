@@ -139,6 +139,11 @@ def functions_file() -> Path:
     return DOTFILES_DIR / "bin" / "functions.yaml"
 
 
+def warnings_file() -> Path:
+    """Return the YAML manifest path for warning-policy rules."""
+    return DOTFILES_DIR / "bin" / "warnings.yaml"
+
+
 def env_secrets_file() -> Path:
     """Return the encrypted YAML manifest path for secret-backed env values."""
     return DOTFILES_DIR / "bin" / "env.secrets.yaml.openssl"

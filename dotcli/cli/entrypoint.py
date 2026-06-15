@@ -256,7 +256,6 @@ def dispatch_parsed_args(args: Any, *, parser_bundle: Any, console: Console, bin
     ops_result = bindings.dispatch_ops_command(
         args,
         parser_bundle=parser_bundle,
-        run_tui_fn=bindings.run_tui,
         run_web_server_fn=bindings.run_web_server,
         rsync_sync_main_fn=bindings.rsync_sync_main,
         rsync_exec_main_fn=bindings.rsync_exec_main,
@@ -282,12 +281,6 @@ def main_impl(*, bindings: ModuleType) -> int | None:
         return 0
 
     args = parser.parse_args(parsed_argv)
-    if getattr(args, "_interactive_opt_in", False):
-        interactive_args = bindings.interactive_menu()
-        if interactive_args == ["--help"]:
-            parser.print_help()
-            return 0
-        args = parser.parse_args(interactive_args)
 
     console = bindings.Console()
     return dispatch_parsed_args(args, parser_bundle=parser_bundle, console=console, bindings=bindings)

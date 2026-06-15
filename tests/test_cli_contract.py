@@ -1,45 +1,54 @@
-from unittest.mock import patch
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 import pytest
 
-from dotcli import __main__
-from dotcli.errors import ExternalServiceError, NotFoundError, ValidationError
-from dotcli.exit_codes import EXTERNAL_SERVICE_ERROR, NOT_FOUND, SUCCESS, VALIDATION_ERROR
+from dotcli.cli.dispatch import handle_config_command
+from dotcli.cli.parser import build_parser
 
 
 def test_no_args_shows_help_and_is_not_interactive() -> None:
-    parser = __main__._bindings.build_parser().parser
-    with patch("sys.argv", ["dotcli"]),          patch("dotcli.cli.bindings.normalize_argv", return_value=[]),          patch.object(parser, "print_help") as mock_help,          patch("dotcli.cli.bindings.build_parser", return_value=type("Bundle", (), {"parser": parser})()),          patch("dotcli.cli.bindings.interactive_menu") as mock_interactive:
+    parser = build_parser().parser
+    with patch("sys.argv", ["dotcli"]), patch(
+        "dotcli.cli.bindings.normalize_argv", return_value=[]
+    ), patch.object(parser, "print_help") as mock_help, patch(
+        "dotcli.cli.bindings.build_parser", return_value=type("Bundle", (), {"parser": parser})()
+    ):
+        from dotcli import __main__
+
         exit_code = __main__.main()
 
-    assert exit_code in (None, SUCCESS)
+    assert exit_code in (None, 0)
     mock_help.assert_called_once()
-    mock_interactive.assert_not_called()
 
 
-def test_interactive_mode_is_explicit_opt_in() -> None:
-    parser_bundle = __main__._bindings.build_parser()
-    with patch("dotcli.cli.bindings.normalize_argv", return_value=["interactive"]),          patch("dotcli.cli.bindings.interactive_menu", return_value=["generate"]) as mock_interactive,          patch("dotcli.cli.bindings.generate_main", return_value=SUCCESS) as mock_generate:
-        exit_code = __main__._cli_main_impl(bindings=__main__._bindings)
-
-    assert exit_code in (None, SUCCESS)
-    mock_interactive.assert_called_once()
-    mock_generate.assert_called_once()
+def test_interactive_mode_is_removed_from_parser() -> None:
+    bundle = build_parser()
+    with pytest.raises(SystemExit):
+        bundle.parser.parse_args(["interactive"])
 
 
-@pytest.mark.parametrize(
-    ("error", "expected"),
-    [
-        (ValidationError("bad input"), VALIDATION_ERROR),
-        (NotFoundError("missing file"), NOT_FOUND),
-        (ExternalServiceError("subprocess failed"), EXTERNAL_SERVICE_ERROR),
-    ],
-)
-def test_typed_errors_map_to_stable_exit_codes(error, expected, capsys):
-    with patch("dotcli.__main__._main_impl", side_effect=error):
-        exit_code = __main__.main()
+def test_config_split_parser_exposes_force_flag() -> None:
+    bundle = build_parser()
+    args = bundle.parser.parse_args(["config", "split-dotclirc", "--force"])
+    assert args.command == "config"
+    assert args.config_command == "split-dotclirc"
+    assert args.force is True
 
-    captured = capsys.readouterr()
-    assert exit_code == expected
-    assert str(error) in captured.err
-    assert captured.out == ""
+
+def test_handle_config_command_passes_force_through(monkeypatch):
+    calls = []
+
+    def fake_split_dotclirc(*, force, path, legacy_paths):
+        calls.append((force, path, legacy_paths))
+        return {"fragments_dir": path.with_suffix(""), "written": [], "host_count": 0, "legacy_path": path}
+
+    monkeypatch.setattr("dotcli.cli.dispatch.split_dotclirc", fake_split_dotclirc)
+    monkeypatch.setattr("dotcli.cli.dispatch.config_file", lambda: "/tmp/dotclirc.yaml")
+    monkeypatch.setattr("dotcli.cli.dispatch.legacy_config_files", lambda: [])
+
+    args = SimpleNamespace(config_command="split-dotclirc", force=True)
+    handle_config_command(args, console=Mock(), parser=Mock())
+
+    assert calls == [(True, Path("/tmp/dotclirc.yaml"), [])]

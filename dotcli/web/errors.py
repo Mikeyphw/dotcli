@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Iterable
+from typing import Any, Iterable
 
 from dotcli.errors import DotcliError, ExternalServiceError, NotFoundError, PermissionError, ValidationError
+from dotcli.services.diagnostics import DiagnosticFinding, findings_from_items, messages_from_findings, warning_findings
 
 
 @dataclass(frozen=True)
@@ -135,11 +136,17 @@ def build_warning_state(
     )
 
 
-def build_diagnostics_warning_state(messages: list[str], *, path: str = "/diagnostics") -> WebErrorState | None:
-    actionable = [str(message).strip() for message in messages if str(message).strip()]
-    if not actionable or actionable == ["No diagnostics reported by shared services."]:
+def build_diagnostics_warning_state(messages: Iterable[Any], *, path: str = "/diagnostics") -> WebErrorState | None:
+    findings: list[DiagnosticFinding] = []
+    for item in messages:
+        if isinstance(item, DiagnosticFinding):
+            findings.append(item)
+        else:
+            findings.extend(findings_from_items("diagnostics", [item]))
+    actionable = warning_findings(findings)
+    if not actionable:
         return None
-    detail = "\n".join(actionable[:6])
+    detail = "\n".join(messages_from_findings(actionable[:6]))
     remediation = [
         "Start with the first warning in the list and fix the underlying config or missing dependency.",
         "Re-run the affected page after each fix so you can confirm the warning count drops.",

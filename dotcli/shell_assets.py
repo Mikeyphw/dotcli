@@ -451,10 +451,9 @@ def render_shell_assets(host: str, context: str, *, write: bool = True) -> dict[
     if env_entries and any(entry.get("secret_ref") for _, entry in env_entries):
         try:
             secrets = load_env_secrets()
-        except ValueError as exc:
+        except ValueError:
             if _secret_passphrase_available() or _interactive_secret_prompt_available():
                 raise
-            print(f"dotcli: warning: {exc}; rendering shell assets without secret-backed env exports", file=sys.stderr)
     outputs: dict[str, str] = {}
     for scope in SUPPORTED_SCOPES:
         outputs[_rendered_asset_relative(scope, "alias")] = "\n".join(_render_alias_lines(alias_entries, host, context, scope)).rstrip() + "\n"

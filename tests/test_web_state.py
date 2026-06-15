@@ -1,4 +1,7 @@
 
+from pathlib import Path
+
+from dotcli.web import state as web_state
 from dotcli.web.state import (
     apply_symlinks_state,
     load_dashboard_state,
@@ -78,6 +81,46 @@ def test_load_symlinks_state_flattens_plan(monkeypatch):
     assert state.rows[0].target.endswith(".gitconfig")
 
 
+def test_load_symlink_plan_state_uses_config_paths(monkeypatch, tmp_path):
+    captured = {}
+    config_path = tmp_path / "dotclirc.yaml"
+    legacy_paths = [tmp_path / "dotclirc.json", tmp_path / "dotclirc.json5"]
+    spec = type(
+        "Spec",
+        (),
+        {
+            "host": "termux",
+            "scope": "common",
+            "source": Path("/src"),
+            "target": Path("/target"),
+            "file_type": "file",
+            "executable": False,
+            "executable_hint": False,
+        },
+    )()
+
+    monkeypatch.setattr("dotcli.web.state.resolve_runtime", lambda host=None: ("termux", "user"))
+    monkeypatch.setattr("dotcli.web.state.config_file", lambda: config_path)
+    monkeypatch.setattr("dotcli.web.state.legacy_config_files", lambda: legacy_paths)
+
+    def fake_load_symlink_config(path, legacy):
+        captured["path"] = path
+        captured["legacy"] = list(legacy)
+        return {"hosts": {"termux": {}}}
+
+    monkeypatch.setattr("dotcli.web.state.load_symlink_config", fake_load_symlink_config)
+    monkeypatch.setattr("dotcli.web.state.resolve_target_hosts", lambda config, **kwargs: ["termux"])
+    monkeypatch.setattr("dotcli.web.state.plan_symlinks", lambda config, **kwargs: {"termux": [spec]})
+
+    current_host, selected_hosts, rows = web_state._load_symlink_plan_state()
+
+    assert current_host == "termux"
+    assert selected_hosts == ["termux"]
+    assert captured["path"] == config_path
+    assert captured["legacy"] == legacy_paths
+    assert rows[0].target == "/target"
+
+
 def test_apply_symlinks_state_returns_apply_summary(monkeypatch):
     row = type("Row", (), {"host": "termux", "scope": "common", "source": "a", "target": "/tmp/.gitconfig", "file_type": "file", "executable": False, "executable_hint": False})()
     monkeypatch.setattr(
@@ -96,10 +139,11 @@ def test_apply_symlinks_state_returns_apply_summary(monkeypatch):
             },
         )(),
     )
-    monkeypatch.setattr("dotcli.web.state.load_symlink_config", lambda: {})
+    monkeypatch.setattr("dotcli.web.state.load_symlink_config", lambda *args, **kwargs: {"hosts": {"termux": {}}})
+    monkeypatch.setattr("dotcli.web.state.plan_symlinks", lambda config, **kwargs: {"termux": []})
     monkeypatch.setattr(
         "dotcli.web.state.apply_symlink_plan",
-        lambda config, hosts, force=False: {"created": ["x"], "skipped": [], "errors": [], "backups": []},
+        lambda plan, tracking_base, force=False: {"created": ["x"], "skipped": [], "errors": [], "backups": []},
     )
 
     state = apply_symlinks_state()

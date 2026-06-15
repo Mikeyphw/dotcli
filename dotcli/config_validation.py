@@ -266,6 +266,8 @@ FUNCTIONS_TOP_LEVEL_KEYS = {"functions"}
 FUNCTIONS_ENTRY_KEYS = SHELL_ASSET_COMMON_KEYS | {"name", "body", "style", "shell"}
 FUNCTION_STYLE_VALUES = {"inline", "block"}
 ENV_SECRETS_TOP_LEVEL_KEYS = {"secrets"}
+WARNINGS_TOP_LEVEL_KEYS = {"warnings"}
+WARNINGS_LEVEL_VALUES = {"warning", "info", "error", "off"}
 
 
 def _optional_phase(value: Any, where: str) -> None:
@@ -599,4 +601,24 @@ def validate_env_secrets_config(data: MappingLike, path: Path) -> MappingLike:
             raise ValueError(f"{path}:secrets keys must be non-empty strings")
         if not isinstance(value, str):
             raise ValueError(f"{path}:secrets.{key} must be a string")
+    return data
+
+
+def validate_warnings_config(data: MappingLike, path: Path) -> MappingLike:
+    _reject_unknown_keys(data, WARNINGS_TOP_LEVEL_KEYS, str(path))
+    warnings = _optional_mapping(data.get("warnings"), f"{path}:warnings")
+    default_level = warnings.get("default")
+    if default_level is not None and (not isinstance(default_level, str) or default_level not in WARNINGS_LEVEL_VALUES):
+        raise ValueError(f"{path}:warnings.default must be one of: {', '.join(sorted(WARNINGS_LEVEL_VALUES))}")
+    for source_name, source_rules in warnings.items():
+        if source_name == "default":
+            continue
+        rules = _mapping(source_rules, f"{path}:warnings.{source_name}")
+        for code, level in rules.items():
+            if not isinstance(code, str) or not code.strip():
+                raise ValueError(f"{path}:warnings.{source_name} keys must be non-empty strings")
+            if not isinstance(level, str) or level not in WARNINGS_LEVEL_VALUES:
+                raise ValueError(
+                    f"{path}:warnings.{source_name}.{code} must be one of: {', '.join(sorted(WARNINGS_LEVEL_VALUES))}"
+                )
     return data

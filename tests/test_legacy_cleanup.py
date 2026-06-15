@@ -36,6 +36,22 @@ def test_tui_package_removed() -> None:
     assert not (Path(__file__).resolve().parents[1] / 'dotcli' / 'tui').exists()
 
 
+def test_no_tui_references_remain_in_python_sources() -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    this_file = Path(__file__).resolve()
+    patterns = ("dotcli.tui", "interactive_menu", "_interactive_opt_in", "run_tui", "mikomn_tui")
+    hits: list[tuple[Path, str]] = []
+    for root in (repo_root / "dotcli", repo_root / "tests"):
+        for path in root.rglob("*.py"):
+            if path == this_file:
+                continue
+            text = path.read_text(encoding="utf-8")
+            for pattern in patterns:
+                if pattern in text:
+                    hits.append((path, pattern))
+    assert hits == []
+
+
 def test_phase_gate_script_supports_phase5() -> None:
     gate_text = (Path(__file__).resolve().parents[1] / "scripts" / "check_phase_gates.py").read_text()
     assert '"phase5"' in gate_text

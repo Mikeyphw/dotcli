@@ -196,18 +196,22 @@ def create_app():
         )
 
     def _hosts_feedback(state):
-        query = state.query
-        total = query.total_count or len(state.rows)
-        detail_parts = [f"Sort: {query.sort}"]
-        if query.search:
-            detail_parts.insert(0, f"Search: {query.search}")
+        query = getattr(state, "query", None)
+        total = getattr(query, "total_count", None) or len(state.rows)
+        sort = getattr(query, "sort", getattr(state, "sort", "host"))
+        search = getattr(query, "search", getattr(state, "search", ""))
+        runtime = getattr(state, "runtime", None)
+        current_host = getattr(runtime, "label", getattr(state, "current_host", ""))
+        detail_parts = [f"Sort: {sort}"]
+        if search:
+            detail_parts.insert(0, f"Search: {search}")
         return _banner(
             "info",
             "Host inventory",
             f"Showing {len(state.rows)} of {total} registered hosts.",
             details=detail_parts,
             stats=[
-                ("Current host", state.runtime.label),
+                ("Current host", current_host),
                 ("Visible rows", len(state.rows)),
                 ("Total hosts", total),
             ],
@@ -278,7 +282,7 @@ def create_app():
     def _shell_assets_feedback(state):
         diagnostics = state.diagnostics_state
         inventory = state.inventory_state
-        level = "warning" if diagnostics.has_actionable_messages or inventory.count else "info"
+        level = "warning" if diagnostics.has_actionable_messages else "info"
         return _banner(
             level,
             "Shell asset families",
@@ -296,7 +300,7 @@ def create_app():
         diagnostics = state.diagnostics_state
         inventory = state.inventory_state
         total = query.total_count or len(state.rows)
-        level = "warning" if inventory.count else "info"
+        level = "warning" if diagnostics.has_actionable_messages else "info"
         details = diagnostics.messages[:2] + inventory.items[:2]
         return _banner(
             level,
@@ -315,7 +319,7 @@ def create_app():
         diagnostics = state.diagnostics_state
         inventory = state.inventory_state
         total = query.total_count or len(state.rows)
-        level = "warning" if inventory.count else "info"
+        level = "warning" if diagnostics.has_actionable_messages else "info"
         details = diagnostics.messages[:2] + inventory.items[:2]
         return _banner(
             level,

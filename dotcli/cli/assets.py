@@ -7,7 +7,9 @@ from typing import Any
 
 from dotcli.services import binaries as binaries_service
 from dotcli.services import completions as completions_service
+from dotcli.services.diagnostics import findings_from_items, messages_from_findings
 from dotcli.services import shell_assets as shell_assets_service
+from dotcli.services import zsh as zsh_service
 
 
 def _normalize_rows(rows: list[dict[str, Any]]) -> list[dict[str, str]]:
@@ -51,26 +53,26 @@ def load_cli_completions_state() -> dict[str, Any]:
 
 
 def load_cli_shell_assets_state(host: str, context: str) -> dict[str, Any]:
+    alias_findings = findings_from_items("alias", shell_assets_service.alias_doctor(host, context))
+    env_findings = findings_from_items("env", shell_assets_service.env_doctor(host, context))
+    function_findings = findings_from_items("function", shell_assets_service.function_doctor(host, context))
     return {
         "current_host": host,
         "context": context,
         "aliases": _stringify_rows(shell_assets_service.alias_rows(host, context), keys=("name", "enabled", "scope")),
         "env": _stringify_rows(shell_assets_service.env_rows(host, context), keys=("name", "enabled", "scope")),
         "functions": _stringify_rows(shell_assets_service.function_rows(host, context), keys=("name", "enabled", "scope")),
-        "diagnostics": (
-            _stringify_messages(shell_assets_service.alias_doctor(host, context))
-            + _stringify_messages(shell_assets_service.env_doctor(host, context))
-            + _stringify_messages(shell_assets_service.function_doctor(host, context))
-        ),
+        "diagnostics": messages_from_findings(alias_findings + env_findings + function_findings),
     }
 
 
 from dotcli.services import git as git_service
 from dotcli.services import rsync as rsync_service
-from dotcli.services import zsh as zsh_service
 
 
 def load_cli_zsh_state(host: str, context: str) -> dict[str, Any]:
+    zsh_findings = findings_from_items("zsh", zsh_service.zsh_doctor(host, context))
+    startup_findings = findings_from_items("zsh", zsh_service.startup_doctor(host, context))
     return {
         "current_host": host,
         "context": context,
@@ -79,8 +81,7 @@ def load_cli_zsh_state(host: str, context: str) -> dict[str, Any]:
             keys=("logical_name", "phase", "enabled"),
         ),
         "files": _stringify_messages(zsh_service.zsh_files(host, context)),
-        "diagnostics": _stringify_messages(zsh_service.zsh_doctor(host, context))
-        + _stringify_messages(zsh_service.startup_doctor(host, context)),
+        "diagnostics": messages_from_findings(zsh_findings + startup_findings),
     }
 
 
@@ -95,7 +96,7 @@ def load_cli_operations_state(host: str) -> dict[str, Any]:
 
 def load_cli_tools_state(host: str, context: str) -> dict[str, Any]:
     rows = _normalize_rows(list(zsh_service.tool_rows(host, context)))
-    diagnostics = list(zsh_service.tool_doctor(None, host, context))
+    diagnostics = messages_from_findings(findings_from_items("tool", zsh_service.tool_doctor(None, host, context)))
     return {
         "current_host": host,
         "context": context,
@@ -172,9 +173,9 @@ def load_cli_config_fragments_state(host: str) -> dict[str, Any]:
 
 
 def load_cli_diagnostics_state(host: str, context: str) -> dict[str, Any]:
-    messages = _stringify_messages(zsh_service.zsh_doctor(host, context))
-    messages += _stringify_messages(binaries_service.binary_doctor())
-    messages += _stringify_messages(completions_service.completion_doctor())
+    messages = messages_from_findings(findings_from_items("zsh", zsh_service.zsh_doctor(host, context)))
+    messages += messages_from_findings(findings_from_items("binary", binaries_service.binary_doctor()))
+    messages += messages_from_findings(findings_from_items("completion", completions_service.completion_doctor()))
     if not messages:
         messages.append("No diagnostics reported by shared services.")
     return {"messages": messages}

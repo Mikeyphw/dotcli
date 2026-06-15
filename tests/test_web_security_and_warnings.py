@@ -31,6 +31,38 @@ def test_diagnostics_route_renders_warning_summary(monkeypatch):
     assert "missing zsh plugin" in response.text
 
 
+def test_diagnostics_route_keeps_info_only_findings_out_of_warning_banner(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setattr("dotcli.web.state.get_host", lambda: "termux")
+    monkeypatch.setattr("dotcli.web.state.zsh_service.zsh_doctor", lambda host, context: [])
+    monkeypatch.setattr(
+        "dotcli.web.state.binaries_service.binary_doctor",
+        lambda: [
+            {
+                "name": "rg",
+                "asset_kind": "binary",
+                "scope": "common",
+                "host": "termux",
+                "exists": True,
+                "completion_status": "missing",
+                "git_status": "",
+                "problems": ["completion metadata exists but file is missing"],
+            }
+        ],
+    )
+    monkeypatch.setattr("dotcli.web.state.completions_service.completion_doctor", lambda: [])
+
+    from dotcli.web.app import create_app
+
+    client = TestClient(create_app())
+    response = client.get("/diagnostics")
+
+    assert response.status_code == 200
+    assert "Diagnostics reported warnings" not in response.text
+    assert "rg: completion metadata exists but file is missing" in response.text
+
+
 def test_operations_route_rejects_missing_csrf(monkeypatch):
     from fastapi.testclient import TestClient
 

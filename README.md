@@ -23,8 +23,8 @@ A command-line tool for managing dotfiles with host-specific configurations, spe
 ## Features
 
 - **Help-first CLI**: `dotcli` is non-interactive by default and prints help with no args
-- **Optional interactive mode**: the legacy interactive flow remains opt-in via `dotcli interactive`
 - **Local Web UI**: launch the browser UI with `dotcli web`
+- **Responsive mobile layout**: the web UI collapses into a phone-friendly layout on narrow screens
 - **Shared service layer**: CLI and Web route the same core host, config, symlink, zsh, rsync, and git services
 - **Stable error handling**: typed errors and exit-code mapping back the canonical command paths
 - **Rich output**: presenters keep terminal formatting separate from service logic
@@ -82,28 +82,6 @@ dotcli zsh hook install
 dotcli zsh completion install
 dotcli zsh startup plan -H mike_550XDA
 dotcli zsh startup doctor -H mike_550XDA
-```
-
-### Interactive Mode
-
-The CLI is help-first by default:
-
-```bash
-dotcli
-```
-
-Use the legacy interactive flow only when you opt into it:
-
-```bash
-dotcli interactive
-```
-
-### Web UI
-
-Launch the local browser UI with:
-
-```bash
-dotcli web --reload
 ```
 
 ### Command Line
@@ -167,7 +145,7 @@ dotcli generate --verbose
 - `rich` for console output
 - `ruamel.yaml` for round-trip YAML parsing
 - `json5` for legacy migration support
-- `fzf` for the explicit legacy interactive mode only
+- `fzf` for the command-scoped pickers used by host, binary, completion, tool, zsh, and shell-asset flows
 
 ## Development
 

@@ -7,7 +7,7 @@ from pathlib import Path
 
 from rich.console import Console
 
-from dotcli.builder import apply_main, generate_main, get_hosts
+from dotcli.builder import apply_main, generate_main
 from dotcli.host_resolution import get_host, host_detection_details
 from dotcli.services.hosts import (
     load_hosts_manifest as service_load_hosts_manifest,
@@ -121,13 +121,10 @@ from dotcli.cli.interaction import (
     ensure_dotclirc_host_block as _ensure_dotclirc_host_block,
     guarded as _guarded,
     host_metadata_from_args as _host_metadata_from_args,
-    interactive_menu,
     load_dotclirc_manifest as _load_dotclirc_manifest,
     open_in_editor as _open_in_editor,
     pick_or_prompt_name as _pick_or_prompt_name,
     print_host_scaffold as _print_host_scaffold,
-    prompt_context_selection as _prompt_context_selection,
-    prompt_host_selection as _prompt_host_selection,
     prune_backups,
     resolve_cli_runtime as _resolve_cli_runtime,
     run_fzf,

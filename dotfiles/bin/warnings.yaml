@@ -1,0 +1,8 @@
+warnings:
+  default: warning
+  binary:
+    completion_metadata_missing_file: info
+  completion:
+    missing_completion_file: info
+  zsh:
+    root_context_completion_minimal: info

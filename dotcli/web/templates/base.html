@@ -7,6 +7,20 @@
     <link rel="stylesheet" href="{{ request.url_for('static', path='app.css') }}">
   </head>
   <body>
+    <header class="mobile-header">
+      <a class="mobile-brand" href="/">dotcli</a>
+      <details class="mobile-nav">
+        <summary class="mobile-nav__summary">
+          <span>Menu</span>
+          <span class="mobile-nav__summary-hint">Pages</span>
+        </summary>
+        <nav class="nav mobile-nav__links">
+          {% for item in nav_items %}
+          <a class="nav-link {% if active_path == item.href %}is-active{% endif %}" href="{{ item.href }}">{{ item.label }}</a>
+          {% endfor %}
+        </nav>
+      </details>
+    </header>
     <div class="layout">
       <aside class="sidebar">
         <div class="brand">
@@ -28,6 +42,6 @@
 {% block content %}{% endblock %}
       </main>
     </div>
-      <script src="{{ request.url_for('static', path='app.js') }}"></script>
+    <script src="{{ request.url_for('static', path='app.js') }}"></script>
   </body>
 </html>

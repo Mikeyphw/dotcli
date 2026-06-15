@@ -12,6 +12,53 @@ a { color: inherit; text-decoration: none; }
   background: #111827;
   border-right: 1px solid #1f2937;
 }
+.mobile-header {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 20px 0;
+}
+.mobile-brand {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 2px;
+  font-size: 1.1rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.mobile-nav {
+  display: none;
+}
+.mobile-nav__summary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid #334155;
+  border-radius: 999px;
+  background: #111827;
+  color: #e2e8f0;
+  cursor: pointer;
+  list-style: none;
+}
+.mobile-nav__summary::-webkit-details-marker {
+  display: none;
+}
+.mobile-nav__summary-hint {
+  color: #94a3b8;
+  font-size: 0.9rem;
+}
+.mobile-nav__links {
+  margin-top: 12px;
+  padding: 14px;
+  background: #111827;
+  border: 1px solid #1f2937;
+  border-radius: 16px;
+}
 .brand h1 { margin: 0; font-size: 1.5rem; }
 .brand p { margin: 6px 0 0; color: #94a3b8; }
 .nav { display: grid; gap: 8px; margin-top: 24px; }
@@ -525,23 +572,26 @@ select:focus-visible {
   .layout {
     grid-template-columns: 1fr;
   }
+  .mobile-header {
+    display: flex;
+  }
+  .mobile-nav {
+    display: block;
+  }
   .sidebar {
-    padding: 18px 20px;
-    border-right: 0;
-    border-bottom: 1px solid #1f2937;
+    display: none;
   }
   .nav {
-    display: flex;
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    margin-top: 18px;
-    padding-bottom: 4px;
+    display: grid;
+    grid-template-columns: 1fr;
+    margin-top: 0;
+    padding-bottom: 0;
   }
   .nav-link {
-    white-space: nowrap;
+    white-space: normal;
   }
   .content {
-    padding: 20px;
+    padding: 18px 20px 20px;
   }
   .page-header {
     display: grid;
@@ -559,9 +609,19 @@ select:focus-visible {
   }
 }
 @media (max-width: 720px) {
+  .mobile-header {
+    padding: 14px 16px 0;
+  }
   .card, .panel, .feedback-banner {
     padding: 16px;
     border-radius: 16px;
+  }
+  .card-grid,
+  .result-grid,
+  .detail-grid,
+  .form-grid,
+  .toolbar {
+    grid-template-columns: 1fr;
   }
   .actions,
   .toolbar-actions,
@@ -582,5 +642,11 @@ select:focus-visible {
   }
   .table {
     min-width: 560px;
+  }
+  .mobile-nav__summary {
+    width: 100%;
+  }
+  .mobile-nav__links {
+    padding: 12px;
   }
 }

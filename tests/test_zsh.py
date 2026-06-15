@@ -260,7 +260,7 @@ termux_root:
 
 
 def test_termux_shell_no_longer_overrides_prompt_theme():
-    content = Path("dotfiles/termux/sourcing/15-termux-shell.zsh").read_text(encoding="utf-8")
+    content = (Path(__file__).resolve().parents[1] / "dotfiles" / "termux" / "sourcing" / "15-termux-shell.zsh").read_text(encoding="utf-8")
     assert "OMP_THEME" not in content
 
 

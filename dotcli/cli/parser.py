@@ -95,9 +95,6 @@ def build_parser() -> ParserBundle:
     parser = RichArgumentParser(description="Dotfile Build System CLI")
     subparsers = parser.add_subparsers(dest="command", help="Available commands")
 
-    interactive_parser = subparsers.add_parser("interactive", help="Open the interactive selector")
-    interactive_parser.set_defaults(_interactive_opt_in=True)
-
     # Host-info subcommand
     host_info_parser = subparsers.add_parser("host-info", help="Show current hostname, host folder, and metadata from hosts.yaml")
     host_parser = subparsers.add_parser("host", help="Manage host registrations and scaffolds")
@@ -789,10 +786,7 @@ def build_parser() -> ParserBundle:
 
 
 def normalize_argv(argv: list[str] | None = None) -> list[str]:
-    parsed_argv = list(sys.argv[1:] if argv is None else argv)
-    if parsed_argv == ["--interactive"]:
-        return ["interactive"]
-    return parsed_argv
+    return list(sys.argv[1:] if argv is None else argv)
 
 
 def parse_cli_args(argv: list[str] | None = None) -> tuple[ParserBundle, argparse.Namespace]:

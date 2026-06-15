@@ -4,7 +4,6 @@ import stat
 import subprocess
 from contextlib import contextmanager
 from pathlib import Path
-from textwrap import dedent
 
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -17,29 +16,30 @@ def _write_executable(path: Path, content: str) -> None:
 
 
 def _fake_venv_python_script(log_path: Path, validate_exit_code: int = 0) -> str:
-    return dedent(
-        f"""\
-        #!/usr/bin/env bash
-        printf '%s\n' "$0 $@" >> "{log_path}"
-        if [[ "$1" == "-c" ]]; then
-          exit {validate_exit_code}
-        fi
-        if [[ "$1" == "-m" && "$2" == "pip" && "$3" == "--version" ]]; then
-          printf '%s\n' "pip 25.0 from fake-venv"
-          exit 0
-        fi
-        if [[ "$1" == "-m" && "$2" == "pip" && "$3" == "install" ]]; then
-          exit 0
-        fi
-        if [[ "$1" == "-m" && "$2" == "dotcli" && "$3" == "--help" ]]; then
-          exit 0
-        fi
-        if [[ "$1" == "-m" && "$2" == "dotcli.web.server" ]]; then
-          exit 0
-        fi
-        printf '%s\n' "unexpected venv python args: $*" >&2
-        exit 1
-        """
+    return "\n".join(
+        [
+            "#!/bin/bash",
+            f'printf \'%s\\n\' "$0 $@" >> "{log_path}"',
+            'if [[ "$1" == "-c" ]]; then',
+            f"  exit {validate_exit_code}",
+            "fi",
+            'if [[ "$1" == "-m" && "$2" == "pip" && "$3" == "--version" ]]; then',
+            '  printf \'%s\\n\' "pip 25.0 from fake-venv"',
+            "  exit 0",
+            "fi",
+            'if [[ "$1" == "-m" && "$2" == "pip" && "$3" == "install" ]]; then',
+            "  exit 0",
+            "fi",
+            'if [[ "$1" == "-m" && "$2" == "dotcli" && "$3" == "--help" ]]; then',
+            "  exit 0",
+            "fi",
+            'if [[ "$1" == "-m" && "$2" == "dotcli.web.server" ]]; then',
+            "  exit 0",
+            "fi",
+            'printf \'%s\\n\' "unexpected venv python args: $*" >&2',
+            "exit 1",
+            "",
+        ]
     )
 
 
@@ -48,48 +48,46 @@ def _write_fake_venv_python(path: Path, log_path: Path, validate_exit_code: int 
 
 
 def _fake_python3_script(log_path: Path, home_dir: Path) -> str:
-    venv_python_script = _fake_venv_python_script(log_path)
-    poetry_script = dedent(
-        f"""\
-        #!/usr/bin/env bash
-        printf '%s\n' "$0 $@" >> "{log_path}"
-        if [[ "$1" == "install" ]]; then
-          exit 0
-        fi
-        printf '%s\n' "unexpected poetry args: $*" >&2
-        exit 1
-        """
-    )
-    poetry_install_script = dedent(
-        f"""\
-        #!/usr/bin/env bash
-        printf '%s\n' "$0 $@" >> "{log_path}"
-        if [[ "$1" == "-m" && "$2" == "venv" ]]; then
-          if [[ "$3" == "--clear" ]]; then
-            _venv_dir="$4"
-          else
-            _venv_dir="$3"
-          fi
-          mkdir -p "$_venv_dir/bin"
-          cat > "$_venv_dir/bin/python" <<'EOF'
-{venv_python_script}
-EOF
-          chmod +x "$_venv_dir/bin/python"
-          exit 0
-        fi
-        if [[ "$1" == "-m" && "$2" == "pip" && "$3" == "install" && "$4" == "--user" && "$5" == "poetry" ]]; then
-          mkdir -p "{home_dir}/.local/bin"
-          cat > "{home_dir}/.local/bin/poetry" <<'EOF'
-{poetry_script}
-EOF
-          chmod +x "{home_dir}/.local/bin/poetry"
-          exit 0
-        fi
-        printf '%s\n' "unexpected python args: $*" >&2
-        exit 1
-        """
-    )
-    return poetry_install_script
+    venv_python_script = _fake_venv_python_script(log_path).splitlines()
+    poetry_script = [
+        "#!/bin/bash",
+        f'printf \'%s\\n\' "$0 $@" >> "{log_path}"',
+        'if [[ "$1" == "install" ]]; then',
+        "  exit 0",
+        "fi",
+        'printf \'%s\\n\' "unexpected poetry args: $*" >&2',
+        "exit 1",
+        "",
+    ]
+    lines = [
+        "#!/bin/bash",
+        f'printf \'%s\\n\' "$0 $@" >> "{log_path}"',
+        'if [[ "$1" == "-m" && "$2" == "venv" ]]; then',
+        '  if [[ "$3" == "--clear" ]]; then',
+        '    _venv_dir="$4"',
+        "  else",
+        '    _venv_dir="$3"',
+        "  fi",
+        '  mkdir -p "$_venv_dir/bin"',
+        '  cat > "$_venv_dir/bin/python" <<\'EOF\'',
+        *venv_python_script,
+        "EOF",
+        '  chmod +x "$_venv_dir/bin/python"',
+        "  exit 0",
+        "fi",
+        'if [[ "$1" == "-m" && "$2" == "pip" && "$3" == "install" && "$4" == "--user" && "$5" == "poetry" ]]; then',
+        f'  mkdir -p "{home_dir}/.local/bin"',
+        f'  cat > "{home_dir}/.local/bin/poetry" <<\'EOF\'',
+        *poetry_script,
+        "EOF",
+        f'  chmod +x "{home_dir}/.local/bin/poetry"',
+        "  exit 0",
+        "fi",
+        'printf \'%s\\n\' "unexpected python args: $*" >&2',
+        "exit 1",
+        "",
+    ]
+    return "\n".join(lines)
 
 
 def _write_fake_python3(path: Path, log_path: Path, home_dir: Path) -> None:
@@ -99,18 +97,23 @@ def _write_fake_python3(path: Path, log_path: Path, home_dir: Path) -> None:
 def _write_fake_poetry(path: Path, log_path: Path) -> None:
     _write_executable(
         path,
-        dedent(
-            f"""\
-            #!/usr/bin/env bash
-            printf '%s\n' "$0 $@" >> "{log_path}"
-            if [[ "$1" == "install" ]]; then
-              exit 0
-            fi
-            printf '%s\n' "unexpected poetry args: $*" >&2
-            exit 1
-            """
+        "\n".join(
+            [
+                "#!/bin/bash",
+                f'printf \'%s\\n\' "$0 $@" >> "{log_path}"',
+                'if [[ "$1" == "install" ]]; then',
+                "  exit 0",
+                "fi",
+                'printf \'%s\\n\' "unexpected poetry args: $*" >&2',
+                "exit 1",
+                "",
+            ]
         ),
     )
+
+
+def _test_path(tools_dir: Path) -> str:
+    return f"{tools_dir}:/bin"
 
 
 @contextmanager
@@ -155,10 +158,10 @@ def test_install_script_success_with_fake_tools(tmp_path):
     _write_fake_poetry(fake_poetry, log_path)
 
     env = {
-        "PATH": f"{tools_dir}:/bin",
+        "PATH": _test_path(tools_dir),
         "HOME": str(home_dir),
         "PYTHON": str(fake_python),
-        "POETRY": str(fake_poetry),
+        "POETRY": "poetry",
     }
 
     with _isolated_repo_venv():
@@ -172,15 +175,16 @@ def test_install_script_success_with_fake_tools(tmp_path):
         )
 
     log_lines = log_path.read_text(encoding="utf-8").splitlines()
+    log_text = " ".join(line.strip() for line in log_lines)
     installed_manpage = repo_venv / "share" / "man" / "man1" / "dotcli.1"
     venv_python = repo_venv / "bin" / "python"
     local_bin_dir = home_dir / ".local" / "bin"
     dotcli_shim = local_bin_dir / "dotcli"
     dotcli_web_shim = local_bin_dir / "dotcli-web"
 
-    assert any(f"{fake_python} -m venv {repo_venv}" in line for line in log_lines)
-    assert any(f"{fake_poetry} install --extras web" in line for line in log_lines)
-    assert any(f"{venv_python} -m dotcli --help" in line for line in log_lines)
+    assert f"{fake_python} -m venv {repo_venv}" in log_text
+    assert f"{fake_poetry} install --extras web" in log_text
+    assert f"{venv_python} -m dotcli --help" in log_text
     assert f"Poetry: {fake_poetry}" in result.stdout
     assert f"dotcli path: {dotcli_shim}" in result.stdout
     assert f"dotcli-web path: {dotcli_web_shim}" in result.stdout
@@ -209,10 +213,10 @@ def test_install_script_repairs_invalid_existing_venv(tmp_path):
     _write_fake_poetry(fake_poetry, log_path)
 
     env = {
-        "PATH": f"{tools_dir}:/bin",
+        "PATH": _test_path(tools_dir),
         "HOME": str(home_dir),
         "PYTHON": str(fake_python),
-        "POETRY": str(fake_poetry),
+        "POETRY": "poetry",
     }
 
     with _isolated_repo_venv():
@@ -230,8 +234,9 @@ def test_install_script_repairs_invalid_existing_venv(tmp_path):
         )
 
     log_lines = log_path.read_text(encoding="utf-8").splitlines()
-    assert any(f"{fake_python} -m venv --clear {repo_venv}" in line for line in log_lines)
-    assert "Repairing virtual environment at:" in result.stdout
+    log_text = " ".join(line.strip() for line in log_lines)
+    assert f"{fake_python} -m venv --clear {repo_venv}" in log_text
+    assert "Repairing virtual environment at:" in result.stderr
 
 
 def test_install_script_offers_to_install_poetry_and_exits_when_declined(tmp_path):
@@ -245,9 +250,10 @@ def test_install_script_offers_to_install_poetry_and_exits_when_declined(tmp_pat
     _write_fake_python3(fake_python, log_path, home_dir)
 
     env = {
-        "PATH": f"{tools_dir}:/bin",
+        "PATH": _test_path(tools_dir),
         "HOME": str(home_dir),
         "PYTHON": str(fake_python),
+        "POETRY": "/nonexistent/poetry",
     }
 
     with _isolated_repo_venv():
@@ -278,9 +284,10 @@ def test_install_script_bootstraps_poetry_when_accepted(tmp_path):
     _write_fake_python3(fake_python, log_path, home_dir)
 
     env = {
-        "PATH": f"{tools_dir}:/bin",
+        "PATH": _test_path(tools_dir),
         "HOME": str(home_dir),
         "PYTHON": str(fake_python),
+        "POETRY": "/nonexistent/poetry",
     }
 
     with _isolated_repo_venv():
@@ -295,10 +302,11 @@ def test_install_script_bootstraps_poetry_when_accepted(tmp_path):
         )
 
     log_lines = log_path.read_text(encoding="utf-8").splitlines()
+    log_text = " ".join(line.strip() for line in log_lines)
     poetry_path = home_dir / ".local" / "bin" / "poetry"
 
-    assert any(f"{fake_python} -m pip install --user poetry" in line for line in log_lines)
-    assert any(f"{poetry_path} install --extras web" in line for line in log_lines)
+    assert f"{fake_python} -m pip install --user poetry" in log_text
+    assert f"{poetry_path} install --extras web" in log_text
     assert f"Poetry: {poetry_path}" in result.stdout
     assert poetry_path.exists()
 
@@ -316,11 +324,11 @@ def test_install_script_uses_termux_pydantic_workaround(tmp_path):
     _write_fake_poetry(fake_poetry, log_path)
 
     env = {
-        "PATH": f"{tools_dir}:/bin",
+        "PATH": _test_path(tools_dir),
         "HOME": str(home_dir),
         "TERMUX_VERSION": "1",
         "PYTHON": str(fake_python),
-        "POETRY": str(fake_poetry),
+        "POETRY": "poetry",
     }
 
     with _isolated_repo_venv():
@@ -334,9 +342,10 @@ def test_install_script_uses_termux_pydantic_workaround(tmp_path):
         )
 
     log_lines = log_path.read_text(encoding="utf-8").splitlines()
-    assert any(f"{fake_poetry} install" in line and "--extras web" not in line for line in log_lines)
-    assert any("--extra-index-url https://eutalix.github.io/android-pydantic-core/" in line for line in log_lines)
-    assert any("pydantic==2.12.5" in line for line in log_lines)
-    assert any("pydantic-core==2.41.5" in line for line in log_lines)
+    log_text = " ".join(line.strip() for line in log_lines)
+    assert f"{fake_poetry} install" in log_text and "--extras web" not in log_text
+    assert "--extra-index-url https://eutalix.github.io/android-pydantic-core/" in log_text
+    assert "pydantic==2.12.5" in log_text
+    assert "pydantic-core==2.41.5" in log_text
     assert "Termux detected" in result.stdout
     assert "Termux detected: Web dependencies will be installed with pip, not Poetry" in result.stdout

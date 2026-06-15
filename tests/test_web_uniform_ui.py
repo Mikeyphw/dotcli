@@ -1,4 +1,6 @@
 
+from pathlib import Path
+
 from fastapi.testclient import TestClient
 
 from dotcli.web.app import create_app
@@ -46,3 +48,20 @@ def test_job_detail_page_renders_job_feedback_banner() -> None:
     assert response.status_code == 200
     assert "Persisted job details" in response.text
     assert "Duration" in response.text
+
+
+def test_web_pages_render_mobile_navigation_markup() -> None:
+    client = TestClient(create_app())
+    response = client.get("/")
+    assert response.status_code == 200
+    assert "mobile-nav" in response.text
+    assert "mobile-nav__summary" in response.text
+    assert "mobile-nav__links" in response.text
+
+
+def test_mobile_styles_target_narrow_viewports() -> None:
+    css_text = (Path(__file__).resolve().parents[1] / "dotcli" / "web" / "static" / "app.css").read_text(encoding="utf-8")
+    assert ".mobile-header" in css_text
+    assert ".mobile-nav__summary" in css_text
+    assert "@media (max-width: 980px)" in css_text
+    assert "@media (max-width: 720px)" in css_text

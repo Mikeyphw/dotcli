@@ -10,11 +10,12 @@ from typing import Any, Callable
 
 from dotcli.errors import DotcliError
 from dotcli.host_resolution import get_host
-from dotcli.paths import hosts_file, legacy_hosts_files
+from dotcli.paths import DOTFILES_DIR, config_file, legacy_config_files, hosts_file, legacy_hosts_files
 from dotcli.services import binaries as binaries_service
 from dotcli.services import completions as completions_service
 from dotcli.services import git as git_service
 from dotcli.services import rsync as rsync_service
+from dotcli.services.diagnostics import DiagnosticFinding, findings_from_items, messages_from_findings
 from dotcli.services import shell_assets as shell_assets_service
 from dotcli.services import zsh as zsh_service
 from dotcli.services.hosts import load_hosts_manifest
@@ -56,6 +57,7 @@ class RuntimeState:
 @dataclass(frozen=True)
 class DiagnosticsState:
     messages: list[str] = field(default_factory=list)
+    findings: list[DiagnosticFinding] = field(default_factory=list)
 
     @property
     def count(self) -> int:
@@ -63,6 +65,8 @@ class DiagnosticsState:
 
     @property
     def has_actionable_messages(self) -> bool:
+        if self.findings:
+            return any(finding.level in {"warning", "error"} for finding in self.findings)
         normalized = {message.strip().lower() for message in self.messages if message.strip()}
         neutral_messages = {
             "no issues reported.",
@@ -199,6 +203,7 @@ class DiagnosticsPageState:
     current_host: str
     context: str
     messages: list[str]
+    findings: list[DiagnosticFinding] = field(default_factory=list)
     warning_state: object | None = None
 
     @property
@@ -207,7 +212,7 @@ class DiagnosticsPageState:
 
     @property
     def diagnostics_state(self) -> DiagnosticsState:
-        return DiagnosticsState(messages=list(self.messages))
+        return DiagnosticsState(messages=list(self.messages), findings=list(self.findings))
 
 
 @dataclass(frozen=True)
@@ -274,6 +279,7 @@ class ZshPageState:
     source_rows: list[ZshSourceRow]
     tools: list[ZshToolRow]
     diagnostics: list[str]
+    findings: list[DiagnosticFinding] = field(default_factory=list)
     error: str | None = None
 
     @property
@@ -282,7 +288,7 @@ class ZshPageState:
 
     @property
     def diagnostics_state(self) -> DiagnosticsState:
-        return DiagnosticsState(messages=list(self.diagnostics))
+        return DiagnosticsState(messages=list(self.diagnostics), findings=list(self.findings))
 
 
 @dataclass(frozen=True)
@@ -302,6 +308,7 @@ class ShellAssetFamilyState:
     rows: list[ShellAssetRow]
     diagnostics: list[str]
     inventory: list[str]
+    findings: list[DiagnosticFinding] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -316,7 +323,10 @@ class ShellAssetsPageState:
 
     @property
     def diagnostics_state(self) -> DiagnosticsState:
-        return DiagnosticsState(messages=[item for family in self.families for item in family.diagnostics])
+        return DiagnosticsState(
+            messages=[item for family in self.families for item in family.diagnostics],
+            findings=[finding for family in self.families for finding in family.findings],
+        )
 
     @property
     def inventory_state(self) -> InventoryState:
@@ -341,13 +351,14 @@ class BinariesPageState:
     rows: list[BinaryRow]
     inventory: list[str]
     diagnostics: list[str]
+    findings: list[DiagnosticFinding] = field(default_factory=list)
     search: str = ""
     sort: str = "name"
     pagination: PaginationState | None = None
 
     @property
     def diagnostics_state(self) -> DiagnosticsState:
-        return DiagnosticsState(messages=list(self.diagnostics))
+        return DiagnosticsState(messages=list(self.diagnostics), findings=list(self.findings))
 
     @property
     def inventory_state(self) -> InventoryState:
@@ -375,13 +386,14 @@ class CompletionsPageState:
     rows: list[CompletionRow]
     inventory: list[str]
     diagnostics: list[str]
+    findings: list[DiagnosticFinding] = field(default_factory=list)
     search: str = ""
     sort: str = "name"
     pagination: PaginationState | None = None
 
     @property
     def diagnostics_state(self) -> DiagnosticsState:
-        return DiagnosticsState(messages=list(self.diagnostics))
+        return DiagnosticsState(messages=list(self.diagnostics), findings=list(self.findings))
 
     @property
     def inventory_state(self) -> InventoryState:
@@ -451,17 +463,20 @@ def load_hosts_state(
 
 def load_diagnostics_state(host: str | None = None, context: str | None = None) -> DiagnosticsPageState:
     current_host, current_context = resolve_runtime(host=host, context=context)
-    messages: list[str] = []
-    messages.extend(str(issue) for issue in zsh_service.zsh_doctor(current_host, current_context))
-    messages.extend(str(issue) for issue in binaries_service.binary_doctor())
-    messages.extend(str(issue) for issue in completions_service.completion_doctor())
+    findings = [
+        *_doctor_findings("zsh", zsh_service.zsh_doctor(current_host, current_context)),
+        *_doctor_findings("binary", binaries_service.binary_doctor()),
+        *_doctor_findings("completion", completions_service.completion_doctor()),
+    ]
+    messages = messages_from_findings(findings)
     if not messages:
         messages.append("No diagnostics reported by shared services.")
     return DiagnosticsPageState(
         current_host=current_host,
         context=current_context,
         messages=messages,
-        warning_state=build_diagnostics_warning_state(messages),
+        findings=findings,
+        warning_state=build_diagnostics_warning_state(findings),
     )
 
 
@@ -498,33 +513,48 @@ def _available_hosts() -> list[str]:
     return load_hosts_state().known_hosts
 
 
-def _build_symlink_rows(plan: list[dict[str, Any]]) -> list[SymlinkPlanRow]:
+def _doctor_findings(source: str, items: Any) -> list[DiagnosticFinding]:
+    return findings_from_items(source, items or [])
+
+
+def _doctor_messages(source: str, items: Any) -> list[str]:
+    return [finding.message for finding in _doctor_findings(source, items)]
+
+
+def _build_symlink_rows(plan: dict[str, list[Any]]) -> list[SymlinkPlanRow]:
     rows: list[SymlinkPlanRow] = []
-    for item in plan:
-        rows.append(
-            SymlinkPlanRow(
-                host=str(item.get("host", "")),
-                scope=str(item.get("scope", "")),
-                source=str(item.get("source", "")),
-                target=str(item.get("target", "")),
-                file_type=str(item.get("type", "")),
-                executable=bool(item.get("executable", False)),
-                executable_hint=bool(item.get("executable_hint", False)),
+    for host_name, specs in plan.items():
+        for spec in specs:
+            rows.append(
+                SymlinkPlanRow(
+                    host=str(getattr(spec, "host", host_name)),
+                    scope=str(getattr(spec, "scope", "")),
+                    source=str(getattr(spec, "source", "")),
+                    target=str(getattr(spec, "target", "")),
+                    file_type=str(getattr(spec, "file_type", "")),
+                    executable=bool(getattr(spec, "executable", False)),
+                    executable_hint=bool(getattr(spec, "executable_hint", False)),
+                )
             )
-        )
     return rows
 
 
 def _load_symlink_plan_state(host: str | None = None, all_hosts: bool = False) -> tuple[str, list[str], list[SymlinkPlanRow]]:
     current_host, _ = resolve_runtime(host=host)
-    config = load_symlink_config()
+    config = load_symlink_config(Path(config_file()), legacy_config_files())
     selected_hosts = resolve_target_hosts(
-        current_host=current_host,
-        requested_hosts=None if all_hosts else ([host] if host else None),
+        config,
+        host=host,
         all_hosts=all_hosts,
-        config=config,
+        hosts=None,
+        current_host=current_host,
     )
-    plan = plan_symlinks(config=config, hosts=selected_hosts)
+    plan = plan_symlinks(
+        config,
+        target_hosts=selected_hosts,
+        dotfiles_dir=DOTFILES_DIR,
+        home_dir=Path.home(),
+    )
     return current_host, selected_hosts, _build_symlink_rows(plan)
 
 
@@ -557,9 +587,16 @@ def apply_symlinks_state(host: str | None = None, all_hosts: bool = False, force
     state = load_symlinks_state(host=host, all_hosts=all_hosts)
     if state.error:
         return state
+    config = load_symlink_config(Path(config_file()), legacy_config_files())
+    plan = plan_symlinks(
+        config,
+        target_hosts=state.selected_hosts,
+        dotfiles_dir=DOTFILES_DIR,
+        home_dir=Path.home(),
+    )
     result = apply_symlink_plan(
-        load_symlink_config(),
-        state.selected_hosts,
+        plan,
+        tracking_base=DOTFILES_DIR / ".state",
         force=force,
     )
     summary = SymlinkApplySummary(
@@ -615,7 +652,8 @@ def load_zsh_state(host: str | None = None, context: str | None = None) -> ZshPa
             )
             for row in zsh_service.tool_rows(current_host, current_context)
         ]
-        diagnostics = [str(item) for item in zsh_service.startup_doctor(current_host, current_context)]
+        findings = _doctor_findings("zsh", zsh_service.startup_doctor(current_host, current_context))
+        diagnostics = messages_from_findings(findings)
         if not diagnostics:
             diagnostics.append("No zsh startup issues reported.")
         rendered_files = [(str(name), str(content)) for name, content in sorted(rendered.items())]
@@ -626,6 +664,7 @@ def load_zsh_state(host: str | None = None, context: str | None = None) -> ZshPa
             source_rows=source_rows,
             tools=tools,
             diagnostics=diagnostics,
+            findings=findings,
         )
     except DotcliError as exc:
         return ZshPageState(
@@ -671,7 +710,8 @@ def _load_shell_asset_family(kind: str, host: str, context: str) -> ShellAssetFa
         f"{item.get('kind', '')}: {item.get('scope', '')}:{item.get('host', '')} {item.get('path', '')}"
         for item in inventory_loader()
     ]
-    diagnostics = [str(item) for item in doctor_loader(host, context)]
+    findings = _doctor_findings(kind, doctor_loader(host, context))
+    diagnostics = messages_from_findings(findings)
     if not diagnostics:
         diagnostics.append("No issues reported.")
     return ShellAssetFamilyState(
@@ -680,6 +720,7 @@ def _load_shell_asset_family(kind: str, host: str, context: str) -> ShellAssetFa
         rows=rows,
         diagnostics=diagnostics,
         inventory=inventory,
+        findings=findings,
     )
 
 
@@ -732,10 +773,19 @@ def load_binaries_state(*, search: str | None = None, sort: str = "name", page: 
         f"{item.get('kind', '')}: {item.get('scope', '')}:{item.get('host', '')} {item.get('path', '')}"
         for item in binaries_service.inventory_rows()
     ]
-    diagnostics = [str(item) for item in binaries_service.binary_doctor()]
+    findings = _doctor_findings("binary", binaries_service.binary_doctor())
+    diagnostics = messages_from_findings(findings)
     if not diagnostics:
         diagnostics.append("No binary issues reported.")
-    return BinariesPageState(rows=rows, inventory=inventory, diagnostics=diagnostics, search=str(search or ""), sort=sort_key, pagination=pagination)
+    return BinariesPageState(
+        rows=rows,
+        inventory=inventory,
+        diagnostics=diagnostics,
+        findings=findings,
+        search=str(search or ""),
+        sort=sort_key,
+        pagination=pagination,
+    )
 
 
 def load_completions_state(*, search: str | None = None, sort: str = "name", page: int | None = None, page_size: int | None = None) -> CompletionsPageState:
@@ -770,10 +820,19 @@ def load_completions_state(*, search: str | None = None, sort: str = "name", pag
         f"{item.get('kind', '')}: {item.get('scope', '')}:{item.get('host', '')} {item.get('path', '')}"
         for item in completions_service.completion_inventory()
     ]
-    diagnostics = [str(item) for item in completions_service.completion_doctor()]
+    findings = _doctor_findings("completion", completions_service.completion_doctor())
+    diagnostics = messages_from_findings(findings)
     if not diagnostics:
         diagnostics.append("No completion issues reported.")
-    return CompletionsPageState(rows=rows, inventory=inventory, diagnostics=diagnostics, search=str(search or ""), sort=sort_key, pagination=pagination)
+    return CompletionsPageState(
+        rows=rows,
+        inventory=inventory,
+        diagnostics=diagnostics,
+        findings=findings,
+        search=str(search or ""),
+        sort=sort_key,
+        pagination=pagination,
+    )
 
 
 
@@ -783,6 +842,7 @@ class ToolPageState:
     context: str
     rows: list[ZshToolRow]
     diagnostics: list[str]
+    findings: list[DiagnosticFinding] = field(default_factory=list)
     search: str = ""
     sort: str = "name"
     pagination: PaginationState | None = None
@@ -793,7 +853,7 @@ class ToolPageState:
 
     @property
     def diagnostics_state(self) -> DiagnosticsState:
-        return DiagnosticsState(messages=list(self.diagnostics))
+        return DiagnosticsState(messages=list(self.diagnostics), findings=list(self.findings))
 
     @property
     def query(self) -> QueryState:
@@ -874,7 +934,8 @@ def load_tools_state(
 
     rows = sorted(rows, key=_tool_sort_key)
     rows, pagination = _paginate_rows(rows, page=page, page_size=page_size)
-    diagnostics = [str(item) for item in zsh_service.tool_doctor(None, current_host, current_context)]
+    findings = _doctor_findings("tool", zsh_service.tool_doctor(None, current_host, current_context))
+    diagnostics = messages_from_findings(findings)
     if not diagnostics:
         diagnostics.append("No tool issues reported.")
     return ToolPageState(
@@ -882,6 +943,7 @@ def load_tools_state(
         context=current_context,
         rows=rows,
         diagnostics=diagnostics,
+        findings=findings,
         search=str(search or ""),
         sort=sort_key,
         pagination=pagination,
