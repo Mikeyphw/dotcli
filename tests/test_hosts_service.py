@@ -88,6 +88,26 @@ def test_plan_host_scaffold_writes_termux_style_files_for_termux_root(tmp_path):
     assert "pc-common" not in host_functions
 
 
+def test_mike_androidos_host_files_are_present_and_chroot_configured():
+    repo_root = Path(__file__).resolve().parents[1]
+    hosts_manifest = (repo_root / "dotfiles" / "bin" / "hosts.yaml").read_text(encoding="utf-8")
+    host_fragment = (repo_root / "dotfiles" / "bin" / "dotclirc" / "hosts" / "mike_androidos.yaml").read_text(encoding="utf-8")
+    zshrc = (repo_root / "dotfiles" / "mike_androidos" / ".zshrc").read_text(encoding="utf-8")
+    bootstrap = (repo_root / "dotfiles" / "mike_androidos" / "bin" / "bootstrap_mike_androidos.sh").read_text(encoding="utf-8")
+
+    assert "mike_androidos:" in hosts_manifest
+    assert "kind: chroot" in hosts_manifest
+    assert "chroot_path: /data/local/tmp/chrootubuntu/home/mike" in hosts_manifest
+    assert "ssh_host: u0_a382@192.168.15.27" in host_fragment
+    assert "sourcing/20-host-shell.zsh" in host_fragment
+    assert "HOSTFOLDER:=mike_androidos" in zshrc
+    assert "DOTCLI_PARENT_HOST:=termux" in zshrc
+    assert 'host add "$HOST_NAME"' in bootstrap
+    assert '"$DOTCLI_BIN" zsh render -H "$HOST_NAME"' in bootstrap
+    assert '"$DOTCLI_BIN" zsh doctor -H "$HOST_NAME"' in bootstrap
+    assert '"$DOTCLI_BIN" apply -H "$HOST_NAME" --force' in bootstrap
+
+
 def test_default_dotclirc_host_files_sources_functions_before_exports_for_termux_family():
     termux_files = default_dotclirc_host_files("termux")
     termux_root_files = default_dotclirc_host_files("termux_root")
