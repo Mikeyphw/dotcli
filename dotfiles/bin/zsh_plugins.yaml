@@ -77,9 +77,15 @@ groups:
         zinit:
           lucid: true
           blockf: true
-      - plugin: digitalraven/omz-homebrew
+      - plugin: IngoMeyer441/fzf-tab
         enabled: true
         order: 30
+        zinit:
+          wait: 1
+          lucid: true
+      - plugin: digitalraven/omz-homebrew
+        enabled: true
+        order: 40
         phase: completion
         only_hosts:
           - mike_work
@@ -90,7 +96,7 @@ groups:
             - /home/linuxbrew/.linuxbrew/bin/brew
       - plugin: reegnz/jq-zsh-plugin
         enabled: true
-        order: 40
+        order: 50
         phase: completion
         only_hosts:
           - mike_work
@@ -98,7 +104,7 @@ groups:
           command: jq
       - plugin: le0me55i/zsh-systemd
         enabled: true
-        order: 50
+        order: 60
         phase: completion
         only_hosts:
           - mike_work
@@ -108,7 +114,7 @@ groups:
           command: systemctl
       - plugin: pressdarling/rg-zsh-plugin
         enabled: true
-        order: 60
+        order: 70
         phase: completion
         only_hosts:
           - mike_work
@@ -116,7 +122,7 @@ groups:
           command: rg
       - plugin: bilelmoussaoui/flatpak-zsh-completion
         enabled: true
-        order: 70
+        order: 80
         phase: completion
         only_hosts:
           - mike_550XDA
