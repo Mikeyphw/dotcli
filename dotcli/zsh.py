@@ -1157,18 +1157,8 @@ def render_zsh(host: str, dry_run: bool = False, context: str | None = None) -> 
                 "fi",
                 "unset _dotcli_broken_completion _dotcli_zinit_home _dotcli_zinit_root",
                 "",
-                "_dotcli_refresh_fzf_tab() {",
-                "  emulate -L zsh",
-                "  local current_binding",
-                "  current_binding=\"$(builtin bindkey '^I' 2>/dev/null || true)\"",
-                "  [[ \"$current_binding\" == *fzf-tab-complete* ]] && return 0",
-                "  (( $+functions[enable-fzf-tab] )) || return 0",
-                "  enable-fzf-tab >/dev/null 2>&1 || true",
-                "}",
-                "add-zsh-hook precmd _dotcli_refresh_fzf_tab",
             ])
             shell_sections["post_completion"].extend(post_completion_entries)
-            shell_sections["post_completion"].append("_dotcli_refresh_fzf_tab >/dev/null 2>&1 || true")
         body = "\n".join(
             line
             for phase in INTERNAL_PHASES

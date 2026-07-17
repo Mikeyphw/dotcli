@@ -180,8 +180,8 @@ def test_render_zsh_and_source_order(tmp_path, monkeypatch):
     assert "dtf_edit()" in outputs["user.zsh"]
     assert 'command -v fastfetch >/dev/null 2>&1' in outputs["user.zsh"]
     assert outputs["user.zsh"].index("fastfetch") < outputs["user.zsh"].index("oh-my-posh init zsh")
-    assert "_dotcli_refresh_fzf_tab" in outputs["user.zsh"]
-    assert "add-zsh-hook precmd _dotcli_refresh_fzf_tab" in outputs["user.zsh"]
+    assert "_dotcli_refresh_fzf_tab" not in outputs["user.zsh"]
+    assert "add-zsh-hook precmd _dotcli_refresh_fzf_tab" not in outputs["user.zsh"]
     assert 'omp_cfg="$OMP_THEMES_DIR/$OMP_THEME"' in outputs["user.zsh"]
     assert 'if [[ -f "$omp_cfg" ]]; then' in outputs["user.zsh"]
     assert 'smart_eval oh-my-posh init zsh --config "$omp_cfg"' in outputs["user.zsh"]
