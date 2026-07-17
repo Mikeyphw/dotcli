@@ -5,13 +5,6 @@ ip: 192.168.15.27
 port: 8022
 home: /data/data/com.termux/files/home
 files:
-  sourcing/15-termux-shell.zsh:
-    target: .config/dotcli/hosts/termux_root/15-termux-shell.zsh
-    type: file
-    category: sourcing
-    sourced: true
-    phase: pre_zinit
-    order: 30
   home_sourcing/aliases.sh:
     target: .aliases
     type: file
@@ -46,6 +39,13 @@ files:
     contexts:
       - user
     order: 90
+  sourcing/15-termux-shell.zsh:
+    target: .config/dotcli/hosts/termux_root/15-termux-shell.zsh
+    type: file
+    category: sourcing
+    sourced: true
+    phase: pre_zinit
+    order: 30
   tasker:
     target:
     type: dir

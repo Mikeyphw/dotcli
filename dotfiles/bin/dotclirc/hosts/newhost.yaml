@@ -4,12 +4,6 @@ ip: 10.0.0.8
 port: 22
 home: /home/alice
 files:
-  sourcing/20-host-shell.zsh:
-    target: .config/dotcli/hosts/newhost/20-host-shell.zsh
-    type: file
-    category: sourcing
-    sourced: true
-    phase: post_zinit
   home_sourcing/aliases.sh:
     target: .aliases
     type: file
@@ -38,6 +32,12 @@ files:
     phase: post_zinit
     sourced: true
     order: 90
+  sourcing/20-host-shell.zsh:
+    target: .config/dotcli/hosts/newhost/20-host-shell.zsh
+    type: file
+    category: sourcing
+    sourced: true
+    phase: post_zinit
   completions:
     target: .completions/specific
     type: dir

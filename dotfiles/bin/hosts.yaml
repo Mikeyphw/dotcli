@@ -31,13 +31,13 @@ manjaro_chroot:
   home: /home/mike
 mike_androidos:
   enabled: true
-  kind: chroot
   user: mike
   ip: 192.168.15.27
   port: 8022
+  home: /home/mike
+  kind: chroot
   ssh_host: u0_a382@192.168.15.27
   chroot_path: /data/local/tmp/chrootubuntu/home/mike
-  home: /home/mike
 newhost:
   enabled: true
   user: alice

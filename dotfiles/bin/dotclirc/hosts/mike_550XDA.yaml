@@ -4,18 +4,15 @@ ip: 192.168.15.15
 port: 22
 home: /home/mike
 files:
-  legacy:
+  app-config:
     target:
     type: dir
-  sourcing/20-host-shell.zsh:
-    target: .config/dotcli/hosts/mike_550XDA/20-host-shell.zsh
-    type: file
-    category: sourcing
-    sourced: true
-    phase: post_zinit
-    contexts:
-      - user
-    order: 10
+  bin:
+    target: .local/bin/specific
+    type: dir
+  completions:
+    target: .completions/specific
+    type: dir
   home_sourcing/aliases.sh:
     target: .aliases
     type: file
@@ -50,15 +47,18 @@ files:
     contexts:
       - user
     order: 90
-  app-config:
+  legacy:
     target:
     type: dir
-  completions:
-    target: .completions/specific
-    type: dir
+  sourcing/20-host-shell.zsh:
+    target: .config/dotcli/hosts/mike_550XDA/20-host-shell.zsh
+    type: file
+    category: sourcing
+    sourced: true
+    phase: post_zinit
+    contexts:
+      - user
+    order: 10
   yazi:
     target:
-    type: dir
-  bin:
-    target: .local/bin/specific
     type: dir

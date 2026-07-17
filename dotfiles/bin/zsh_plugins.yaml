@@ -336,12 +336,6 @@ groups:
     contexts:
       - user
     plugins:
-      - plugin: bepisdev/zshclean
-        enabled: true
-        order: 10
-        zinit:
-          wait: 0
-          lucid: true
       - plugin: akash329d/zsh-alias-finder
         enabled: true
         order: 20

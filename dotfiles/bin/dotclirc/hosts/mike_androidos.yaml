@@ -1,24 +1,18 @@
 enabled: true
-kind: chroot
 user: mike
 ip: 192.168.15.27
 port: 8022
+home: /home/mike
+kind: chroot
 ssh_host: u0_a382@192.168.15.27
 chroot_path: /data/local/tmp/chrootubuntu/home/mike
-home: /home/mike
 files:
-  legacy:
-    target:
+  bin:
+    target: .local/bin/specific
     type: dir
-  sourcing/20-host-shell.zsh:
-    target: .config/dotcli/hosts/mike_androidos/20-host-shell.zsh
-    type: file
-    category: sourcing
-    sourced: true
-    phase: post_zinit
-    contexts:
-      - user
-    order: 10
+  completions:
+    target: .completions/specific
+    type: dir
   home_sourcing/aliases.sh:
     target: .aliases
     type: file
@@ -53,15 +47,21 @@ files:
     contexts:
       - user
     order: 90
+  sourcing/20-host-shell.zsh:
+    target: .config/dotcli/hosts/mike_androidos/20-host-shell.zsh
+    type: file
+    category: sourcing
+    sourced: true
+    phase: post_zinit
+    contexts:
+      - user
+    order: 10
+  legacy:
+    target:
+    type: dir
   app-config:
     target:
     type: dir
-  completions:
-    target: .completions/specific
-    type: dir
   yazi:
     target:
-    type: dir
-  bin:
-    target: .local/bin/specific
     type: dir
