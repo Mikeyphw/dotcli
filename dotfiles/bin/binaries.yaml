@@ -1309,6 +1309,51 @@ binaries:
       - tar2git
       - zip2git
     completion_name: patch2git
+  pack_repo:
+    enabled: true
+    scope: common
+    source_path: common/bin/pack_repo
+    target_name: pack_repo
+    description: 'Common python script for pack_repo'
+    kind: script
+    interpreter: /usr/bin/env python3
+    backup: {}
+    tags:
+      - common
+      - python
+      - archive
+    asset_kind: binary
+    language: python
+  repo-clean:
+    enabled: true
+    scope: common
+    source_path: common/bin/repo-clean
+    target_name: repo-clean
+    description: 'Common bash script for repo-clean'
+    kind: script
+    interpreter: /usr/bin/env bash
+    backup: {}
+    tags:
+      - common
+      - bash
+      - cleanup
+    asset_kind: binary
+    language: bash
+  rscp:
+    enabled: true
+    scope: common
+    source_path: common/bin/rscp
+    target_name: rscp
+    description: 'Common python script for rscp'
+    kind: script
+    interpreter: /usr/bin/env python3
+    backup: {}
+    tags:
+      - common
+      - python
+      - sync
+    asset_kind: binary
+    language: python
   pkg_wrapper:
     enabled: true
     scope: host
@@ -1340,6 +1385,21 @@ binaries:
       - network
     asset_kind: binary
     language: zsh
+  move-to-symlink:
+    enabled: true
+    scope: common
+    source_path: common/bin/move-to-symlink
+    target_name: move-to-symlink
+    description: 'Common python script for move-to-symlink'
+    kind: script
+    interpreter: /usr/bin/env python3
+    backup: {}
+    tags:
+      - common
+      - python
+      - symlink
+    asset_kind: binary
+    language: python
   pyrsa-decrypt:
     enabled: true
     scope: host
@@ -1570,20 +1630,6 @@ binaries:
     host: mike_550XDA
     asset_kind: binary
     language: bash
-  rm:
-    enabled: true
-    scope: common
-    source_path: common/bin/rm
-    target_name: rm
-    description: 'Common python script for rm'
-    kind: script
-    interpreter: /usr/bin/env python3
-    backup: {}
-    tags:
-      - common
-      - python
-    asset_kind: binary
-    language: python
   rplc-git:
     enabled: true
     scope: common

@@ -73,7 +73,6 @@ MODIFY_SHELL=1
 UNINSTALL=0
 YES=0
 PYTHON_BIN="$(select_default_python)"
-POETRY_BIN="${POETRY:-poetry}"
 
 if [[ -n "${TERMUX_WEB_PACKAGES:-}" ]]; then
   read -r -a TERMUX_WEB_PACKAGES_ARRAY <<< "${TERMUX_WEB_PACKAGES}"
@@ -136,11 +135,10 @@ Options:
   --with-web             Install web dependencies
   --dev                  Install development dependencies
   --all-extras           Install web + development dependencies
-  --editable, -e         Compatibility flag (Poetry already installs editable)
+  --editable, -e         Install the project in editable mode (default)
   --venv-dir PATH        Virtual environment path
   --shim-dir PATH        Directory for command shims
   --python PATH          Python interpreter to use
-  --poetry PATH          Poetry executable to use
   --yes, -y              Non-interactive mode
   --force                Recreate the virtual environment
   --no-modify-shell      Do not edit shell rc files
@@ -164,13 +162,12 @@ while [[ $# -gt 0 ]]; do
     --venv-dir) VENV_DIR="${2:?Missing value for --venv-dir}"; shift ;;
     --shim-dir|--bin-dir) SHIM_DIR="${2:?Missing value for --shim-dir}"; shift ;;
     --python) PYTHON_BIN="${2:?Missing value for --python}"; shift ;;
-    --poetry) POETRY_BIN="${2:?Missing value for --poetry}"; shift ;;
     --no-modify-shell) MODIFY_SHELL=0 ;;
     --yes|-y) YES=1 ;;
     --force) FORCE=1 ;;
     --uninstall) UNINSTALL=1 ;;
     -h|--help) usage; exit 0 ;;
-    --no-upgrade-pip) ui_warn "--no-upgrade-pip is ignored; dependency installation is handled by Poetry/pip as needed." ;;
+    --no-upgrade-pip) ui_warn "--no-upgrade-pip is ignored; dependency installation is handled by pip." ;;
     *) ui_err "Unknown option: $1"; usage; exit 2 ;;
   esac
   shift
@@ -201,68 +198,13 @@ show_termux_hint() {
 Termux help:
   pkg update
   pkg install python clang rust make git
-  python -m pip install --upgrade pip poetry
+  python -m pip install --upgrade pip
 
 If Web install fails, retry with:
-  rm -f poetry.lock
-  rm -rf ~/.cache/pypoetry/virtualenvs/${APP_NAME}-*
   rm -rf "${DEFAULT_VENV_DIR}"
   ./install.sh --with-web --force
 HINT
   fi
-}
-
-ensure_poetry() {
-  if command -v "$POETRY_BIN" >/dev/null 2>&1; then
-    POETRY_BIN="$(command -v "$POETRY_BIN")"
-    return 0
-  fi
-
-  if [[ -x "${HOME}/.local/bin/poetry" ]]; then
-    POETRY_BIN="${HOME}/.local/bin/poetry"
-    return 0
-  fi
-
-  printf '%s\n' "Poetry was not found."
-  printf '%s\n' "Install it with:"
-  printf '%s\n' "  ${PYTHON_BIN} -m pip install --user poetry"
-  printf '%s' "Install Poetry now? [y/N] "
-  if ! read -r reply; then
-    reply=""
-  fi
-  case "${reply:-}" in
-    y|Y|yes|YES) ;;
-    *)
-      ui_err "Poetry is required."
-      exit 1
-      ;;
-  esac
-
-  if ! "$PYTHON_BIN" -m pip install --user poetry; then
-    ui_err "Failed to install Poetry."
-    exit 1
-  fi
-
-  if [[ -x "${HOME}/.local/bin/poetry" ]]; then
-    POETRY_BIN="${HOME}/.local/bin/poetry"
-    return 0
-  fi
-
-  if command -v poetry >/dev/null 2>&1; then
-    POETRY_BIN="$(command -v poetry)"
-    return 0
-  fi
-
-  ui_err "Poetry was installed, but the executable is still not available on PATH."
-  exit 1
-}
-
-poetry_env() {
-  PATH="${VENV_DIR}/bin:${PATH}" \
-  VIRTUAL_ENV="$VENV_DIR" \
-  POETRY_VIRTUALENVS_CREATE=false \
-  POETRY_VIRTUALENVS_IN_PROJECT=false \
-  "$@"
 }
 
 write_forwarding_shim() {
@@ -369,10 +311,6 @@ if [[ ! -f "${REPO_DIR}/${PYPROJECT_PATH}" ]]; then
 fi
 ui_ok "Project metadata found"
 
-ui_step "Checking Poetry"
-ensure_poetry
-ui_ok "Poetry detected"
-
 ui_title "Preparing virtual environment"
 
 if [[ -d "$VENV_DIR" && "$FORCE" -eq 1 ]]; then
@@ -389,42 +327,54 @@ else
 fi
 
 VENV_PY="${VENV_DIR}/bin/python"
+if [[ ! -x "$VENV_PY" ]] || ! "$VENV_PY" -c "import sys; raise SystemExit(0)" >/dev/null 2>&1; then
+  ui_warn "Repairing virtual environment at: ${VENV_DIR}"
+  "$PYTHON_BIN" -m venv --clear "$VENV_DIR"
+  ui_ok "Virtual environment repaired"
+fi
+
 if [[ ! -x "$VENV_PY" ]]; then
   ui_err "Invalid virtual environment: ${VENV_DIR}"
   exit 1
 fi
 
-poetry_args=("install")
+pip_install_target=".[web]"
 INSTALL_WEB_WITH_PIP=0
 
 if [[ "$WITH_DEV" -eq 1 ]]; then
-  poetry_args+=("--with" "dev")
+  pip_install_target=".[web,dev]"
 fi
 
-if [[ "$WITH_WEB" -eq 1 ]]; then
-  if [[ "$IS_TERMUX" -eq 1 ]]; then
-    INSTALL_WEB_WITH_PIP=1
-    ui_note "Termux detected: web dependencies will be installed with pip with the Android pydantic-core index."
+if [[ "$WITH_WEB" -eq 0 && "$WITH_DEV" -eq 0 ]]; then
+  pip_install_target=".[web]"
+elif [[ "$WITH_WEB" -eq 0 && "$WITH_DEV" -eq 1 ]]; then
+  pip_install_target=".[web,dev]"
+fi
+
+if [[ "$IS_TERMUX" -eq 1 ]]; then
+  INSTALL_WEB_WITH_PIP=1
+  if [[ "$WITH_DEV" -eq 1 ]]; then
+    pip_install_target=".[dev]"
   else
-    poetry_args+=("--extras" "web")
+    pip_install_target="."
   fi
-fi
-
-if [[ "$EDITABLE" -eq 1 ]]; then
-  ui_note "--editable was passed; Poetry already installs the project in editable mode."
+  ui_note "Termux detected: web dependencies will be installed with pip with the Android pydantic-core index."
 fi
 
 ui_title "Installing dependencies"
-ui_step "Running Poetry install"
+ui_step "Upgrading pip"
+"$VENV_PY" -m pip install --upgrade pip
+ui_ok "pip upgraded"
+
+ui_step "Installing project with pip"
 (
   cd "$REPO_DIR"
-  poetry_env "$POETRY_BIN" "${poetry_args[@]}"
+  "$VENV_PY" -m pip install -e "$pip_install_target"
 )
 ui_ok "Base installation complete"
 
 if [[ "$INSTALL_WEB_WITH_PIP" -eq 1 ]]; then
   ui_step "Installing Termux web dependencies with pip"
-  "$VENV_PY" -m pip install --upgrade pip
   "$VENV_PY" -m pip install \
     --extra-index-url "$TERMUX_PYDANTIC_EXTRA_INDEX_URL" \
     "${TERMUX_WEB_PACKAGES_ARRAY[@]}"

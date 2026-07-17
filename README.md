@@ -41,20 +41,21 @@ The installer:
 
 - runs with `bash`
 - discovers `python3`/`python` from your `PATH`
-- creates or reuses a repo-local `.venv`
-- uses Poetry for the package install step
+- creates or reuses `~/.local/share/dotcli/venv`
+- uses `pip` for the package install step
 - creates `~/.local/bin/dotcli` and `~/.local/bin/dotcli-web` shims that exec the
   repo-local virtual environment
-- offers to install Poetry with `python -m pip install --user poetry` if it is
-  not already available
 
-On Termux, the installer uses the alternate `pydantic` wheel source and installs
-the web dependencies with `pip` after the Poetry step.
+On Termux, the installer uses the alternate `pydantic` wheel source for the web
+dependencies.
 
 ### Manual source install
 
 ```bash
-poetry install --extras web
+python -m venv .venv
+. .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -e ".[web]"
 ```
 
 ## Usage

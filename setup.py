@@ -1,7 +1,5 @@
 #!/usr/bin/env python3
-"""
-Setup script for DotCLI - A command-line tool for managing dotfiles.
-"""
+"""Compatibility setup.py for pip/setuptools source installs."""
 
 from setuptools import setup, find_packages
 import os
@@ -37,19 +35,22 @@ setup(
     python_requires=">=3.9",
     install_requires=[
         "rich>=10.0.0",
-        "ruamel.yaml>=0.18.0",
+        "ruamel-yaml>=0.18.0",
         "json5>=0.9.0",
     ],
     extras_require={
         "web": [
-            "fastapi>=0.115.0",
-            "jinja2>=3.1.0",
-            "uvicorn>=0.30.0",
+            "fastapi>=0.115.0,<1.0",
+            "jinja2>=3.1.0,<4.0",
+            "uvicorn>=0.30.0,<1.0",
+            "python-multipart>=0.0.9,<1.0",
+            "pydantic>=2.12.5,<3.0",
+            "pydantic-core>=2.41.5,<3.0",
         ],
         "dev": [
-            "pytest>=6.0.0",
-            "black",
-            "flake8",
+            "pytest>=8.0.0",
+            "black>=25.0.0",
+            "flake8>=7.0.0",
         ],
     },
     entry_points={

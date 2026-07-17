@@ -128,6 +128,7 @@ def build_parser() -> ParserBundle:
     host_edit_parser.add_argument("host", nargs="?", help="Optional host name to validate before opening")
 
     prune_parser = subparsers.add_parser("prune", help="Delete *.bak migration/backup files under DOTFILES")
+    prune_parser.add_argument("dotfiles_dir", nargs="?", help="Dotfiles directory to prune (default: DOTFILES)")
     prune_parser.add_argument("-v", "--verbose", action="store_true", help="Verbose output")
     prune_parser.add_argument("-q", "--quiet", action="store_true", help="No output at all")
 

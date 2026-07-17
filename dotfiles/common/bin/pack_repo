@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import glob
+import os
+import subprocess
+import sys
+import tarfile
+import tempfile
+from datetime import datetime
+from pathlib import Path
+
+
+DEFAULT_OUTPUT_DIR = Path("~/Downloads/repos").expanduser()
+
+
+def fail(message: str, code: int = 1) -> int:
+    print(f"pack_repo: {message}", file=sys.stderr)
+    return code
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        prog="pack_repo",
+        description="Create a timestamped tar.gz archive from a git repository.",
+    )
+    parser.add_argument("repo_dir", type=Path, help="Repository directory to pack")
+    parser.add_argument(
+        "-o",
+        "--output-dir",
+        type=Path,
+        default=DEFAULT_OUTPUT_DIR,
+        help="Output directory for archives (default: %(default)s)",
+    )
+    parser.add_argument(
+        "--include-git",
+        action="store_true",
+        help="Include the repository's .git directory in the archive",
+    )
+    return parser.parse_args()
+
+
+def run_git(repo_dir: Path, *args: str) -> str:
+    result = subprocess.run(
+        ["git", "-C", str(repo_dir), *args],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        message = result.stderr.strip() or result.stdout.strip() or "git command failed"
+        raise RuntimeError(message)
+    return result.stdout.strip()
+
+
+def resolve_repo_root(repo_dir: Path) -> tuple[Path, Path]:
+    repo_dir = repo_dir.expanduser().resolve()
+    if not repo_dir.exists():
+        raise FileNotFoundError(f"repository path does not exist: {repo_dir}")
+    if not repo_dir.is_dir():
+        raise NotADirectoryError(f"repository path is not a directory: {repo_dir}")
+
+    repo_root = Path(run_git(repo_dir, "rev-parse", "--show-toplevel")).resolve()
+    git_dir = Path(run_git(repo_dir, "rev-parse", "--absolute-git-dir")).resolve()
+    return repo_root, git_dir
+
+
+def timestamp() -> str:
+    return datetime.now().strftime("%Y%m%d-%H%M%S")
+
+
+def remove_previous_archives(output_dir: Path, repo_name: str) -> int:
+    removed = 0
+    for path in output_dir.glob(f"{glob.escape(repo_name)}-*.tar.gz"):
+        if path.is_file():
+            path.unlink()
+            removed += 1
+    return removed
+
+
+def archive_members(repo_root: Path) -> list[Path]:
+    result = subprocess.run(
+        ["git", "-C", str(repo_root), "ls-files", "-z", "-co", "--exclude-standard"],
+        capture_output=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        raise RuntimeError("failed to list repository files")
+    members = [Path(os.fsdecode(item)) for item in result.stdout.split(b"\0") if item]
+    return sorted(members, key=lambda item: item.as_posix())
+
+
+def add_repo_files(tar: tarfile.TarFile, repo_root: Path, members: list[Path]) -> None:
+    for rel_path in members:
+        abs_path = repo_root / rel_path
+        if not abs_path.exists() and not abs_path.is_symlink():
+            continue
+        tar.add(abs_path, arcname=rel_path.as_posix(), recursive=False)
+
+
+def build_archive(repo_root: Path, git_dir: Path, output_dir: Path, include_git: bool) -> Path:
+    repo_name = repo_root.name
+    output_dir.mkdir(parents=True, exist_ok=True)
+    removed = remove_previous_archives(output_dir, repo_name)
+    if removed:
+        print(f"removed {removed} older archive(s)")
+
+    archive_name = f"{repo_name}-{timestamp()}.tar.gz"
+    final_path = output_dir / archive_name
+    members = archive_members(repo_root)
+
+    with tempfile.NamedTemporaryFile(
+        mode="wb",
+        suffix=".tar.gz",
+        prefix=f".{repo_name}-",
+        dir=output_dir,
+        delete=False,
+    ) as temp_file:
+        temp_path = Path(temp_file.name)
+
+    try:
+        with tarfile.open(temp_path, mode="w:gz") as tar:
+            add_repo_files(tar, repo_root, members)
+            if include_git:
+                tar.add(git_dir, arcname=".git", recursive=True)
+        os.replace(temp_path, final_path)
+    except Exception:
+        if temp_path.exists():
+            temp_path.unlink()
+        raise
+    return final_path
+
+
+def main() -> int:
+    args = parse_args()
+    try:
+        repo_root, git_dir = resolve_repo_root(args.repo_dir)
+        output_dir = args.output_dir.expanduser()
+        archive_path = build_archive(repo_root, git_dir, output_dir, args.include_git)
+    except (FileNotFoundError, NotADirectoryError, RuntimeError) as exc:
+        return fail(str(exc))
+    except KeyboardInterrupt:
+        return fail("interrupted")
+
+    print(f"created {archive_path.name}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

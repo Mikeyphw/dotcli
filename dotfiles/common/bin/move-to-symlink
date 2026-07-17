@@ -1,0 +1,646 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import concurrent.futures
+import errno
+import os
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import threading
+from dataclasses import dataclass
+from pathlib import Path
+
+from rich.console import Console
+from rich.panel import Panel
+from rich.progress import (
+    BarColumn,
+    DownloadColumn,
+    Progress,
+    SpinnerColumn,
+    TaskProgressColumn,
+    TextColumn,
+    TimeRemainingColumn,
+    TransferSpeedColumn,
+)
+from rich.prompt import Confirm
+from rich.text import Text
+
+
+console = Console()
+PROGRESS_RE = re.compile(
+    r"^\s*(?P<bytes>[\d,]+)\s+(?P<percent>\d+)%\s+(?P<rate>\S+)\s+(?P<eta>\S+)"
+)
+TAR_FILE_THRESHOLD = 2_000
+TAR_AVERAGE_SIZE_THRESHOLD = 256 * 1024
+
+
+@dataclass(frozen=True)
+class Scan:
+    total_bytes: int
+    file_count: int
+    sizes: dict[str, int]
+    top_level_sizes: dict[str, int]
+
+    @property
+    def average_file_size(self) -> int:
+        return self.total_bytes // self.file_count if self.file_count else 0
+
+
+@dataclass(frozen=True)
+class Settings:
+    source: Path
+    destination: Path
+    destination_parent: Path
+    workers: int
+    requested_mode: str
+    effective_mode: str
+    force: bool
+    termux: bool
+    rsync_flags: list[str]
+    tar_path: str
+    rsync_path: str
+
+
+@dataclass(frozen=True)
+class SymlinkInfo:
+    source: Path
+    target: Path
+    resolved_target: Path
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        prog="move-to-symlink",
+        description=(
+            "Move SOURCE_DIR to a new location, then replace SOURCE_DIR with "
+            "a symlink pointing at the new directory."
+        ),
+    )
+    parser.add_argument("source_dir", type=Path)
+    parser.add_argument("destination", type=Path)
+    parser.add_argument(
+        "--workers",
+        "-j",
+        type=int,
+        default=min(4, os.cpu_count() or 1),
+        help="parallel rsync workers for rsync mode (default: %(default)s)",
+    )
+    parser.add_argument(
+        "--mode",
+        choices=("auto", "rsync", "tar"),
+        default="auto",
+        help="transfer strategy (default: %(default)s)",
+    )
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="allow replacing an existing destination; confirmation is still required",
+    )
+    return parser.parse_args()
+
+
+def fail(message: str, code: int = 1) -> None:
+    console.print(Panel(Text(message, overflow="fold"), title="Error", border_style="red"))
+    raise SystemExit(code)
+
+
+def is_termux() -> bool:
+    prefix = os.environ.get("PREFIX", "")
+    return "com.termux" in prefix or bool(os.environ.get("ANDROID_ROOT"))
+
+
+def tmp_root() -> Path:
+    return Path(os.environ.get("TMPDIR") or "/tmp").expanduser()
+
+
+def command_path(name: str) -> str:
+    path = shutil.which(name)
+    if path is None:
+        fail(f"{name} is required but was not found in PATH")
+    return path
+
+
+def resolve_paths(args: argparse.Namespace) -> tuple[Path, Path, Path]:
+    source = args.source_dir.expanduser()
+    destination_arg = args.destination.expanduser()
+    if destination_arg.is_dir():
+        destination = destination_arg / source.name
+        destination_parent = destination_arg
+    else:
+        destination = destination_arg
+        destination_parent = destination.parent
+    return source, destination, destination_parent
+
+
+def scan_directory(source: Path) -> Scan:
+    total = 0
+    file_count = 0
+    sizes: dict[str, int] = {}
+    top_level_sizes: dict[str, int] = {}
+    for root, dirs, files in os.walk(source):
+        dirs.sort()
+        files.sort()
+        root_path = Path(root)
+        relative_root = root_path.relative_to(source)
+        if relative_root.parts:
+            top_name = relative_root.parts[0]
+            top_level_sizes.setdefault(top_name, 0)
+        for dirname in dirs:
+            relative = (root_path / dirname).relative_to(source).as_posix()
+            top_level_sizes.setdefault(relative.split("/", 1)[0], 0)
+        for filename in files:
+            path = root_path / filename
+            try:
+                size = 0 if path.is_symlink() else path.stat().st_size
+            except OSError:
+                size = 0
+            relative = path.relative_to(source).as_posix()
+            top_name = relative.split("/", 1)[0]
+            sizes[relative] = size
+            top_level_sizes[top_name] = top_level_sizes.get(top_name, 0) + size
+            total += size
+            file_count += 1
+    return Scan(total, file_count, sizes, top_level_sizes)
+
+
+def choose_mode(requested: str, scan: Scan) -> str:
+    if requested != "auto":
+        return requested
+    if scan.file_count >= TAR_FILE_THRESHOLD and scan.average_file_size <= TAR_AVERAGE_SIZE_THRESHOLD:
+        return "tar"
+    return "rsync"
+
+
+def rsync_help(rsync_path: str) -> str:
+    result = subprocess.run(
+        [rsync_path, "--help"],
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        check=False,
+    )
+    return result.stdout
+
+
+def rsync_flags(rsync_path: str, termux: bool) -> list[str]:
+    help_text = rsync_help(rsync_path)
+    flags = ["-aH"]
+    if not termux and "-A, --acls" in help_text:
+        flags.append("-A")
+    if not termux and "-X, --xattrs" in help_text:
+        flags.append("-X")
+    if "--numeric-ids" in help_text:
+        flags.append("--numeric-ids")
+    return flags
+
+
+def validate(args: argparse.Namespace, scan: Scan) -> Settings:
+    source, destination, destination_parent = resolve_paths(args)
+    if args.workers < 1:
+        fail("--workers must be at least 1")
+    if not source.exists():
+        fail(f"source does not exist: {source}")
+    if not source.is_dir():
+        fail(f"source is not a directory: {source}")
+    if source.is_symlink():
+        fail(f"source is already a symlink: {source}")
+    if not destination_parent.is_dir():
+        fail(f"destination parent does not exist: {destination_parent}")
+    if destination.exists() or destination.is_symlink():
+        if not args.force:
+            fail(f"destination already exists: {destination}")
+    try:
+        if source.resolve() == destination.resolve(strict=False):
+            fail("destination must differ from source")
+    except OSError:
+        if os.path.abspath(source) == os.path.abspath(destination):
+            fail("destination must differ from source")
+    tar_path = command_path("tar")
+    rsync_path = command_path("rsync")
+    termux = is_termux()
+    return Settings(
+        source=source,
+        destination=destination,
+        destination_parent=destination_parent,
+        workers=args.workers,
+        requested_mode=args.mode,
+        effective_mode=choose_mode(args.mode, scan),
+        force=args.force,
+        termux=termux,
+        rsync_flags=rsync_flags(rsync_path, termux),
+        tar_path=tar_path,
+        rsync_path=rsync_path,
+    )
+
+
+def narrow() -> bool:
+    return console.width < 70
+
+
+def progress_columns() -> list[object]:
+    columns: list[object] = [
+        SpinnerColumn(),
+        TextColumn("[bold blue]{task.description}", justify="right"),
+        BarColumn(),
+        TaskProgressColumn(),
+        DownloadColumn(),
+    ]
+    if not narrow():
+        columns.extend([TransferSpeedColumn(), TimeRemainingColumn()])
+    return columns
+
+
+def short_label(value: str, limit: int | None = None) -> str:
+    actual_limit = limit or (28 if narrow() else 58)
+    if len(value) <= actual_limit:
+        return value
+    return "..." + value[-(actual_limit - 3) :]
+
+
+def render_summary(settings: Settings, scan: Scan) -> None:
+    mode_label = f"{settings.effective_mode} (requested {settings.requested_mode})"
+    if settings.effective_mode == "tar":
+        mode_label += " - compression tar pipe"
+    lines = [
+        ("Source", str(settings.source)),
+        ("Destination", str(settings.destination)),
+        ("Mode", mode_label),
+        ("Workers", str(settings.workers if settings.effective_mode == "rsync" else 1)),
+        ("Files", f"{scan.file_count:,}"),
+        ("Bytes", f"{scan.total_bytes:,}"),
+        ("Force", "yes" if settings.force else "no"),
+    ]
+    if settings.termux:
+        lines.append(("Termux", f"yes; tmp root {tmp_root()}"))
+    body = Text()
+    for key, value in lines:
+        body.append(f"{key}: ", style="bold")
+        body.append(value)
+        body.append("\n")
+    body.rstrip()
+    console.print(Panel(body, title="Move directory to symlink", border_style="cyan"))
+
+
+def parse_progress_bytes(line: str) -> int | None:
+    match = PROGRESS_RE.match(line)
+    if not match:
+        return None
+    return int(match.group("bytes").replace(",", ""))
+
+
+def is_total_progress_line(line: str) -> bool:
+    return "(xfr#" in line or "to-chk=" in line or "ir-chk=" in line
+
+
+def clean_rsync_line(raw: str) -> str:
+    parts = raw.replace("\r", "\n").splitlines()
+    return parts[-1].strip() if parts else ""
+
+
+def top_level_jobs(source: Path, scan: Scan) -> list[tuple[Path, int]]:
+    entries = sorted(source.iterdir(), key=lambda item: item.name)
+    return [(entry, scan.top_level_sizes.get(entry.name, 0)) for entry in entries]
+
+
+def rsync_command(settings: Settings, source_item: Path, destination: Path) -> list[str]:
+    return [
+        settings.rsync_path,
+        *settings.rsync_flags,
+        "--info=progress2",
+        "--progress",
+        "--outbuf=L",
+        "--out-format=%n",
+        str(source_item),
+        str(destination) + os.sep,
+    ]
+
+
+def run_single_rsync(
+    settings: Settings,
+    progress: Progress,
+    overall_task: int,
+    worker_task: int,
+    source_item: Path,
+    item_bytes: int,
+    active_jobs: dict[int, int],
+    finished_bytes: list[int],
+    job_index: int,
+    worker_label: int,
+    lock: threading.Lock,
+) -> None:
+    process = subprocess.Popen(
+        rsync_command(settings, source_item, settings.destination),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        bufsize=1,
+    )
+    current_file = source_item.name
+    assert process.stdout is not None
+    for raw in process.stdout:
+        for chunk in raw.replace("\r", "\n").splitlines():
+            line = clean_rsync_line(chunk)
+            if not line:
+                continue
+            transferred = parse_progress_bytes(line)
+            if transferred is not None:
+                if is_total_progress_line(line):
+                    with lock:
+                        active_jobs[job_index] = min(transferred, item_bytes) if item_bytes else 0
+                        progress.update(
+                            overall_task,
+                            completed=finished_bytes[0] + sum(active_jobs.values()),
+                            description="overall",
+                        )
+                    progress.update(
+                        worker_task,
+                        completed=min(transferred, max(item_bytes, 1)),
+                        description=f"worker {worker_label}: {short_label(current_file)}",
+                    )
+                continue
+            if line.endswith("/") or line in {".", "./"}:
+                continue
+            current_file = line
+            progress.update(
+                worker_task,
+                description=f"worker {worker_label}: {short_label(current_file)}",
+            )
+    return_code = process.wait()
+    if return_code != 0:
+        fail(f"rsync failed for {source_item.name} with exit code {return_code}", return_code)
+    with lock:
+        active_jobs.pop(job_index, None)
+        finished_bytes[0] += item_bytes
+        progress.update(
+            overall_task,
+            completed=finished_bytes[0] + sum(active_jobs.values()),
+            description="overall",
+        )
+    progress.update(
+        worker_task,
+        completed=max(item_bytes, 1),
+        description=f"worker {worker_label}: done",
+    )
+
+
+def run_rsync(settings: Settings, scan: Scan) -> None:
+    settings.destination.mkdir(parents=True, exist_ok=False)
+    jobs = top_level_jobs(settings.source, scan)
+    if not jobs:
+        return
+    worker_count = min(settings.workers, len(jobs))
+    active_jobs: dict[int, int] = {}
+    finished_bytes = [0]
+    lock = threading.Lock()
+    with Progress(*progress_columns(), console=console, transient=False) as progress:
+        overall = progress.add_task("overall", total=max(scan.total_bytes, 1))
+        worker_tasks = [
+            progress.add_task(f"worker {index + 1}", total=1, visible=True)
+            for index in range(worker_count)
+        ]
+
+        def run_job(index_and_job: tuple[int, tuple[Path, int]]) -> None:
+            job_index, (source_item, item_bytes) = index_and_job
+            worker_index = job_index % worker_count
+            with lock:
+                active_jobs[job_index] = 0
+            progress.update(
+                worker_tasks[worker_index],
+                total=max(item_bytes, 1),
+                completed=0,
+                description=f"worker {worker_index + 1}: {short_label(source_item.name)}",
+            )
+            run_single_rsync(
+                settings,
+                progress,
+                overall,
+                worker_tasks[worker_index],
+                source_item,
+                item_bytes,
+                active_jobs,
+                finished_bytes,
+                job_index,
+                worker_index + 1,
+                lock,
+            )
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=worker_count) as executor:
+            futures = [
+                executor.submit(run_job, indexed_job)
+                for indexed_job in enumerate(jobs)
+            ]
+            for future in concurrent.futures.as_completed(futures):
+                future.result()
+        progress.update(overall, completed=max(scan.total_bytes, 1), description="overall: complete")
+
+
+def run_tar(settings: Settings, scan: Scan) -> None:
+    settings.destination.mkdir(parents=True, exist_ok=False)
+    create = subprocess.Popen(
+        [settings.tar_path, "-C", str(settings.source), "-c", "-f", "-", "."],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    assert create.stdout is not None
+    extract = subprocess.Popen(
+        [settings.tar_path, "-C", str(settings.destination), "-x", "-f", "-"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    assert extract.stdin is not None
+    copied = 0
+    chunk_size = 1024 * 1024
+    with Progress(*progress_columns(), console=console, transient=False) as progress:
+        task = progress.add_task("compression: packing", total=max(scan.total_bytes, 1))
+        try:
+            while True:
+                chunk = create.stdout.read(chunk_size)
+                if not chunk:
+                    break
+                extract.stdin.write(chunk)
+                copied += len(chunk)
+                progress.update(
+                    task,
+                    completed=min(copied, max(scan.total_bytes, 1)),
+                    description="compression: packing",
+                )
+        finally:
+            extract.stdin.close()
+            extract.stdin = None
+        create_stderr = create.stderr.read().decode(errors="replace") if create.stderr else ""
+        extract_stdout, extract_stderr_bytes = extract.communicate()
+        create_code = create.wait()
+        extract_code = extract.returncode
+        if create_code != 0:
+            fail(create_stderr.strip() or f"tar create failed with exit code {create_code}")
+        if extract_code != 0:
+            extract_stderr = extract_stderr_bytes.decode(errors="replace")
+            fail(extract_stderr.strip() or f"tar extract failed with exit code {extract_code}")
+        progress.update(
+            task,
+            completed=max(scan.total_bytes, 1),
+            description="compression: complete",
+        )
+
+
+def remove_path(path: Path) -> None:
+    def chmod_for_delete(target: str) -> None:
+        try:
+            current = os.lstat(target).st_mode
+            os.chmod(target, current | stat.S_IRUSR | stat.S_IWUSR | stat.S_IXUSR)
+        except OSError:
+            pass
+        parent = os.path.dirname(target)
+        if parent:
+            try:
+                current = os.lstat(parent).st_mode
+                os.chmod(parent, current | stat.S_IRUSR | stat.S_IWUSR | stat.S_IXUSR)
+            except OSError:
+                pass
+
+    def sudo_remove(target: Path) -> None:
+        sudo = shutil.which("sudo")
+        if sudo is None or not sys.stdin.isatty():
+            raise PermissionError(
+                errno.EACCES,
+                "permission denied while removing path; retry with sudo or fix ownership",
+                str(target),
+            )
+        console.print(f"[yellow]Permission denied removing {target}; retrying with sudo.[/yellow]")
+        result = subprocess.run([sudo, "rm", "-rf", "--", str(target)], check=False)
+        if result.returncode != 0:
+            raise PermissionError(
+                errno.EACCES,
+                f"sudo rm failed with exit code {result.returncode}",
+                str(target),
+            )
+
+    try:
+        if path.is_symlink() or path.is_file():
+            try:
+                path.unlink()
+            except PermissionError:
+                chmod_for_delete(str(path))
+                try:
+                    path.unlink()
+                except PermissionError:
+                    sudo_remove(path)
+        elif path.is_dir():
+            def onexc(function: object, target: str, excinfo: BaseException) -> None:
+                if not isinstance(excinfo, PermissionError):
+                    raise excinfo
+                chmod_for_delete(target)
+                try:
+                    function(target)
+                except PermissionError:
+                    sudo_remove(Path(target))
+
+            shutil.rmtree(path, onexc=onexc)
+    except TypeError:
+        def onerror(function: object, target: str, excinfo: tuple[type[BaseException], BaseException, object]) -> None:
+            exc = excinfo[1]
+            if not isinstance(exc, PermissionError):
+                raise exc
+            chmod_for_delete(target)
+            try:
+                function(target)
+            except PermissionError:
+                sudo_remove(Path(target))
+
+        if path.is_symlink() or path.is_file():
+            path.unlink()
+        elif path.is_dir():
+            shutil.rmtree(path, onerror=onerror)
+
+
+def verify_destination(settings: Settings, scan: Scan) -> None:
+    if not settings.destination.is_dir():
+        fail("destination verification failed: destination directory is missing")
+    destination_scan = scan_directory(settings.destination)
+    if destination_scan.file_count != scan.file_count:
+        fail(
+            "destination verification failed: "
+            f"expected {scan.file_count} files, found {destination_scan.file_count}"
+        )
+
+
+def create_symlink(source: Path, destination: Path) -> SymlinkInfo:
+    link_target = destination.resolve(strict=False)
+    os.symlink(link_target, source)
+    return validate_symlink(source, link_target)
+
+
+def validate_symlink(source: Path, expected_target: Path) -> SymlinkInfo:
+    if not source.is_symlink():
+        fail("symlink verification failed: source path is not a symlink")
+    actual_target = Path(os.readlink(source))
+    if actual_target != expected_target:
+        fail("symlink verification failed: symlink target differs from destination")
+    if not source.exists():
+        fail("symlink verification failed: symlink target does not exist")
+    try:
+        resolved_target = source.resolve(strict=True)
+    except OSError as exc:
+        fail(f"symlink verification failed: cannot resolve target: {exc}")
+    try:
+        expected_resolved = expected_target.resolve(strict=True)
+    except OSError as exc:
+        fail(f"symlink verification failed: cannot resolve destination: {exc}")
+    if resolved_target != expected_resolved:
+        fail("symlink verification failed: resolved target differs from destination")
+    return SymlinkInfo(source=source, target=actual_target, resolved_target=resolved_target)
+
+
+def render_symlink_info(info: SymlinkInfo) -> None:
+    body = Text()
+    body.append("Link: ", style="bold")
+    body.append(str(info.source))
+    body.append("\n")
+    body.append("Target: ", style="bold")
+    body.append(str(info.target))
+    body.append("\n")
+    body.append("Resolved: ", style="bold")
+    body.append(str(info.resolved_target))
+    console.print(Panel(body, title="Symlink validated", border_style="green"))
+
+
+def main() -> int:
+    args = parse_args()
+    source, destination, _destination_parent = resolve_paths(args)
+    if source.exists() and source.is_dir() and not source.is_symlink():
+        scan = scan_directory(source)
+    else:
+        scan = Scan(0, 0, {}, {})
+    settings = validate(args, scan)
+    render_summary(settings, scan)
+    if not Confirm.ask(
+        "Move directory, delete the original, and replace it with a symlink?",
+        default=False,
+    ):
+        fail("aborted", 2)
+    try:
+        if settings.destination.exists() or settings.destination.is_symlink():
+            remove_path(settings.destination)
+        if settings.effective_mode == "tar":
+            run_tar(settings, scan)
+        else:
+            run_rsync(settings, scan)
+        verify_destination(settings, scan)
+        remove_path(settings.source)
+        symlink_info = create_symlink(settings.source, settings.destination)
+        render_symlink_info(symlink_info)
+    except Exception as exc:
+        if isinstance(exc, SystemExit):
+            raise
+        fail(str(exc))
+    console.print(Panel.fit("Done.", border_style="green"))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

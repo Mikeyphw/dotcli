@@ -1113,6 +1113,7 @@ def render_zsh(host: str, dry_run: bool = False, context: str | None = None) -> 
                 "setopt COMPLETE_ALIASES",
                 "zmodload zsh/complist 2>/dev/null || true",
                 "autoload -Uz compinit",
+                "autoload -Uz add-zsh-hook",
                 'ZSH_CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/zsh"',
                 'mkdir -p "$ZSH_CACHE_DIR" 2>/dev/null',
                 'ZSH_COMPDUMP="${ZSH_CACHE_DIR}/zcompdump-${ZSH_VERSION}"',
@@ -1155,8 +1156,19 @@ def render_zsh(host: str, dry_run: bool = False, context: str | None = None) -> 
                 "  unset _dotcli_rebuild_compdump _dotcli_saved_compinit_fingerprint",
                 "fi",
                 "unset _dotcli_broken_completion _dotcli_zinit_home _dotcli_zinit_root",
+                "",
+                "_dotcli_refresh_fzf_tab() {",
+                "  emulate -L zsh",
+                "  local current_binding",
+                "  current_binding=\"$(builtin bindkey '^I' 2>/dev/null || true)\"",
+                "  [[ \"$current_binding\" == *fzf-tab-complete* ]] && return 0",
+                "  (( $+functions[enable-fzf-tab] )) || return 0",
+                "  enable-fzf-tab >/dev/null 2>&1 || true",
+                "}",
+                "add-zsh-hook precmd _dotcli_refresh_fzf_tab",
             ])
             shell_sections["post_completion"].extend(post_completion_entries)
+            shell_sections["post_completion"].append("_dotcli_refresh_fzf_tab >/dev/null 2>&1 || true")
         body = "\n".join(
             line
             for phase in INTERNAL_PHASES

@@ -1,6 +1,8 @@
 from pathlib import Path
+from types import SimpleNamespace
 
 from dotcli import builder
+from dotcli.cli.dispatch import handle_prune_command
 from dotcli.cli import interaction
 
 
@@ -10,6 +12,37 @@ def test_prune_backups_uses_interaction_helper(tmp_path: Path) -> None:
     removed = interaction.prune_backups(tmp_path, quiet=True)
     assert removed == 1
     assert not backup.exists()
+
+
+def test_handle_prune_command_defaults_to_dotfiles_dir(monkeypatch, tmp_path: Path) -> None:
+    calls: list[tuple[Path, bool, bool]] = []
+    monkeypatch.setattr("dotcli.cli.dispatch.DOTFILES_DIR", tmp_path)
+
+    def fake_prune_backups(dotfiles_dir: Path, *, verbose: bool, quiet: bool) -> int:
+        calls.append((dotfiles_dir, verbose, quiet))
+        return 0
+
+    handle_prune_command(
+        SimpleNamespace(dotfiles_dir=None, verbose=True, quiet=False),
+        prune_backups_fn=fake_prune_backups,
+    )
+
+    assert calls == [(tmp_path, True, False)]
+
+
+def test_handle_prune_command_uses_explicit_dotfiles_dir(tmp_path: Path) -> None:
+    calls: list[Path] = []
+
+    def fake_prune_backups(dotfiles_dir: Path, *, verbose: bool, quiet: bool) -> int:
+        calls.append(dotfiles_dir)
+        return 0
+
+    handle_prune_command(
+        SimpleNamespace(dotfiles_dir=str(tmp_path), verbose=False, quiet=True),
+        prune_backups_fn=fake_prune_backups,
+    )
+
+    assert calls == [tmp_path]
 
 
 def test_builder_legacy_output_helpers_can_be_patched(monkeypatch) -> None:

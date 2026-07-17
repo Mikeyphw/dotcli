@@ -1,0 +1,44 @@
+#compdef repo-clean
+
+_repo_clean_has() {
+  command -v "$1" >/dev/null 2>&1
+}
+
+_repo_clean_pick_dir() {
+  emulate -L zsh
+  setopt localoptions nullglob
+
+  local -a candidates
+  candidates=("${(@f)$(command find . -mindepth 1 -maxdepth 4 -type d 2>/dev/null | sed 's|^\./||' | LC_ALL=C sort)}")
+  (( ${#candidates} )) || return 1
+
+  if _repo_clean_has fzf && (( ${#candidates} > 1 )); then
+    local preview selected
+    preview='sh -c '"'"'p=$1; if [ -d "$p" ]; then if command -v bat >/dev/null 2>&1; then (ls -la "$p" 2>/dev/null | head -200) | bat --style=plain --color=always --language=txt; else ls -la "$p" 2>/dev/null | head -200; fi; fi'"'"' sh {}'
+    selected=$(printf '%s\n' "${candidates[@]}" | fzf --prompt="repo-clean root> " --preview "$preview" --preview-window=right:60%:wrap --select-1 --exit-0) || return 1
+    [[ -n "$selected" ]] && compadd -Q -- "$selected"
+    return 0
+  fi
+
+  compadd -Q -- "${candidates[@]}"
+}
+
+_repo_clean() {
+  emulate -L zsh
+  local state
+  _arguments -s -S \
+    '(-n --dry-run)'{-n,--dry-run}'[Show what would be removed without deleting anything]' \
+    '--include-venv[Also remove Python virtualenv directories]' \
+    '-h[Show help]' \
+    '*:path:->roots'
+
+  case $state in
+    roots)
+      _repo_clean_pick_dir
+      ;;
+  esac
+
+  return 0
+}
+
+compdef _repo_clean repo-clean

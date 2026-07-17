@@ -795,26 +795,6 @@ functions:
       - termux
     order: 16
     host: termux
-  pack_repo:
-    enabled: true
-    scope: common
-    name: pack_repo
-    description: function pack_repo (common)
-    tags:
-      - common
-    order: 50
-    body: "pack_repo() {\n  local repo_path=$1\n  local output_file=$2\n\n  # Ensure
-      repo path exists\n  if [ ! -d \"$repo_path/.git\" ]; then\n    echo \"Not a
-      valid git repository: $repo_path\"\n    return 1\n  fi\n\n  cd \"$repo_path\"\
-      \ || return 1\n\n  # Create archive of tracked files\n  git archive --format=tar
-      HEAD > repo_tracked.tar\n\n  # Add untracked but non-ignored files\n  untracked_files=$(git
-      ls-files --others --exclude-standard)\n  if [ -n \"$untracked_files\" ]; then\n\
-      \    tar -rf repo_tracked.tar $untracked_files\n  fi\n\n  # Compress final tarball\n\
-      \  gzip -c repo_tracked.tar > \"$output_file\"\n  rm repo_tracked.tar\n\n  echo
-      \"Repository packed into $output_file (tracked + untracked, excluding ignored)\"\
-      \n}"
-    style: block
-    shell: zsh
   kmi:
     enabled: true
     scope: common

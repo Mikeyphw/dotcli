@@ -55,6 +55,14 @@ def test_config_split_parser_exposes_force_flag():
     assert args.force is True
 
 
+def test_prune_parser_accepts_optional_dotfiles_dir():
+    bundle = build_parser()
+    args = bundle.parser.parse_args(["prune", "./dotfiles", "--quiet"])
+    assert args.command == "prune"
+    assert args.dotfiles_dir == "./dotfiles"
+    assert args.quiet is True
+
+
 def test_handle_config_command_passes_force_through(monkeypatch):
     calls = []
 

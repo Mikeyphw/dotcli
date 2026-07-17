@@ -1,0 +1,334 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+  cat <<'USAGE'
+Usage: repo-clean [--dry-run] [--include-venv] [PATH...]
+
+Recursively removes common build/cache outputs from .NET, Python, Android,
+Java/Kotlin, and Gradle repositories. Inside Git worktrees, the script first
+ensures standard cleanup patterns exist in the top-level .gitignore, then uses
+Git ignore matching so .gitignore negations are respected. If no PATH is
+supplied, cleans the current directory.
+
+Options:
+  -n, --dry-run       Show what would be removed without deleting anything.
+                      Also preview .gitignore updates without writing them.
+      --include-venv Also remove Python virtualenv directories.
+  -h, --help          Show this help.
+USAGE
+}
+
+dry_run=0
+include_venv=0
+roots=()
+
+while (($#)); do
+  case "$1" in
+    -n|--dry-run)
+      dry_run=1
+      ;;
+    --include-venv)
+      include_venv=1
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    --)
+      shift
+      while (($#)); do roots+=("$1"); shift; done
+      break
+      ;;
+    -*)
+      echo "repo-clean: unknown option: $1" >&2
+      usage >&2
+      exit 2
+      ;;
+    *)
+      roots+=("$1")
+      ;;
+  esac
+  shift
+done
+
+if ((${#roots[@]} == 0)); then
+  roots=(".")
+fi
+
+human_size() {
+  local kib=$1
+  awk -v kib="$kib" 'BEGIN {
+    split("KiB MiB GiB TiB", units, " ");
+    value = kib;
+    unit = 1;
+    while (value >= 1024 && unit < 4) {
+      value /= 1024;
+      unit++;
+    }
+    if (unit == 1) {
+      printf "%d %s", value, units[unit];
+    } else {
+      printf "%.2f %s", value, units[unit];
+    }
+  }'
+}
+
+is_safe_root() {
+  local root=$1
+  case "$root" in
+    /|"$HOME"|"$HOME"/..|"$HOME"/../*)
+      return 1
+      ;;
+  esac
+  return 0
+}
+
+gitignore_patterns=(
+  'bin/'
+  'obj/'
+  'TestResults/'
+  '.vs/'
+  '.pytest_cache/'
+  '.mypy_cache/'
+  '.ruff_cache/'
+  '.tox/'
+  '.nox/'
+  '__pycache__/'
+  'htmlcov/'
+  '.gradle/'
+  '.kotlin/'
+  'build/'
+  'out/'
+  'target/'
+  'captures/'
+  '*.egg-info/'
+  '*.egg/'
+  '*.pyc'
+  '*.pyo'
+  '*.class'
+  '*.apk'
+  '*.aab'
+  '*.dex'
+)
+
+if ((include_venv)); then
+  gitignore_patterns+=(
+    '.venv/'
+    'venv/'
+    'env/'
+  )
+fi
+
+declare -A gitignore_checked=()
+gitignore_updates=0
+gitignore_dry_updates=0
+
+ensure_gitignore_patterns() {
+  local worktree=$1
+  local gitignore=$worktree/.gitignore
+  local tmp_gitignore
+  local pattern
+
+  [[ -n "${gitignore_checked[$worktree]:-}" ]] && return 0
+  gitignore_checked[$worktree]=1
+
+  if [[ -f "$gitignore" ]] &&
+    head -n 1 "$gitignore" | grep -Fxq '# repo-clean generated ignores'; then
+    return 0
+  fi
+
+  if ((dry_run)); then
+    printf 'would update .gitignore\t%s\n' "$gitignore"
+    for pattern in "${gitignore_patterns[@]}"; do
+      if [[ ! -f "$gitignore" ]] || ! grep -Fxq -- "$pattern" "$gitignore"; then
+        printf '  + %s\n' "$pattern"
+      fi
+    done
+    gitignore_dry_updates=$((gitignore_dry_updates + 1))
+    return 0
+  fi
+
+  tmp_gitignore=$(mktemp)
+  {
+    printf '# repo-clean generated ignores\n'
+    printf '%s\n' "${gitignore_patterns[@]}"
+    printf '# end repo-clean generated ignores\n\n'
+    if [[ -f "$gitignore" ]]; then
+      awk '
+        /^# repo-clean generated ignores$/ { skip = 1; next }
+        /^# end repo-clean generated ignores$/ { skip = 0; next }
+        skip { next }
+        { print }
+      ' "$gitignore"
+    fi
+  } > "$tmp_gitignore"
+  /bin/mv "$tmp_gitignore" "$gitignore"
+  gitignore_updates=$((gitignore_updates + 1))
+}
+
+prepare_gitignore_for_root() {
+  local root=$1
+  local worktree
+
+  if worktree=$(git -C "$root" rev-parse --show-toplevel 2>/dev/null); then
+    ensure_gitignore_patterns "$worktree"
+  fi
+}
+
+is_cleanable_by_gitignore() {
+  local item=$1
+  local lookup_dir worktree rel
+
+  lookup_dir=$item
+  [[ -d "$lookup_dir" ]] || lookup_dir=$(dirname "$lookup_dir")
+
+  if ! worktree=$(git -C "$lookup_dir" rev-parse --show-toplevel 2>/dev/null); then
+    return 0
+  fi
+
+  ensure_gitignore_patterns "$worktree"
+
+  case "$item" in
+    "$worktree")
+      return 1
+      ;;
+    "$worktree"/*)
+      rel=${item#"$worktree"/}
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+
+  git -C "$worktree" check-ignore -q -- "$rel"
+}
+
+tmp_items=$(mktemp)
+tmp_filtered=$(mktemp)
+trap '/bin/rm -f "$tmp_items" "$tmp_filtered"' EXIT
+
+for root in "${roots[@]}"; do
+  if [[ ! -e "$root" ]]; then
+    echo "repo-clean: path does not exist: $root" >&2
+    exit 1
+  fi
+
+  abs_root=$(realpath -m "$root")
+  if ! is_safe_root "$abs_root"; then
+    echo "repo-clean: refusing unsafe root: $abs_root" >&2
+    exit 1
+  fi
+
+  prepare_gitignore_for_root "$abs_root"
+
+  find "$abs_root" -xdev \
+    \( -type d \( -name .git -o -name .hg -o -name .svn -o -name node_modules \) -prune \) -o \
+    \( -type d \( \
+      -name bin -o \
+      -name obj -o \
+      -name TestResults -o \
+      -name .vs -o \
+      -name .pytest_cache -o \
+      -name .mypy_cache -o \
+      -name .ruff_cache -o \
+      -name .tox -o \
+      -name .nox -o \
+      -name __pycache__ -o \
+      -name htmlcov -o \
+      -name .gradle -o \
+      -name .kotlin -o \
+      -name build -o \
+      -name out -o \
+      -name target -o \
+      -name captures \
+    \) -print -prune \) >> "$tmp_items"
+
+  find "$abs_root" -xdev \
+    \( -type d \( -name .git -o -name .hg -o -name .svn -o -name node_modules \) -prune \) -o \
+    \( -type d \( -name '*.egg-info' -o -name '*.egg' \) -print -prune \) >> "$tmp_items"
+
+  if ((include_venv)); then
+    find "$abs_root" -xdev \
+      \( -type d \( -name .git -o -name .hg -o -name .svn -o -name node_modules \) -prune \) -o \
+      \( -type d \( -name .venv -o -name venv -o -name env \) -print -prune \) >> "$tmp_items"
+  fi
+
+  find "$abs_root" -xdev \
+    \( -type d \( -name .git -o -name .hg -o -name .svn -o -name node_modules \) -prune \) -o \
+    \( -type f \( \
+      -name '*.pyc' -o \
+      -name '*.pyo' -o \
+      -name '*.class' -o \
+      -name '*.apk' -o \
+      -name '*.aab' -o \
+      -name '*.dex' \
+    \) -print \) >> "$tmp_items"
+done
+
+if [[ ! -s "$tmp_items" ]]; then
+  echo "Nothing to clean."
+  exit 0
+fi
+
+sort -u "$tmp_items" -o "$tmp_items"
+
+kept_dirs=()
+skipped_by_negation=0
+while IFS= read -r item; do
+  [[ -e "$item" ]] || continue
+  skip=0
+  for dir in "${kept_dirs[@]}"; do
+    if [[ "$item" == "$dir"/* ]]; then
+      skip=1
+      break
+    fi
+  done
+  ((skip)) && continue
+  if ! is_cleanable_by_gitignore "$item"; then
+    skipped_by_negation=$((skipped_by_negation + 1))
+    continue
+  fi
+  printf '%s\n' "$item" >> "$tmp_filtered"
+  [[ -d "$item" ]] && kept_dirs+=("$item")
+done < "$tmp_items"
+/bin/mv "$tmp_filtered" "$tmp_items"
+
+if [[ ! -s "$tmp_items" ]]; then
+  if ((skipped_by_negation)); then
+    echo "Nothing to clean. Skipped $skipped_by_negation candidate(s) protected by Git ignore rules."
+  else
+    echo "Nothing to clean."
+  fi
+  exit 0
+fi
+
+total_kib=0
+count=0
+
+while IFS= read -r item; do
+  [[ -e "$item" ]] || continue
+  kib=$(du -sk "$item" 2>/dev/null | awk '{print $1}')
+  kib=${kib:-0}
+  total_kib=$((total_kib + kib))
+  count=$((count + 1))
+  if ((dry_run)); then
+    printf 'would remove %s\t%s\n' "$(human_size "$kib")" "$item"
+  else
+    /bin/rm -rf -- "$item"
+  fi
+done < "$tmp_items"
+
+if ((dry_run)); then
+  printf 'Would clean %s from %d item(s).\n' "$(human_size "$total_kib")" "$count"
+else
+  printf 'Cleaned %s from %d item(s).\n' "$(human_size "$total_kib")" "$count"
+fi
+if ((skipped_by_negation)); then
+  printf 'Skipped %d candidate(s) protected by Git ignore rules.\n' "$skipped_by_negation"
+fi
+if ((dry_run && gitignore_dry_updates)); then
+  printf 'Would update %d .gitignore file(s).\n' "$gitignore_dry_updates"
+elif ((gitignore_updates)); then
+  printf 'Updated %d .gitignore file(s).\n' "$gitignore_updates"
+fi

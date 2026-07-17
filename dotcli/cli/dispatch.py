@@ -225,7 +225,9 @@ def handle_apply_command(args: argparse.Namespace, *, apply_main_fn) -> int | No
 
 
 def handle_prune_command(args: argparse.Namespace, *, prune_backups_fn) -> int | None:
+    dotfiles_dir = Path(getattr(args, "dotfiles_dir", None) or DOTFILES_DIR)
     prune_backups_fn(
+        dotfiles_dir,
         verbose=getattr(args, "verbose", False),
         quiet=getattr(args, "quiet", False),
     )
@@ -1516,4 +1518,3 @@ def handle_web_command(args: argparse.Namespace, *, run_web_server_fn) -> int | 
         port=int(getattr(args, "port", 8080)),
         reload=bool(getattr(args, "reload", False)),
     )
-

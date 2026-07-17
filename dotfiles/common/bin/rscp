@@ -1,0 +1,1664 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import fnmatch
+import json
+import logging
+import os
+import queue
+import re
+import shlex
+import subprocess
+import threading
+import time
+import signal
+import shutil
+from dataclasses import asdict, dataclass, field
+from logging.handlers import RotatingFileHandler
+from pathlib import Path
+from typing import Iterator, Sequence
+
+from rich.console import Console, Group
+from rich.columns import Columns
+from rich.live import Live
+from rich.panel import Panel
+from rich.progress import (
+    BarColumn,
+    DownloadColumn,
+    Progress,
+    SpinnerColumn,
+    TaskID,
+    TextColumn,
+    TimeElapsedColumn,
+    TimeRemainingColumn,
+    TransferSpeedColumn,
+)
+from rich.table import Table
+
+console = Console()
+STOP_EVENT = threading.Event()
+ACTIVE_PROCESSES: set[subprocess.Popen] = set()
+ACTIVE_PROCESSES_LOCK = threading.Lock()
+INTERRUPT_COUNT = 0
+PROGRESS_RE = re.compile(r"^\s*([\d,]+)\s+(\d+)%")
+DEFAULT_EXCLUDES = [
+    ".cache/",
+    ".Trash-*/",
+    ".local/share/Trash/",
+    "Trash/",
+    "lost+found/",
+    ".rich_rsync_scan_cache.json",
+    ".rich_rsync_state.json",
+    "rich_rsync.log",
+    "rich_rsync.log.*",
+    "testfile",
+]
+INCOMPRESSIBLE_EXTENSIONS = {
+    ".7z", ".aac", ".avi", ".br", ".bz2", ".cab", ".class", ".deb", ".dmg", ".flac",
+    ".gif", ".gz", ".ico", ".iso", ".jar", ".jpeg", ".jpg", ".lz4", ".m4a", ".m4v",
+    ".mkv", ".mov", ".mp3", ".mp4", ".msi", ".ogg", ".pdf", ".png", ".rar", ".rpm",
+    ".tar", ".tbz", ".tbz2", ".tgz", ".txz", ".wav", ".webm", ".webp", ".wmv", ".xz",
+    ".zip", ".zst", ".sqlite", ".sqlite3", ".db", ".parquet",
+}
+
+
+@dataclass(frozen=True)
+class Item:
+    source: Path
+    rel_path: Path
+    size: int
+    kind: str
+
+
+@dataclass
+class CopyError:
+    rel_path: str
+    attempt: int
+    returncode: int
+    command: str
+    message: str
+
+
+@dataclass
+class WorkerState:
+    worker_id: int
+    current_item: str = "-"
+    status: str = "idle"
+    attempts: int = 0
+    bytes_done: int = 0
+    total_bytes: int = 0
+    last_update_ts: float = field(default_factory=time.time)
+
+
+@dataclass
+class ScanState:
+    scanned_items: int = 0
+    scanned_dirs: int = 0
+    scanned_files: int = 0
+    scanned_symlinks: int = 0
+    scanned_other: int = 0
+    scanned_bytes: int = 0
+    excluded_items: int = 0
+    unreadable_entries: int = 0
+    current_path: str = "-"
+    method: str = "native"
+    done: bool = False
+    cache_hit: bool = False
+
+
+@dataclass
+class Stats:
+    total_files: int = 0
+    total_dirs: int = 0
+    total_symlinks: int = 0
+    total_other: int = 0
+    total_bytes: int = 0
+
+    copied_files: int = 0
+    copied_dirs: int = 0
+    copied_symlinks: int = 0
+    copied_other: int = 0
+    copied_bytes: int = 0
+
+    skipped_files: int = 0
+    skipped_dirs: int = 0
+    skipped_symlinks: int = 0
+    skipped_other: int = 0
+
+    failed_files: int = 0
+    retried_items: int = 0
+
+    errors: list[CopyError] = field(default_factory=list)
+
+    def total_items(self) -> int:
+        return self.total_files + self.total_dirs + self.total_symlinks + self.total_other
+
+    def copied_items(self) -> int:
+        return self.copied_files + self.copied_dirs + self.copied_symlinks + self.copied_other
+
+    def skipped_items(self) -> int:
+        return self.skipped_files + self.skipped_dirs + self.skipped_symlinks + self.skipped_other
+
+
+@dataclass
+class CompressionSuggestion:
+    key: str
+    rel_path: str
+    file_count: int = 0
+    total_bytes: int = 0
+    avg_file_size: int = 0
+    compressible_files: int = 0
+    incompressible_files: int = 0
+    compressible_ratio: float = 0.0
+    recommended: bool = False
+    reason: str = ""
+
+
+@dataclass
+class Job:
+    job_type: str
+    rel_path: str
+    size: int
+    item: Item | None = None
+    suggestion: CompressionSuggestion | None = None
+
+    @property
+    def resume_key(self) -> str:
+        return f"{self.job_type}:{self.rel_path}:{self.size}"
+
+
+class ResumeState:
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self._lock = threading.Lock()
+        self.data = {"version": 2, "completed": {}, "failed": {}, "meta": {}}
+
+    def load(self) -> None:
+        if not self.path.exists():
+            return
+        try:
+            self.data = json.loads(self.path.read_text(encoding="utf-8"))
+        except Exception:
+            return
+
+    def save(self) -> None:
+        with self._lock:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.path.with_suffix(self.path.suffix + ".tmp")
+            tmp.write_text(json.dumps(self.data, indent=2, sort_keys=True), encoding="utf-8")
+            tmp.replace(self.path)
+
+    def is_completed(self, key: str) -> bool:
+        return key in self.data.get("completed", {})
+
+    def mark_completed(self, key: str, size: int) -> None:
+        with self._lock:
+            self.data.setdefault("completed", {})[key] = {"size": size, "ts": time.time()}
+            self.data.setdefault("failed", {}).pop(key, None)
+
+    def mark_failed(self, key: str, error: CopyError) -> None:
+        with self._lock:
+            self.data.setdefault("failed", {})[key] = {
+                "attempt": error.attempt,
+                "returncode": error.returncode,
+                "message": error.message,
+                "ts": time.time(),
+            }
+
+    def set_meta(self, meta: dict) -> None:
+        with self._lock:
+            self.data["meta"] = meta
+
+
+class ScanCache:
+    def __init__(self, path: Path) -> None:
+        self.path = path
+
+    def load(self) -> dict | None:
+        if not self.path.exists():
+            return None
+        try:
+            return json.loads(self.path.read_text(encoding="utf-8"))
+        except Exception:
+            return None
+
+    def save(self, payload: dict) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_suffix(self.path.suffix + ".tmp")
+        tmp.write_text(json.dumps(payload, indent=2, sort_keys=True), encoding="utf-8")
+        tmp.replace(self.path)
+
+
+def install_signal_handlers() -> None:
+    signal.signal(signal.SIGINT, handle_interrupt)
+    signal.signal(signal.SIGTERM, handle_interrupt)
+
+
+def register_process(process: subprocess.Popen) -> None:
+    with ACTIVE_PROCESSES_LOCK:
+        ACTIVE_PROCESSES.add(process)
+
+
+def unregister_process(process: subprocess.Popen) -> None:
+    with ACTIVE_PROCESSES_LOCK:
+        ACTIVE_PROCESSES.discard(process)
+
+
+def terminate_active_processes(force: bool = False) -> None:
+    with ACTIVE_PROCESSES_LOCK:
+        processes = list(ACTIVE_PROCESSES)
+    for process in processes:
+        try:
+            if process.poll() is not None:
+                continue
+            if force:
+                process.kill()
+            else:
+                process.terminate()
+        except Exception:
+            pass
+
+
+def handle_interrupt(signum: int, _frame) -> None:
+    global INTERRUPT_COUNT
+    INTERRUPT_COUNT += 1
+    STOP_EVENT.set()
+    if INTERRUPT_COUNT == 1:
+        console.print("\n[yellow]Interrupt received. Stopping new work and terminating active copy processes...[/yellow]")
+        terminate_active_processes(force=False)
+    else:
+        console.print("\n[red]Second interrupt received. Killing active processes now...[/red]")
+        terminate_active_processes(force=True)
+        raise KeyboardInterrupt
+
+
+def remove_source_item(path: Path, logger: logging.Logger) -> None:
+    try:
+        if path.is_symlink() or path.is_file():
+            path.unlink(missing_ok=True)
+        elif path.is_dir():
+            return
+    except Exception as exc:
+        logger.warning("source-remove-item-failed path=%s err=%s", path, exc)
+
+
+def remove_source_tree(path: Path, logger: logging.Logger) -> None:
+    try:
+        if path.is_symlink() or path.is_file():
+            path.unlink(missing_ok=True)
+        elif path.exists():
+            shutil.rmtree(path)
+    except Exception as exc:
+        logger.warning("source-remove-tree-failed path=%s err=%s", path, exc)
+
+
+def cleanup_empty_dirs(root: Path, logger: logging.Logger) -> None:
+    for current, dirnames, filenames in os.walk(root, topdown=False):
+        if dirnames or filenames:
+            continue
+        current_path = Path(current)
+        try:
+            current_path.rmdir()
+        except Exception as exc:
+            logger.debug("empty-dir-cleanup-skip path=%s err=%s", current_path, exc)
+
+
+def filter_existing_cached_items(items: list[Item], source_root: Path, logger: logging.Logger) -> tuple[list[Item], int]:
+    filtered: list[Item] = []
+    dropped = 0
+    for item in items:
+        try:
+            if not item.source.exists() and not item.source.is_symlink():
+                dropped += 1
+                continue
+            filtered.append(item)
+        except Exception:
+            dropped += 1
+    if dropped:
+        logger.info("scan-cache-dropped-missing count=%s", dropped)
+    return filtered, dropped
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Rich rsync TUI with resume, logging, parallelism, visible scanning, cache, and optional tar+zstd jobs."
+    )
+    parser.add_argument("source", type=Path)
+    parser.add_argument("target", type=Path)
+    parser.add_argument("--exclude", action="append", default=[])
+    parser.add_argument("-n", "--dry-run", action="store_true")
+    parser.add_argument("--sudo", action="store_true")
+    parser.add_argument("--numeric-ids", action="store_true", default=True)
+    parser.add_argument("--delete", action="store_true")
+    parser.add_argument("--move", action="store_true", help="Remove source files/subtrees after successful copy.")
+    parser.add_argument("--chown")
+    parser.add_argument("--workers", type=int, default=max(1, min((os.cpu_count() or 4), 8)))
+    parser.add_argument("--retries", type=int, default=2)
+    parser.add_argument("--retry-delay", type=float, default=0.75)
+    parser.add_argument("--log-file", type=Path, default=Path("rich_rsync.log"))
+    parser.add_argument("--state-file", type=Path, default=Path(".rich_rsync_state.json"))
+    parser.add_argument("--cache-file", type=Path, default=Path(".rich_rsync_scan_cache.json"))
+    parser.add_argument("--cache-max-age", type=int, default=86400)
+    parser.add_argument("--no-cache", action="store_true")
+    parser.add_argument("--scan-only", action="store_true", help="Only scan and print compression recommendations.")
+    parser.add_argument("--rsync-path", default="rsync")
+    parser.add_argument("--largest-first", action="store_true", help="Process larger files first.")
+    parser.add_argument("--smallest-first", action="store_true", help="Process smaller files first.")
+    parser.add_argument(
+        "--scan-method",
+        choices=("auto", "native", "sudo-find"),
+        default="auto",
+        help="Source scan method. auto prefers sudo-find when --sudo is set.",
+    )
+    parser.add_argument(
+        "--compression-mode",
+        choices=("off", "suggest", "auto", "force"),
+        default="suggest",
+        help="suggest=report only, auto=use tar+zstd for recommended top-level directories, force=use tar+zstd for all suggested directories.",
+    )
+    parser.add_argument("--compression-top-level-only", action="store_true", default=True)
+    parser.add_argument("--compression-min-files", type=int, default=500)
+    parser.add_argument("--compression-min-bytes", type=int, default=64 * 1024 * 1024)
+    parser.add_argument("--compression-max-avg-size", type=int, default=256 * 1024)
+    parser.add_argument("--compression-min-ratio", type=float, default=0.70)
+    parser.add_argument("--compression-zstd-level", type=int, default=3)
+    return parser.parse_args()
+
+
+def setup_logging(log_file: Path) -> logging.Logger:
+    logger = logging.getLogger("rich_rsync")
+    logger.setLevel(logging.INFO)
+    logger.handlers.clear()
+    log_file.parent.mkdir(parents=True, exist_ok=True)
+    handler = RotatingFileHandler(log_file, maxBytes=2_000_000, backupCount=3, encoding="utf-8")
+    formatter = logging.Formatter(
+        fmt="%(asctime)s %(levelname)s %(threadName)s %(message)s",
+        datefmt="%Y-%m-%d %H:%M:%S",
+    )
+    handler.setFormatter(formatter)
+    logger.addHandler(handler)
+    return logger
+
+
+def normalize_excludes(user_excludes: Sequence[str]) -> list[str]:
+    seen: set[str] = set()
+    merged = [*DEFAULT_EXCLUDES, *user_excludes]
+    result: list[str] = []
+    for pattern in merged:
+        p = pattern.strip()
+        if not p or p in seen:
+            continue
+        seen.add(p)
+        result.append(p)
+    return result
+
+
+def path_variants(rel_path: Path) -> list[str]:
+    posix = rel_path.as_posix()
+    name = rel_path.name
+    variants = [posix, name]
+    if rel_path.parts:
+        variants.append(rel_path.parts[0])
+    if posix:
+        variants.append(f"./{posix}")
+    return list(dict.fromkeys(variants))
+
+
+def should_exclude(rel_path: Path, is_dir: bool, patterns: Sequence[str]) -> bool:
+    variants = path_variants(rel_path)
+    for pattern in patterns:
+        p = pattern.strip()
+        dir_only = p.endswith("/")
+        raw = p[:-1] if dir_only else p
+        raw = raw.strip("/")
+        if not raw:
+            continue
+        for candidate in variants:
+            if fnmatch.fnmatch(candidate, raw):
+                if not dir_only or is_dir:
+                    return True
+        if rel_path.parts:
+            for i in range(1, len(rel_path.parts) + 1):
+                sub = Path(*rel_path.parts[:i]).as_posix()
+                if fnmatch.fnmatch(sub, raw):
+                    if not dir_only or (is_dir and i == len(rel_path.parts)):
+                        return True
+    return False
+
+
+def validate_args(args: argparse.Namespace) -> tuple[Path, Path]:
+    source = args.source.expanduser().resolve()
+    target = args.target.expanduser().resolve()
+    if not source.exists():
+        console.print(f"[red]Source does not exist: {source}[/red]")
+        raise SystemExit(1)
+    if not source.is_dir():
+        console.print(f"[red]Source must be a directory: {source}[/red]")
+        raise SystemExit(1)
+    if args.workers < 1:
+        console.print("[red]--workers must be >= 1[/red]")
+        raise SystemExit(1)
+    if args.retries < 0:
+        console.print("[red]--retries must be >= 0[/red]")
+        raise SystemExit(1)
+    return source, target
+
+
+def choose_scan_method(args: argparse.Namespace) -> str:
+    if args.scan_method != "auto":
+        return args.scan_method
+    if args.sudo:
+        return "sudo-find"
+    return "native"
+
+
+def iter_items_native(
+    source_root: Path,
+    excludes: Sequence[str],
+    scan_state: ScanState,
+    logger: logging.Logger,
+) -> Iterator[Item]:
+    source_root = source_root.resolve()
+
+    def handle_walk_error(err: OSError) -> None:
+        scan_state.unreadable_entries += 1
+        scan_state.current_path = getattr(err, "filename", str(err)) or str(source_root)
+        logger.warning("scan-walk-error path=%s err=%s", scan_state.current_path, err)
+
+    for root, dirnames, filenames in os.walk(source_root, topdown=True, followlinks=False, onerror=handle_walk_error):
+        root_path = Path(root)
+        rel_dir = root_path.relative_to(source_root)
+        kept_dirs: list[str] = []
+        for dirname in dirnames:
+            rel = (rel_dir / dirname) if rel_dir != Path(".") else Path(dirname)
+            if should_exclude(rel, True, excludes):
+                scan_state.excluded_items += 1
+                continue
+            kept_dirs.append(dirname)
+        dirnames[:] = kept_dirs
+
+        if rel_dir != Path("."):
+            scan_state.scanned_items += 1
+            scan_state.scanned_dirs += 1
+            scan_state.current_path = rel_dir.as_posix()
+            yield Item(root_path, rel_dir, 0, "dir")
+
+        for filename in filenames:
+            src = root_path / filename
+            rel = (rel_dir / filename) if rel_dir != Path(".") else Path(filename)
+            scan_state.current_path = rel.as_posix()
+            try:
+                st = os.lstat(src)
+            except OSError as exc:
+                scan_state.unreadable_entries += 1
+                logger.warning("scan-lstat-error path=%s err=%s", src, exc)
+                continue
+            if should_exclude(rel, False, excludes):
+                scan_state.excluded_items += 1
+                continue
+            scan_state.scanned_items += 1
+            if os.path.islink(src):
+                scan_state.scanned_symlinks += 1
+                yield Item(src, rel, 0, "symlink")
+            elif os.path.isfile(src):
+                scan_state.scanned_files += 1
+                scan_state.scanned_bytes += st.st_size
+                yield Item(src, rel, st.st_size, "file")
+            else:
+                scan_state.scanned_other += 1
+                yield Item(src, rel, 0, "other")
+
+
+def iter_items_sudo_find(
+    source_root: Path,
+    excludes: Sequence[str],
+    scan_state: ScanState,
+    logger: logging.Logger,
+) -> Iterator[Item]:
+    cmd = [
+        "sudo", "find", "-P", str(source_root), "(",
+        "-type", "d", "-printf", r"d\t%P\0",
+        "-o", "-type", "f", "-printf", r"f\t%s\t%P\0",
+        "-o", "-type", "l", "-printf", r"l\t%P\0",
+        "-o", "-printf", r"o\t%P\0", ")",
+    ]
+    logger.info("scan-start method=sudo-find cmd=%s", " ".join(shlex.quote(part) for part in cmd))
+    process = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if process.stdout is None or process.stderr is None:
+        raise RuntimeError("Failed to start sudo-find scan")
+    stderr_lines: list[str] = []
+
+    def read_stderr() -> None:
+        assert process.stderr is not None
+        for raw in process.stderr:
+            line = raw.decode("utf-8", "replace").strip()
+            if not line:
+                continue
+            stderr_lines.append(line)
+            scan_state.current_path = line
+            logger.warning("scan-sudo-find-stderr %s", line)
+
+    stderr_thread = threading.Thread(target=read_stderr, name="scan-stderr", daemon=True)
+    stderr_thread.start()
+
+    buffer = b""
+    while True:
+        chunk = process.stdout.read(65536)
+        if not chunk:
+            break
+        buffer += chunk
+        parts = buffer.split(b"\0")
+        buffer = parts.pop() if parts else b""
+        for raw in parts:
+            if not raw:
+                continue
+            line = raw.decode("utf-8", "replace")
+            fields = line.split("\t", 2)
+            kind = fields[0]
+            if kind == "d":
+                rel_text = fields[1] if len(fields) > 1 else ""
+                if not rel_text:
+                    continue
+                rel = Path(rel_text)
+                scan_state.current_path = rel.as_posix()
+                if should_exclude(rel, True, excludes):
+                    scan_state.excluded_items += 1
+                    continue
+                scan_state.scanned_items += 1
+                scan_state.scanned_dirs += 1
+                yield Item(source_root / rel, rel, 0, "dir")
+            elif kind == "f":
+                if len(fields) < 3:
+                    continue
+                size_text, rel_text = fields[1], fields[2]
+                if not rel_text:
+                    continue
+                rel = Path(rel_text)
+                scan_state.current_path = rel.as_posix()
+                if should_exclude(rel, False, excludes):
+                    scan_state.excluded_items += 1
+                    continue
+                try:
+                    size = int(size_text)
+                except ValueError:
+                    size = 0
+                scan_state.scanned_items += 1
+                scan_state.scanned_files += 1
+                scan_state.scanned_bytes += size
+                yield Item(source_root / rel, rel, size, "file")
+            elif kind == "l":
+                rel_text = fields[1] if len(fields) > 1 else ""
+                if not rel_text:
+                    continue
+                rel = Path(rel_text)
+                scan_state.current_path = rel.as_posix()
+                if should_exclude(rel, False, excludes):
+                    scan_state.excluded_items += 1
+                    continue
+                scan_state.scanned_items += 1
+                scan_state.scanned_symlinks += 1
+                yield Item(source_root / rel, rel, 0, "symlink")
+            else:
+                rel_text = fields[-1] if fields else ""
+                if not rel_text:
+                    continue
+                rel = Path(rel_text)
+                scan_state.current_path = rel.as_posix()
+                if should_exclude(rel, False, excludes):
+                    scan_state.excluded_items += 1
+                    continue
+                scan_state.scanned_items += 1
+                scan_state.scanned_other += 1
+                yield Item(source_root / rel, rel, 0, "other")
+
+    process.wait()
+    stderr_thread.join(timeout=1.0)
+    if process.returncode != 0:
+        raise subprocess.CalledProcessError(process.returncode, cmd, stderr="\n".join(stderr_lines))
+
+
+def render_scan_panel(scan_state: ScanState) -> Panel:
+    table = Table.grid(expand=True)
+    table.add_column(ratio=1)
+    table.add_column(ratio=2)
+    table.add_row("Method", scan_state.method)
+    table.add_row("Cache", "hit" if scan_state.cache_hit else "miss")
+    table.add_row("Items", str(scan_state.scanned_items))
+    table.add_row("Dirs", str(scan_state.scanned_dirs))
+    table.add_row("Files", str(scan_state.scanned_files))
+    table.add_row("Symlinks", str(scan_state.scanned_symlinks))
+    table.add_row("Bytes", f"{scan_state.scanned_bytes:,}")
+    table.add_row("Excluded", str(scan_state.excluded_items))
+    table.add_row("Unreadable", str(scan_state.unreadable_entries))
+    table.add_row("Current", scan_state.current_path)
+    table.add_row("Done", "yes" if scan_state.done else "no")
+    return Panel(table, title="Scanning", border_style="cyan")
+
+
+def source_fingerprint(source: Path) -> dict:
+    st = source.stat()
+    return {
+        "source": str(source),
+        "mtime_ns": st.st_mtime_ns,
+        "ctime_ns": getattr(st, "st_ctime_ns", int(st.st_ctime * 1_000_000_000)),
+        "inode": st.st_ino,
+        "device": st.st_dev,
+    }
+
+
+def items_to_jsonable(items: Sequence[Item]) -> list[dict]:
+    return [
+        {"source": str(item.source), "rel_path": item.rel_path.as_posix(), "size": item.size, "kind": item.kind}
+        for item in items
+    ]
+
+
+def items_from_jsonable(rows: Sequence[dict]) -> list[Item]:
+    return [Item(Path(row["source"]), Path(row["rel_path"]), int(row["size"]), row["kind"]) for row in rows]
+
+
+def scan_state_to_dict(scan_state: ScanState) -> dict:
+    return asdict(scan_state)
+
+
+def scan_state_from_dict(data: dict) -> ScanState:
+    return ScanState(**{k: data.get(k) for k in ScanState.__dataclass_fields__.keys()})
+
+
+def is_cache_valid(cache_data: dict | None, source: Path, excludes: Sequence[str], args: argparse.Namespace) -> bool:
+    if not cache_data:
+        return False
+    meta = cache_data.get("meta", {})
+    if meta.get("source") != str(source):
+        return False
+    if meta.get("excludes") != list(excludes):
+        return False
+    if meta.get("scan_method") != choose_scan_method(args):
+        return False
+    return True
+
+
+def collect_items_with_live_scan(
+    source_root: Path,
+    excludes: Sequence[str],
+    args: argparse.Namespace,
+    logger: logging.Logger,
+    scan_cache: ScanCache,
+) -> tuple[list[Item], ScanState]:
+    if not args.no_cache:
+        cache_data = scan_cache.load()
+        if is_cache_valid(cache_data, source_root, excludes, args):
+            items = items_from_jsonable(cache_data.get("items", []))
+            items, dropped = filter_existing_cached_items(items, source_root, logger)
+            if dropped:
+                cache_data["items"] = items_to_jsonable(items)
+                cache_data["meta"]["created_ts"] = time.time()
+                scan_cache.save(cache_data)
+            scan_state = scan_state_from_dict(cache_data.get("scan_state", {}))
+            scan_state.cache_hit = True
+            scan_state.done = True
+            scan_state.current_path = "Using saved scan cache"
+            with Live(render_scan_panel(scan_state), refresh_per_second=4, console=console, transient=False):
+                time.sleep(0.5)
+            logger.info("scan-cache-hit items=%s bytes=%s dropped_missing=%s", len(items), scan_state.scanned_bytes, dropped)
+            return items, scan_state
+
+    scan_state = ScanState(method=choose_scan_method(args))
+    items: list[Item] = []
+    with Live(render_scan_panel(scan_state), refresh_per_second=8, console=console, transient=False) as live:
+        try:
+            iterator: Iterator[Item]
+            iterator = iter_items_sudo_find(source_root, excludes, scan_state, logger) if scan_state.method == "sudo-find" else iter_items_native(source_root, excludes, scan_state, logger)
+            for item in iterator:
+                items.append(item)
+                if scan_state.scanned_items % 128 == 0:
+                    live.update(render_scan_panel(scan_state))
+            scan_state.done = True
+            live.update(render_scan_panel(scan_state))
+        except subprocess.CalledProcessError as exc:
+            logger.warning("scan-fallback rc=%s stderr=%s", exc.returncode, exc.stderr or "")
+            if scan_state.method == "sudo-find":
+                scan_state.method = "native (fallback)"
+                scan_state.current_path = "sudo-find failed, falling back to native scan"
+                live.update(render_scan_panel(scan_state))
+                items.clear()
+                scan_state = ScanState(method=scan_state.method)
+                for item in iter_items_native(source_root, excludes, scan_state, logger):
+                    items.append(item)
+                    if scan_state.scanned_items % 128 == 0:
+                        live.update(render_scan_panel(scan_state))
+                scan_state.done = True
+                live.update(render_scan_panel(scan_state))
+            else:
+                raise
+    logger.info(
+        "scan-done method=%s items=%s dirs=%s files=%s symlinks=%s bytes=%s excluded=%s unreadable=%s",
+        scan_state.method, scan_state.scanned_items, scan_state.scanned_dirs, scan_state.scanned_files,
+        scan_state.scanned_symlinks, scan_state.scanned_bytes, scan_state.excluded_items, scan_state.unreadable_entries,
+    )
+    if not args.no_cache:
+        scan_cache.save({
+            "meta": {
+                "created_ts": time.time(),
+                "fingerprint": source_fingerprint(source_root),
+                "source": str(source_root),
+                "excludes": list(excludes),
+                "scan_method": choose_scan_method(args),
+            },
+            "items": items_to_jsonable(items),
+            "scan_state": scan_state_to_dict(scan_state),
+        })
+    return items, scan_state
+
+
+def count_items(items: Sequence[Item]) -> Stats:
+    stats = Stats()
+    for item in items:
+        if item.kind == "file":
+            stats.total_files += 1
+            stats.total_bytes += item.size
+        elif item.kind == "dir":
+            stats.total_dirs += 1
+        elif item.kind == "symlink":
+            stats.total_symlinks += 1
+        else:
+            stats.total_other += 1
+    return stats
+
+
+def sort_items(items: list[Item], args: argparse.Namespace) -> list[Item]:
+    if args.largest_first and args.smallest_first:
+        return items
+    if args.largest_first:
+        return sorted(items, key=lambda item: item.size, reverse=True)
+    if args.smallest_first:
+        return sorted(items, key=lambda item: item.size)
+    return items
+
+
+def is_compressible_path(rel_path: Path) -> bool:
+    return rel_path.suffix.lower() not in INCOMPRESSIBLE_EXTENSIONS
+
+
+def build_compression_suggestions(items: Sequence[Item], args: argparse.Namespace) -> list[CompressionSuggestion]:
+    grouped: dict[str, CompressionSuggestion] = {}
+    for item in items:
+        if item.kind != "file":
+            continue
+        if args.compression_top_level_only:
+            key = item.rel_path.parts[0] if item.rel_path.parts else "."
+        else:
+            key = str(item.rel_path.parent)
+        suggestion = grouped.setdefault(
+            key,
+            CompressionSuggestion(key=key, rel_path=key if key != "." else ".", file_count=0, total_bytes=0),
+        )
+        suggestion.file_count += 1
+        suggestion.total_bytes += item.size
+        if is_compressible_path(item.rel_path):
+            suggestion.compressible_files += 1
+        else:
+            suggestion.incompressible_files += 1
+    results: list[CompressionSuggestion] = []
+    for suggestion in grouped.values():
+        if suggestion.file_count <= 0:
+            continue
+        suggestion.avg_file_size = suggestion.total_bytes // suggestion.file_count
+        suggestion.compressible_ratio = suggestion.compressible_files / suggestion.file_count
+        reasons: list[str] = []
+        if suggestion.file_count >= args.compression_min_files:
+            reasons.append("many files")
+        if suggestion.total_bytes >= args.compression_min_bytes:
+            reasons.append("enough bytes")
+        if suggestion.avg_file_size <= args.compression_max_avg_size:
+            reasons.append("small average file size")
+        if suggestion.compressible_ratio >= args.compression_min_ratio:
+            reasons.append("mostly compressible")
+        suggestion.recommended = (
+            suggestion.file_count >= args.compression_min_files
+            and suggestion.total_bytes >= args.compression_min_bytes
+            and suggestion.avg_file_size <= args.compression_max_avg_size
+            and suggestion.compressible_ratio >= args.compression_min_ratio
+        )
+        suggestion.reason = ", ".join(reasons) if reasons else "not a good candidate"
+        results.append(suggestion)
+    return sorted(results, key=lambda row: (not row.recommended, -row.total_bytes, row.rel_path))
+
+
+def render_suggestions_table(suggestions: Sequence[CompressionSuggestion], limit: int = 30) -> Table:
+    table = Table(title="Compression Suggestions", expand=True)
+    table.add_column("Path")
+    table.add_column("Files", justify="right")
+    table.add_column("Bytes", justify="right")
+    table.add_column("Avg", justify="right")
+    table.add_column("Compressible", justify="right")
+    table.add_column("Use tar+zstd?")
+    table.add_column("Reason")
+    for row in suggestions[:limit]:
+        table.add_row(
+            row.rel_path,
+            str(row.file_count),
+            f"{row.total_bytes:,}",
+            f"{row.avg_file_size:,}",
+            f"{row.compressible_ratio:.0%}",
+            "yes" if row.recommended else "no",
+            row.reason,
+        )
+    if len(suggestions) > limit:
+        table.add_row("…", "-", "-", "-", "-", "-", f"{len(suggestions)-limit} more")
+    return table
+
+
+def render_summary_panel(source: Path, target: Path, args: argparse.Namespace, excludes: Sequence[str], stats: Stats) -> Panel:
+    table = Table.grid(expand=True)
+    table.add_column(ratio=1)
+    table.add_column(ratio=2)
+    table.add_row("Source", str(source))
+    table.add_row("Target", str(target))
+    table.add_row("Mode", "dry-run" if args.dry_run else "copy")
+    table.add_row("Workers", str(args.workers))
+    table.add_row("Retries", str(args.retries))
+    table.add_row("sudo", "yes" if args.sudo else "no")
+    table.add_row("delete", "yes" if args.delete else "no")
+    table.add_row("chown", args.chown or "-")
+    table.add_row("Compression", args.compression_mode)
+    table.add_row("Files", str(stats.total_files))
+    table.add_row("Dirs", str(stats.total_dirs))
+    table.add_row("Symlinks", str(stats.total_symlinks))
+    table.add_row("Bytes", f"{stats.total_bytes:,}")
+    table.add_row("Excludes", ", ".join(excludes) if excludes else "-")
+    return Panel(table, title="Plan", border_style="blue")
+
+
+def render_counters_panel(stats: Stats) -> Panel:
+    table = Table.grid(expand=True)
+    table.add_column(ratio=1)
+    table.add_column(ratio=1)
+    table.add_row("Copied files", str(stats.copied_files))
+    table.add_row("Copied dirs", str(stats.copied_dirs))
+    table.add_row("Copied symlinks", str(stats.copied_symlinks))
+    table.add_row("Skipped items", str(stats.skipped_items()))
+    table.add_row("Failed files", str(stats.failed_files))
+    table.add_row("Retried items", str(stats.retried_items))
+    table.add_row("Copied bytes", f"{stats.copied_bytes:,}")
+    table.add_row("Total items", str(stats.total_items()))
+    return Panel(table, title="Counters", border_style="green")
+
+
+
+def render_workers_panel(worker_states: dict[int, WorkerState]) -> Panel:
+    terminal_height = console.size.height
+    max_rows = max(3, min(len(worker_states), terminal_height - 18))
+    table = Table(expand=True)
+    table.add_column("Worker", justify="right", no_wrap=True)
+    table.add_column("Status", no_wrap=True)
+    table.add_column("Try", justify="right", no_wrap=True)
+    table.add_column("Progress", justify="right", no_wrap=True)
+    table.add_column("Item", overflow="ellipsis")
+
+    shown_ids = sorted(worker_states)[:max_rows]
+    for worker_id in shown_ids:
+        state = worker_states[worker_id]
+        progress = f"{state.bytes_done:,}/{state.total_bytes:,}" if state.total_bytes > 0 else "-"
+        table.add_row(str(worker_id), state.status, str(state.attempts), progress, state.current_item)
+
+    hidden = len(worker_states) - len(shown_ids)
+    title = "Workers" if hidden <= 0 else f"Workers ({hidden} more hidden)"
+    return Panel(table, title=title, border_style="magenta")
+
+
+def render_error_table(errors: Sequence[CopyError], limit: int = 30) -> Table:
+    table = Table(title="Error Summary", expand=True)
+    table.add_column("#", justify="right")
+    table.add_column("Path")
+    table.add_column("Attempt", justify="right")
+    table.add_column("Code", justify="right")
+    table.add_column("Message")
+    for idx, err in enumerate(errors[:limit], start=1):
+        table.add_row(str(idx), err.rel_path, str(err.attempt), str(err.returncode), err.message[:160])
+    if len(errors) > limit:
+        table.add_row("…", f"{len(errors) - limit} more", "-", "-", "-")
+    return table
+
+
+
+def build_copy_layout(summary_panel: Panel, counters_panel: Panel, global_progress: Progress, worker_progress: Progress, workers_panel: Panel) -> Group:
+    return Group(
+        Columns([summary_panel, counters_panel], expand=True, equal=True),
+        Panel(global_progress, title="Overall Progress", border_style="cyan"),
+        Panel(worker_progress, title="Worker Progress", border_style="yellow"),
+        workers_panel,
+    )
+
+
+def rsync_base_cmd(*, rsync_path: str, sudo: bool, dry_run: bool, numeric_ids: bool, chown: str | None) -> list[str]:
+    cmd: list[str] = []
+    if sudo:
+        cmd.append("sudo")
+    cmd.append(rsync_path)
+    cmd.extend(["-aAX", "--protect-args"])
+    if numeric_ids:
+        cmd.append("--numeric-ids")
+    if dry_run:
+        cmd.append("--dry-run")
+    if chown:
+        cmd.append(f"--chown={chown}")
+    return cmd
+
+
+def build_progress() -> Progress:
+    return Progress(
+        SpinnerColumn(),
+        TextColumn("[bold blue]{task.description}"),
+        BarColumn(),
+        DownloadColumn(),
+        TransferSpeedColumn(),
+        TimeRemainingColumn(),
+        TimeElapsedColumn(),
+        console=console,
+        expand=True,
+    )
+
+
+def parse_rsync_progress_bytes(line: str) -> int | None:
+    match = PROGRESS_RE.match(line.strip())
+    if not match:
+        return None
+    try:
+        return int(match.group(1).replace(",", ""))
+    except ValueError:
+        return None
+
+
+def mark_copied(stats: Stats, item: Item) -> None:
+    if item.kind == "file":
+        stats.copied_files += 1
+        stats.copied_bytes += item.size
+    elif item.kind == "dir":
+        stats.copied_dirs += 1
+    elif item.kind == "symlink":
+        stats.copied_symlinks += 1
+    else:
+        stats.copied_other += 1
+
+
+def mark_skipped(stats: Stats, item: Item) -> None:
+    if item.kind == "file":
+        stats.skipped_files += 1
+    elif item.kind == "dir":
+        stats.skipped_dirs += 1
+    elif item.kind == "symlink":
+        stats.skipped_symlinks += 1
+    else:
+        stats.skipped_other += 1
+
+
+def mark_job_copied(stats: Stats, job: Job, all_items: dict[str, Item]) -> None:
+    if job.job_type == "item" and job.item is not None:
+        mark_copied(stats, job.item)
+        return
+    prefix = "" if job.rel_path == "." else f"{job.rel_path}/"
+    for rel, item in all_items.items():
+        if rel == job.rel_path or rel.startswith(prefix):
+            mark_copied(stats, item)
+
+
+def maybe_delete_extraneous(source: Path, target: Path, excludes: Sequence[str], *, rsync_path: str, sudo: bool, dry_run: bool, numeric_ids: bool, chown: str | None, logger: logging.Logger) -> None:
+    cmd = rsync_base_cmd(rsync_path=rsync_path, sudo=sudo, dry_run=dry_run, numeric_ids=numeric_ids, chown=chown)
+    cmd.append("--delete")
+    for pattern in excludes:
+        cmd.append(f"--exclude={pattern}")
+    cmd.extend(["--info=stats0,name0", f"{source}/", f"{target}/"])
+    logger.info("delete-pass cmd=%s", " ".join(shlex.quote(part) for part in cmd))
+    result = subprocess.run(cmd, text=True, capture_output=True)
+    if result.stdout.strip():
+        logger.info("delete-pass stdout=%s", result.stdout.strip())
+    if result.stderr.strip():
+        logger.warning("delete-pass stderr=%s", result.stderr.strip())
+    if result.returncode != 0:
+        raise subprocess.CalledProcessError(result.returncode, cmd, output=result.stdout, stderr=result.stderr)
+
+
+def ensure_target_dir(path: Path, dry_run: bool) -> None:
+    if not dry_run:
+        path.mkdir(parents=True, exist_ok=True)
+
+
+def plan_jobs(items: Sequence[Item], suggestions: Sequence[CompressionSuggestion], args: argparse.Namespace, resume_state: ResumeState, source: Path, target: Path) -> list[Job]:
+    items_by_rel = {item.rel_path.as_posix(): item for item in items}
+    selected_prefixes: set[str] = set()
+    if args.compression_mode in {"auto", "force"}:
+        for suggestion in suggestions:
+            if suggestion.rel_path == ".":
+                continue
+            if args.compression_mode == "force" and suggestion.file_count > 0:
+                selected_prefixes.add(suggestion.rel_path)
+            elif suggestion.recommended:
+                selected_prefixes.add(suggestion.rel_path)
+
+    jobs: list[Job] = []
+    for prefix in sorted(selected_prefixes):
+        total = sum(item.size for item in items if item.kind == "file" and (item.rel_path.as_posix() == prefix or item.rel_path.as_posix().startswith(prefix + "/")))
+        suggestion = next((row for row in suggestions if row.rel_path == prefix), None)
+        jobs.append(Job(job_type="tar", rel_path=prefix, size=total, suggestion=suggestion))
+
+    for item in items:
+        rel = item.rel_path.as_posix()
+        if any(rel == prefix or rel.startswith(prefix + "/") for prefix in selected_prefixes):
+            continue
+        jobs.append(Job(job_type="item", rel_path=rel, size=item.size, item=item))
+
+    if not args.dry_run:
+        filtered: list[Job] = []
+        for job in jobs:
+            if resume_state.is_completed(job.resume_key):
+                continue
+            filtered.append(job)
+        jobs = filtered
+    if args.largest_first:
+        jobs = sorted(jobs, key=lambda job: job.size, reverse=True)
+    elif args.smallest_first:
+        jobs = sorted(jobs, key=lambda job: job.size)
+    return jobs
+
+
+def run_item_job(job: Job, target_root: Path, *, args: argparse.Namespace, logger: logging.Logger, worker_progress: Progress, task_id: TaskID, global_progress: Progress, global_task_id: TaskID, state: WorkerState, stats_lock: threading.Lock) -> None:
+    assert job.item is not None
+    item = job.item
+    dst_parent = target_root / item.rel_path.parent
+    ensure_target_dir(dst_parent, args.dry_run)
+    cmd = rsync_base_cmd(rsync_path=args.rsync_path, sudo=args.sudo, dry_run=args.dry_run, numeric_ids=args.numeric_ids, chown=args.chown)
+    if item.kind == "file":
+        cmd.extend(["--info=progress2,name0", str(item.source), f"{dst_parent}/"])
+    else:
+        cmd.extend(["--info=name0", str(item.source), f"{dst_parent}/"])
+    logger.info("copy-start kind=%s rel=%s cmd=%s", item.kind, item.rel_path.as_posix(), " ".join(shlex.quote(c) for c in cmd))
+    process = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1, universal_newlines=True)
+    register_process(process)
+    try:
+        if process.stdout is None:
+            raise RuntimeError("Failed to capture rsync output")
+        last_progress_bytes = 0
+        lines: list[str] = []
+        while True:
+            if STOP_EVENT.is_set():
+                process.terminate()
+                raise KeyboardInterrupt
+            raw_line = process.stdout.readline()
+            if raw_line == "" and process.poll() is not None:
+                break
+            if not raw_line:
+                time.sleep(0.05)
+                continue
+            line = raw_line.rstrip("\r\n")
+            if not line:
+                continue
+            lines.append(line)
+            parsed = parse_rsync_progress_bytes(line)
+            if parsed is None or item.kind != "file":
+                continue
+            delta = max(0, parsed - last_progress_bytes)
+            last_progress_bytes = parsed
+            with stats_lock:
+                state.bytes_done = min(parsed, item.size)
+                worker_progress.update(task_id, completed=min(parsed, max(item.size, 1)))
+                global_progress.update(global_task_id, advance=delta)
+        returncode = process.wait()
+    finally:
+        unregister_process(process)
+    if returncode != 0:
+        raise subprocess.CalledProcessError(returncode, cmd, output="\n".join(lines))
+    if item.kind == "file" and last_progress_bytes < item.size:
+        with stats_lock:
+            gap = item.size - last_progress_bytes
+            global_progress.update(global_task_id, advance=gap)
+            state.bytes_done = item.size
+            worker_progress.update(task_id, completed=item.size)
+    logger.info("copy-done kind=%s rel=%s bytes=%s", item.kind, item.rel_path.as_posix(), last_progress_bytes)
+
+
+def tar_pipeline_command(source: Path, target: Path, rel_path: str, args: argparse.Namespace) -> str:
+    target_dir = target if rel_path == "." else target / Path(rel_path).parent
+    archive_member = "." if rel_path == "." else rel_path
+    tar_cmd = f"cd {shlex.quote(str(source))} && tar --acls --xattrs --numeric-owner -cpf - {shlex.quote(archive_member)}"
+    extract_cmd = f"( mkdir -p {shlex.quote(str(target_dir))} && cd {shlex.quote(str(target_dir))} && tar --acls --xattrs --numeric-owner -xpf - )"
+    if args.compression_mode == "off":
+        pipeline = f"{tar_cmd} | {extract_cmd}"
+    else:
+        pipeline = f"{tar_cmd} | zstd -T0 -{int(args.compression_zstd_level)} | zstd -d | {extract_cmd}"
+    if args.chown and rel_path != ".":
+        pipeline += f" && chown -R {shlex.quote(args.chown)} {shlex.quote(str(target / rel_path))}"
+    return pipeline
+
+
+
+def _collect_stream(stream, bucket: list[str], name: str, logger: logging.Logger) -> None:
+    try:
+        if stream is None:
+            return
+        for raw in iter(stream.readline, b""):
+            line = raw.decode(errors="replace").rstrip()
+            if line:
+                bucket.append(line)
+                logger.info("%s %s", name, line)
+    finally:
+        try:
+            if stream is not None:
+                stream.close()
+        except Exception:
+            pass
+
+
+def _pump_stream(
+    src,
+    dst,
+    *,
+    count_progress: bool,
+    job_size: int,
+    state: WorkerState,
+    stats_lock: threading.Lock,
+    worker_progress: Progress,
+    task_id: TaskID,
+    global_progress: Progress,
+    global_task_id: TaskID,
+    status_text: str,
+) -> int:
+    counted = 0
+    advanced = 0
+    chunk_size = 1024 * 1024
+    while not STOP_EVENT.is_set():
+        chunk = src.read(chunk_size)
+        if not chunk:
+            break
+        dst.write(chunk)
+        dst.flush()
+        if count_progress:
+            counted += len(chunk)
+            visible = min(counted, job_size) if job_size > 0 else counted
+            delta = max(0, visible - advanced)
+            if delta:
+                with stats_lock:
+                    state.status = status_text
+                    state.bytes_done = visible
+                    worker_progress.update(task_id, completed=max(1, visible))
+                    global_progress.update(global_task_id, advance=delta)
+                advanced += delta
+    try:
+        dst.close()
+    except Exception:
+        pass
+    return advanced
+
+
+def run_tar_job(
+    job: Job,
+    source: Path,
+    target: Path,
+    *,
+    args: argparse.Namespace,
+    logger: logging.Logger,
+    worker_progress: Progress,
+    task_id: TaskID,
+    global_progress: Progress,
+    global_task_id: TaskID,
+    state: WorkerState,
+    stats_lock: threading.Lock,
+) -> None:
+    if STOP_EVENT.is_set():
+        raise KeyboardInterrupt
+
+    rel_path = job.rel_path
+    archive_member = "." if rel_path == "." else rel_path
+    target_dir = target if rel_path == "." else target / Path(rel_path).parent
+    target_dir.mkdir(parents=True, exist_ok=True)
+
+    tar_create = ["tar", "--acls", "--xattrs", "--numeric-owner", "-cpf", "-", "-C", str(source), archive_member]
+    tar_extract = ["tar", "--acls", "--xattrs", "--numeric-owner", "-xpf", "-", "-C", str(target_dir)]
+    if args.sudo:
+        tar_create = ["sudo", *tar_create]
+        tar_extract = ["sudo", *tar_extract]
+
+    comp_status = "packing" if args.compression_mode == "off" else "compressing"
+
+    if args.dry_run:
+        logger.info("tar-dry-run rel=%s compression=%s", rel_path, args.compression_mode)
+        with stats_lock:
+            state.status = "dry-run " + comp_status
+            state.bytes_done = job.size
+            worker_progress.update(task_id, completed=max(1, job.size))
+            global_progress.update(global_task_id, advance=job.size)
+        return
+
+    processes: list[subprocess.Popen] = []
+    stderr_threads: list[threading.Thread] = []
+    stderr_lines: list[str] = []
+
+    def launch(cmd: list[str], name: str) -> subprocess.Popen:
+        logger.info("%s cmd=%s", name, " ".join(shlex.quote(part) for part in cmd))
+        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        register_process(proc)
+        processes.append(proc)
+        t = threading.Thread(target=_collect_stream, args=(proc.stderr, stderr_lines, name, logger), daemon=True)
+        t.start()
+        stderr_threads.append(t)
+        return proc
+
+    progressed = 0
+    try:
+        p_tar = launch(tar_create, "tar-create")
+        if args.compression_mode == "off":
+            p_extract = launch(tar_extract, "tar-extract")
+            if p_tar.stdout is None or p_extract.stdin is None:
+                raise RuntimeError("tar pipeline stdio setup failed")
+            progressed = _pump_stream(
+                p_tar.stdout,
+                p_extract.stdin,
+                count_progress=True,
+                job_size=job.size,
+                state=state,
+                stats_lock=stats_lock,
+                worker_progress=worker_progress,
+                task_id=task_id,
+                global_progress=global_progress,
+                global_task_id=global_task_id,
+                status_text=comp_status,
+            )
+            p_tar.stdout.close()
+            p_extract.wait()
+            p_tar.wait()
+        else:
+            zstd_comp = ["zstd", "-T0", f"-{int(args.compression_zstd_level)}", "-c"]
+            zstd_decomp = ["zstd", "-d", "-c"]
+            if args.sudo:
+                # compression itself does not need sudo
+                pass
+            p_comp = launch(zstd_comp, "zstd-compress")
+            p_decomp = launch(zstd_decomp, "zstd-decompress")
+            p_extract = launch(tar_extract, "tar-extract")
+            if p_tar.stdout is None or p_comp.stdin is None or p_comp.stdout is None or p_decomp.stdin is None or p_decomp.stdout is None or p_extract.stdin is None:
+                raise RuntimeError("compression pipeline stdio setup failed")
+
+            t1 = threading.Thread(
+                target=_pump_stream,
+                kwargs=dict(
+                    src=p_tar.stdout,
+                    dst=p_comp.stdin,
+                    count_progress=True,
+                    job_size=job.size,
+                    state=state,
+                    stats_lock=stats_lock,
+                    worker_progress=worker_progress,
+                    task_id=task_id,
+                    global_progress=global_progress,
+                    global_task_id=global_task_id,
+                    status_text=comp_status,
+                ),
+                daemon=True,
+            )
+            t2 = threading.Thread(
+                target=_pump_stream,
+                kwargs=dict(
+                    src=p_comp.stdout,
+                    dst=p_decomp.stdin,
+                    count_progress=False,
+                    job_size=job.size,
+                    state=state,
+                    stats_lock=stats_lock,
+                    worker_progress=worker_progress,
+                    task_id=task_id,
+                    global_progress=global_progress,
+                    global_task_id=global_task_id,
+                    status_text=comp_status,
+                ),
+                daemon=True,
+            )
+            t3 = threading.Thread(
+                target=_pump_stream,
+                kwargs=dict(
+                    src=p_decomp.stdout,
+                    dst=p_extract.stdin,
+                    count_progress=False,
+                    job_size=job.size,
+                    state=state,
+                    stats_lock=stats_lock,
+                    worker_progress=worker_progress,
+                    task_id=task_id,
+                    global_progress=global_progress,
+                    global_task_id=global_task_id,
+                    status_text=comp_status,
+                ),
+                daemon=True,
+            )
+            t1.start()
+            t2.start()
+            t3.start()
+            t1.join()
+            t2.join()
+            t3.join()
+            progressed = min(job.size, state.bytes_done) if job.size > 0 else state.bytes_done
+            p_extract.wait()
+            p_decomp.wait()
+            p_comp.wait()
+            p_tar.wait()
+
+        if STOP_EVENT.is_set():
+            raise KeyboardInterrupt
+
+        for proc in processes:
+            if proc.returncode not in (0, None):
+                raise subprocess.CalledProcessError(proc.returncode, proc.args, output="", stderr="\n".join(stderr_lines))
+
+        if args.chown and rel_path != ".":
+            chown_cmd = ["chown", "-R", args.chown, str(target / rel_path)]
+            if args.sudo:
+                chown_cmd = ["sudo", *chown_cmd]
+            code, stdout, stderr = run_cmd(chown_cmd, logger)
+            if code != 0:
+                raise subprocess.CalledProcessError(code, chown_cmd, output=stdout, stderr=stderr)
+
+        if job.size > 0 and progressed < job.size:
+            delta = job.size - progressed
+            with stats_lock:
+                state.bytes_done = job.size
+                worker_progress.update(task_id, completed=max(1, job.size))
+                global_progress.update(global_task_id, advance=delta)
+
+        logger.info("tar-done rel=%s bytes=%s compression=%s", rel_path, job.size, args.compression_mode)
+    except KeyboardInterrupt:
+        STOP_EVENT.set()
+        raise
+    finally:
+        for proc in processes:
+            try:
+                unregister_process(proc)
+            except Exception:
+                pass
+            try:
+                if proc.poll() is None and STOP_EVENT.is_set():
+                    proc.terminate()
+            except Exception:
+                pass
+        for thread in stderr_threads:
+            thread.join(timeout=0.2)
+
+
+def worker_loop(
+    worker_id: int,
+    jobs_queue: queue.Queue[Job | None],
+    worker_states: dict[int, WorkerState],
+    worker_progress: Progress,
+    task_ids: dict[int, TaskID],
+    global_progress: Progress,
+    global_task_id: TaskID,
+    stats: Stats,
+    stats_lock: threading.Lock,
+    source: Path,
+    target: Path,
+    all_items: dict[str, Item],
+    args: argparse.Namespace,
+    logger: logging.Logger,
+    resume_state: ResumeState,
+) -> None:
+    state = worker_states[worker_id]
+    task_id = task_ids[worker_id]
+
+    while True:
+        if STOP_EVENT.is_set():
+            with stats_lock:
+                state.status = "stopping"
+            return
+        job = jobs_queue.get()
+        if job is None:
+            jobs_queue.task_done()
+            with stats_lock:
+                state.status = "done"
+                state.current_item = "-"
+                state.attempts = 0
+                state.bytes_done = 0
+                state.total_bytes = 0
+                worker_progress.update(task_id, description=f"worker {worker_id}: done", total=1, completed=1)
+            return
+
+        attempts = 0
+        success = False
+        last_error: CopyError | None = None
+
+        while attempts <= args.retries:
+            if STOP_EVENT.is_set():
+                break
+            attempts += 1
+            with stats_lock:
+                state.status = "copying" if attempts == 1 else "retrying"
+                state.current_item = job.rel_path
+                state.attempts = attempts
+                state.total_bytes = job.size
+                state.bytes_done = 0
+                worker_progress.update(task_id, description=f"worker {worker_id}: {job.rel_path}", total=max(job.size, 1), completed=0)
+            try:
+                if job.job_type == "tar":
+                    with stats_lock:
+                        state.status = "packing" if args.compression_mode == "off" else "compressing"
+                    run_tar_job(
+                        job,
+                        source,
+                        target,
+                        args=args,
+                        logger=logger,
+                        worker_progress=worker_progress,
+                        task_id=task_id,
+                        global_progress=global_progress,
+                        global_task_id=global_task_id,
+                        state=state,
+                        stats_lock=stats_lock,
+                    )
+                else:
+                    if job.item and job.item.kind == "dir":
+                        ensure_target_dir(target / job.item.rel_path, args.dry_run)
+                    else:
+                        run_item_job(job, target, args=args, logger=logger, worker_progress=worker_progress, task_id=task_id, global_progress=global_progress, global_task_id=global_task_id, state=state, stats_lock=stats_lock)
+
+                with stats_lock:
+                    if job.job_type == "tar":
+                        mark_job_copied(stats, job, all_items)
+                    elif job.item is not None:
+                        mark_copied(stats, job.item)
+                    if attempts > 1:
+                        stats.retried_items += 1
+                    state.status = "done"
+                if not args.dry_run:
+                    if args.move:
+                        if job.job_type == "tar":
+                            remove_source_tree(source / job.rel_path, logger)
+                        elif job.item is not None and job.item.kind in {"file", "symlink", "other"}:
+                            remove_source_item(job.item.source, logger)
+                    resume_state.mark_completed(job.resume_key, job.size)
+                success = True
+                break
+            except subprocess.CalledProcessError as exc:
+                msg = (exc.stderr or exc.output or str(exc)).splitlines()[-1] if (exc.stderr or exc.output) else str(exc)
+                last_error = CopyError(
+                    rel_path=job.rel_path,
+                    attempt=attempts,
+                    returncode=exc.returncode,
+                    command=" ".join(shlex.quote(part) for part in exc.cmd),
+                    message=msg,
+                )
+                with stats_lock:
+                    state.status = "failed" if attempts > args.retries else "retrying"
+                    state.bytes_done = 0
+                    worker_progress.update(task_id, completed=0)
+                logger.error("copy-attempt-failed worker=%s rel=%s type=%s attempt=%s rc=%s msg=%s", worker_id, job.rel_path, job.job_type, attempts, exc.returncode, msg)
+                if attempts <= args.retries:
+                    time.sleep(args.retry_delay)
+            except Exception as exc:
+                last_error = CopyError(
+                    rel_path=job.rel_path,
+                    attempt=attempts,
+                    returncode=1,
+                    command="internal",
+                    message=str(exc),
+                )
+                with stats_lock:
+                    state.status = "failed" if attempts > args.retries else "retrying"
+                    state.bytes_done = 0
+                    worker_progress.update(task_id, completed=0)
+                logger.exception("unexpected-failure worker=%s rel=%s", worker_id, job.rel_path)
+                if attempts <= args.retries:
+                    time.sleep(args.retry_delay)
+
+        with stats_lock:
+            if not success:
+                stats.failed_files += 1
+                if last_error:
+                    stats.errors.append(last_error)
+                    if not args.dry_run:
+                        resume_state.mark_failed(job.resume_key, last_error)
+                state.status = "error"
+            state.current_item = job.rel_path
+        if not args.dry_run:
+            resume_state.save()
+        jobs_queue.task_done()
+
+
+def main() -> int:
+    install_signal_handlers()
+    args = parse_args()
+    source, target = validate_args(args)
+    dynamic_excludes = list(args.exclude)
+    dynamic_excludes.extend([
+        str(args.cache_file.name),
+        str(args.state_file.name),
+        str(args.log_file.name),
+        f"{args.log_file.name}.*",
+    ])
+    excludes = normalize_excludes(dynamic_excludes)
+    logger = setup_logging(args.log_file)
+    resume_state = ResumeState(args.state_file)
+    scan_cache = ScanCache(args.cache_file)
+
+    if not args.dry_run:
+        resume_state.load()
+        meta = resume_state.data.get("meta", {})
+        if meta.get("source") not in {None, str(source)} or meta.get("target") not in {None, str(target)}:
+            logger.warning("state-file-mismatch resetting previous completed state old_source=%s old_target=%s", meta.get("source"), meta.get("target"))
+            resume_state.data = {"version": 2, "completed": {}, "failed": {}, "meta": {}}
+        resume_state.set_meta({
+            "source": str(source),
+            "target": str(target),
+            "workers": args.workers,
+            "sudo": args.sudo,
+            "delete": args.delete,
+            "move": args.move,
+            "compression_mode": args.compression_mode,
+            "cache_file": str(args.cache_file),
+            "state_file": str(args.state_file),
+            "ts": time.time(),
+        })
+        resume_state.save()
+
+    logger.info("start source=%s target=%s dry_run=%s workers=%s retries=%s compression=%s", source, target, args.dry_run, args.workers, args.retries, args.compression_mode)
+    items, scan_state = collect_items_with_live_scan(source, excludes, args, logger, scan_cache)
+    items = sort_items(items, args)
+    stats = count_items(items)
+    suggestions = build_compression_suggestions(items, args)
+    console.print(render_suggestions_table(suggestions))
+
+    if args.scan_only:
+        logger.info("scan-only complete suggestions=%s", len(suggestions))
+        return 0
+
+    stats_lock = threading.Lock()
+    if not args.dry_run:
+        target.mkdir(parents=True, exist_ok=True)
+
+    all_items = {item.rel_path.as_posix(): item for item in items}
+    jobs = plan_jobs(items, suggestions, args, resume_state, source, target)
+
+    jobs_queue: queue.Queue[Job | None] = queue.Queue()
+    for job in jobs:
+        jobs_queue.put(job)
+    for _ in range(args.workers):
+        jobs_queue.put(None)
+
+    worker_states = {i: WorkerState(worker_id=i) for i in range(1, args.workers + 1)}
+    global_progress = build_progress()
+    worker_progress = build_progress()
+
+    total_job_bytes = sum(job.size for job in jobs if job.job_type in {"item", "tar"} and (job.item is None or job.item.kind == "file" or job.job_type == "tar"))
+    global_task_id = global_progress.add_task("[green]Overall bytes", total=max(total_job_bytes, 1), completed=0)
+    worker_task_ids = {i: worker_progress.add_task(f"worker {i}: idle", total=1, completed=0) for i in range(1, args.workers + 1)}
+
+    threads: list[threading.Thread] = []
+    for worker_id in range(1, args.workers + 1):
+        thread = threading.Thread(
+            target=worker_loop,
+            name=f"worker-{worker_id}",
+            daemon=True,
+            args=(
+                worker_id, jobs_queue, worker_states, worker_progress, worker_task_ids,
+                global_progress, global_task_id, stats, stats_lock, source, target,
+                all_items, args, logger, resume_state,
+            ),
+        )
+        threads.append(thread)
+
+    summary_panel = render_summary_panel(source, target, args, excludes, stats)
+
+    interrupted = False
+    try:
+        with Live(build_copy_layout(summary_panel, render_counters_panel(stats), global_progress, worker_progress, render_workers_panel(worker_states)), refresh_per_second=8, console=console, transient=False) as live:
+            for thread in threads:
+                thread.start()
+            while any(thread.is_alive() for thread in threads):
+                if STOP_EVENT.is_set():
+                    interrupted = True
+                    break
+                with stats_lock:
+                    live.update(build_copy_layout(summary_panel, render_counters_panel(stats), global_progress, worker_progress, render_workers_panel(worker_states)))
+                time.sleep(0.125)
+            if interrupted:
+                logger.warning("interrupt-requested waiting-for-workers")
+            for _ in range(40):
+                if not any(thread.is_alive() for thread in threads):
+                    break
+                time.sleep(0.125)
+            with stats_lock:
+                live.update(build_copy_layout(summary_panel, render_counters_panel(stats), global_progress, worker_progress, render_workers_panel(worker_states)))
+    except KeyboardInterrupt:
+        interrupted = True
+        STOP_EVENT.set()
+        logger.warning("keyboard-interrupt")
+
+    if args.move and not args.dry_run:
+        cleanup_empty_dirs(source, logger)
+
+    if args.delete and not interrupted:
+        try:
+            maybe_delete_extraneous(source, target, excludes, rsync_path=args.rsync_path, sudo=args.sudo, dry_run=args.dry_run, numeric_ids=args.numeric_ids, chown=args.chown, logger=logger)
+        except subprocess.CalledProcessError as exc:
+            msg = exc.stderr.strip() if exc.stderr else str(exc)
+            stats.errors.append(CopyError(rel_path="__delete_pass__", attempt=1, returncode=exc.returncode, command=" ".join(shlex.quote(part) for part in exc.cmd), message=msg))
+            logger.error("delete-pass-failed rc=%s msg=%s", exc.returncode, msg)
+
+    if interrupted:
+        if not args.dry_run:
+            resume_state.save()
+        logger.warning("stopped-interrupted")
+        console.print(f"\n[yellow]Stopped cleanly. Resume with the same --cache-file and --state-file. Log: {args.log_file}[/yellow]")
+        return 130
+
+    if stats.errors:
+        console.print()
+        console.print(render_error_table(stats.errors))
+        logger.info("completed with errors count=%s", len(stats.errors))
+        console.print(f"\n[red]Completed with {len(stats.errors)} error(s). Log: {args.log_file}[/red]")
+        return 2
+
+    logger.info("completed successfully")
+    console.print(f"\n[bold green]Done. Log: {args.log_file}[/bold green]")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

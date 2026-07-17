@@ -114,6 +114,20 @@ completions:
       - zip2git
     generated_by: ''
     binary: patch2git
+  pack_repo:
+    enabled: true
+    scope: common
+    target_name: pack_repo
+    source_path: common/completions/_pack_repo
+    kind: zsh
+    description: Common python script for pack_repo
+    tags:
+      - common
+      - python
+      - archive
+    aliases: []
+    generated_by: ''
+    binary: pack_repo
   rc-grab.py:
     enabled: true
     scope: common
@@ -155,6 +169,34 @@ completions:
     aliases: []
     generated_by: ''
     binary: rcw
+  repo-clean:
+    enabled: true
+    scope: common
+    target_name: repo-clean
+    source_path: common/completions/_repo-clean
+    kind: zsh
+    description: Common bash script for repo-clean
+    tags:
+      - common
+      - bash
+      - cleanup
+    aliases: []
+    generated_by: ''
+    binary: repo-clean
+  rscp:
+    enabled: true
+    scope: common
+    target_name: rscp
+    source_path: common/completions/_rscp
+    kind: zsh
+    description: Common python script for rscp
+    tags:
+      - common
+      - python
+      - sync
+    aliases: []
+    generated_by: ''
+    binary: rscp
   send_command:
     enabled: true
     scope: common
@@ -183,6 +225,20 @@ completions:
       - ssh_helper.py
     generated_by: ''
     binary: sshhelper
+  move-to-symlink:
+    enabled: true
+    scope: common
+    target_name: move-to-symlink
+    source_path: common/completions/_move-to-symlink
+    kind: zsh
+    description: Common python script for move-to-symlink
+    tags:
+      - common
+      - python
+      - symlink
+    aliases: []
+    generated_by: ''
+    binary: move-to-symlink
   startubuntu.zsh:
     enabled: true
     scope: host
