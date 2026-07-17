@@ -5,8 +5,8 @@ hash = "a7e5577f7bae80fa064e416c09ac62a4"
 
 [[plugin.deps]]
 use = "AnirudhG07/custom-shell"
-rev = "3449686"
-hash = "8009873342496fdb042bba09e239eef3"
+rev = "9bf5954"
+hash = "2b1a883e14d6248a965d4e5961de8aa0"
 
 [[plugin.deps]]
 use = "josephschmitt/auto-layout"
@@ -15,12 +15,12 @@ hash = "94e76cea86ef32b9b73c56d3e3f5120d"
 
 [[plugin.deps]]
 use = "boydaihungst/file-extra-metadata"
-rev = "044274c"
-hash = "14006064a6a53a1770fbdcefb97a8347"
+rev = "f432bb8"
+hash = "8aeedaf58752585b90d1131dfd978996"
 
 [[plugin.deps]]
 use = "yazi-rs/plugins:full-border"
-rev = "598cdb6"
+rev = "bb758e2"
 hash = "7b625412411be411153886894d9acaf"
 
 [[plugin.deps]]
@@ -30,8 +30,8 @@ hash = "5d0ac26725d9a975bef1d0887374f10e"
 
 [[plugin.deps]]
 use = "hankertrix/augment-command"
-rev = "0001012"
-hash = "2522f40fda971cbc03b08edaf33e510a"
+rev = "dd2d6cf"
+hash = "cba2bae0c4ad211f4219de550b3838a5"
 
 [[plugin.deps]]
 use = "AnirudhG07/plugins-yazi:copy-file-contents"
@@ -40,8 +40,8 @@ hash = "f8530ee84fee95dbcc26bb1d8d8019c7"
 
 [[plugin.deps]]
 use = "boydaihungst/save-clipboard-to-file"
-rev = "4f034ac"
-hash = "4bdfecaa643db1cc28ccba799463d5b8"
+rev = "084113f"
+hash = "eee76f9c3c2bf1d23c3d3b5e830527c7"
 
 [[plugin.deps]]
 use = "TD-Sky/sudo"
@@ -60,8 +60,8 @@ hash = "fbaf0adc8efc59555b748d36aab62d40"
 
 [[plugin.deps]]
 use = "yazi-rs/plugins:chmod"
-rev = "598cdb6"
-hash = "f0c8c378184d5f8abd1b095a443d336d"
+rev = "bb758e2"
+hash = "5b1c276b75cae91cbbdbe7863f39a540"
 
 [[plugin.deps]]
 use = "Deepak22903/kdeconnect-send"
@@ -70,7 +70,7 @@ hash = "869884767c2ef592bfb7f5764f8fcae3"
 
 [[plugin.deps]]
 use = "yazi-rs/plugins:mount"
-rev = "598cdb6"
+rev = "bb758e2"
 hash = "e3260d0b1feded8c8e3ae3afa1169e30"
 
 [[plugin.deps]]
@@ -80,8 +80,8 @@ hash = "8714306b5cac6359edbacbf545fbd691"
 
 [[plugin.deps]]
 use = "GianniBYoung/rsync"
-rev = "44f6979"
-hash = "9e85283824277bf66011a3977d266edb"
+rev = "b5c657a"
+hash = "72828957273094ed0ef52792e3290900"
 
 [[plugin.deps]]
 use = "h-hg/yamb"
@@ -100,8 +100,8 @@ hash = "d7613919ca61945879a17ffa9fda7e4a"
 
 [[plugin.deps]]
 use = "boydaihungst/mediainfo"
-rev = "a6d30a1"
-hash = "7d4dd1afcb7ecbd3609c29a82d6dbc5c"
+rev = "e079a00"
+hash = "8dd8bc3484547390ba50dfa58d7436b0"
 
 [[plugin.deps]]
 use = "macydnah/office"
@@ -115,7 +115,7 @@ hash = "fac71f8ce9447ad509b5aad9e0d8c694"
 
 [[plugin.deps]]
 use = "AminurAlam/yazi-plugins:preview-git"
-rev = "6206bae"
+rev = "ce325af"
 hash = "ba369f2f02be9e932cf7882c113d6844"
 
 [flavor]
