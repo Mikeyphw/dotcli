@@ -5,8 +5,19 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Iterable
 
-from dotcli.errors import DotcliError, ExternalServiceError, NotFoundError, PermissionError, ValidationError
-from dotcli.services.diagnostics import DiagnosticFinding, findings_from_items, messages_from_findings, warning_findings
+from dotcli.errors import (
+    DotcliError,
+    ExternalServiceError,
+    NotFoundError,
+    PermissionError,
+    ValidationError,
+)
+from dotcli.services.diagnostics import (
+    DiagnosticFinding,
+    findings_from_items,
+    messages_from_findings,
+    warning_findings,
+)
 
 
 @dataclass(frozen=True)
@@ -37,36 +48,70 @@ def _remediation_steps(detail: str, path: str, exc: Exception) -> list[str]:
     steps = ["Open Diagnostics to inspect the shared-service checks before retrying."]
 
     if isinstance(exc, ValidationError):
-        steps.insert(0, "Review the submitted values and retry with a valid host, context, or command.")
+        steps.insert(
+            0,
+            "Review the submitted values and retry with a valid host, context, or command.",
+        )
     if isinstance(exc, PermissionError) or "permission" in lowered:
-        steps.insert(0, "Check file, git, and SSH permissions for the current user before retrying.")
+        steps.insert(
+            0,
+            "Check file, git, and SSH permissions for the current user before retrying.",
+        )
     if isinstance(exc, NotFoundError) or "not found" in lowered:
-        steps.insert(0, "Confirm the referenced host, file, or manifest entry exists in your dotcli config.")
+        steps.insert(
+            0,
+            "Confirm the referenced host, file, or manifest entry exists in your dotcli config.",
+        )
     if isinstance(exc, ExternalServiceError):
-        steps.insert(0, "Verify git, rsync, zsh, or other external tools are installed and callable from this shell.")
+        steps.insert(
+            0,
+            "Verify git, rsync, zsh, or other external tools are installed and callable from this shell.",
+        )
     if "csrf" in lowered or "token" in lowered:
-        steps.insert(0, "Reload the page to refresh the form token, then resubmit the action.")
+        steps.insert(
+            0, "Reload the page to refresh the form token, then resubmit the action."
+        )
     if "confirm" in lowered or "live " in lowered or "applying changes" in lowered:
-        steps.insert(0, "Preview the change first, then tick the confirmation checkbox only when you are ready for a live run.")
+        steps.insert(
+            0,
+            "Preview the change first, then tick the confirmation checkbox only when you are ready for a live run.",
+        )
     if "localhost" in lowered or "127.0.0.1" in lowered or "::1" in lowered:
-        steps.insert(0, "Start the server on localhost, or explicitly opt in to remote binding only when you trust the network.")
+        steps.insert(
+            0,
+            "Start the server on localhost, or explicitly opt in to remote binding only when you trust the network.",
+        )
     if "host" in lowered:
-        steps.append("Review configured hosts on the Hosts page and update hosts.yaml if the target is missing.")
+        steps.append(
+            "Review configured hosts on the Hosts page and update hosts.yaml if the target is missing."
+        )
     if "context" in lowered:
-        steps.append("Confirm the requested runtime context exists and matches your shell asset configuration.")
+        steps.append(
+            "Confirm the requested runtime context exists and matches your shell asset configuration."
+        )
     if "command" in lowered:
-        steps.append("Provide a remote command for rsync exec before submitting the form again.")
+        steps.append(
+            "Provide a remote command for rsync exec before submitting the form again."
+        )
     if "symlink" in path:
-        steps.append("Preview the symlink plan again after fixing the reported config or filesystem issue.")
+        steps.append(
+            "Preview the symlink plan again after fixing the reported config or filesystem issue."
+        )
     if "operation" in path:
-        steps.append("Retry in dry-run mode first so you can inspect the command output safely.")
+        steps.append(
+            "Retry in dry-run mode first so you can inspect the command output safely."
+        )
     if "zsh" in path or "shell" in path:
-        steps.append("Regenerate shell assets after correcting any missing files or host-specific configuration.")
+        steps.append(
+            "Regenerate shell assets after correcting any missing files or host-specific configuration."
+        )
 
     return _dedupe_steps(steps)
 
 
-def build_error_state(exc: Exception, *, path: str, detail: str | None = None) -> WebErrorState:
+def build_error_state(
+    exc: Exception, *, path: str, detail: str | None = None
+) -> WebErrorState:
     rendered_detail = str(detail or exc).strip() or exc.__class__.__name__
 
     if isinstance(exc, ValidationError):
@@ -130,13 +175,17 @@ def build_warning_state(
         title=title,
         summary=summary,
         detail=detail,
-        remediation=_dedupe_steps([*remediation, *_remediation_steps(detail, path, RuntimeError(detail))]),
+        remediation=_dedupe_steps(
+            [*remediation, *_remediation_steps(detail, path, RuntimeError(detail))]
+        ),
         status_code=200,
         tone="warning",
     )
 
 
-def build_diagnostics_warning_state(messages: Iterable[Any], *, path: str = "/diagnostics") -> WebErrorState | None:
+def build_diagnostics_warning_state(
+    messages: Iterable[Any], *, path: str = "/diagnostics"
+) -> WebErrorState | None:
     findings: list[DiagnosticFinding] = []
     for item in messages:
         if isinstance(item, DiagnosticFinding):
@@ -160,7 +209,9 @@ def build_diagnostics_warning_state(messages: Iterable[Any], *, path: str = "/di
     )
 
 
-def build_operation_failure_state(summary: str, failed_outputs: list[str], *, path: str = "/operations/run") -> WebErrorState:
+def build_operation_failure_state(
+    summary: str, failed_outputs: list[str], *, path: str = "/operations/run"
+) -> WebErrorState:
     detail_parts = [summary, *[item for item in failed_outputs if item]]
     detail = "\n\n".join(detail_parts[:4]).strip()
     remediation = [

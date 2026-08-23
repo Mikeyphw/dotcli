@@ -2,7 +2,13 @@
 
 from __future__ import annotations
 
-from .errors import DotcliError, ExternalServiceError, NotFoundError, PermissionError, ValidationError
+from .errors import (
+    DotcliError,
+    ExternalServiceError,
+    NotFoundError,
+    PermissionError,
+    ValidationError,
+)
 
 SUCCESS = 0
 GENERAL_ERROR = 1

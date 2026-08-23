@@ -69,10 +69,11 @@ def _legacy_stderr(message: object) -> None:
     print(message, file=sys.stderr)
 
 
-
 def _entry_for_host(entry: dict[str, Any], host: str) -> bool:
     only_hosts = set(entry.get("only_hosts", []) or [])
-    exclude_hosts = set(entry.get("exclude_hosts", []) or entry.get("ignore_hosts", []) or [])
+    exclude_hosts = set(
+        entry.get("exclude_hosts", []) or entry.get("ignore_hosts", []) or []
+    )
     if only_hosts and host not in only_hosts:
         return False
     if host in exclude_hosts:
@@ -82,7 +83,9 @@ def _entry_for_host(entry: dict[str, Any], host: str) -> bool:
 
 def _normalize_home_sourcing_target(rel_path: Path) -> str:
     if len(rel_path.parts) != 2:
-        raise ValueError(f"home_sourcing only supports direct child files automatically: {rel_path}")
+        raise ValueError(
+            f"home_sourcing only supports direct child files automatically: {rel_path}"
+        )
     name = rel_path.name
     if name.startswith("."):
         return name
@@ -109,15 +112,17 @@ def _infer_order(entry: dict[str, Any], rel_path: str) -> int:
         return 10
     return 50
 
+
 def _infer_phase(rel_path: str, category: str | None = None) -> str:
     name = Path(rel_path).name
     lowered = name.lower()
-    if category == "sourcing" and ("export" in lowered or "path" in lowered or "env" in lowered):
+    if category == "sourcing" and (
+        "export" in lowered or "path" in lowered or "env" in lowered
+    ):
         return "pre_zinit"
     if "completion" in lowered:
         return "post_completion"
     return "post_zinit"
-
 
 
 def _source_has_shebang(path: Path) -> bool:
@@ -144,10 +149,20 @@ def _source_is_probably_binary(path: Path) -> bool:
 
 
 def infer_executable_from_source(path: Path) -> bool:
-    return path.is_file() and os.access(path, os.X_OK) and (_source_has_shebang(path) or _source_is_probably_binary(path))
+    return (
+        path.is_file()
+        and os.access(path, os.X_OK)
+        and (_source_has_shebang(path) or _source_is_probably_binary(path))
+    )
 
 
-def _make_entry(target: str | None, file_type: str, category: str | None = None, source: Path | None = None, include_ignore_hosts: bool = False) -> dict[str, Any]:
+def _make_entry(
+    target: str | None,
+    file_type: str,
+    category: str | None = None,
+    source: Path | None = None,
+    include_ignore_hosts: bool = False,
+) -> dict[str, Any]:
     entry: dict[str, Any] = {"target": target, "type": file_type}
     if category:
         entry["category"] = category
@@ -164,12 +179,19 @@ def _make_entry(target: str | None, file_type: str, category: str | None = None,
     return entry
 
 
-
 def _load_hosts_config() -> Dict[str, Any]:
     """Load hosts config, auto-migrating legacy JSON/JSON5 files when needed."""
     try:
-        data = load_validated_yaml_with_legacy_migration(hosts_file(), legacy_hosts_files(), validate_hosts_config)
-    except (FileNotFoundError, RuntimeError, TypeError, ValueError, json.JSONDecodeError) as exc:
+        data = load_validated_yaml_with_legacy_migration(
+            hosts_file(), legacy_hosts_files(), validate_hosts_config
+        )
+    except (
+        FileNotFoundError,
+        RuntimeError,
+        TypeError,
+        ValueError,
+        json.JSONDecodeError,
+    ) as exc:
         raise ValueError(format_config_error(exc, hosts_file())) from exc
     return cast(Dict[str, Any], data)
 
@@ -184,8 +206,16 @@ def _load_ignore_config(dotfiles_dir: Path) -> Dict[str, Any]:
         legacy_paths = legacy_dotignore_files()
 
     try:
-        data = load_validated_yaml_with_legacy_migration(ignore_path, legacy_paths, validate_dotignore_config)
-    except (FileNotFoundError, RuntimeError, TypeError, ValueError, json.JSONDecodeError) as exc:
+        data = load_validated_yaml_with_legacy_migration(
+            ignore_path, legacy_paths, validate_dotignore_config
+        )
+    except (
+        FileNotFoundError,
+        RuntimeError,
+        TypeError,
+        ValueError,
+        json.JSONDecodeError,
+    ) as exc:
         raise ValueError(format_config_error(exc, ignore_path)) from exc
     return cast(Dict[str, Any], data)
 
@@ -195,9 +225,16 @@ def _load_dotclirc_config() -> Dict[str, Any]:
     config_path = config_file()
     try:
         data = load_dotclirc(config_path, legacy_config_files())
-    except (FileNotFoundError, RuntimeError, TypeError, ValueError, json.JSONDecodeError) as exc:
+    except (
+        FileNotFoundError,
+        RuntimeError,
+        TypeError,
+        ValueError,
+        json.JSONDecodeError,
+    ) as exc:
         raise ValueError(format_config_error(exc, config_path)) from exc
     return cast(Dict[str, Any], data)
+
 
 def get_hosts():
     """Get list of hosts from hosts.yaml, falling back to the current host."""
@@ -213,8 +250,6 @@ def get_hosts():
         if isinstance(metadata, dict) and metadata.get("enabled", True)
     ]
     return enabled_hosts or [get_host()]
-
-
 
 
 def _normalize_ignore_patterns(patterns: list[str]) -> list[str]:
@@ -248,7 +283,9 @@ def _path_and_parent_variants(rel_path: str) -> list[str]:
     return variants
 
 
-def load_ignore_patterns(dotfiles_dir: Path, host: str) -> tuple[list[re.Pattern[str]], list[re.Pattern[str]]]:
+def load_ignore_patterns(
+    dotfiles_dir: Path, host: str
+) -> tuple[list[re.Pattern[str]], list[re.Pattern[str]]]:
     """Load ignore patterns from .dotignore.yaml at the root of $DOTFILES."""
     mapping_patterns: list[str] = []
     sourcing_patterns: list[str] = []
@@ -257,7 +294,9 @@ def load_ignore_patterns(dotfiles_dir: Path, host: str) -> tuple[list[re.Pattern
         data = _load_ignore_config(dotfiles_dir)
     except ValueError as exc:
         _legacy_stderr(f"Warning: {exc}")
-        return _compile_ignore_patterns(mapping_patterns), _compile_ignore_patterns(sourcing_patterns)
+        return _compile_ignore_patterns(mapping_patterns), _compile_ignore_patterns(
+            sourcing_patterns
+        )
 
     common = data.get("common", {})
     if not isinstance(common, dict):
@@ -270,16 +309,15 @@ def load_ignore_patterns(dotfiles_dir: Path, host: str) -> tuple[list[re.Pattern
         raise ValueError("Expected 'hosts' in .dotignore.yaml to be a mapping")
     host_data = hosts.get(host, {})
     if host_data and not isinstance(host_data, dict):
-        raise ValueError(f"Expected host entry for '{host}' in .dotignore.yaml to be a mapping")
+        raise ValueError(
+            f"Expected host entry for '{host}' in .dotignore.yaml to be a mapping"
+        )
     mapping_patterns.extend(host_data.get("mapping", []))
     sourcing_patterns.extend(host_data.get("sourcing", []))
 
-    return _compile_ignore_patterns(mapping_patterns), _compile_ignore_patterns(sourcing_patterns)
-
-
-
-
-
+    return _compile_ignore_patterns(mapping_patterns), _compile_ignore_patterns(
+        sourcing_patterns
+    )
 
 
 def should_ignore(rel_path: str, ignore_patterns: list[Any]) -> bool:
@@ -295,7 +333,6 @@ def should_ignore(rel_path: str, ignore_patterns: list[Any]) -> bool:
         if any(compiled.fullmatch(candidate) for candidate in variants):
             return True
     return False
-
 
 
 def _get_path_mtime(path: Path) -> float:
@@ -363,7 +400,15 @@ def get_dir_mtime(directory):
     return max(
         (f.stat().st_mtime for f in directory.rglob("*") if f.is_file()), default=0
     )
-def scan_directory(path: Path, rel_path: Path, scope_name: str, dest_dict: Dict[str, Dict[str, Any]], ignore_patterns: list[str]) -> None:
+
+
+def scan_directory(
+    path: Path,
+    rel_path: Path,
+    scope_name: str,
+    dest_dict: Dict[str, Dict[str, Any]],
+    ignore_patterns: list[str],
+) -> None:
     """Convention-based directory mapping with explicit special handling."""
     if rel_path.name == "sourcing":
         for fp in sorted(path.rglob("*")):
@@ -424,13 +469,21 @@ def scan_directory(path: Path, rel_path: Path, scope_name: str, dest_dict: Dict[
         return
 
     target = apply_mapping_rules(rel_path, scope_name, is_file=False)
-    if target is not None or (target is None and str(rel_path) not in ["sourcing", "bin", "completions", "home_sourcing", "config"]):
+    if target is not None or (
+        target is None
+        and str(rel_path)
+        not in ["sourcing", "bin", "completions", "home_sourcing", "config"]
+    ):
         if scope_name == "common" and str(rel_path) == "config/dotcli":
             return
-        dest_dict[str(rel_path)] = _make_entry(target, "dir", include_ignore_hosts=scope_name == "common")
+        dest_dict[str(rel_path)] = _make_entry(
+            target, "dir", include_ignore_hosts=scope_name == "common"
+        )
 
 
-def scan_file(path: Path, rel_path: Path, scope_name: str, dest_dict: Dict[str, Dict[str, Any]]) -> None:
+def scan_file(
+    path: Path, rel_path: Path, scope_name: str, dest_dict: Dict[str, Dict[str, Any]]
+) -> None:
     """File mapping rules."""
     parts = rel_path.parts
     if "sourcing" in parts:
@@ -486,7 +539,10 @@ def scan_files(dotfiles_dir, host) -> Dict[str, Any]:
 
     return mappings
 
-def apply_mapping_rules(rel_path: Path, scope: str, is_file: bool = True) -> Optional[str]:
+
+def apply_mapping_rules(
+    rel_path: Path, scope: str, is_file: bool = True
+) -> Optional[str]:
     """Apply convention-based mapping rules to determine target path under $HOME."""
     parts = list(rel_path.parts)
     filename = rel_path.name
@@ -495,26 +551,54 @@ def apply_mapping_rules(rel_path: Path, scope: str, is_file: bool = True) -> Opt
         return _normalize_home_sourcing_target(rel_path)
 
     if "config" in parts[:-1] or (parts and parts[0] == "config"):
-        relative = rel_path.parts[1:] if parts and parts[0] == "config" else parts[parts.index("config") + 1 :]
+        relative = (
+            rel_path.parts[1:]
+            if parts and parts[0] == "config"
+            else parts[parts.index("config") + 1 :]
+        )
         return str(Path(".config").joinpath(*relative)) if relative else ".config"
 
     if "sourcing" in parts[:-1]:
-        return str(Path(COMMON_ENV_DIR) / filename) if scope == "common" else str(Path(filename))
+        return (
+            str(Path(COMMON_ENV_DIR) / filename)
+            if scope == "common"
+            else str(Path(filename))
+        )
 
     if "bin" in parts[:-1]:
-        return str(Path(".local/bin") / ("common" if scope == "common" else "specific") / filename)
+        return str(
+            Path(".local/bin")
+            / ("common" if scope == "common" else "specific")
+            / filename
+        )
 
     if "completions" in parts[:-1]:
-        return str(Path(".completions") / ("common" if scope == "common" else "specific") / filename)
+        return str(
+            Path(".completions")
+            / ("common" if scope == "common" else "specific")
+            / filename
+        )
 
     if is_file and len(parts) > 1 and parts[0] == "bin":
-        return str(Path(".local/bin") / ("common" if scope == "common" else "specific") / filename)
+        return str(
+            Path(".local/bin")
+            / ("common" if scope == "common" else "specific")
+            / filename
+        )
 
     if is_file and len(parts) > 1 and parts[0] == "completions":
-        return str(Path(".completions") / ("common" if scope == "common" else "specific") / filename)
+        return str(
+            Path(".completions")
+            / ("common" if scope == "common" else "specific")
+            / filename
+        )
 
     if is_file and len(parts) > 1 and parts[0] == "sourcing":
-        return str(Path(COMMON_ENV_DIR) / filename) if scope == "common" else str(Path(filename))
+        return (
+            str(Path(COMMON_ENV_DIR) / filename)
+            if scope == "common"
+            else str(Path(filename))
+        )
 
     if is_file and len(parts) > 1 and parts[0] == "config":
         return str(Path(".config").joinpath(*parts[1:]))
@@ -528,7 +612,13 @@ def apply_mapping_rules(rel_path: Path, scope: str, is_file: bool = True) -> Opt
     if not is_file and str(rel_path) == "config":
         return ".config"
 
-    if not is_file and str(rel_path) in ["sourcing", "bin", "completions", "home_sourcing", "config"]:
+    if not is_file and str(rel_path) in [
+        "sourcing",
+        "bin",
+        "completions",
+        "home_sourcing",
+        "config",
+    ]:
         return None
 
     return None
@@ -538,7 +628,9 @@ def _infer_entry_type_from_source(source_path: Path) -> str:
     return "dir" if source_path.is_dir() else "file"
 
 
-def _normalize_entry(key: str, value: Any, source_path: Path, include_ignore_hosts: bool = False) -> dict[str, Any] | None:
+def _normalize_entry(
+    key: str, value: Any, source_path: Path, include_ignore_hosts: bool = False
+) -> dict[str, Any] | None:
     if isinstance(value, str):
         entry = {"target": value, "type": _infer_entry_type_from_source(source_path)}
         if include_ignore_hosts:
@@ -563,7 +655,9 @@ def normalize_config(config: Dict[str, Any]) -> Dict[str, Any]:
     if isinstance(common_config, dict):
         for key, value in list(common_config.items()):
             source_path = common_dir() / key
-            normalized = _normalize_entry(key, value, source_path, include_ignore_hosts=True)
+            normalized = _normalize_entry(
+                key, value, source_path, include_ignore_hosts=True
+            )
             if normalized is None:
                 del common_config[key]
             else:
@@ -585,7 +679,11 @@ def normalize_config(config: Dict[str, Any]) -> Dict[str, Any]:
                 else:
                     file_map[key] = normalized
             if "files" not in host_value:
-                metadata = {k: v for k, v in host_value.items() if k != "files" and not isinstance(v, dict)}
+                metadata = {
+                    k: v
+                    for k, v in host_value.items()
+                    if k != "files" and not isinstance(v, dict)
+                }
                 hosts_config[host_name] = {**metadata, "files": file_map}
     return config
 
@@ -620,7 +718,7 @@ def dump_json_with_comments(data, file, indent=2):
 
         items = list(obj.items())
         for i, (key, value) in enumerate(items):
-            is_last = (i == len(items) - 1)
+            is_last = i == len(items) - 1
 
             file.write(indent_str + " " * indent)
             file.write(f'"{key}": ')
@@ -644,7 +742,7 @@ def dump_json_with_comments(data, file, indent=2):
         file.write("[\n")
 
         for i, item in enumerate(lst):
-            is_last = (i == len(lst) - 1)
+            is_last = i == len(lst) - 1
             file.write(indent_str + " " * indent)
             write_value(item, level + 1)
             if not is_last:
@@ -657,9 +755,9 @@ def dump_json_with_comments(data, file, indent=2):
     file.write("\n")
 
 
-
-
-def _merge_file_entry(base_entry: dict[str, Any], override_entry: Any) -> dict[str, Any]:
+def _merge_file_entry(
+    base_entry: dict[str, Any], override_entry: Any
+) -> dict[str, Any]:
     if isinstance(override_entry, str):
         merged = dict(base_entry)
         merged["target"] = override_entry
@@ -671,7 +769,12 @@ def _merge_file_entry(base_entry: dict[str, Any], override_entry: Any) -> dict[s
     return dict(base_entry)
 
 
-def generate_dotsyncrc(dotfiles_dir, mappings: Dict[str, Any], host: str, existing_config: Dict[str, Any] | None = None) -> Dict[str, Any]:
+def generate_dotsyncrc(
+    dotfiles_dir,
+    mappings: Dict[str, Any],
+    host: str,
+    existing_config: Dict[str, Any] | None = None,
+) -> Dict[str, Any]:
     """Generate a pruned dotclirc.yaml config for a single host using old convention logic plus explicit overrides."""
     config: Dict[str, Any] = {"common": {}, "hosts": {}}
     existing_config = normalize_config(existing_config or {})
@@ -683,13 +786,29 @@ def generate_dotsyncrc(dotfiles_dir, mappings: Dict[str, Any], host: str, existi
     except ValueError as exc:
         _legacy_stderr(f"Warning: {exc}")
 
-    existing_common = existing_config.get("common", {}) if isinstance(existing_config.get("common"), dict) else {}
+    existing_common = (
+        existing_config.get("common", {})
+        if isinstance(existing_config.get("common"), dict)
+        else {}
+    )
     for key, value in mappings.get("common", {}).items():
         config["common"][key] = _merge_file_entry(value, existing_common.get(key))
 
-    existing_hosts = existing_config.get("hosts", {}) if isinstance(existing_config.get("hosts"), dict) else {}
-    existing_host_config = existing_hosts.get(host, {}) if isinstance(existing_hosts.get(host), dict) else {}
-    existing_host_files = existing_host_config.get("files", {}) if isinstance(existing_host_config.get("files"), dict) else {}
+    existing_hosts = (
+        existing_config.get("hosts", {})
+        if isinstance(existing_config.get("hosts"), dict)
+        else {}
+    )
+    existing_host_config = (
+        existing_hosts.get(host, {})
+        if isinstance(existing_hosts.get(host), dict)
+        else {}
+    )
+    existing_host_files = (
+        existing_host_config.get("files", {})
+        if isinstance(existing_host_config.get("files"), dict)
+        else {}
+    )
 
     host_files = {}
     for key, value in mappings.get("hosts", {}).get(host, {}).items():
@@ -704,7 +823,9 @@ def generate_dotsyncrc(dotfiles_dir, mappings: Dict[str, Any], host: str, existi
     return config
 
 
-def _build_sourcing_manifest(files: Dict[str, Dict[str, Any]], host: str) -> list[dict[str, Any]]:
+def _build_sourcing_manifest(
+    files: Dict[str, Dict[str, Any]], host: str
+) -> list[dict[str, Any]]:
     manifest: dict[str, dict[str, Any]] = {}
     items = list(files.items())
     for rel_path, entry in items:
@@ -749,8 +870,12 @@ def generate_sourcing_sh(dotfiles_dir, host, files, dry_run=False):
     content = "#!/bin/bash\n\n"
     content += "# Generated by dotcli. Do not edit.\n"
     content += "# Common fragments are loaded before host-specific overrides.\n\n"
-    content += 'export PATH="$HOME/.local/bin/common:$HOME/.local/bin/specific:$PATH"\n\n'
-    content += 'fpath=($HOME/.completions/common $HOME/.completions/specific $fpath)\n\n'
+    content += (
+        'export PATH="$HOME/.local/bin/common:$HOME/.local/bin/specific:$PATH"\n\n'
+    )
+    content += (
+        "fpath=($HOME/.completions/common $HOME/.completions/specific $fpath)\n\n"
+    )
     content += "# Source files\n"
     for item in manifest:
         content += f'[ -f "{item["target"]}" ] && source "{item["target"]}"\n'
@@ -763,10 +888,11 @@ def generate_sourcing_sh(dotfiles_dir, host, files, dry_run=False):
     sourcing_file_path.write_text(content, encoding="utf-8")
 
 
-
-
 def deep_merge(base: Dict[str, Any], incoming: Dict[str, Any]) -> Dict[str, Any]:
-    result: Dict[str, Any] = {"common": dict(base.get("common", {})), "hosts": dict(base.get("hosts", {}))}
+    result: Dict[str, Any] = {
+        "common": dict(base.get("common", {})),
+        "hosts": dict(base.get("hosts", {})),
+    }
     result["common"].update(incoming.get("common", {}))
     for host_name, host_files in incoming.get("hosts", {}).items():
         merged_host = dict(result["hosts"].get(host_name, {}))
@@ -811,7 +937,11 @@ def _generate_impl(args, *, apply_targets: bool = False) -> dict[str, Any]:
 
     state_file_path = state_file()
     refresh = bool(getattr(args, "refresh", False))
-    if not getattr(args, "dry_run", False) and not should_build_for_hosts(args, dotfiles_dir, hosts, state_file_path) and not refresh:
+    if (
+        not getattr(args, "dry_run", False)
+        and not should_build_for_hosts(args, dotfiles_dir, hosts, state_file_path)
+        and not refresh
+    ):
         _legacy_stdout("Generation skipped: No changes detected")
         return {"host": current_host, "generated": False, "applied": False}
 
@@ -824,7 +954,9 @@ def _generate_impl(args, *, apply_targets: bool = False) -> dict[str, Any]:
     for host in hosts:
         scanned_mappings = scan_files(dotfiles_dir, host)
         all_scanned_mappings["common"].update(scanned_mappings.get("common", {}))
-        all_scanned_mappings["hosts"][host] = scanned_mappings.get("hosts", {}).get(host, {})
+        all_scanned_mappings["hosts"][host] = scanned_mappings.get("hosts", {}).get(
+            host, {}
+        )
 
     config_file_path = config_file()
     existing_config: Dict[str, Any] = {}
@@ -835,13 +967,17 @@ def _generate_impl(args, *, apply_targets: bool = False) -> dict[str, Any]:
 
     new_config = {"common": {}, "hosts": {}}
     for host_name in hosts:
-        host_config = generate_dotsyncrc(dotfiles_dir, all_scanned_mappings, host_name, existing_config)
+        host_config = generate_dotsyncrc(
+            dotfiles_dir, all_scanned_mappings, host_name, existing_config
+        )
         if not new_config["common"]:
             new_config["common"] = host_config.get("common", {})
         new_config["hosts"][host_name] = host_config["hosts"][host_name]
 
     if getattr(args, "dry_run", False):
-        _legacy_stdout(f"Would write split dotclirc fragments under {dotclirc_dir(config_file_path)}")
+        _legacy_stdout(
+            f"Would write split dotclirc fragments under {dotclirc_dir(config_file_path)}"
+        )
         dump_yaml_to_stream(new_config, sys.stdout)
     else:
         save_dotclirc(new_config, config_file_path)
@@ -850,7 +986,9 @@ def _generate_impl(args, *, apply_targets: bool = False) -> dict[str, Any]:
         flat_files: Dict[str, Any] = {}
         flat_files.update(all_scanned_mappings.get("common", {}))
         flat_files.update(all_scanned_mappings.get("hosts", {}).get(host, {}))
-        generate_sourcing_sh(dotfiles_dir, host, flat_files, getattr(args, "dry_run", False))
+        generate_sourcing_sh(
+            dotfiles_dir, host, flat_files, getattr(args, "dry_run", False)
+        )
 
     render_zsh(current_host, dry_run=getattr(args, "dry_run", False))
 

@@ -1,4 +1,3 @@
-
 """Symlink planning and application services shared by CLI and future TUI."""
 
 from __future__ import annotations
@@ -91,7 +90,9 @@ def source_is_probably_binary(path: Path) -> bool:
 
 def entry_for_host(entry: dict[str, Any], host_name: str) -> bool:
     only_hosts = set(entry.get("only_hosts", []) or [])
-    exclude_hosts = set(entry.get("exclude_hosts", []) or entry.get("ignore_hosts", []) or [])
+    exclude_hosts = set(
+        entry.get("exclude_hosts", []) or entry.get("ignore_hosts", []) or []
+    )
     if only_hosts and host_name not in only_hosts:
         return False
     if host_name in exclude_hosts:
@@ -102,13 +103,23 @@ def entry_for_host(entry: dict[str, Any], host_name: str) -> bool:
 def is_executable_target(entry: dict[str, Any], source: Path) -> bool:
     if "executable" in entry:
         return bool(entry["executable"])
-    return source.is_file() and os.access(source, os.X_OK) and (source_has_shebang(source) or source_is_probably_binary(source))
+    return (
+        source.is_file()
+        and os.access(source, os.X_OK)
+        and (source_has_shebang(source) or source_is_probably_binary(source))
+    )
 
 
-def show_executable_hint(target_path: Path, entry: dict[str, Any], source: Path) -> bool:
+def show_executable_hint(
+    target_path: Path, entry: dict[str, Any], source: Path
+) -> bool:
     if bool(entry.get("executable")):
         return True
-    return ".local" in target_path.parts and "bin" in target_path.parts and source.is_file()
+    return (
+        ".local" in target_path.parts
+        and "bin" in target_path.parts
+        and source.is_file()
+    )
 
 
 def load_tracked_targets(tracking_base: Path, host_name: str) -> set[str]:
@@ -122,7 +133,11 @@ def load_tracked_targets(tracking_base: Path, host_name: str) -> set[str]:
         return set()
     if not isinstance(data, list):
         return set()
-    return {str(item.get("target")) for item in data if isinstance(item, dict) and isinstance(item.get("target"), str)}
+    return {
+        str(item.get("target"))
+        for item in data
+        if isinstance(item, dict) and isinstance(item.get("target"), str)
+    }
 
 
 def backup_existing_target(target_path: Path) -> Path:
@@ -130,7 +145,9 @@ def backup_existing_target(target_path: Path) -> Path:
     backup_path = target_path.with_name(f"{target_path.name}.backup-{timestamp}")
     counter = 1
     while backup_path.exists():
-        backup_path = target_path.with_name(f"{target_path.name}.backup-{timestamp}-{counter}")
+        backup_path = target_path.with_name(
+            f"{target_path.name}.backup-{timestamp}-{counter}"
+        )
         counter += 1
     shutil.move(str(target_path), str(backup_path))
     return backup_path
@@ -220,7 +237,14 @@ def apply_symlink_plan(
             target_str = str(spec.target)
 
             if dry_run:
-                results["created"].append({"host": host_name, "source": source_str, "target": target_str, "dry_run": True})
+                results["created"].append(
+                    {
+                        "host": host_name,
+                        "source": source_str,
+                        "target": target_str,
+                        "dry_run": True,
+                    }
+                )
                 continue
 
             try:
@@ -230,7 +254,14 @@ def apply_symlink_plan(
                     if spec.target.is_symlink():
                         try:
                             if spec.target.resolve() == spec.source.resolve():
-                                results["skipped"].append({"host": host_name, "source": source_str, "target": target_str, "reason": "already-linked"})
+                                results["skipped"].append(
+                                    {
+                                        "host": host_name,
+                                        "source": source_str,
+                                        "target": target_str,
+                                        "reason": "already-linked",
+                                    }
+                                )
                                 continue
                         except OSError:
                             pass
@@ -247,18 +278,43 @@ def apply_symlink_plan(
                         )
                     else:
                         backup_path = backup_existing_target(spec.target)
-                        results["backups"].append({"host": host_name, "target": target_str, "backup": str(backup_path)})
+                        results["backups"].append(
+                            {
+                                "host": host_name,
+                                "target": target_str,
+                                "backup": str(backup_path),
+                            }
+                        )
 
                 spec.target.symlink_to(spec.source)
                 if spec.file_type == "file" and spec.executable:
-                    spec.source.chmod(spec.source.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+                    spec.source.chmod(
+                        spec.source.stat().st_mode
+                        | stat.S_IXUSR
+                        | stat.S_IXGRP
+                        | stat.S_IXOTH
+                    )
                 row = {"host": host_name, "source": source_str, "target": target_str}
                 host_created.append(row)
                 results["created"].append(row)
             except OSError as exc:
-                results["errors"].append({"host": host_name, "source": source_str, "target": target_str, "error": str(exc)})
+                results["errors"].append(
+                    {
+                        "host": host_name,
+                        "source": source_str,
+                        "target": target_str,
+                        "error": str(exc),
+                    }
+                )
             except ExternalServiceError as exc:
-                results["errors"].append({"host": host_name, "source": source_str, "target": target_str, "error": str(exc)})
+                results["errors"].append(
+                    {
+                        "host": host_name,
+                        "source": source_str,
+                        "target": target_str,
+                        "error": str(exc),
+                    }
+                )
 
         results["per_host"][host_name] = {"created": host_created}
 

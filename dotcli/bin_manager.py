@@ -30,7 +30,6 @@ from .completion_manager import (
 from .host_resolution import get_host
 from .paths import DOTCLI_DIR, DOTFILES_DIR, HOME_DIR, backup_dir, binaries_file
 
-
 DEFAULT_INTERPRETERS = [
     "bash",
     "python3",
@@ -130,7 +129,12 @@ def _infer_interpreter(source_path: Path) -> str:
     return ""
 
 
-def _infer_language(source_path: Path | None, interpreter: str = "", *, completion_kind: str | None = None) -> str:
+def _infer_language(
+    source_path: Path | None,
+    interpreter: str = "",
+    *,
+    completion_kind: str | None = None,
+) -> str:
     if completion_kind:
         return completion_kind
     normalized_interpreter = interpreter.lower()
@@ -138,7 +142,11 @@ def _infer_language(source_path: Path | None, interpreter: str = "", *, completi
         return "python"
     if "zsh" in normalized_interpreter:
         return "zsh"
-    if "bash" in normalized_interpreter or normalized_interpreter.endswith("/sh") or normalized_interpreter == "sh":
+    if (
+        "bash" in normalized_interpreter
+        or normalized_interpreter.endswith("/sh")
+        or normalized_interpreter == "sh"
+    ):
         return "bash"
     if "php" in normalized_interpreter:
         return "php"
@@ -211,7 +219,9 @@ def _scan_completion_candidates(root: Path, target_name: str) -> list[Path]:
         return []
     escaped = re.escape(target_name)
     pattern = re.compile(rf"^_{escaped}(?:\..+)?$")
-    return sorted(path for path in root.iterdir() if path.is_file() and pattern.match(path.name))
+    return sorted(
+        path for path in root.iterdir() if path.is_file() and pattern.match(path.name)
+    )
 
 
 def _default_entry(
@@ -228,7 +238,9 @@ def _default_entry(
     tags: list[str] | None = None,
 ) -> dict[str, Any]:
     host_value = host if scope == "host" else None
-    source_rel = Path("common" if scope == "common" else host_value or "") / "bin" / name
+    source_rel = (
+        Path("common" if scope == "common" else host_value or "") / "bin" / name
+    )
     entry: dict[str, Any] = {
         "asset_kind": "binary",
         "enabled": True,
@@ -245,9 +257,13 @@ def _default_entry(
     if host_value:
         entry["host"] = host_value
     if with_completion or generated_by:
-        completion_rel = Path("common" if scope == "common" else host_value or "") / "completions" / _completion_file_name(
-            name,
-            completion_kind,
+        completion_rel = (
+            Path("common" if scope == "common" else host_value or "")
+            / "completions"
+            / _completion_file_name(
+                name,
+                completion_kind,
+            )
         )
         entry["completion"] = {
             "enabled": True,
@@ -266,7 +282,7 @@ def _write_script_template(path: Path, interpreter: str = "") -> None:
     if path.exists():
         return
     if interpreter in {"python", "python3"} or path.suffix == ".py":
-        content = "#!/usr/bin/env python3\n\n\ndef main() -> int:\n    return 0\n\n\nif __name__ == \"__main__\":\n    raise SystemExit(main())\n"
+        content = '#!/usr/bin/env python3\n\n\ndef main() -> int:\n    return 0\n\n\nif __name__ == "__main__":\n    raise SystemExit(main())\n'
     elif interpreter == "zsh" or path.suffix == ".zsh":
         content = "#!/usr/bin/env zsh\n\n"
     elif interpreter in {"bash", "sh"} or path.suffix == ".sh":
@@ -294,7 +310,7 @@ def _write_completion_stub(path: Path, command_name: str) -> None:
                 "  _arguments '*:args:_files'",
                 "}",
                 "",
-                f"_{command_name} \"$@\"",
+                f'_{command_name} "$@"',
                 "",
             ]
         ),
@@ -302,7 +318,9 @@ def _write_completion_stub(path: Path, command_name: str) -> None:
     )
 
 
-def _completion_status(name: str, entry: dict[str, Any], binary_path: Path) -> tuple[str, Path | None]:
+def _completion_status(
+    name: str, entry: dict[str, Any], binary_path: Path
+) -> tuple[str, Path | None]:
     target_name = str(entry.get("target_name") or binary_path.name)
     scope = str(entry.get("scope", "common"))
     host = str(entry.get("host", "") or "")
@@ -326,7 +344,9 @@ def _completion_status(name: str, entry: dict[str, Any], binary_path: Path) -> t
     return "missing", None
 
 
-def _completion_only_row(name: str, entry: dict[str, Any], *, include_git_status: bool = False) -> dict[str, Any]:
+def _completion_only_row(
+    name: str, entry: dict[str, Any], *, include_git_status: bool = False
+) -> dict[str, Any]:
     completion = dict(entry.get("completion", {}) or {})
     completion_path = _resolve_completion_path(entry)
     backup = dict(entry.get("backup", {}) or {})
@@ -341,16 +361,27 @@ def _completion_only_row(name: str, entry: dict[str, Any], *, include_git_status
         "target_name": str(entry.get("target_name", name)),
         "description": str(entry.get("description", "") or ""),
         "kind": "completion",
-        "language": str(entry.get("language", "") or _infer_language(None, completion_kind=str(completion.get("kind") or "zsh"))),
+        "language": str(
+            entry.get("language", "")
+            or _infer_language(
+                None, completion_kind=str(completion.get("kind") or "zsh")
+            )
+        ),
         "interpreter": "",
         "executable": False,
         "exists": completion_path.exists() if completion_path is not None else False,
         "completion_enabled": bool(completion.get("enabled", False)),
         "completion_path": completion_path,
-        "completion_status": "matched" if completion_path and completion_path.exists() else "missing",
+        "completion_status": (
+            "matched" if completion_path and completion_path.exists() else "missing"
+        ),
         "backup_local": str(backup.get("local", "")),
         "backup_git_safety_ref": str(backup.get("git_safety_ref", "")),
-        "git_status": _git_status_for_paths([completion_path] if completion_path else []) if include_git_status else "",
+        "git_status": (
+            _git_status_for_paths([completion_path] if completion_path else [])
+            if include_git_status
+            else ""
+        ),
         "tags": list(entry.get("tags", []) or []),
         "aliases": list(entry.get("aliases", []) or []),
         "entry": deepcopy(entry),
@@ -381,7 +412,9 @@ def _repo_is_clean() -> bool:
 
 def _create_git_safety_branch(name: str) -> str:
     if not _repo_is_clean():
-        raise ValueError("git worktree is dirty; commit or stash changes before destructive bin operations")
+        raise ValueError(
+            "git worktree is dirty; commit or stash changes before destructive bin operations"
+        )
     branch_name = f"bin-backup/{name}-{_timestamp().lower()}"
     subprocess.run(["git", "branch", branch_name, "HEAD"], cwd=DOTCLI_DIR, check=True)
     return branch_name
@@ -400,7 +433,9 @@ def backup_binary(name: str, *, include_git_safety: bool = False) -> dict[str, A
     timestamp = _timestamp()
     backup_path = _backup_root_for_name(name) / timestamp
     backup_path.mkdir(parents=True, exist_ok=True)
-    binary_path = None if _asset_kind(entry) == "completion_only" else _resolve_entry_path(entry)
+    binary_path = (
+        None if _asset_kind(entry) == "completion_only" else _resolve_entry_path(entry)
+    )
     completion_name = str(entry.get("completion_name", "") or "")
     completion_path = None
     if completion_name:
@@ -430,7 +465,11 @@ def backup_binary(name: str, *, include_git_safety: bool = False) -> dict[str, A
         if metadata.get("git_safety_ref"):
             manifest_entry["backup"]["git_safety_ref"] = metadata["git_safety_ref"]
         save_binaries_manifest(data)
-    return {"name": name, "backup_path": backup_path, "git_safety_ref": metadata.get("git_safety_ref", "")}
+    return {
+        "name": name,
+        "backup_path": backup_path,
+        "git_safety_ref": metadata.get("git_safety_ref", ""),
+    }
 
 
 def _latest_backup(name: str) -> Path | None:
@@ -456,7 +495,9 @@ def restore_binary(name: str, backup_path: Path | None = None) -> dict[str, Any]
             current.setdefault("binaries", {})[name] = entry
             save_binaries_manifest(current)
     entry = show_binary(name)["entry"]
-    binary_path = None if _asset_kind(entry) == "completion_only" else _resolve_entry_path(entry)
+    binary_path = (
+        None if _asset_kind(entry) == "completion_only" else _resolve_entry_path(entry)
+    )
     completion_name = str(entry.get("completion_name", "") or "")
     completion_path = None
     if completion_name:
@@ -464,19 +505,31 @@ def restore_binary(name: str, backup_path: Path | None = None) -> dict[str, Any]
             completion_path = edit_completion_targets(completion_name)[0]
         except (ValueError, IndexError):
             completion_path = None
-    backed_bin = source_backup / "bin" / Path(str(metadata.get("source_path", binary_path.name if binary_path else ""))).name
+    backed_bin = (
+        source_backup
+        / "bin"
+        / Path(
+            str(metadata.get("source_path", binary_path.name if binary_path else ""))
+        ).name
+    )
     if binary_path is not None and backed_bin.exists():
         _ensure_target_parent(binary_path)
         shutil.copy2(backed_bin, binary_path)
     if completion_path is not None:
-        backed_completion = source_backup / "completion" / Path(str(metadata.get("completion_path", completion_path.name))).name
+        backed_completion = (
+            source_backup
+            / "completion"
+            / Path(str(metadata.get("completion_path", completion_path.name))).name
+        )
         if backed_completion.exists():
             _ensure_target_parent(completion_path)
             shutil.copy2(backed_completion, completion_path)
     return {"name": name, "backup_path": source_backup}
 
 
-def _entry_row(name: str, entry: dict[str, Any], *, include_git_status: bool = False) -> dict[str, Any]:
+def _entry_row(
+    name: str, entry: dict[str, Any], *, include_git_status: bool = False
+) -> dict[str, Any]:
     if _asset_kind(entry) == "completion_only":
         return _completion_only_row(name, entry, include_git_status=include_git_status)
     binary_path = _resolve_entry_path(entry)
@@ -489,7 +542,9 @@ def _entry_row(name: str, entry: dict[str, Any], *, include_git_status: bool = F
         host=str(entry.get("host", "") or "") or None,
     )
     executable = binary_path.exists() and os.access(binary_path, os.X_OK)
-    interpreter = str(entry.get("interpreter", "")).strip() or _infer_interpreter(binary_path)
+    interpreter = str(entry.get("interpreter", "")).strip() or _infer_interpreter(
+        binary_path
+    )
     backup = dict(entry.get("backup", {}) or {})
     return {
         "name": name,
@@ -502,17 +557,27 @@ def _entry_row(name: str, entry: dict[str, Any], *, include_git_status: bool = F
         "target_name": target_name,
         "description": str(entry.get("description", "") or ""),
         "kind": str(entry.get("kind", "script") or "script"),
-        "language": str(entry.get("language", "") or _infer_language(binary_path, interpreter)),
+        "language": str(
+            entry.get("language", "") or _infer_language(binary_path, interpreter)
+        ),
         "interpreter": interpreter,
         "executable": executable,
         "exists": binary_path.exists(),
         "completion_enabled": bool(paired and paired.get("enabled", True)),
-        "completion_name": str(entry.get("completion_name", "") or (paired["name"] if paired else "")),
+        "completion_name": str(
+            entry.get("completion_name", "") or (paired["name"] if paired else "")
+        ),
         "completion_path": completion_path,
         "completion_status": completion_status,
         "backup_local": str(backup.get("local", "")),
         "backup_git_safety_ref": str(backup.get("git_safety_ref", "")),
-        "git_status": _git_status_for_paths([binary_path] + ([completion_path] if completion_path else [])) if include_git_status else "",
+        "git_status": (
+            _git_status_for_paths(
+                [binary_path] + ([completion_path] if completion_path else [])
+            )
+            if include_git_status
+            else ""
+        ),
         "tags": list(entry.get("tags", []) or []),
         "aliases": list(entry.get("aliases", []) or []),
         "entry": deepcopy(entry),
@@ -530,7 +595,9 @@ def binary_rows(
     data = load_binaries_manifest()
     rows = [
         _entry_row(name, entry, include_git_status=include_git_status)
-        for name, entry in sorted((data.get("binaries", {}) or {}).items(), key=_entry_name_sort_key)
+        for name, entry in sorted(
+            (data.get("binaries", {}) or {}).items(), key=_entry_name_sort_key
+        )
         if isinstance(entry, dict)
     ]
     if scope:
@@ -550,21 +617,40 @@ def binary_rows(
                     "enabled": False,
                     "scope": item["scope"],
                     "host": item["host"],
-                    "source_path": str(item_path.relative_to(DOTFILES_DIR)) if item_path else "",
+                    "source_path": (
+                        str(item_path.relative_to(DOTFILES_DIR)) if item_path else ""
+                    ),
                     "path": None if is_completion else item_path,
                     "target_name": item["name"],
                     "description": "",
                     "kind": "unmanaged",
-                    "language": "zsh" if is_completion else _infer_language(item_path, _infer_interpreter(item_path) if item_path else ""),
-                    "interpreter": "" if is_completion else (_infer_interpreter(item_path) if item_path else ""),
-                    "executable": bool(item_path and os.access(item_path, os.X_OK) and not is_completion),
+                    "language": (
+                        "zsh"
+                        if is_completion
+                        else _infer_language(
+                            item_path,
+                            _infer_interpreter(item_path) if item_path else "",
+                        )
+                    ),
+                    "interpreter": (
+                        ""
+                        if is_completion
+                        else (_infer_interpreter(item_path) if item_path else "")
+                    ),
+                    "executable": bool(
+                        item_path
+                        and os.access(item_path, os.X_OK)
+                        and not is_completion
+                    ),
                     "exists": True,
                     "completion_enabled": is_completion,
                     "completion_path": item_path if is_completion else None,
                     "completion_status": "orphaned" if is_completion else "missing",
                     "backup_local": "",
                     "backup_git_safety_ref": "",
-                    "git_status": _git_status_for_paths([item_path]) if item_path else "unknown",
+                    "git_status": (
+                        _git_status_for_paths([item_path]) if item_path else "unknown"
+                    ),
                     "tags": [],
                     "aliases": [],
                     "entry": {},
@@ -585,27 +671,52 @@ def _inventory_managed_paths() -> set[Path]:
     return managed
 
 
-def _all_bin_roots(scope: str | None = None, host: str | None = None) -> list[tuple[str, str | None, Path, Path]]:
+def _all_bin_roots(
+    scope: str | None = None, host: str | None = None
+) -> list[tuple[str, str | None, Path, Path]]:
     roots: list[tuple[str, str | None, Path, Path]] = []
     if scope in {None, "common"}:
-        roots.append(("common", None, _binary_root("common"), _completion_root("common")))
+        roots.append(
+            ("common", None, _binary_root("common"), _completion_root("common"))
+        )
     if scope in {None, "host"}:
-        hosts = [host] if host else [path.name for path in DOTFILES_DIR.iterdir() if path.is_dir() and (path / "bin").exists()]
+        hosts = (
+            [host]
+            if host
+            else [
+                path.name
+                for path in DOTFILES_DIR.iterdir()
+                if path.is_dir() and (path / "bin").exists()
+            ]
+        )
         for host_name in sorted(set(hosts)):
             if host_name == "common" or host_name == "bin":
                 continue
-            roots.append(("host", host_name, _binary_root("host", host_name), _completion_root("host", host_name)))
+            roots.append(
+                (
+                    "host",
+                    host_name,
+                    _binary_root("host", host_name),
+                    _completion_root("host", host_name),
+                )
+            )
     return roots
 
 
-def inventory_rows(*, kind: str = "all", host: str | None = None, scope: str | None = None) -> list[dict[str, Any]]:
+def inventory_rows(
+    *, kind: str = "all", host: str | None = None, scope: str | None = None
+) -> list[dict[str, Any]]:
     managed_paths = _inventory_managed_paths()
     rows: list[dict[str, Any]] = []
     command_index: dict[str, list[tuple[str, str | None]]] = {}
     for managed in binary_rows(scope=scope, host=host):
         if managed["asset_kind"] == "binary":
-            command_index.setdefault(managed["target_name"], []).append((managed["scope"], managed["host"] or None))
-    for current_scope, current_host, bin_root, completion_root in _all_bin_roots(scope=scope, host=host):
+            command_index.setdefault(managed["target_name"], []).append(
+                (managed["scope"], managed["host"] or None)
+            )
+    for current_scope, current_host, bin_root, completion_root in _all_bin_roots(
+        scope=scope, host=host
+    ):
         if bin_root.exists():
             for path in sorted(path for path in bin_root.iterdir() if path.is_file()):
                 if path in managed_paths:
@@ -625,7 +736,11 @@ def inventory_rows(*, kind: str = "all", host: str | None = None, scope: str | N
                 command_name = path.name
                 shadowed_by = []
                 if current_scope == "host" and command_name in command_index:
-                    shadowed_by = [item[0] for item in command_index[command_name] if item[0] == "common"]
+                    shadowed_by = [
+                        item[0]
+                        for item in command_index[command_name]
+                        if item[0] == "common"
+                    ]
                 rows.append(
                     {
                         "kind": "unmanaged-binary",
@@ -637,7 +752,9 @@ def inventory_rows(*, kind: str = "all", host: str | None = None, scope: str | N
                     }
                 )
         if completion_root.exists():
-            for path in sorted(path for path in completion_root.iterdir() if path.is_file()):
+            for path in sorted(
+                path for path in completion_root.iterdir() if path.is_file()
+            ):
                 if path in managed_paths:
                     continue
                 rows.append(
@@ -666,7 +783,9 @@ def inventory_rows(*, kind: str = "all", host: str | None = None, scope: str | N
                     "name": target_name,
                     "path": None,
                     "shadowing": True,
-                    "providers": [f"{scope}:{host or 'common'}" for scope, host in sources],
+                    "providers": [
+                        f"{scope}:{host or 'common'}" for scope, host in sources
+                    ],
                 }
             )
     if kind == "shadow-map":
@@ -679,7 +798,11 @@ def show_binary(name: str) -> dict[str, Any]:
     entry = dict((data.get("binaries", {}) or {}).get(name) or {})
     if not entry:
         raise ValueError(f"Binary '{name}' not found")
-    return {"name": name, "entry": entry, "row": _entry_row(name, entry, include_git_status=True)}
+    return {
+        "name": name,
+        "entry": entry,
+        "row": _entry_row(name, entry, include_git_status=True),
+    }
 
 
 def add_binary(
@@ -742,7 +865,12 @@ def add_binary(
             binary_entry["completion_name"] = completion_name
             data.setdefault("binaries", {})[name] = binary_entry
             save_binaries_manifest(data)
-    return {"name": name, "path": binary_path, "completion_name": completion_name, "completion_path": completion_path}
+    return {
+        "name": name,
+        "path": binary_path,
+        "completion_name": completion_name,
+        "completion_path": completion_path,
+    }
 
 
 def add_completion_only(
@@ -770,7 +898,13 @@ def add_completion_only(
     )
 
 
-def import_binary(path: Path, *, name: str | None = None, description: str = "", tags: list[str] | None = None) -> dict[str, Any]:
+def import_binary(
+    path: Path,
+    *,
+    name: str | None = None,
+    description: str = "",
+    tags: list[str] | None = None,
+) -> dict[str, Any]:
     resolved = path.resolve()
     try:
         relative = resolved.relative_to(DOTFILES_DIR)
@@ -780,7 +914,9 @@ def import_binary(path: Path, *, name: str | None = None, description: str = "",
     if len(parts) < 3 or parts[1] != "bin":
         raise ValueError("import path must point to dotfiles/<scope>/bin/<name>")
     if _is_ignored_non_binary(resolved):
-        raise ValueError("import path points to a documentation/non-binary file; explicit forcing is not supported in this workflow")
+        raise ValueError(
+            "import path points to a documentation/non-binary file; explicit forcing is not supported in this workflow"
+        )
     if parts[0] == "common":
         scope = "common"
         host = None
@@ -808,7 +944,9 @@ def import_binary(path: Path, *, name: str | None = None, description: str = "",
 
 
 def _remove_paths(entry: dict[str, Any]) -> dict[str, Path | None]:
-    binary_path = None if _asset_kind(entry) == "completion_only" else _resolve_entry_path(entry)
+    binary_path = (
+        None if _asset_kind(entry) == "completion_only" else _resolve_entry_path(entry)
+    )
     completion_name = str(entry.get("completion_name", "") or "")
     completion_path = None
     if binary_path is not None and binary_path.exists():
@@ -870,7 +1008,9 @@ def move_binary(name: str, *, scope: str, host: str | None = None) -> dict[str, 
         raise ValueError("moving to host scope requires --for-host")
     backup = backup_binary(name, include_git_safety=True)
     current_binary_path = _resolve_entry_path(entry)
-    target_binary_path = _binary_root(scope, host) / Path(str(entry.get("target_name", name))).name
+    target_binary_path = (
+        _binary_root(scope, host) / Path(str(entry.get("target_name", name))).name
+    )
     _ensure_target_parent(target_binary_path)
     if current_binary_path.exists():
         shutil.move(str(current_binary_path), str(target_binary_path))
@@ -888,7 +1028,9 @@ def move_binary(name: str, *, scope: str, host: str | None = None) -> dict[str, 
     return {"name": name, "scope": scope, "host": host or "", **backup}
 
 
-def set_binary_enabled(name: str, enabled: bool | None = None, toggle: bool = False) -> dict[str, Any]:
+def set_binary_enabled(
+    name: str, enabled: bool | None = None, toggle: bool = False
+) -> dict[str, Any]:
     data = load_binaries_manifest()
     binaries = data.setdefault("binaries", {})
     entry = binaries.get(name)
@@ -901,7 +1043,9 @@ def set_binary_enabled(name: str, enabled: bool | None = None, toggle: bool = Fa
 
 
 def sync_completion(name: str, *, write_stub: bool = False) -> dict[str, Any]:
-    raise ValueError("bin sync-completion was replaced by `dotcli completion add|edit|move`")
+    raise ValueError(
+        "bin sync-completion was replaced by `dotcli completion add|edit|move`"
+    )
 
 
 def generate_completion(name: str) -> dict[str, Any]:
@@ -918,10 +1062,7 @@ def binary_doctor(name: str | None = None) -> list[dict[str, Any]]:
         if not rows:
             raise ValueError(f"Binary '{name}' not found")
     issues: list[dict[str, Any]] = []
-    duplicates = {
-        row["name"]
-        for row in inventory_rows(kind="shadow-map")
-    }
+    duplicates = {row["name"] for row in inventory_rows(kind="shadow-map")}
     for row in rows:
         problems: list[str] = []
         if row["asset_kind"] == "binary" and not row["exists"]:
@@ -968,7 +1109,8 @@ def binary_names(*, include_completion_assets: bool = False) -> list[str]:
     return [
         name
         for name, entry in sorted(binaries.items(), key=_entry_name_sort_key)
-        if isinstance(entry, dict) and (include_completion_assets or _asset_kind(entry) == "binary")
+        if isinstance(entry, dict)
+        and (include_completion_assets or _asset_kind(entry) == "binary")
     ]
 
 

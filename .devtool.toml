@@ -1,0 +1,53 @@
+[project]
+kind = "python"
+run_module = "dotcli"
+default_target = "dotcli"
+
+[execution]
+environment = "native-termux"
+chroot_name = "androidos"
+
+[python]
+lint = ["black"]
+manager = "venv"
+test_framework = "pytest"
+environment = ".devtool/venvs/dotcli"
+
+# The complete test suite covers both CLI and web functionality.
+extras = ["dev", "web"]
+
+# Starlette/FastAPI TestClient requires httpx, but Dotcli currently
+# doesn't declare it in its dev/web extras.
+validator_dependencies = [
+    "httpx>=0.27,<1.0",
+    "build>=1.2,<2.0",
+]
+
+locked = false
+offline = false
+install_project = true
+pre_commit = false
+source_import_isolation = false
+isolation = true
+disable_network = false
+fresh_dist = true
+
+[targets.dotcli]
+type = "python"
+root = "."
+execution_environment = "native-termux"
+
+[targets.dotcli.validation]
+python_safe = true
+low_priority = false
+memory_guard_mb = 256
+
+[env]
+# isolation=true gives validation a temporary HOME, so ~/.config/pip/pip.conf
+# isn't visible. Declare the Termux wheel index explicitly.
+PIP_EXTRA_INDEX_URL = "https://termux-user-repository.github.io/pypi/"
+
+# Prefer the Termux Android wheels and never accidentally try to compile
+# pydantic-core/Rust from the upstream source distribution.
+PIP_PREFER_BINARY = "1"
+PIP_ONLY_BINARY = "pydantic-core"

@@ -1,4 +1,3 @@
-
 """CLI-facing adapters that normalize shared asset service state."""
 
 from __future__ import annotations
@@ -32,7 +31,9 @@ def _stringify_messages(items: Any) -> list[str]:
 
 def load_cli_binaries_state() -> dict[str, Any]:
     rows = _normalize_rows(list(binaries_service.binary_rows()))
-    enabled = sum(1 for row in rows if row.get("enabled", "").lower() in {"true", "yes", "1"})
+    enabled = sum(
+        1 for row in rows if row.get("enabled", "").lower() in {"true", "yes", "1"}
+    )
     return {
         "total": len(rows),
         "enabled": enabled,
@@ -43,7 +44,9 @@ def load_cli_binaries_state() -> dict[str, Any]:
 
 def load_cli_completions_state() -> dict[str, Any]:
     rows = _normalize_rows(list(completions_service.completion_rows()))
-    enabled = sum(1 for row in rows if row.get("enabled", "").lower() in {"true", "yes", "1"})
+    enabled = sum(
+        1 for row in rows if row.get("enabled", "").lower() in {"true", "yes", "1"}
+    )
     return {
         "total": len(rows),
         "enabled": enabled,
@@ -53,16 +56,33 @@ def load_cli_completions_state() -> dict[str, Any]:
 
 
 def load_cli_shell_assets_state(host: str, context: str) -> dict[str, Any]:
-    alias_findings = findings_from_items("alias", shell_assets_service.alias_doctor(host, context))
-    env_findings = findings_from_items("env", shell_assets_service.env_doctor(host, context))
-    function_findings = findings_from_items("function", shell_assets_service.function_doctor(host, context))
+    alias_findings = findings_from_items(
+        "alias", shell_assets_service.alias_doctor(host, context)
+    )
+    env_findings = findings_from_items(
+        "env", shell_assets_service.env_doctor(host, context)
+    )
+    function_findings = findings_from_items(
+        "function", shell_assets_service.function_doctor(host, context)
+    )
     return {
         "current_host": host,
         "context": context,
-        "aliases": _stringify_rows(shell_assets_service.alias_rows(host, context), keys=("name", "enabled", "scope")),
-        "env": _stringify_rows(shell_assets_service.env_rows(host, context), keys=("name", "enabled", "scope")),
-        "functions": _stringify_rows(shell_assets_service.function_rows(host, context), keys=("name", "enabled", "scope")),
-        "diagnostics": messages_from_findings(alias_findings + env_findings + function_findings),
+        "aliases": _stringify_rows(
+            shell_assets_service.alias_rows(host, context),
+            keys=("name", "enabled", "scope"),
+        ),
+        "env": _stringify_rows(
+            shell_assets_service.env_rows(host, context),
+            keys=("name", "enabled", "scope"),
+        ),
+        "functions": _stringify_rows(
+            shell_assets_service.function_rows(host, context),
+            keys=("name", "enabled", "scope"),
+        ),
+        "diagnostics": messages_from_findings(
+            alias_findings + env_findings + function_findings
+        ),
     }
 
 
@@ -72,7 +92,9 @@ from dotcli.services import rsync as rsync_service
 
 def load_cli_zsh_state(host: str, context: str) -> dict[str, Any]:
     zsh_findings = findings_from_items("zsh", zsh_service.zsh_doctor(host, context))
-    startup_findings = findings_from_items("zsh", zsh_service.startup_doctor(host, context))
+    startup_findings = findings_from_items(
+        "zsh", zsh_service.startup_doctor(host, context)
+    )
     return {
         "current_host": host,
         "context": context,
@@ -96,7 +118,9 @@ def load_cli_operations_state(host: str) -> dict[str, Any]:
 
 def load_cli_tools_state(host: str, context: str) -> dict[str, Any]:
     rows = _normalize_rows(list(zsh_service.tool_rows(host, context)))
-    diagnostics = messages_from_findings(findings_from_items("tool", zsh_service.tool_doctor(None, host, context)))
+    diagnostics = messages_from_findings(
+        findings_from_items("tool", zsh_service.tool_doctor(None, host, context))
+    )
     return {
         "current_host": host,
         "context": context,
@@ -105,7 +129,9 @@ def load_cli_tools_state(host: str, context: str) -> dict[str, Any]:
     }
 
 
-def run_cli_rsync_sync(host: str, *, dry_run: bool = False, verbose: bool = False) -> dict[str, str]:
+def run_cli_rsync_sync(
+    host: str, *, dry_run: bool = False, verbose: bool = False
+) -> dict[str, str]:
     rsync_service.rsync_sync(host, dry_run=dry_run, verbose=verbose)
     mode = "dry-run " if dry_run else ""
     return {
@@ -123,7 +149,9 @@ def run_cli_rsync_exec(
     verbose: bool = False,
 ) -> dict[str, str]:
     rsync_service.rsync_exec(host, command, dry_run=dry_run, verbose=verbose)
-    rendered = command if isinstance(command, str) else " ".join(str(part) for part in command)
+    rendered = (
+        command if isinstance(command, str) else " ".join(str(part) for part in command)
+    )
     mode = "dry-run " if dry_run else ""
     return {
         "action": "rsync.exec",
@@ -151,7 +179,11 @@ def run_cli_git_action(
         normalized = "resolve"
     else:
         raise ValueError(f"unsupported git action: {action}")
-    return {"action": f"git.{normalized}", "host": "-", "summary": f"git {normalized} completed"}
+    return {
+        "action": f"git.{normalized}",
+        "host": "-",
+        "summary": f"git {normalized} completed",
+    }
 
 
 from pathlib import Path
@@ -168,20 +200,32 @@ def load_cli_config_fragments_state(host: str) -> dict[str, Any]:
     return {
         "current_host": host,
         "common_fragment": str(fragments_root / "common.yaml"),
-        "host_fragments": sorted(path.name for path in hosts_root.glob("*.yaml")) if hosts_root.exists() else [],
+        "host_fragments": (
+            sorted(path.name for path in hosts_root.glob("*.yaml"))
+            if hosts_root.exists()
+            else []
+        ),
     }
 
 
 def load_cli_diagnostics_state(host: str, context: str) -> dict[str, Any]:
-    messages = messages_from_findings(findings_from_items("zsh", zsh_service.zsh_doctor(host, context)))
-    messages += messages_from_findings(findings_from_items("binary", binaries_service.binary_doctor()))
-    messages += messages_from_findings(findings_from_items("completion", completions_service.completion_doctor()))
+    messages = messages_from_findings(
+        findings_from_items("zsh", zsh_service.zsh_doctor(host, context))
+    )
+    messages += messages_from_findings(
+        findings_from_items("binary", binaries_service.binary_doctor())
+    )
+    messages += messages_from_findings(
+        findings_from_items("completion", completions_service.completion_doctor())
+    )
     if not messages:
         messages.append("No diagnostics reported by shared services.")
     return {"messages": messages}
 
 
-def set_cli_shell_asset_enabled(kind: str, key_or_name: str, enabled: bool, *, host: str, context: str) -> dict[str, str]:
+def set_cli_shell_asset_enabled(
+    kind: str, key_or_name: str, enabled: bool, *, host: str, context: str
+) -> dict[str, str]:
     shell_assets_service.set_shell_asset_enabled(kind, key_or_name, enabled)
     state = "enabled" if enabled else "disabled"
     return {
@@ -193,17 +237,31 @@ def set_cli_shell_asset_enabled(kind: str, key_or_name: str, enabled: bool, *, h
 
 def set_cli_zsh_mode(mode: str, *, host: str, context: str) -> dict[str, str]:
     zsh_service.set_mode(mode)
-    return {"action": "zsh.set-mode", "host": host, "summary": f"zsh mode set to {mode}"}
+    return {
+        "action": "zsh.set-mode",
+        "host": host,
+        "summary": f"zsh mode set to {mode}",
+    }
 
 
-def set_cli_plugin_enabled(plugin_name: str, enabled: bool, *, host: str, context: str) -> dict[str, str]:
+def set_cli_plugin_enabled(
+    plugin_name: str, enabled: bool, *, host: str, context: str
+) -> dict[str, str]:
     zsh_service.set_plugin_enabled(plugin_name, enabled)
     state = "enabled" if enabled else "disabled"
-    return {"action": "zsh.plugin-enabled", "host": host, "summary": f"plugin {plugin_name} {state}"}
+    return {
+        "action": "zsh.plugin-enabled",
+        "host": host,
+        "summary": f"plugin {plugin_name} {state}",
+    }
 
 
-def normalize_cli_zsh_sources(*, write_filename_prefixes: bool = False, host: str, context: str) -> dict[str, str]:
-    changes = zsh_service.normalize_sources(write_filename_prefixes=write_filename_prefixes)
+def normalize_cli_zsh_sources(
+    *, write_filename_prefixes: bool = False, host: str, context: str
+) -> dict[str, str]:
+    changes = zsh_service.normalize_sources(
+        write_filename_prefixes=write_filename_prefixes
+    )
     return {
         "action": "zsh.normalize-sources",
         "host": host,

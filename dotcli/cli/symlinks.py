@@ -10,7 +10,12 @@ from rich.console import Console
 from dotcli.cli.presenters import print_success, render_issue_list
 from dotcli.host_resolution import get_host
 from dotcli.paths import DOTFILES_DIR, config_file, legacy_config_files
-from dotcli.services.symlinks import apply_symlink_plan, load_symlink_config, plan_symlinks, resolve_target_hosts
+from dotcli.services.symlinks import (
+    apply_symlink_plan,
+    load_symlink_config,
+    plan_symlinks,
+    resolve_target_hosts,
+)
 
 
 def plan_cli_symlinks(
@@ -73,11 +78,16 @@ def apply_cli_symlink_plan(
         "skipped": len(result.get("skipped", [])),
         "errors": len(errors),
         "dry_run": dry_run,
-        "error_messages": [str(item.get("error", item)) if isinstance(item, dict) else str(item) for item in errors],
+        "error_messages": [
+            str(item.get("error", item)) if isinstance(item, dict) else str(item)
+            for item in errors
+        ],
     }
 
 
-def render_cli_symlink_result(console: Console, *, summary: dict[str, Any], mutation: dict[str, Any]) -> None:
+def render_cli_symlink_result(
+    console: Console, *, summary: dict[str, Any], mutation: dict[str, Any]
+) -> None:
     """Render a deterministic symlink mutation summary for CLI callers."""
     detail = (
         f"{summary['summary']} | created={mutation['created']} "

@@ -8,7 +8,12 @@ from pathlib import Path
 from typing import Any, Callable, TypeVar
 
 from dotcli import bin_manager as legacy_bins
-from dotcli.errors import ExternalServiceError, NotFoundError, PermissionError, ValidationError
+from dotcli.errors import (
+    ExternalServiceError,
+    NotFoundError,
+    PermissionError,
+    ValidationError,
+)
 
 T = TypeVar("T")
 
@@ -43,11 +48,20 @@ def _require_path(path: str | Path | None, field: str = "path") -> Path:
 
 
 def load_binaries_manifest(path: str | Path | None = None):
-    return _map_legacy_errors(legacy_bins.load_binaries_manifest, None if path is None else _require_path(path))
+    return _map_legacy_errors(
+        legacy_bins.load_binaries_manifest,
+        None if path is None else _require_path(path),
+    )
 
 
-def save_binaries_manifest(data: dict[str, Any], path: str | Path | None = None) -> None:
-    return _map_legacy_errors(legacy_bins.save_binaries_manifest, data, None if path is None else _require_path(path))
+def save_binaries_manifest(
+    data: dict[str, Any], path: str | Path | None = None
+) -> None:
+    return _map_legacy_errors(
+        legacy_bins.save_binaries_manifest,
+        data,
+        None if path is None else _require_path(path),
+    )
 
 
 def backup_binary(name: str):
@@ -91,7 +105,11 @@ def remove_binary(name: str):
 
 
 def rename_binary(name: str, new_name: str):
-    return _map_legacy_errors(legacy_bins.rename_binary, _require_name(name), _require_name(new_name, "new_name"))
+    return _map_legacy_errors(
+        legacy_bins.rename_binary,
+        _require_name(name),
+        _require_name(new_name, "new_name"),
+    )
 
 
 def move_binary(name: str):
@@ -99,7 +117,9 @@ def move_binary(name: str):
 
 
 def set_binary_enabled(name: str, enabled: bool | None = None, toggle: bool = False):
-    return _map_legacy_errors(legacy_bins.set_binary_enabled, _require_name(name), enabled, toggle)
+    return _map_legacy_errors(
+        legacy_bins.set_binary_enabled, _require_name(name), enabled, toggle
+    )
 
 
 def sync_completion(name: str):

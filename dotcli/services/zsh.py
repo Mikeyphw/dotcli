@@ -6,7 +6,12 @@ import builtins
 import subprocess
 from typing import Any, Callable, TypeVar
 
-from dotcli.errors import ExternalServiceError, NotFoundError, PermissionError, ValidationError
+from dotcli.errors import (
+    ExternalServiceError,
+    NotFoundError,
+    PermissionError,
+    ValidationError,
+)
 from dotcli import zsh as legacy_zsh
 
 T = TypeVar("T")
@@ -44,7 +49,9 @@ def _require_text(value: str | None, field: str) -> str:
 
 def render_zsh(host: str, *, dry_run: bool = False, context: str) -> dict[str, str]:
     host, context = _validate_host_context(host, context)
-    return _map_legacy_errors(legacy_zsh.render_zsh, host, dry_run=dry_run, context=context)
+    return _map_legacy_errors(
+        legacy_zsh.render_zsh, host, dry_run=dry_run, context=context
+    )
 
 
 def zsh_doctor(host: str, context: str):
@@ -119,7 +126,9 @@ def tool_rows(host: str | None = None, context: str = "user"):
     return _map_legacy_errors(legacy_zsh.tool_rows, resolved_host, context)
 
 
-def tool_doctor(name: str | None = None, host: str | None = None, context: str = "user"):
+def tool_doctor(
+    name: str | None = None, host: str | None = None, context: str = "user"
+):
     resolved_host = host or legacy_zsh.get_host()
     return _map_legacy_errors(legacy_zsh.tool_doctor, name, resolved_host, context)
 
@@ -137,22 +146,32 @@ def set_tool_enabled(
     context: str | None = None,
 ):
     resolved_host = host or legacy_zsh.get_host()
-    return _map_legacy_errors(legacy_zsh.set_tool_enabled, name, enabled, toggle, resolved_host, context)
+    return _map_legacy_errors(
+        legacy_zsh.set_tool_enabled, name, enabled, toggle, resolved_host, context
+    )
 
 
 def run_tool_lifecycle(name: str, action: str):
     return _map_legacy_errors(legacy_zsh.run_tool_lifecycle, name, action)
 
 
-def set_source_order(logical_name: str, order: int, scope_host: str | None = None) -> dict[str, Any]:
+def set_source_order(
+    logical_name: str, order: int, scope_host: str | None = None
+) -> dict[str, Any]:
     logical_name = _require_text(logical_name, "logical_name")
-    return _map_legacy_errors(legacy_zsh.set_source_order, logical_name, order, scope_host=scope_host)
+    return _map_legacy_errors(
+        legacy_zsh.set_source_order, logical_name, order, scope_host=scope_host
+    )
 
 
-def set_source_phase(logical_name: str, phase: str, scope_host: str | None = None) -> dict[str, Any]:
+def set_source_phase(
+    logical_name: str, phase: str, scope_host: str | None = None
+) -> dict[str, Any]:
     logical_name = _require_text(logical_name, "logical_name")
     phase = _require_text(phase, "phase")
-    return _map_legacy_errors(legacy_zsh.set_source_phase, logical_name, phase, scope_host=scope_host)
+    return _map_legacy_errors(
+        legacy_zsh.set_source_phase, logical_name, phase, scope_host=scope_host
+    )
 
 
 def move_source(
@@ -163,11 +182,19 @@ def move_source(
     scope_host: str | None = None,
 ) -> dict[str, Any]:
     logical_name = _require_text(logical_name, "logical_name")
-    return _map_legacy_errors(legacy_zsh.move_source, logical_name, before=before, after=after, scope_host=scope_host)
+    return _map_legacy_errors(
+        legacy_zsh.move_source,
+        logical_name,
+        before=before,
+        after=after,
+        scope_host=scope_host,
+    )
 
 
 def normalize_sources(*, write_filename_prefixes: bool = False) -> list[dict[str, Any]]:
-    return _map_legacy_errors(legacy_zsh.normalize_sources, write_filename_prefixes=write_filename_prefixes)
+    return _map_legacy_errors(
+        legacy_zsh.normalize_sources, write_filename_prefixes=write_filename_prefixes
+    )
 
 
 def add_plugin(
@@ -236,25 +263,41 @@ def set_plugin_enabled(
     )
 
 
-def set_plugin_lazy(plugin_name: str, wait: int, *, group: str | None = None) -> dict[str, Any]:
+def set_plugin_lazy(
+    plugin_name: str, wait: int, *, group: str | None = None
+) -> dict[str, Any]:
     plugin_name = _require_text(plugin_name, "plugin_name")
-    return _map_legacy_errors(legacy_zsh.set_plugin_lazy, plugin_name, wait, group=group)
+    return _map_legacy_errors(
+        legacy_zsh.set_plugin_lazy, plugin_name, wait, group=group
+    )
 
 
-def set_plugin_lucid(plugin_name: str, enabled: bool, *, group: str | None = None) -> dict[str, Any]:
+def set_plugin_lucid(
+    plugin_name: str, enabled: bool, *, group: str | None = None
+) -> dict[str, Any]:
     plugin_name = _require_text(plugin_name, "plugin_name")
-    return _map_legacy_errors(legacy_zsh.set_plugin_lucid, plugin_name, enabled, group=group)
+    return _map_legacy_errors(
+        legacy_zsh.set_plugin_lucid, plugin_name, enabled, group=group
+    )
 
 
-def set_plugin_phase(plugin_name: str, phase: str, *, group: str | None = None) -> dict[str, Any]:
+def set_plugin_phase(
+    plugin_name: str, phase: str, *, group: str | None = None
+) -> dict[str, Any]:
     plugin_name = _require_text(plugin_name, "plugin_name")
     phase = _require_text(phase, "phase")
-    return _map_legacy_errors(legacy_zsh.set_plugin_phase, plugin_name, phase, group=group)
+    return _map_legacy_errors(
+        legacy_zsh.set_plugin_phase, plugin_name, phase, group=group
+    )
 
 
-def set_plugin_order(plugin_name: str, order: int, *, group: str | None = None) -> dict[str, Any]:
+def set_plugin_order(
+    plugin_name: str, order: int, *, group: str | None = None
+) -> dict[str, Any]:
     plugin_name = _require_text(plugin_name, "plugin_name")
-    return _map_legacy_errors(legacy_zsh.set_plugin_order, plugin_name, order, group=group)
+    return _map_legacy_errors(
+        legacy_zsh.set_plugin_order, plugin_name, order, group=group
+    )
 
 
 def set_plugins_enabled_by_pattern(
@@ -276,9 +319,13 @@ def set_plugins_enabled_by_pattern(
     )
 
 
-def remove_plugins_by_pattern(pattern: str, *, group: str | None = None) -> list[dict[str, Any]]:
+def remove_plugins_by_pattern(
+    pattern: str, *, group: str | None = None
+) -> list[dict[str, Any]]:
     pattern = _require_text(pattern, "pattern")
-    return _map_legacy_errors(legacy_zsh.remove_plugins_by_pattern, pattern, group=group)
+    return _map_legacy_errors(
+        legacy_zsh.remove_plugins_by_pattern, pattern, group=group
+    )
 
 
 def add_group(

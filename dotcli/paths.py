@@ -9,7 +9,6 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-
 DOTCLI_DIR = Path(__file__).parent.parent
 DOTFILES_DIR = Path(os.environ.get("DOTFILES", DOTCLI_DIR / "dotfiles"))
 HOME_DIR = Path.home()

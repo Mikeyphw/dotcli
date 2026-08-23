@@ -1,4 +1,3 @@
-
 """Host config and scaffold services shared by CLI and future TUI."""
 
 from __future__ import annotations
@@ -56,7 +55,9 @@ TERMUX_HOST_SCAFFOLD_FILES: dict[str, str] = {
 }
 
 
-def load_hosts_manifest(path: Path | None = None, legacy_paths: list[Path] | None = None) -> tuple[Path, dict[str, dict[str, Any]]]:
+def load_hosts_manifest(
+    path: Path | None = None, legacy_paths: list[Path] | None = None
+) -> tuple[Path, dict[str, dict[str, Any]]]:
     """Load and validate the hosts manifest."""
     resolved_path = Path(path or hosts_file())
     data = load_validated_yaml_with_legacy_migration(
@@ -135,7 +136,9 @@ def register_host(
     return next_data
 
 
-def remove_host(*, hosts_data: Mapping[str, Mapping[str, Any]], host_name: str) -> dict[str, dict[str, Any]]:
+def remove_host(
+    *, hosts_data: Mapping[str, Mapping[str, Any]], host_name: str
+) -> dict[str, dict[str, Any]]:
     """Return updated hosts data with the host removed."""
     next_data = {str(name): dict(value) for name, value in hosts_data.items()}
     if host_name not in next_data:
@@ -144,13 +147,21 @@ def remove_host(*, hosts_data: Mapping[str, Mapping[str, Any]], host_name: str) 
     return next_data
 
 
-def write_hosts_manifest(path: Path, hosts_data: Mapping[str, Mapping[str, Any]]) -> Path:
+def write_hosts_manifest(
+    path: Path, hosts_data: Mapping[str, Mapping[str, Any]]
+) -> Path:
     """Persist the hosts manifest."""
     dump_yaml(path, dict(hosts_data))
     return path
 
 
-def plan_host_scaffold(host: str, *, dotfiles_dir: Path | None = None, force: bool = False, dry_run: bool = False) -> dict[str, list[Path]]:
+def plan_host_scaffold(
+    host: str,
+    *,
+    dotfiles_dir: Path | None = None,
+    force: bool = False,
+    dry_run: bool = False,
+) -> dict[str, list[Path]]:
     """Plan or apply the standard host scaffold under dotfiles/<host>."""
     host_root = (dotfiles_dir or DOTFILES_DIR) / host
     created: list[Path] = []
@@ -175,7 +186,11 @@ def plan_host_scaffold(host: str, *, dotfiles_dir: Path | None = None, force: bo
 
     for rel_path, template in file_templates.items():
         target = host_root / rel_path
-        content = _host_functions_template(host).format(host=host) if rel_path == "home_sourcing/functions.sh" else template.format(host=host)
+        content = (
+            _host_functions_template(host).format(host=host)
+            if rel_path == "home_sourcing/functions.sh"
+            else template.format(host=host)
+        )
         if target.exists():
             existing = target.read_text(encoding="utf-8")
             if existing and not force:

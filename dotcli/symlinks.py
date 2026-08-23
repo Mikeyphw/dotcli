@@ -20,7 +20,13 @@ from .config_validation import format_config_error
 from .dotclirc_manager import dotclirc_fragments_exist
 from .errors import NotFoundError, ValidationError
 from .host_resolution import get_host
-from .paths import DOTFILES_DIR, HOME_DIR, config_file, legacy_config_files, tracking_dir
+from .paths import (
+    DOTFILES_DIR,
+    HOME_DIR,
+    config_file,
+    legacy_config_files,
+    tracking_dir,
+)
 from .services.symlinks import (
     apply_symlink_plan,
     entry_for_host,
@@ -78,10 +84,20 @@ def _load_symlink_config() -> dict[str, Any]:
         raise ValueError(format_config_error(exc, config_path)) from exc
 
 
-def _resolve_target_hosts(config: dict[str, Any], host: str | None, all_hosts: bool, hosts: list[str] | None) -> list[str]:
+def _resolve_target_hosts(
+    config: dict[str, Any], host: str | None, all_hosts: bool, hosts: list[str] | None
+) -> list[str]:
     try:
-        current_host = get_host() if not host and not all_hosts and not hosts else "unknown"
-        return resolve_target_hosts(config, host=host, all_hosts=all_hosts, hosts=hosts, current_host=current_host)
+        current_host = (
+            get_host() if not host and not all_hosts and not hosts else "unknown"
+        )
+        return resolve_target_hosts(
+            config,
+            host=host,
+            all_hosts=all_hosts,
+            hosts=hosts,
+            current_host=current_host,
+        )
     except (ValidationError, NotFoundError) as exc:
         raise ValueError(str(exc)) from exc
 
@@ -102,9 +118,10 @@ def _is_executable_target(entry: dict[str, Any], source: Path) -> bool:
     return is_executable_target(entry, source)
 
 
-def _show_executable_hint(target_path: Path, entry: dict[str, Any], source: Path) -> bool:
+def _show_executable_hint(
+    target_path: Path, entry: dict[str, Any], source: Path
+) -> bool:
     return show_executable_hint(target_path, entry, source)
-
 
 
 def _prepare_target_path(
@@ -124,7 +141,9 @@ def _prepare_target_path(
         try:
             if target_path.resolve() == source.resolve():
                 if verbose and not quiet:
-                    console.print(color(f"Skipping existing symlink: {target_str}", COLOR_DIM))
+                    console.print(
+                        color(f"Skipping existing symlink: {target_str}", COLOR_DIM)
+                    )
                 return False, None
         except OSError:
             pass
@@ -133,6 +152,7 @@ def _prepare_target_path(
     if is_managed_target:
         if target_path.is_dir() and not target_path.is_symlink():
             import shutil
+
             shutil.rmtree(target_path)
         else:
             target_path.unlink()
@@ -145,6 +165,7 @@ def _prepare_target_path(
         )
 
     from dotcli.services.symlinks import backup_existing_target
+
     backup_path = backup_existing_target(target_path)
     backup_str = str(backup_path).replace(str(HOME_DIR), "$HOME")
     if verbose and not quiet:
@@ -152,8 +173,15 @@ def _prepare_target_path(
     return True, backup_str
 
 
-
-def create_symlinks(hosts=None, dry_run=False, verbose=False, quiet=False, host=None, all_hosts=False, force=False):
+def create_symlinks(
+    hosts=None,
+    dry_run=False,
+    verbose=False,
+    quiet=False,
+    host=None,
+    all_hosts=False,
+    force=False,
+):
     """Create symlinks for specified hosts based on dotclirc.yaml."""
     import json
     import stat
@@ -161,11 +189,18 @@ def create_symlinks(hosts=None, dry_run=False, verbose=False, quiet=False, host=
     console = Console(quiet=quiet)
     config_file_path = config_file()
 
-    if not dotclirc_fragments_exist(config_file_path) and not config_file_path.exists() and not any(path.exists() for path in legacy_config_files()):
+    if (
+        not dotclirc_fragments_exist(config_file_path)
+        and not config_file_path.exists()
+        and not any(path.exists() for path in legacy_config_files())
+    ):
         if not quiet:
             console.print(
                 Panel(
-                    color(f"Config file {config_file_path} does not exist. Run `dotcli generate` first.", COLOR_ERROR),
+                    color(
+                        f"Config file {config_file_path} does not exist. Run `dotcli generate` first.",
+                        COLOR_ERROR,
+                    ),
                     title=color("Error", COLOR_ERROR),
                 )
             )
@@ -173,26 +208,43 @@ def create_symlinks(hosts=None, dry_run=False, verbose=False, quiet=False, host=
 
     try:
         config = _load_symlink_config()
-        target_hosts = _resolve_target_hosts(config, host=host, all_hosts=all_hosts, hosts=hosts)
+        target_hosts = _resolve_target_hosts(
+            config, host=host, all_hosts=all_hosts, hosts=hosts
+        )
     except ValueError as exc:
         if not quiet:
-            title = "Configuration Error" if "Invalid" in str(exc) or "error" in str(exc).lower() else "Error"
-            console.print(Panel(color(str(exc), COLOR_ERROR), title=color(title, COLOR_ERROR)))
+            title = (
+                "Configuration Error"
+                if "Invalid" in str(exc) or "error" in str(exc).lower()
+                else "Error"
+            )
+            console.print(
+                Panel(color(str(exc), COLOR_ERROR), title=color(title, COLOR_ERROR))
+            )
         return
 
     if not target_hosts:
         if not quiet:
-            console.print(Panel(color("No matching hosts found in config.", COLOR_ERROR), title=color("Error", COLOR_ERROR)))
+            console.print(
+                Panel(
+                    color("No matching hosts found in config.", COLOR_ERROR),
+                    title=color("Error", COLOR_ERROR),
+                )
+            )
         return
 
-    plan = plan_symlinks(config, target_hosts=target_hosts, dotfiles_dir=DOTFILES_DIR, home_dir=HOME_DIR)
+    plan = plan_symlinks(
+        config, target_hosts=target_hosts, dotfiles_dir=DOTFILES_DIR, home_dir=HOME_DIR
+    )
     total_created = 0
     total_errors = 0
     errors: list[str] = []
 
     for target_host in target_hosts:
         if verbose and not quiet:
-            console.print(color(f"Creating symlinks for host: {target_host}", COLOR_HEADER))
+            console.print(
+                color(f"Creating symlinks for host: {target_host}", COLOR_HEADER)
+            )
 
         created_symlinks = []
         managed_targets = _load_tracked_targets(target_host)
@@ -209,9 +261,13 @@ def create_symlinks(hosts=None, dry_run=False, verbose=False, quiet=False, host=
                         f"{color('Would create symlink:', COLOR_DIM)} {color(source_str, COLOR_SOURCE)} -> {color(target_str, COLOR_TARGET)}"
                     )
                     if spec.executable_hint:
-                        console.print(color("Target looks like an executable path", COLOR_INFO))
+                        console.print(
+                            color("Target looks like an executable path", COLOR_INFO)
+                        )
                     if spec.file_type == "file" and spec.executable:
-                        console.print(color("Would set executable permission", COLOR_EXEC))
+                        console.print(
+                            color("Would set executable permission", COLOR_EXEC)
+                        )
                 total_created += 1
                 continue
 
@@ -232,7 +288,12 @@ def create_symlinks(hosts=None, dry_run=False, verbose=False, quiet=False, host=
                     continue
                 target_path.symlink_to(source)
                 if spec.file_type == "file" and spec.executable:
-                    source.chmod(source.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+                    source.chmod(
+                        source.stat().st_mode
+                        | stat.S_IXUSR
+                        | stat.S_IXGRP
+                        | stat.S_IXOTH
+                    )
                 created_symlinks.append({"source": source_str, "target": target_str})
                 total_created += 1
                 if verbose and not quiet:
@@ -240,7 +301,9 @@ def create_symlinks(hosts=None, dry_run=False, verbose=False, quiet=False, host=
                         f"{color('Created symlink:', COLOR_CREATED)} {color(source_str, COLOR_SOURCE)} -> {color(target_str, COLOR_TARGET)}"
                     )
                     if spec.executable_hint:
-                        console.print(color("Executable-style target created", COLOR_INFO))
+                        console.print(
+                            color("Executable-style target created", COLOR_INFO)
+                        )
             except OSError as exc:
                 total_errors += 1
                 errors.append(f"{source_str} -> {target_str}: {exc}")
@@ -252,7 +315,12 @@ def create_symlinks(hosts=None, dry_run=False, verbose=False, quiet=False, host=
 
     if not quiet:
         if dry_run:
-            console.print(color(f"Dry run complete. Would create {total_created} symlinks.", COLOR_INFO))
+            console.print(
+                color(
+                    f"Dry run complete. Would create {total_created} symlinks.",
+                    COLOR_INFO,
+                )
+            )
         else:
             console.print(color(f"Created {total_created} symlinks.", COLOR_INFO))
         if total_errors:
@@ -266,21 +334,43 @@ def show_symlinks_info():
     console = Console()
     config_path = config_file()
 
-    if not dotclirc_fragments_exist(config_path) and not config_path.exists() and not any(path.exists() for path in legacy_config_files()):
-        console.print(Panel(color(f"Config file {config_path} does not exist.", COLOR_ERROR), title=color("Error", COLOR_ERROR)))
+    if (
+        not dotclirc_fragments_exist(config_path)
+        and not config_path.exists()
+        and not any(path.exists() for path in legacy_config_files())
+    ):
+        console.print(
+            Panel(
+                color(f"Config file {config_path} does not exist.", COLOR_ERROR),
+                title=color("Error", COLOR_ERROR),
+            )
+        )
         return
 
     try:
         config = _load_symlink_config()
-        target_hosts = _resolve_target_hosts(config, host=None, all_hosts=False, hosts=None)
+        target_hosts = _resolve_target_hosts(
+            config, host=None, all_hosts=False, hosts=None
+        )
     except ValueError as exc:
-        title = "Configuration Error" if "Invalid" in str(exc) or "error" in str(exc).lower() else "Error"
-        console.print(Panel(color(str(exc), COLOR_ERROR), title=color(title, COLOR_ERROR)))
+        title = (
+            "Configuration Error"
+            if "Invalid" in str(exc) or "error" in str(exc).lower()
+            else "Error"
+        )
+        console.print(
+            Panel(color(str(exc), COLOR_ERROR), title=color(title, COLOR_ERROR))
+        )
         return
 
     current_host = target_hosts[0] if target_hosts else None
     if not current_host:
-        console.print(Panel(color("No hosts found in config.", COLOR_ERROR), title=color("Error", COLOR_ERROR)))
+        console.print(
+            Panel(
+                color("No hosts found in config.", COLOR_ERROR),
+                title=color("Error", COLOR_ERROR),
+            )
+        )
         return
 
     narrow = _is_narrow_console(console)
@@ -295,7 +385,12 @@ def show_symlinks_info():
     table.add_column("Source", overflow="fold")
     table.add_column("Target", overflow="fold")
 
-    plan = plan_symlinks(config, target_hosts=[current_host], dotfiles_dir=DOTFILES_DIR, home_dir=HOME_DIR)
+    plan = plan_symlinks(
+        config,
+        target_hosts=[current_host],
+        dotfiles_dir=DOTFILES_DIR,
+        home_dir=HOME_DIR,
+    )
     for spec in plan[current_host]:
         source_rel = spec.rel_path
         target_rel = str(spec.target).replace(str(HOME_DIR) + "/", "")

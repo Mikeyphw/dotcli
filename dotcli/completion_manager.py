@@ -19,9 +19,14 @@ from .paths import DOTCLI_DIR, DOTFILES_DIR, binaries_file, completions_file
 
 DEFAULT_COMPLETION_KINDS = ["zsh", "bash", "fish", "generated"]
 COMPDEF_RE = re.compile(r"^\s*#compdef\s+(.+?)\s*$")
-_LEGACY_MIGRATION_CACHE_KEY: tuple[tuple[str, int, int], tuple[str, int, int]] | None = None
+_LEGACY_MIGRATION_CACHE_KEY: (
+    tuple[tuple[str, int, int], tuple[str, int, int]] | None
+) = None
 _COMPLETIONS_MANIFEST_CACHE: dict[tuple[str, int, int], dict[str, Any]] = {}
-_COMPLETION_ROWS_CACHE: dict[tuple[tuple[str, int, int], str | None, str | None, str | None], list[dict[str, Any]]] = {}
+_COMPLETION_ROWS_CACHE: dict[
+    tuple[tuple[str, int, int], str | None, str | None, str | None],
+    list[dict[str, Any]],
+] = {}
 
 
 def _empty_manifest() -> dict[str, Any]:
@@ -88,7 +93,9 @@ def _ensure_parent(path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
 
 
-def _write_completion_stub(path: Path, command_name: str, aliases: list[str] | None = None) -> None:
+def _write_completion_stub(
+    path: Path, command_name: str, aliases: list[str] | None = None
+) -> None:
     if path.exists():
         return
     _ensure_parent(path)
@@ -102,7 +109,7 @@ def _write_completion_stub(path: Path, command_name: str, aliases: list[str] | N
                 "  _arguments '*:args:_files'",
                 "}",
                 "",
-                f"_{command_name} \"$@\"",
+                f'_{command_name} "$@"',
                 "",
             ]
         ),
@@ -227,7 +234,10 @@ def migrate_legacy_completion_assets() -> None:
         dump_yaml(binaries_path, binaries_data)
         dump_yaml(completions_path, completions_data)
         _invalidate_completion_caches()
-        _LEGACY_MIGRATION_CACHE_KEY = (_path_state(binaries_path), _path_state(completions_path))
+        _LEGACY_MIGRATION_CACHE_KEY = (
+            _path_state(binaries_path),
+            _path_state(completions_path),
+        )
         return
     _LEGACY_MIGRATION_CACHE_KEY = cache_key
 
@@ -248,7 +258,13 @@ def _default_entry(
     source_path: str | None = None,
 ) -> dict[str, Any]:
     host_value = host if scope == "host" else None
-    source_rel = Path(source_path) if source_path else Path("common" if scope == "common" else host_value or "") / "completions" / _completion_file_name(target_name, kind)
+    source_rel = (
+        Path(source_path)
+        if source_path
+        else Path("common" if scope == "common" else host_value or "")
+        / "completions"
+        / _completion_file_name(target_name, kind)
+    )
     entry: dict[str, Any] = {
         "enabled": True,
         "scope": scope,
@@ -293,14 +309,22 @@ def _entry_row(name: str, entry: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def completion_rows(*, scope: str | None = None, host: str | None = None, context: str | None = None) -> list[dict[str, Any]]:
+def completion_rows(
+    *, scope: str | None = None, host: str | None = None, context: str | None = None
+) -> list[dict[str, Any]]:
     manifest_path = Path(completions_file())
     cache_key = (_path_state(manifest_path), scope, host, context)
     cached = _COMPLETION_ROWS_CACHE.get(cache_key)
     if cached is not None:
         return deepcopy(cached)
     data = load_completions_manifest(manifest_path)
-    rows = [_entry_row(name, entry) for name, entry in sorted((data.get("completions", {}) or {}).items(), key=_entry_sort_key) if isinstance(entry, dict)]
+    rows = [
+        _entry_row(name, entry)
+        for name, entry in sorted(
+            (data.get("completions", {}) or {}).items(), key=_entry_sort_key
+        )
+        if isinstance(entry, dict)
+    ]
     if scope:
         rows = [row for row in rows if row["scope"] == scope]
     if host:
@@ -323,13 +347,24 @@ def show_completion(name: str) -> dict[str, Any]:
     return {"name": name, "entry": entry, "row": _entry_row(name, entry)}
 
 
-def find_completion_for_binary(binary_name: str, *, target_name: str, scope: str, host: str | None = None, context: str | None = None) -> dict[str, Any] | None:
+def find_completion_for_binary(
+    binary_name: str,
+    *,
+    target_name: str,
+    scope: str,
+    host: str | None = None,
+    context: str | None = None,
+) -> dict[str, Any] | None:
     rows = completion_rows(scope=scope, host=host, context=context)
     for row in rows:
         if row["binary"] == binary_name:
             return row
     for row in rows:
-        if row["target_name"] == target_name and row["scope"] == scope and (scope != "host" or row["host"] == (host or "")):
+        if (
+            row["target_name"] == target_name
+            and row["scope"] == scope
+            and (scope != "host" or row["host"] == (host or ""))
+        ):
             return row
     return None
 
@@ -414,7 +449,9 @@ def rename_completion(name: str, new_name: str) -> dict[str, Any]:
     return {"name": name, "new_name": new_name, "path": new_path}
 
 
-def move_completion(name: str, *, scope: str, host: str | None = None) -> dict[str, Any]:
+def move_completion(
+    name: str, *, scope: str, host: str | None = None
+) -> dict[str, Any]:
     data = load_completions_manifest()
     completions = data.setdefault("completions", {})
     entry = dict(completions.get(name) or {})
@@ -423,7 +460,9 @@ def move_completion(name: str, *, scope: str, host: str | None = None) -> dict[s
     if scope == "host" and not host:
         host = get_host()
     path = _resolve_entry_path(entry)
-    target = _completion_root(scope, host) / _completion_file_name(str(entry.get("target_name", name)), str(entry.get("kind", "zsh") or "zsh"))
+    target = _completion_root(scope, host) / _completion_file_name(
+        str(entry.get("target_name", name)), str(entry.get("kind", "zsh") or "zsh")
+    )
     _ensure_parent(target)
     if path.exists():
         shutil.move(str(path), str(target))
@@ -438,7 +477,9 @@ def move_completion(name: str, *, scope: str, host: str | None = None) -> dict[s
     return {"name": name, "path": target, "scope": scope, "host": host or ""}
 
 
-def set_completion_enabled(name: str, *, enabled: bool | None = None, toggle: bool = False) -> dict[str, Any]:
+def set_completion_enabled(
+    name: str, *, enabled: bool | None = None, toggle: bool = False
+) -> dict[str, Any]:
     data = load_completions_manifest()
     entry = (data.setdefault("completions", {})).get(name)
     if not isinstance(entry, dict):
@@ -466,7 +507,9 @@ def relink_completion(
     next_host = host if next_scope == "host" else None
     next_target = target_name or str(entry.get("target_name", name))
     next_kind = str(entry.get("kind", "zsh") or "zsh")
-    new_path = _completion_root(next_scope, next_host) / _completion_file_name(next_target, next_kind)
+    new_path = _completion_root(next_scope, next_host) / _completion_file_name(
+        next_target, next_kind
+    )
     if old_path.exists() and old_path != new_path:
         _ensure_parent(new_path)
         shutil.move(str(old_path), str(new_path))
@@ -483,7 +526,13 @@ def relink_completion(
         entry.pop("host", None)
     data["completions"][name] = entry
     save_completions_manifest(data)
-    return {"name": name, "path": new_path, "target_name": next_target, "scope": next_scope, "host": next_host or ""}
+    return {
+        "name": name,
+        "path": new_path,
+        "target_name": next_target,
+        "scope": next_scope,
+        "host": next_host or "",
+    }
 
 
 def generate_completion(name: str) -> dict[str, Any]:
@@ -494,7 +543,9 @@ def generate_completion(name: str) -> dict[str, Any]:
         raise ValueError(f"Completion '{name}' does not define generated_by")
     path = _resolve_entry_path(entry)
     _ensure_parent(path)
-    result = subprocess.run(generated_by, shell=True, text=True, capture_output=True, check=True)
+    result = subprocess.run(
+        generated_by, shell=True, text=True, capture_output=True, check=True
+    )
     path.write_text(result.stdout, encoding="utf-8")
     return {"name": name, "path": path}
 
@@ -503,14 +554,24 @@ def edit_completion_targets(name: str) -> list[Path]:
     return [_resolve_entry_path(show_completion(name)["entry"])]
 
 
-def completion_inventory(*, scope: str | None = None, host: str | None = None) -> list[dict[str, Any]]:
+def completion_inventory(
+    *, scope: str | None = None, host: str | None = None
+) -> list[dict[str, Any]]:
     managed = {_resolve_entry_path(row["entry"]) for row in completion_rows()}
     rows: list[dict[str, Any]] = []
     roots: list[tuple[str, str | None, Path]] = []
     if scope in {None, "common"}:
         roots.append(("common", None, _completion_root("common")))
     if scope in {None, "host"}:
-        hosts = [host] if host else [path.name for path in DOTFILES_DIR.iterdir() if path.is_dir() and (path / "completions").exists()]
+        hosts = (
+            [host]
+            if host
+            else [
+                path.name
+                for path in DOTFILES_DIR.iterdir()
+                if path.is_dir() and (path / "completions").exists()
+            ]
+        )
         for host_name in sorted(set(hosts)):
             if host_name in {"common", "bin"}:
                 continue
@@ -518,7 +579,9 @@ def completion_inventory(*, scope: str | None = None, host: str | None = None) -
     for current_scope, current_host, root in roots:
         if not root.exists():
             continue
-        for path in sorted(candidate for candidate in root.iterdir() if candidate.is_file()):
+        for path in sorted(
+            candidate for candidate in root.iterdir() if candidate.is_file()
+        ):
             if path in managed:
                 continue
             rows.append(
@@ -533,7 +596,9 @@ def completion_inventory(*, scope: str | None = None, host: str | None = None) -
     return rows
 
 
-def completion_doctor(name: str | None = None, *, host: str | None = None, context: str | None = None) -> list[dict[str, Any]]:
+def completion_doctor(
+    name: str | None = None, *, host: str | None = None, context: str | None = None
+) -> list[dict[str, Any]]:
     rows = completion_rows(host=host, context=context)
     if name:
         rows = [row for row in rows if row["name"] == name]

@@ -1,10 +1,15 @@
 
 from pathlib import Path
+import shutil
 import subprocess
 
 import pytest
 
 from dotcli import zsh
+
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+ZSH = shutil.which("zsh") or "zsh"
 
 
 def _write_dotclirc(path: Path) -> None:
@@ -400,7 +405,7 @@ def test_sync_tool_init_excludes_fastfetch_block(tmp_path, monkeypatch):
 def test_oh_my_posh_init_skips_missing_theme(tmp_path):
     theme_dir = tmp_path / "themes"
     theme_dir.mkdir()
-    init_file = Path("/home/mike/.local/share/dotcli/dotfiles/common/sourcing/90-tool-init.zsh")
+    init_file = REPO_ROOT / "dotfiles" / "common" / "sourcing" / "90-tool-init.zsh"
     script = f"""
       setopt no_unset
       smart_eval() {{
@@ -416,7 +421,7 @@ def test_oh_my_posh_init_skips_missing_theme(tmp_path):
     """
 
     result = subprocess.run(
-        ["/usr/bin/env", "zsh", "-c", script],
+        [ZSH, "-c", script],
         text=True,
         capture_output=True,
         check=True,
@@ -431,7 +436,7 @@ def test_oh_my_posh_init_uses_existing_theme(tmp_path):
     theme_dir.mkdir()
     theme_file = theme_dir / "custom.omp.json"
     theme_file.write_text("{}", encoding="utf-8")
-    init_file = Path("/home/mike/.local/share/dotcli/dotfiles/common/sourcing/90-tool-init.zsh")
+    init_file = REPO_ROOT / "dotfiles" / "common" / "sourcing" / "90-tool-init.zsh"
     script = f"""
       smart_eval() {{
         if [[ "$1" == oh-my-posh ]]; then
@@ -445,7 +450,7 @@ def test_oh_my_posh_init_uses_existing_theme(tmp_path):
     """
 
     result = subprocess.run(
-        ["/usr/bin/env", "zsh", "-c", script],
+        [ZSH, "-c", script],
         text=True,
         capture_output=True,
         check=True,
@@ -460,8 +465,8 @@ def test_oh_my_posh_init_uses_config_dir_default(tmp_path):
     theme_dir.mkdir(parents=True)
     theme_file = theme_dir / "custom.omp.json"
     theme_file.write_text("{}", encoding="utf-8")
-    init_file = Path("/home/mike/.local/share/dotcli/dotfiles/common/sourcing/90-tool-init.zsh")
-    env_file = Path("/home/mike/.local/share/dotcli/dotfiles/common/sourcing/10-zsh-env.zsh")
+    init_file = REPO_ROOT / "dotfiles" / "common" / "sourcing" / "90-tool-init.zsh"
+    env_file = REPO_ROOT / "dotfiles" / "common" / "sourcing" / "10-zsh-env.zsh"
     script = f"""
       export HOME="{tmp_path}"
       unset OMP_THEMES_DIR
@@ -477,7 +482,7 @@ def test_oh_my_posh_init_uses_config_dir_default(tmp_path):
     """
 
     result = subprocess.run(
-        ["/usr/bin/env", "zsh", "-c", script],
+        [ZSH, "-c", script],
         text=True,
         capture_output=True,
         check=True,

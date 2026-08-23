@@ -1,4 +1,5 @@
 import os
+import shutil
 import stat
 import subprocess
 from contextlib import contextmanager
@@ -7,6 +8,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = REPO_ROOT / "install.sh"
+BASH = shutil.which("bash") or "/bin/bash"
 
 
 def _write_executable(path: Path, content: str) -> None:
@@ -17,7 +19,7 @@ def _write_executable(path: Path, content: str) -> None:
 def _fake_venv_python_script(log_path: Path, validate_exit_code: int = 0) -> str:
     return "\n".join(
         [
-            "#!/bin/bash",
+            f"#!{BASH}",
             f'printf \'%s\\n\' "$0 $@" >> "{log_path}"',
             'if [[ "$1" == "-c" ]]; then',
             f"  exit {validate_exit_code}",
@@ -49,7 +51,7 @@ def _write_fake_venv_python(path: Path, log_path: Path, validate_exit_code: int 
 def _fake_python3_script(log_path: Path, home_dir: Path) -> str:
     venv_python_script = _fake_venv_python_script(log_path).splitlines()
     lines = [
-        "#!/bin/bash",
+        f"#!{BASH}",
         f'printf \'%s\\n\' "$0 $@" >> "{log_path}"',
         'if [[ "$1" == "-m" && "$2" == "venv" ]]; then',
         '  if [[ "$3" == "--clear" ]]; then',
@@ -76,7 +78,7 @@ def _write_fake_python3(path: Path, log_path: Path, home_dir: Path) -> None:
 
 
 def _test_path(tools_dir: Path) -> str:
-    return f"{tools_dir}:/bin"
+    return f"{tools_dir}:{os.environ.get('PATH', os.defpath)}"
 
 
 @contextmanager
@@ -103,7 +105,7 @@ def test_install_script_success_with_fake_tools(tmp_path):
 
     with _isolated_default_venv(home_dir) as venv_dir:
         result = subprocess.run(
-            ["/bin/bash", str(SCRIPT)],
+            [BASH, str(SCRIPT)],
             cwd=REPO_ROOT,
             env=env,
             text=True,
@@ -157,7 +159,7 @@ def test_install_script_repairs_invalid_existing_venv(tmp_path):
         _write_fake_venv_python(venv_dir / "bin" / "python", log_path, validate_exit_code=1)
 
         result = subprocess.run(
-            ["/bin/bash", str(SCRIPT)],
+            [BASH, str(SCRIPT)],
             cwd=REPO_ROOT,
             env=env,
             text=True,
@@ -190,7 +192,7 @@ def test_install_script_uses_termux_pydantic_workaround(tmp_path):
 
     with _isolated_default_venv(home_dir):
         result = subprocess.run(
-            ["/bin/bash", str(SCRIPT)],
+            [BASH, str(SCRIPT)],
             cwd=REPO_ROOT,
             env=env,
             text=True,

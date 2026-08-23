@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import importlib.util
 import json
 import os
@@ -35,6 +36,9 @@ TERMUX_CACHE_DIRS = (
     TERMUX_HOME / ".suroot/.cache",
 )
 TERMUX_EXCLUDES = ("antidote",)
+
+DEFAULT_CHROOT_NAME = os.environ.get("CACHE_CLEAN_CHROOT_NAME", "androidos")
+CHROOTCTL_BIN = os.environ.get("CACHE_CLEAN_CHROOTCTL_BIN", "chrootctl")
 
 ADDITIONAL_ANDROID_PATHS = (
     Path("/data/user/0/com.spotify.music/files/spotifycache/Storage"),
@@ -185,6 +189,11 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--android", "-a", action="store_true", help="Clean Android app caches.")
     parser.add_argument("--termux", "-t", action="store_true", help="Clean Termux cache folders.")
     parser.add_argument("--chroot", "-c", action="store_true", help="Run BleachBit in Ubuntu chroot.")
+    parser.add_argument(
+        "--chroot-name",
+        default=DEFAULT_CHROOT_NAME,
+        help=f"chrootctl chroot name (default: {DEFAULT_CHROOT_NAME}).",
+    )
     parser.add_argument("--all", "-x", action="store_true", help="Clean Android, Termux, and chroot targets.")
     parser.add_argument("--dry-run", "-d", action="store_true", help="Preview actions without deleting files.")
     parser.add_argument("--verbose", "-v", action="store_true", help="Print detailed logs.")
@@ -613,37 +622,310 @@ def file_reclaimable_size(path: Path) -> int:
     return int(stat_result.st_size)
 
 
+BLEACHBIT_PRESET_BOOTSTRAP = r"""
+from __future__ import annotations
+
+import configparser
+import os
+import pwd
+import re
+import shutil
+import subprocess
+from datetime import datetime
+from pathlib import Path
+
+
+def fail(message: str) -> None:
+    raise SystemExit(f"BLEACHBIT_PRESET_ERROR {message}")
+
+
+bleachbit = shutil.which("bleachbit")
+if not bleachbit:
+    fail("bleachbit is not installed or is not in PATH")
+
+entry = pwd.getpwuid(os.geteuid())
+target_home = Path(entry.pw_dir or os.environ.get("HOME") or ("/root" if os.geteuid() == 0 else "."))
+mode = "root" if os.geteuid() == 0 else "user"
+config_dir = target_home / ".config" / "bleachbit"
+config_file = config_dir / "bleachbit.ini"
+selected_file = config_dir / "thorough-preset-selected.txt"
+
+config = configparser.RawConfigParser(interpolation=None, delimiters=("=",), strict=False)
+config.optionxform = str
+if config_file.is_file():
+    try:
+        with config_file.open("r", encoding="utf-8-sig", errors="surrogateescape") as handle:
+            config.read_file(handle)
+    except (OSError, configparser.Error):
+        config = configparser.RawConfigParser(interpolation=None, delimiters=("=",), strict=False)
+        config.optionxform = str
+
+truthy = {"1", "true", "yes", "on"}
+existing_selected = []
+if config.has_section("tree"):
+    existing_selected = sorted(
+        option
+        for option, value in config.items("tree")
+        if value.strip().lower() in truthy
+    )
+
+if existing_selected:
+    print(
+        f"BLEACHBIT_PRESET_STATUS existing mode={mode} "
+        f"home={target_home} selected={len(existing_selected)}"
+    )
+    raise SystemExit(0)
+
+completed = subprocess.run(
+    [bleachbit, "--list-cleaners"],
+    check=False,
+    text=True,
+    stdout=subprocess.PIPE,
+    stderr=subprocess.STDOUT,
+    env={**os.environ, "HOME": str(target_home), "XDG_CONFIG_HOME": str(target_home / ".config")},
+)
+if completed.returncode != 0:
+    fail(f"bleachbit --list-cleaners failed rc={completed.returncode}: {(completed.stdout or '').strip()}")
+
+record = re.compile(r"^[A-Za-z0-9_+-]+\.[A-Za-z0-9_+-]+$")
+available = sorted({line.strip() for line in (completed.stdout or "").splitlines() if record.fullmatch(line.strip())})
+if not available:
+    fail("bleachbit returned no cleaner options")
+
+blocked_fragments = (
+    "password",
+    "cookie",
+    "session",
+    "bookmark",
+    "autofill",
+    "form_history",
+    "site_preferences",
+    "permission",
+    "open_tabs",
+    "saved_",
+    "account",
+    "wallet",
+    "sync",
+    "localization",
+    "empty_space",
+    "free_disk_space",
+    "custom",
+    "autoremove",
+)
+
+user_exact = {
+    "system.cache",
+    "system.tmp",
+    "system.trash",
+    "system.recent_documents",
+    "thumbnails.cache",
+    "x11.debug_logs",
+}
+
+root_exact = {
+    "apt.clean",
+    "apt.autoclean",
+    "apt.package_lists",
+    "journald.clean",
+    "snap.disabled",
+    "system.cache",
+    "system.tmp",
+    "system.trash",
+    "system.logs",
+    "system.rotated_logs",
+}
+
+browser_cleaners = {
+    "brave",
+    "chromium",
+    "epiphany",
+    "firefox",
+    "google_chrome",
+    "librewolf",
+    "microsoft_edge",
+    "opera",
+    "palemoon",
+    "seamonkey",
+    "vivaldi",
+    "waterfox",
+}
+
+application_cleaners = {
+    "audacious",
+    "discord",
+    "evolution",
+    "exaile",
+    "filezilla",
+    "geary",
+    "gedit",
+    "gimp",
+    "gnome",
+    "google_earth",
+    "hexchat",
+    "java",
+    "kde",
+    "libreoffice",
+    "liferea",
+    "nautilus",
+    "openoffice",
+    "pidgin",
+    "python",
+    "recoll",
+    "rhythmbox",
+    "slack",
+    "teamviewer",
+    "thunderbird",
+    "transmission",
+    "vlc",
+    "vscode",
+    "wine",
+    "winetricks",
+    "x11",
+}
+
+browser_tokens = ("cache", "history", "vacuum", "crash", "thumbnail", "temporary", "tmp", "log")
+application_tokens = ("cache", "log", "crash", "thumbnail", "temporary", "tmp", "recent", "vacuum")
+
+selected = []
+for cleaner_option in available:
+    cleaner, option = cleaner_option.split(".", 1)
+    lowered = cleaner_option.lower()
+    if any(fragment in lowered for fragment in blocked_fragments):
+        continue
+    if mode == "root":
+        if cleaner_option in root_exact:
+            selected.append(cleaner_option)
+        continue
+    if cleaner_option in user_exact:
+        selected.append(cleaner_option)
+    elif cleaner in browser_cleaners and any(token in option for token in browser_tokens):
+        selected.append(cleaner_option)
+    elif cleaner in application_cleaners and any(token in option for token in application_tokens):
+        selected.append(cleaner_option)
+
+selected = sorted(set(selected))
+if not selected:
+    fail(f"no compatible {mode} cleaner options matched this BleachBit installation")
+
+config_dir.mkdir(parents=True, exist_ok=True)
+if config_file.exists():
+    backup = config_file.with_name(f"{config_file.name}.backup.{datetime.now():%Y%m%d-%H%M%S}")
+    shutil.copy2(config_file, backup)
+
+if not config.has_section("bleachbit"):
+    config.add_section("bleachbit")
+config.set("bleachbit", "delete_confirmation", "True")
+config.set("bleachbit", "expert_mode", "False")
+config.set("bleachbit", "shred", "False")
+
+if config.has_section("tree"):
+    config.remove_section("tree")
+config.add_section("tree")
+for cleaner_option in selected:
+    config.set("tree", cleaner_option, "True")
+
+temporary_config = config_file.with_suffix(".ini.tmp")
+with temporary_config.open("w", encoding="utf-8-sig", newline="\n") as handle:
+    config.write(handle, space_around_delimiters=False)
+os.replace(temporary_config, config_file)
+os.chmod(config_file, 0o600)
+
+selected_file.write_text(
+    "# BleachBit thorough preset\n"
+    f"# mode={mode}\n"
+    f"# selected={len(selected)}\n"
+    + "\n".join(selected)
+    + "\n",
+    encoding="utf-8",
+)
+os.chmod(selected_file, 0o600)
+print(f"BLEACHBIT_PRESET_STATUS created mode={mode} home={target_home} selected={len(selected)}")
+"""
+
+
+def chroot_exec(args: argparse.Namespace, command: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [
+            "sudo",
+            CHROOTCTL_BIN,
+            "--name",
+            args.chroot_name,
+            "exec",
+            "--",
+            "zsh",
+            "-ilc",
+            command,
+        ],
+        check=False,
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+    )
+
+
+def embedded_python_command(source: str) -> str:
+    encoded = base64.b64encode(source.encode("utf-8")).decode("ascii")
+    loader = (
+        "import base64; "
+        f"exec(compile(base64.b64decode({encoded!r}), '<embedded-bleachbit-preset>', 'exec'))"
+    )
+    return f"python3 -c {shlex.quote(loader)}"
+
+
+def chroot_regular_user_finder_command() -> str:
+    source = (
+        "import pwd; "
+        "print(next((entry.pw_name for entry in pwd.getpwall() "
+        "if entry.pw_uid >= 1000 and entry.pw_name != 'nobody' "
+        "and entry.pw_shell not in ('/usr/sbin/nologin', '/sbin/nologin', '/bin/false')), ''))"
+    )
+    return f"python3 -c {shlex.quote(source)}"
+
+
+def build_chroot_bleachbit_command(*, root: bool, dry_run: bool) -> str:
+    bootstrap = embedded_python_command(BLEACHBIT_PRESET_BOOTSTRAP)
+    bleachbit_action = "--preview" if dry_run else "--clean"
+    bleachbit = f"bleachbit {bleachbit_action} --preset"
+
+    if root:
+        return f"sudo -H {bootstrap} && sudo -H {bleachbit}"
+
+    # chrootctl normally enters as the configured user. If it enters as root,
+    # choose the first interactive UID >= 1000 account and run both steps as it.
+    finder = chroot_regular_user_finder_command()
+    return (
+        'if [ "$(id -u)" -eq 0 ]; then '
+        f'u="$({finder})"; '
+        '[ -n "$u" ] || { echo "No regular chroot user found" >&2; exit 67; }; '
+        f'sudo -H -u "$u" {bootstrap} && sudo -H -u "$u" {bleachbit}; '
+        'else '
+        f'{bootstrap} && {bleachbit}; '
+        'fi'
+    )
+
+
 def clean_chroot(args: argparse.Namespace, logger: Logger) -> CleanStats:
     stats = CleanStats()
-    logger.write("Running BleachBit in Ubuntu", always_print=True)
+    logger.write(f"Running BleachBit in Ubuntu chroot '{args.chroot_name}'", always_print=True)
 
-    bleachbit_mode = "--preview" if args.dry_run else "-c"
     commands = (
-        (
-            "sudo",
-            f'/data/user/0/com.termux/files/home/.local/bin/start-ubuntu -c "sudo bleachbit {bleachbit_mode} --preset"',
-        ),
-        (
-            "no sudo",
-            f'/data/user/0/com.termux/files/home/.local/bin/start-ubuntu -c "bleachbit {bleachbit_mode} --preset"',
-        ),
+        ("user", build_chroot_bleachbit_command(root=False, dry_run=args.dry_run)),
+        ("root", build_chroot_bleachbit_command(root=True, dry_run=args.dry_run)),
     )
 
     for label, command in commands:
         try:
-            completed = subprocess.run(
-                command,
-                shell=True,
-                check=False,
-                text=True,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-            )
+            completed = chroot_exec(args, command)
             output = completed.stdout or ""
+            if output.strip():
+                logger.write(f"BleachBit output ({label}):\n{output.rstrip()}")
 
             if completed.returncode != 0:
-                stats.errors.append(f"BleachBit failed ({label}) rc={completed.returncode}: {output.strip()}")
-                logger.write(f"BleachBit failed ({label}) rc={completed.returncode}")
+                compact_output = " ".join(output.split())
+                stats.errors.append(
+                    f"BleachBit failed ({label}) rc={completed.returncode}: {compact_output[:1200]}"
+                )
+                logger.write(f"BleachBit failed ({label}) rc={completed.returncode}", always_print=True)
                 continue
 
             recovered_bytes = parse_bleachbit_recovered_bytes(output)
@@ -651,15 +933,25 @@ def clean_chroot(args: argparse.Namespace, logger: Logger) -> CleanStats:
             stats.files_deleted += 1
             stats.bytes_cleaned += recovered_bytes
 
+            preset_status = "created" if "BLEACHBIT_PRESET_STATUS created" in output else "existing"
             if args.dry_run:
-                logger.write(f"[DRY RUN] BleachBit preview completed ({label})")
+                logger.write(
+                    f"[DRY RUN] BleachBit preview completed ({label}; preset {preset_status})",
+                    always_print=True,
+                )
             elif recovered_bytes > 0:
-                logger.write(f"BleachBit cleaned {format_bytes(recovered_bytes)} ({label})")
+                logger.write(
+                    f"BleachBit cleaned {format_bytes(recovered_bytes)} ({label}; preset {preset_status})",
+                    always_print=True,
+                )
             else:
-                logger.write(f"BleachBit run completed ({label}); no recovered size found")
+                logger.write(
+                    f"BleachBit run completed ({label}; preset {preset_status}); no recovered size found",
+                    always_print=True,
+                )
         except Exception as exc:
             stats.errors.append(f"BleachBit execution failed ({label}): {exc}")
-            logger.write(f"BleachBit execution failed ({label}): {exc}")
+            logger.write(f"BleachBit execution failed ({label}): {exc}", always_print=True)
 
     return stats
 

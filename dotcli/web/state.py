@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 """Web-facing view-model loaders for the dotcli web UI."""
@@ -10,18 +9,35 @@ from typing import Any, Callable
 
 from dotcli.errors import DotcliError
 from dotcli.host_resolution import get_host
-from dotcli.paths import DOTFILES_DIR, config_file, legacy_config_files, hosts_file, legacy_hosts_files
+from dotcli.paths import (
+    DOTFILES_DIR,
+    config_file,
+    legacy_config_files,
+    hosts_file,
+    legacy_hosts_files,
+)
 from dotcli.services import binaries as binaries_service
 from dotcli.services import completions as completions_service
 from dotcli.services import git as git_service
 from dotcli.services import rsync as rsync_service
-from dotcli.services.diagnostics import DiagnosticFinding, findings_from_items, messages_from_findings
+from dotcli.services.diagnostics import (
+    DiagnosticFinding,
+    findings_from_items,
+    messages_from_findings,
+)
 from dotcli.services import shell_assets as shell_assets_service
 from dotcli.services import zsh as zsh_service
 from dotcli.services.hosts import load_hosts_manifest
-from dotcli.services.symlinks import apply_symlink_plan, load_symlink_config, plan_symlinks, resolve_target_hosts
-from dotcli.web.errors import build_diagnostics_warning_state, build_operation_failure_state
-
+from dotcli.services.symlinks import (
+    apply_symlink_plan,
+    load_symlink_config,
+    plan_symlinks,
+    resolve_target_hosts,
+)
+from dotcli.web.errors import (
+    build_diagnostics_warning_state,
+    build_operation_failure_state,
+)
 
 
 @dataclass(frozen=True)
@@ -42,8 +58,6 @@ class PaginationState:
         return min(self.total_count, self.page * self.page_size)
 
 
-
-
 @dataclass(frozen=True)
 class RuntimeState:
     current_host: str
@@ -51,7 +65,9 @@ class RuntimeState:
 
     @property
     def label(self) -> str:
-        return f"{self.current_host}:{self.context}" if self.context else self.current_host
+        return (
+            f"{self.current_host}:{self.context}" if self.context else self.current_host
+        )
 
 
 @dataclass(frozen=True)
@@ -66,8 +82,12 @@ class DiagnosticsState:
     @property
     def has_actionable_messages(self) -> bool:
         if self.findings:
-            return any(finding.level in {"warning", "error"} for finding in self.findings)
-        normalized = {message.strip().lower() for message in self.messages if message.strip()}
+            return any(
+                finding.level in {"warning", "error"} for finding in self.findings
+            )
+        normalized = {
+            message.strip().lower() for message in self.messages if message.strip()
+        }
         neutral_messages = {
             "no issues reported.",
             "no diagnostics reported by shared services.",
@@ -102,7 +122,12 @@ class QueryState:
     @property
     def visible_count(self) -> int:
         if self.pagination:
-            return max(0, self.pagination.end_index - self.pagination.start_index + (1 if self.pagination.total_count else 0))
+            return max(
+                0,
+                self.pagination.end_index
+                - self.pagination.start_index
+                + (1 if self.pagination.total_count else 0),
+            )
         return 0
 
 
@@ -134,6 +159,8 @@ class ActionResultState:
     @property
     def success_count(self) -> int:
         return sum(1 for entry in self.entries if entry.ok)
+
+
 def _coerce_positive_int(value: Any, default: int) -> int:
     try:
         parsed = int(value)
@@ -142,7 +169,13 @@ def _coerce_positive_int(value: Any, default: int) -> int:
     return parsed if parsed > 0 else default
 
 
-def _paginate_rows(rows: list[Any], *, page: int | None = None, page_size: int | None = None, default_page_size: int = 25) -> tuple[list[Any], PaginationState]:
+def _paginate_rows(
+    rows: list[Any],
+    *,
+    page: int | None = None,
+    page_size: int | None = None,
+    default_page_size: int = 25,
+) -> tuple[list[Any], PaginationState]:
     effective_size = min(_coerce_positive_int(page_size, default_page_size), 200)
     total_count = len(rows)
     total_pages = max(1, math.ceil(total_count / effective_size)) if total_count else 1
@@ -155,6 +188,7 @@ def _paginate_rows(rows: list[Any], *, page: int | None = None, page_size: int |
         total_count=total_count,
         total_pages=total_pages,
     )
+
 
 @dataclass(frozen=True)
 class DashboardCard:
@@ -195,7 +229,9 @@ class HostsPageState:
 
     @property
     def query(self) -> QueryState:
-        return QueryState(search=self.search, sort=self.sort, pagination=self.pagination)
+        return QueryState(
+            search=self.search, sort=self.sort, pagination=self.pagination
+        )
 
 
 @dataclass(frozen=True)
@@ -212,7 +248,9 @@ class DiagnosticsPageState:
 
     @property
     def diagnostics_state(self) -> DiagnosticsState:
-        return DiagnosticsState(messages=list(self.messages), findings=list(self.findings))
+        return DiagnosticsState(
+            messages=list(self.messages), findings=list(self.findings)
+        )
 
 
 @dataclass(frozen=True)
@@ -288,7 +326,9 @@ class ZshPageState:
 
     @property
     def diagnostics_state(self) -> DiagnosticsState:
-        return DiagnosticsState(messages=list(self.diagnostics), findings=list(self.findings))
+        return DiagnosticsState(
+            messages=list(self.diagnostics), findings=list(self.findings)
+        )
 
 
 @dataclass(frozen=True)
@@ -325,12 +365,16 @@ class ShellAssetsPageState:
     def diagnostics_state(self) -> DiagnosticsState:
         return DiagnosticsState(
             messages=[item for family in self.families for item in family.diagnostics],
-            findings=[finding for family in self.families for finding in family.findings],
+            findings=[
+                finding for family in self.families for finding in family.findings
+            ],
         )
 
     @property
     def inventory_state(self) -> InventoryState:
-        return InventoryState(items=[item for family in self.families for item in family.inventory])
+        return InventoryState(
+            items=[item for family in self.families for item in family.inventory]
+        )
 
 
 @dataclass(frozen=True)
@@ -358,7 +402,9 @@ class BinariesPageState:
 
     @property
     def diagnostics_state(self) -> DiagnosticsState:
-        return DiagnosticsState(messages=list(self.diagnostics), findings=list(self.findings))
+        return DiagnosticsState(
+            messages=list(self.diagnostics), findings=list(self.findings)
+        )
 
     @property
     def inventory_state(self) -> InventoryState:
@@ -366,7 +412,9 @@ class BinariesPageState:
 
     @property
     def query(self) -> QueryState:
-        return QueryState(search=self.search, sort=self.sort, pagination=self.pagination)
+        return QueryState(
+            search=self.search, sort=self.sort, pagination=self.pagination
+        )
 
 
 @dataclass(frozen=True)
@@ -393,7 +441,9 @@ class CompletionsPageState:
 
     @property
     def diagnostics_state(self) -> DiagnosticsState:
-        return DiagnosticsState(messages=list(self.diagnostics), findings=list(self.findings))
+        return DiagnosticsState(
+            messages=list(self.diagnostics), findings=list(self.findings)
+        )
 
     @property
     def inventory_state(self) -> InventoryState:
@@ -401,7 +451,9 @@ class CompletionsPageState:
 
     @property
     def query(self) -> QueryState:
-        return QueryState(search=self.search, sort=self.sort, pagination=self.pagination)
+        return QueryState(
+            search=self.search, sort=self.sort, pagination=self.pagination
+        )
 
 
 def _normalized_search(search: str | None) -> str:
@@ -420,7 +472,9 @@ def _safe_bool_sort(value: bool) -> tuple[int, str]:
     return (0 if value else 1, str(value).lower())
 
 
-def resolve_runtime(host: str | None = None, context: str | None = None) -> tuple[str, str]:
+def resolve_runtime(
+    host: str | None = None, context: str | None = None
+) -> tuple[str, str]:
     resolved_host = host or get_host()
     resolved_context = context or "default"
     return resolved_host, resolved_context
@@ -435,7 +489,9 @@ def load_hosts_state(
     page_size: int | None = None,
 ) -> HostsPageState:
     current_host, _ = resolve_runtime(host=host)
-    _, hosts_data = load_hosts_manifest(path=hosts_file(), legacy_paths=list(legacy_hosts_files()))
+    _, hosts_data = load_hosts_manifest(
+        path=hosts_file(), legacy_paths=list(legacy_hosts_files())
+    )
     rows = [
         {
             "host": name,
@@ -446,7 +502,13 @@ def load_hosts_state(
         for name, metadata in hosts_data.items()
         if isinstance(metadata, dict)
     ]
-    rows = [row for row in rows if _matches_search([row["host"], row["user"], row["ip"], row["enabled"]], search)]
+    rows = [
+        row
+        for row in rows
+        if _matches_search(
+            [row["host"], row["user"], row["ip"], row["enabled"]], search
+        )
+    ]
     allowed_sort = {"host", "user", "ip", "enabled"}
     sort_key = sort if sort in allowed_sort else "host"
     rows = sorted(rows, key=lambda row: (row.get(sort_key, ""), row.get("host", "")))
@@ -461,7 +523,9 @@ def load_hosts_state(
     )
 
 
-def load_diagnostics_state(host: str | None = None, context: str | None = None) -> DiagnosticsPageState:
+def load_diagnostics_state(
+    host: str | None = None, context: str | None = None
+) -> DiagnosticsPageState:
     current_host, current_context = resolve_runtime(host=host, context=context)
     findings = [
         *_doctor_findings("zsh", zsh_service.zsh_doctor(current_host, current_context)),
@@ -480,9 +544,13 @@ def load_diagnostics_state(host: str | None = None, context: str | None = None) 
     )
 
 
-def load_dashboard_state(host: str | None = None, context: str | None = None) -> DashboardPageState:
+def load_dashboard_state(
+    host: str | None = None, context: str | None = None
+) -> DashboardPageState:
     hosts_state = load_hosts_state(host=host)
-    diagnostics_state = load_diagnostics_state(host=hosts_state.current_host, context=context)
+    diagnostics_state = load_diagnostics_state(
+        host=hosts_state.current_host, context=context
+    )
     cards = [
         DashboardCard(
             title="Current host",
@@ -539,7 +607,9 @@ def _build_symlink_rows(plan: dict[str, list[Any]]) -> list[SymlinkPlanRow]:
     return rows
 
 
-def _load_symlink_plan_state(host: str | None = None, all_hosts: bool = False) -> tuple[str, list[str], list[SymlinkPlanRow]]:
+def _load_symlink_plan_state(
+    host: str | None = None, all_hosts: bool = False
+) -> tuple[str, list[str], list[SymlinkPlanRow]]:
     current_host, _ = resolve_runtime(host=host)
     config = load_symlink_config(Path(config_file()), legacy_config_files())
     selected_hosts = resolve_target_hosts(
@@ -558,9 +628,13 @@ def _load_symlink_plan_state(host: str | None = None, all_hosts: bool = False) -
     return current_host, selected_hosts, _build_symlink_rows(plan)
 
 
-def load_symlinks_state(host: str | None = None, all_hosts: bool = False) -> SymlinksPageState:
+def load_symlinks_state(
+    host: str | None = None, all_hosts: bool = False
+) -> SymlinksPageState:
     try:
-        current_host, selected_hosts, rows = _load_symlink_plan_state(host=host, all_hosts=all_hosts)
+        current_host, selected_hosts, rows = _load_symlink_plan_state(
+            host=host, all_hosts=all_hosts
+        )
         total_links = len(rows)
         summary = f"{total_links} links planned across {len(selected_hosts)} host(s)"
         return SymlinksPageState(
@@ -583,7 +657,9 @@ def load_symlinks_state(host: str | None = None, all_hosts: bool = False) -> Sym
         )
 
 
-def apply_symlinks_state(host: str | None = None, all_hosts: bool = False, force: bool = False) -> SymlinksPageState:
+def apply_symlinks_state(
+    host: str | None = None, all_hosts: bool = False, force: bool = False
+) -> SymlinksPageState:
     state = load_symlinks_state(host=host, all_hosts=all_hosts)
     if state.error:
         return state
@@ -629,7 +705,9 @@ def _relative_or_text(value: Any) -> str:
 def load_zsh_state(host: str | None = None, context: str | None = None) -> ZshPageState:
     current_host, current_context = resolve_runtime(host=host, context=context)
     try:
-        rendered = zsh_service.render_zsh(current_host, dry_run=True, context=current_context)
+        rendered = zsh_service.render_zsh(
+            current_host, dry_run=True, context=current_context
+        )
         source_rows = [
             ZshSourceRow(
                 logical_name=str(row.get("logical_name", "")),
@@ -652,11 +730,15 @@ def load_zsh_state(host: str | None = None, context: str | None = None) -> ZshPa
             )
             for row in zsh_service.tool_rows(current_host, current_context)
         ]
-        findings = _doctor_findings("zsh", zsh_service.startup_doctor(current_host, current_context))
+        findings = _doctor_findings(
+            "zsh", zsh_service.startup_doctor(current_host, current_context)
+        )
         diagnostics = messages_from_findings(findings)
         if not diagnostics:
             diagnostics.append("No zsh startup issues reported.")
-        rendered_files = [(str(name), str(content)) for name, content in sorted(rendered.items())]
+        rendered_files = [
+            (str(name), str(content)) for name, content in sorted(rendered.items())
+        ]
         return ZshPageState(
             current_host=current_host,
             context=current_context,
@@ -678,7 +760,9 @@ def load_zsh_state(host: str | None = None, context: str | None = None) -> ZshPa
         )
 
 
-def _load_shell_asset_family(kind: str, host: str, context: str) -> ShellAssetFamilyState:
+def _load_shell_asset_family(
+    kind: str, host: str, context: str
+) -> ShellAssetFamilyState:
     row_loader = {
         "alias": shell_assets_service.alias_rows,
         "env": shell_assets_service.env_rows,
@@ -701,7 +785,9 @@ def _load_shell_asset_family(kind: str, host: str, context: str) -> ShellAssetFa
             scope=str(row.get("scope", "")),
             host=str(row.get("host", "")),
             enabled=bool(row.get("enabled", False)),
-            summary=str(row.get("value") or row.get("description") or row.get("body") or ""),
+            summary=str(
+                row.get("value") or row.get("description") or row.get("body") or ""
+            ),
             active_for_runtime=bool(row.get("active_for_runtime", False)),
         )
         for row in row_loader(host, context)
@@ -724,7 +810,9 @@ def _load_shell_asset_family(kind: str, host: str, context: str) -> ShellAssetFa
     )
 
 
-def load_shell_assets_state(host: str | None = None, context: str | None = None) -> ShellAssetsPageState:
+def load_shell_assets_state(
+    host: str | None = None, context: str | None = None
+) -> ShellAssetsPageState:
     current_host, current_context = resolve_runtime(host=host, context=context)
     families = [
         _load_shell_asset_family(kind, current_host, current_context)
@@ -737,7 +825,13 @@ def load_shell_assets_state(host: str | None = None, context: str | None = None)
     )
 
 
-def load_binaries_state(*, search: str | None = None, sort: str = "name", page: int | None = None, page_size: int | None = None) -> BinariesPageState:
+def load_binaries_state(
+    *,
+    search: str | None = None,
+    sort: str = "name",
+    page: int | None = None,
+    page_size: int | None = None,
+) -> BinariesPageState:
     rows = [
         BinaryRow(
             name=str(row.get("name", "")),
@@ -753,13 +847,31 @@ def load_binaries_state(*, search: str | None = None, sort: str = "name", page: 
         for row in binaries_service.binary_rows()
     ]
     rows = [
-        row for row in rows
+        row
+        for row in rows
         if _matches_search(
-            [row.name, row.scope, row.host, row.kind, row.language, row.completion_status, row.description],
+            [
+                row.name,
+                row.scope,
+                row.host,
+                row.kind,
+                row.language,
+                row.completion_status,
+                row.description,
+            ],
             search,
         )
     ]
-    allowed_sort = {"name", "scope", "host", "kind", "language", "completion_status", "enabled", "exists"}
+    allowed_sort = {
+        "name",
+        "scope",
+        "host",
+        "kind",
+        "language",
+        "completion_status",
+        "enabled",
+        "exists",
+    }
     sort_key = sort if sort in allowed_sort else "name"
 
     def _binary_sort_key(row: BinaryRow):
@@ -788,7 +900,13 @@ def load_binaries_state(*, search: str | None = None, sort: str = "name", page: 
     )
 
 
-def load_completions_state(*, search: str | None = None, sort: str = "name", page: int | None = None, page_size: int | None = None) -> CompletionsPageState:
+def load_completions_state(
+    *,
+    search: str | None = None,
+    sort: str = "name",
+    page: int | None = None,
+    page_size: int | None = None,
+) -> CompletionsPageState:
     rows = [
         CompletionRow(
             name=str(row.get("name", "")),
@@ -803,8 +921,12 @@ def load_completions_state(*, search: str | None = None, sort: str = "name", pag
         for row in completions_service.completion_rows()
     ]
     rows = [
-        row for row in rows
-        if _matches_search([row.name, row.scope, row.host, row.kind, row.binary, row.description], search)
+        row
+        for row in rows
+        if _matches_search(
+            [row.name, row.scope, row.host, row.kind, row.binary, row.description],
+            search,
+        )
     ]
     allowed_sort = {"name", "scope", "host", "kind", "binary", "enabled", "exists"}
     sort_key = sort if sort in allowed_sort else "name"
@@ -835,7 +957,6 @@ def load_completions_state(*, search: str | None = None, sort: str = "name", pag
     )
 
 
-
 @dataclass(frozen=True)
 class ToolPageState:
     current_host: str
@@ -853,11 +974,15 @@ class ToolPageState:
 
     @property
     def diagnostics_state(self) -> DiagnosticsState:
-        return DiagnosticsState(messages=list(self.diagnostics), findings=list(self.findings))
+        return DiagnosticsState(
+            messages=list(self.diagnostics), findings=list(self.findings)
+        )
 
     @property
     def query(self) -> QueryState:
-        return QueryState(search=self.search, sort=self.sort, pagination=self.pagination)
+        return QueryState(
+            search=self.search, sort=self.sort, pagination=self.pagination
+        )
 
 
 @dataclass(frozen=True)
@@ -919,7 +1044,8 @@ def load_tools_state(
         for row in zsh_service.tool_rows(current_host, current_context)
     ]
     rows = [
-        row for row in rows
+        row
+        for row in rows
         if _matches_search([row.name, row.phase, row.description, row.order], search)
     ]
     allowed_sort = {"name", "phase", "order", "enabled", "available", "active_for_host"}
@@ -934,7 +1060,9 @@ def load_tools_state(
 
     rows = sorted(rows, key=_tool_sort_key)
     rows, pagination = _paginate_rows(rows, page=page, page_size=page_size)
-    findings = _doctor_findings("tool", zsh_service.tool_doctor(None, current_host, current_context))
+    findings = _doctor_findings(
+        "tool", zsh_service.tool_doctor(None, current_host, current_context)
+    )
     diagnostics = messages_from_findings(findings)
     if not diagnostics:
         diagnostics.append("No tool issues reported.")
@@ -971,9 +1099,15 @@ def load_operations_state(
         except DotcliError as exc:
             online = False
             diagnostics.append(str(exc))
-        hosts.append(OperationHostRow(host=item, online=online, reachable="online" if online else "offline"))
+        hosts.append(
+            OperationHostRow(
+                host=item, online=online, reachable="online" if online else "offline"
+            )
+        )
     if not diagnostics:
-        diagnostics.append("Operations are available through the shared git and rsync services.")
+        diagnostics.append(
+            "Operations are available through the shared git and rsync services."
+        )
     normalized_selected = [value for value in (selected_hosts or []) if value]
     return OperationsPageState(
         current_host=current_host,
@@ -1031,7 +1165,11 @@ def _capture_service_call(
             result = func(*args, **kwargs)
         output = writer.render()
         if not output:
-            output = "Completed successfully." if result is not False else "Command reported failure."
+            output = (
+                "Completed successfully."
+                if result is not False
+                else "Command reported failure."
+            )
             if emit:
                 emit(output)
         return bool(result is not False), output
@@ -1091,30 +1229,76 @@ def _execute_operation_action(
 
     if normalized == "git-status":
         _emit("Starting git status on local repository...")
-        ok, output = _capture_service_call(git_service.git_status, dry_run=dry_run, verbose=verbose, emit=emit)
+        ok, output = _capture_service_call(
+            git_service.git_status, dry_run=dry_run, verbose=verbose, emit=emit
+        )
         entries = [OperationResultEntry(target="local", ok=ok, output=output)]
-        result = OperationActionResult("git status", "local", ok, dry_run, entries, [], _summarize_operation(entries))
+        result = OperationActionResult(
+            "git status",
+            "local",
+            ok,
+            dry_run,
+            entries,
+            [],
+            _summarize_operation(entries),
+        )
     elif normalized == "git-pull":
         _emit("Starting git pull on local repository...")
-        ok, output = _capture_service_call(git_service.git_pull, dry_run=dry_run, verbose=verbose, emit=emit)
+        ok, output = _capture_service_call(
+            git_service.git_pull, dry_run=dry_run, verbose=verbose, emit=emit
+        )
         entries = [OperationResultEntry(target="local", ok=ok, output=output)]
-        result = OperationActionResult("git pull", "local", ok, dry_run, entries, [], _summarize_operation(entries))
+        result = OperationActionResult(
+            "git pull", "local", ok, dry_run, entries, [], _summarize_operation(entries)
+        )
     elif normalized == "git-push":
         _emit("Starting git push on local repository...")
-        ok, output = _capture_service_call(git_service.git_push, dry_run=dry_run, verbose=verbose, auto_add=True, emit=emit)
+        ok, output = _capture_service_call(
+            git_service.git_push,
+            dry_run=dry_run,
+            verbose=verbose,
+            auto_add=True,
+            emit=emit,
+        )
         entries = [OperationResultEntry(target="local", ok=ok, output=output)]
-        result = OperationActionResult("git push", "local", ok, dry_run, entries, [], _summarize_operation(entries))
+        result = OperationActionResult(
+            "git push", "local", ok, dry_run, entries, [], _summarize_operation(entries)
+        )
     elif normalized == "git-resolve":
         _emit("Starting git resolve on local repository...")
-        ok, output = _capture_service_call(git_service.resolve_conflicts, dry_run=dry_run, verbose=verbose, emit=emit)
+        ok, output = _capture_service_call(
+            git_service.resolve_conflicts, dry_run=dry_run, verbose=verbose, emit=emit
+        )
         entries = [OperationResultEntry(target="local", ok=ok, output=output)]
-        result = OperationActionResult("git resolve", "local", ok, dry_run, entries, [], _summarize_operation(entries))
+        result = OperationActionResult(
+            "git resolve",
+            "local",
+            ok,
+            dry_run,
+            entries,
+            [],
+            _summarize_operation(entries),
+        )
     elif normalized in {"rsync-sync", "rsync-exec"}:
         if normalized == "rsync-exec":
             rendered = str(command or "").strip()
             if not rendered:
-                entries = [OperationResultEntry(target=_build_operation_scope(target_hosts), ok=False, output="Remote command is required.")]
-                result = OperationActionResult("rsync exec", _build_operation_scope(target_hosts), False, dry_run, entries, target_hosts, _summarize_operation(entries))
+                entries = [
+                    OperationResultEntry(
+                        target=_build_operation_scope(target_hosts),
+                        ok=False,
+                        output="Remote command is required.",
+                    )
+                ]
+                result = OperationActionResult(
+                    "rsync exec",
+                    _build_operation_scope(target_hosts),
+                    False,
+                    dry_run,
+                    entries,
+                    target_hosts,
+                    _summarize_operation(entries),
+                )
                 return OperationsPageState(
                     current_host=state.current_host,
                     hosts=state.hosts,
@@ -1123,17 +1307,34 @@ def _execute_operation_action(
                     selected_hosts=target_hosts,
                     diagnostics=state.diagnostics,
                     result=result,
-                    error_state=build_operation_failure_state(result.summary, [entry.output for entry in entries if not entry.ok]),
+                    error_state=build_operation_failure_state(
+                        result.summary,
+                        [entry.output for entry in entries if not entry.ok],
+                    ),
                 )
         entries: list[OperationResultEntry] = []
         if not target_hosts:
-            entries.append(OperationResultEntry(target="none", ok=False, output="Select at least one host."))
+            entries.append(
+                OperationResultEntry(
+                    target="none", ok=False, output="Select at least one host."
+                )
+            )
         else:
             for target_host in target_hosts:
                 if normalized == "rsync-sync":
                     _emit(f"Starting rsync sync for {target_host}...")
-                    ok, output = _capture_service_call(rsync_service.rsync_sync, target_host, dry_run=dry_run, verbose=verbose, emit=lambda line, target=target_host: _emit(f"[{target}] {line}"))
-                    entries.append(OperationResultEntry(target=target_host, ok=ok, output=output))
+                    ok, output = _capture_service_call(
+                        rsync_service.rsync_sync,
+                        target_host,
+                        dry_run=dry_run,
+                        verbose=verbose,
+                        emit=lambda line, target=target_host: _emit(
+                            f"[{target}] {line}"
+                        ),
+                    )
+                    entries.append(
+                        OperationResultEntry(target=target_host, ok=ok, output=output)
+                    )
                 else:
                     _emit(f"Starting rsync exec for {target_host}: {rendered}")
                     ok, output = _capture_service_call(
@@ -1142,9 +1343,13 @@ def _execute_operation_action(
                         rendered,
                         dry_run=dry_run,
                         verbose=verbose,
-                        emit=lambda line, target=target_host: _emit(f"[{target}] {line}"),
+                        emit=lambda line, target=target_host: _emit(
+                            f"[{target}] {line}"
+                        ),
                     )
-                    entries.append(OperationResultEntry(target=target_host, ok=ok, output=output))
+                    entries.append(
+                        OperationResultEntry(target=target_host, ok=ok, output=output)
+                    )
         result = OperationActionResult(
             "rsync sync" if normalized == "rsync-sync" else "rsync exec",
             _build_operation_scope(target_hosts),
@@ -1155,8 +1360,20 @@ def _execute_operation_action(
             _summarize_operation(entries),
         )
     else:
-        entries = [OperationResultEntry(target="unknown", ok=False, output="Unsupported operation.")]
-        result = OperationActionResult(str(action or "unknown"), "unsupported", False, dry_run, entries, [], _summarize_operation(entries))
+        entries = [
+            OperationResultEntry(
+                target="unknown", ok=False, output="Unsupported operation."
+            )
+        ]
+        result = OperationActionResult(
+            str(action or "unknown"),
+            "unsupported",
+            False,
+            dry_run,
+            entries,
+            [],
+            _summarize_operation(entries),
+        )
 
     return OperationsPageState(
         current_host=state.current_host,
@@ -1166,9 +1383,13 @@ def _execute_operation_action(
         selected_hosts=result.selected_hosts,
         diagnostics=state.diagnostics,
         result=result,
-        error_state=None if result.ok else build_operation_failure_state(
-            result.summary,
-            [entry.output for entry in result.entries if not entry.ok],
+        error_state=(
+            None
+            if result.ok
+            else build_operation_failure_state(
+                result.summary,
+                [entry.output for entry in result.entries if not entry.ok],
+            )
         ),
     )
 

@@ -8,7 +8,12 @@ from pathlib import Path
 from typing import Any, Callable, TypeVar
 
 from dotcli import shell_assets as legacy_shell_assets
-from dotcli.errors import ExternalServiceError, NotFoundError, PermissionError, ValidationError
+from dotcli.errors import (
+    ExternalServiceError,
+    NotFoundError,
+    PermissionError,
+    ValidationError,
+)
 
 T = TypeVar("T")
 VALID_KINDS = {"alias", "env", "function"}
@@ -45,7 +50,9 @@ def _require_text(value: str | None, field: str) -> str:
 def _require_scope(value: str) -> str:
     text = str(value or "").strip()
     if text not in VALID_SCOPES:
-        raise ValidationError(f"scope must be one of: {', '.join(sorted(VALID_SCOPES))}")
+        raise ValidationError(
+            f"scope must be one of: {', '.join(sorted(VALID_SCOPES))}"
+        )
     return text
 
 
@@ -95,23 +102,41 @@ def load_yaml_from_string(text: str):
 
 
 def manifest_path_for_kind(kind: str):
-    return _map_legacy_errors(legacy_shell_assets.manifest_path_for_kind, _require_kind(kind))
+    return _map_legacy_errors(
+        legacy_shell_assets.manifest_path_for_kind, _require_kind(kind)
+    )
 
 
 def alias_rows(host: str | None = None, context: str | None = None):
-    return _map_legacy_errors(legacy_shell_assets.alias_rows, _optional_context(host, "host"), _optional_context(context, "context"))
+    return _map_legacy_errors(
+        legacy_shell_assets.alias_rows,
+        _optional_context(host, "host"),
+        _optional_context(context, "context"),
+    )
 
 
 def env_rows(host: str | None = None, context: str | None = None):
-    return _map_legacy_errors(legacy_shell_assets.env_rows, _optional_context(host, "host"), _optional_context(context, "context"))
+    return _map_legacy_errors(
+        legacy_shell_assets.env_rows,
+        _optional_context(host, "host"),
+        _optional_context(context, "context"),
+    )
 
 
 def function_rows(host: str | None = None, context: str | None = None):
-    return _map_legacy_errors(legacy_shell_assets.function_rows, _optional_context(host, "host"), _optional_context(context, "context"))
+    return _map_legacy_errors(
+        legacy_shell_assets.function_rows,
+        _optional_context(host, "host"),
+        _optional_context(context, "context"),
+    )
 
 
 def render_shell_assets(host: str, context: str):
-    return _map_legacy_errors(legacy_shell_assets.render_shell_assets, _require_text(host, "host"), _require_text(context, "context"))
+    return _map_legacy_errors(
+        legacy_shell_assets.render_shell_assets,
+        _require_text(host, "host"),
+        _require_text(context, "context"),
+    )
 
 
 def migrate_shell_assets():
@@ -119,11 +144,19 @@ def migrate_shell_assets():
 
 
 def show_shell_asset(kind: str, key_or_name: str):
-    return _map_legacy_errors(legacy_shell_assets.show_shell_asset, _require_kind(kind), _require_text(key_or_name, "key_or_name"))
+    return _map_legacy_errors(
+        legacy_shell_assets.show_shell_asset,
+        _require_kind(kind),
+        _require_text(key_or_name, "key_or_name"),
+    )
 
 
 def shell_asset_editor_state(kind: str, key_or_name: str):
-    return _map_legacy_errors(legacy_shell_assets.shell_asset_editor_state, _require_kind(kind), _require_text(key_or_name, "key_or_name"))
+    return _map_legacy_errors(
+        legacy_shell_assets.shell_asset_editor_state,
+        _require_kind(kind),
+        _require_text(key_or_name, "key_or_name"),
+    )
 
 
 def update_shell_asset_content(kind: str, key_or_name: str, content: str):
@@ -136,11 +169,19 @@ def update_shell_asset_content(kind: str, key_or_name: str, content: str):
 
 
 def add_shell_asset(kind: str, name: str):
-    return _map_legacy_errors(legacy_shell_assets.add_shell_asset, _require_kind(kind), _require_text(name, "name"))
+    return _map_legacy_errors(
+        legacy_shell_assets.add_shell_asset,
+        _require_kind(kind),
+        _require_text(name, "name"),
+    )
 
 
 def remove_shell_asset(kind: str, key_or_name: str):
-    return _map_legacy_errors(legacy_shell_assets.remove_shell_asset, _require_kind(kind), _require_text(key_or_name, "key_or_name"))
+    return _map_legacy_errors(
+        legacy_shell_assets.remove_shell_asset,
+        _require_kind(kind),
+        _require_text(key_or_name, "key_or_name"),
+    )
 
 
 def rename_shell_asset(kind: str, key_or_name: str, new_name: str):
@@ -153,15 +194,25 @@ def rename_shell_asset(kind: str, key_or_name: str, new_name: str):
 
 
 def move_shell_asset(kind: str, key_or_name: str):
-    return _map_legacy_errors(legacy_shell_assets.move_shell_asset, _require_kind(kind), _require_text(key_or_name, "key_or_name"))
+    return _map_legacy_errors(
+        legacy_shell_assets.move_shell_asset,
+        _require_kind(kind),
+        _require_text(key_or_name, "key_or_name"),
+    )
 
 
 def set_shell_asset_enabled(kind: str, key_or_name: str):
-    return _map_legacy_errors(legacy_shell_assets.set_shell_asset_enabled, _require_kind(kind), _require_text(key_or_name, "key_or_name"))
+    return _map_legacy_errors(
+        legacy_shell_assets.set_shell_asset_enabled,
+        _require_kind(kind),
+        _require_text(key_or_name, "key_or_name"),
+    )
 
 
 def shell_asset_names(kind: str):
-    return _map_legacy_errors(legacy_shell_assets.shell_asset_names, _require_kind(kind))
+    return _map_legacy_errors(
+        legacy_shell_assets.shell_asset_names, _require_kind(kind)
+    )
 
 
 def shell_asset_tags(kind: str):
@@ -181,12 +232,24 @@ def function_inventory():
 
 
 def alias_doctor(host: str | None = None, context: str | None = None):
-    return _map_legacy_errors(legacy_shell_assets.alias_doctor, _optional_context(host, "host"), _optional_context(context, "context"))
+    return _map_legacy_errors(
+        legacy_shell_assets.alias_doctor,
+        _optional_context(host, "host"),
+        _optional_context(context, "context"),
+    )
 
 
 def env_doctor(host: str | None = None, context: str | None = None):
-    return _map_legacy_errors(legacy_shell_assets.env_doctor, _optional_context(host, "host"), _optional_context(context, "context"))
+    return _map_legacy_errors(
+        legacy_shell_assets.env_doctor,
+        _optional_context(host, "host"),
+        _optional_context(context, "context"),
+    )
 
 
 def function_doctor(host: str | None = None, context: str | None = None):
-    return _map_legacy_errors(legacy_shell_assets.function_doctor, _optional_context(host, "host"), _optional_context(context, "context"))
+    return _map_legacy_errors(
+        legacy_shell_assets.function_doctor,
+        _optional_context(host, "host"),
+        _optional_context(context, "context"),
+    )

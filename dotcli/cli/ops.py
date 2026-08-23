@@ -1,11 +1,14 @@
-
 """Dedicated CLI routing helpers for operation-oriented commands."""
 
 from __future__ import annotations
 
 import argparse
 
-from dotcli.cli.dispatch import handle_git_command, handle_rsync_command, handle_web_command
+from dotcli.cli.dispatch import (
+    handle_git_command,
+    handle_rsync_command,
+    handle_web_command,
+)
 
 
 def dispatch_ops_command(

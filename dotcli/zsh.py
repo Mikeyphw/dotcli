@@ -1,4 +1,3 @@
-
 """
 Zsh/Zinit helpers backed by YAML manifests.
 """
@@ -18,7 +17,12 @@ from typing import Any
 from rich.console import Console
 
 from .builder import _entry_for_host, _infer_order, _infer_phase
-from .bin_manager import DEFAULT_COMPLETION_KINDS, DEFAULT_INTERPRETERS, binary_names, binary_tags
+from .bin_manager import (
+    DEFAULT_COMPLETION_KINDS,
+    DEFAULT_INTERPRETERS,
+    binary_names,
+    binary_tags,
+)
 from .completion_manager import completion_names
 from .shell_assets import (
     alias_rows,
@@ -64,7 +68,9 @@ PUBLIC_TO_INTERNAL_PHASE = {
     "post_init": "post_zinit",
     "completion": "post_completion",
 }
-INTERNAL_TO_PUBLIC_PHASE = {value: key for key, value in PUBLIC_TO_INTERNAL_PHASE.items()}
+INTERNAL_TO_PUBLIC_PHASE = {
+    value: key for key, value in PUBLIC_TO_INTERNAL_PHASE.items()
+}
 HOOK_START = "# >>> dotcli zsh >>>"
 HOOK_END = "# <<< dotcli zsh <<<"
 ADMIN_CONTEXTS = {"termux-root", "sudo", "root-login"}
@@ -121,7 +127,12 @@ def _empty_tools_manifest() -> dict[str, Any]:
                 "phase": "completion",
                 "order": 10,
                 "detect": {"command": "pyenv"},
-                "init": {"mode": "eval", "command": "pyenv", "args": ["init", "-"], "use_smartcache": True},
+                "init": {
+                    "mode": "eval",
+                    "command": "pyenv",
+                    "args": ["init", "-"],
+                    "use_smartcache": True,
+                },
             },
             "pyenv-virtualenv": {
                 "enabled": True,
@@ -129,7 +140,12 @@ def _empty_tools_manifest() -> dict[str, Any]:
                 "phase": "completion",
                 "order": 20,
                 "detect": {"command": "pyenv"},
-                "init": {"mode": "eval", "command": "pyenv", "args": ["virtualenv-init", "-"], "use_smartcache": True},
+                "init": {
+                    "mode": "eval",
+                    "command": "pyenv",
+                    "args": ["virtualenv-init", "-"],
+                    "use_smartcache": True,
+                },
             },
             "rbenv": {
                 "enabled": True,
@@ -137,7 +153,12 @@ def _empty_tools_manifest() -> dict[str, Any]:
                 "phase": "completion",
                 "order": 30,
                 "detect": {"command": "rbenv"},
-                "init": {"mode": "eval", "command": "rbenv", "args": ["init", "-", "zsh"], "use_smartcache": True},
+                "init": {
+                    "mode": "eval",
+                    "command": "rbenv",
+                    "args": ["init", "-", "zsh"],
+                    "use_smartcache": True,
+                },
             },
             "mise": {
                 "enabled": True,
@@ -145,7 +166,12 @@ def _empty_tools_manifest() -> dict[str, Any]:
                 "phase": "completion",
                 "order": 40,
                 "detect": {"command": "mise"},
-                "init": {"mode": "eval", "command": "mise", "args": ["activate", "zsh"], "use_smartcache": True},
+                "init": {
+                    "mode": "eval",
+                    "command": "mise",
+                    "args": ["activate", "zsh"],
+                    "use_smartcache": True,
+                },
             },
             "atuin": {
                 "enabled": True,
@@ -153,7 +179,12 @@ def _empty_tools_manifest() -> dict[str, Any]:
                 "phase": "completion",
                 "order": 50,
                 "detect": {"command": "atuin"},
-                "init": {"mode": "eval", "command": "atuin", "args": ["init", "zsh"], "use_smartcache": True},
+                "init": {
+                    "mode": "eval",
+                    "command": "atuin",
+                    "args": ["init", "zsh"],
+                    "use_smartcache": True,
+                },
             },
             "oh-my-posh": {
                 "enabled": True,
@@ -182,7 +213,12 @@ def _empty_tools_manifest() -> dict[str, Any]:
                 "order": 10,
                 "contexts": ["user", "chroot:debian"],
                 "detect": {"command": "zoxide"},
-                "init": {"mode": "eval", "command": "zoxide", "args": ["init", "zsh"], "use_smartcache": True},
+                "init": {
+                    "mode": "eval",
+                    "command": "zoxide",
+                    "args": ["init", "zsh"],
+                    "use_smartcache": True,
+                },
             },
             "direnv": {
                 "enabled": True,
@@ -191,7 +227,12 @@ def _empty_tools_manifest() -> dict[str, Any]:
                 "order": 20,
                 "contexts": ["user", "chroot:debian", "termux-root"],
                 "detect": {"command": "direnv"},
-                "init": {"mode": "eval", "command": "direnv", "args": ["hook", "zsh"], "use_smartcache": True},
+                "init": {
+                    "mode": "eval",
+                    "command": "direnv",
+                    "args": ["hook", "zsh"],
+                    "use_smartcache": True,
+                },
             },
             "fzf": {
                 "enabled": True,
@@ -278,7 +319,9 @@ def _parse_context_name(context: str) -> str | None:
     return suffix or None
 
 
-def resolve_runtime(host: str | None = None, context: str | None = None) -> dict[str, str]:
+def resolve_runtime(
+    host: str | None = None, context: str | None = None
+) -> dict[str, str]:
     resolved_host = host or os.environ.get("DOTCLI_PARENT_HOST") or get_host()
     explicit_context = context or os.environ.get("DOTCLI_SHELL_CONTEXT", "").strip()
     if explicit_context:
@@ -294,7 +337,8 @@ def resolve_runtime(host: str | None = None, context: str | None = None) -> dict
     return {
         "host": resolved_host,
         "context": resolved_context,
-        "parent_host": os.environ.get("DOTCLI_PARENT_HOST", "").strip() or resolved_host,
+        "parent_host": os.environ.get("DOTCLI_PARENT_HOST", "").strip()
+        or resolved_host,
         "context_name": _parse_context_name(resolved_context) or "",
     }
 
@@ -314,13 +358,13 @@ def _context_dispatch_lines(default_host: str) -> list[str]:
         '  DOTCLI_RUNTIME_CONTEXT="termux-root"',
         'elif [[ $EUID -eq 0 && -n "${SUDO_USER:-}" ]]; then',
         '  DOTCLI_RUNTIME_CONTEXT="sudo"',
-        'elif [[ $EUID -eq 0 ]]; then',
+        "elif [[ $EUID -eq 0 ]]; then",
         '  DOTCLI_RUNTIME_CONTEXT="root-login"',
         "else",
         '  DOTCLI_RUNTIME_CONTEXT="user"',
         "fi",
         'DOTCLI_RUNTIME_CONTEXT_FILE="${DOTCLI_RUNTIME_CONTEXT//[^A-Za-z0-9]/-}.zsh"',
-        'export DOTCLI_RUNTIME_HOST DOTCLI_RUNTIME_CONTEXT',
+        "export DOTCLI_RUNTIME_HOST DOTCLI_RUNTIME_CONTEXT",
         f'[[ -r "{generated_shell_dir()}/$DOTCLI_RUNTIME_CONTEXT_FILE" ]] && source "{generated_shell_dir()}/$DOTCLI_RUNTIME_CONTEXT_FILE"',
         "",
     ]
@@ -335,7 +379,12 @@ def _normalize_public_phase(value: str | None, default: str = "post_init") -> st
 
 
 def _phase_to_internal(value: str | None, default: str = "post_zinit") -> str:
-    return PUBLIC_TO_INTERNAL_PHASE.get(_normalize_public_phase(value, INTERNAL_TO_PUBLIC_PHASE.get(default, "post_init")), default)
+    return PUBLIC_TO_INTERNAL_PHASE.get(
+        _normalize_public_phase(
+            value, INTERNAL_TO_PUBLIC_PHASE.get(default, "post_init")
+        ),
+        default,
+    )
 
 
 def _groups(data: dict[str, Any]) -> dict[str, Any]:
@@ -370,11 +419,15 @@ def _plugin_detected(plugin: dict[str, Any]) -> bool:
     command = detect.get("command")
     if isinstance(command, str) and command.strip():
         from shutil import which
+
         if not which(command.strip()):
             return False
     files = detect.get("files", []) or []
     if files:
-        if not any(isinstance(file_name, str) and Path(file_name).exists() for file_name in files):
+        if not any(
+            isinstance(file_name, str) and Path(file_name).exists()
+            for file_name in files
+        ):
             return False
     return True
 
@@ -454,7 +507,9 @@ def _source_item_sort_key(item: dict[str, Any]) -> tuple[Any, ...]:
     )
 
 
-def resolve_plugins(host: str, context: str = "user", path: Path | None = None) -> list[dict[str, Any]]:
+def resolve_plugins(
+    host: str, context: str = "user", path: Path | None = None
+) -> list[dict[str, Any]]:
     manifest = load_zsh_plugins_manifest(path)
     groups = manifest.get("groups", {}) or {}
     mode = _manifest_mode(manifest)
@@ -478,8 +533,12 @@ def resolve_plugins(host: str, context: str = "user", path: Path | None = None) 
             item["context"] = context
             item["group_phase"] = group_phase_public
             item["group_phase_internal"] = group_phase_internal
-            item["phase_public"] = _normalize_public_phase(item.get("phase") or group_phase_public, group_phase_public)
-            item["phase"] = _phase_to_internal(item["phase_public"], group_phase_internal)
+            item["phase_public"] = _normalize_public_phase(
+                item.get("phase") or group_phase_public, group_phase_public
+            )
+            item["phase"] = _phase_to_internal(
+                item["phase_public"], group_phase_internal
+            )
             item["group_order"] = group_order
             item["order"] = int(item.get("order", index) or 0)
             item["phase_order"] = item["order"] if mode == "individual" else group_order
@@ -495,8 +554,14 @@ def resolve_plugins(host: str, context: str = "user", path: Path | None = None) 
 
 def _render_plugin_line(plugin: dict[str, Any]) -> list[str]:
     zinit = _zinit_block(plugin)
-    source_files = [str(value) for value in plugin.get("source_files", []) or [] if isinstance(value, str) and value.strip()]
-    explicit_pick = any(str(ice).strip().startswith("pick") for ice in zinit.get("ice", []) or [])
+    source_files = [
+        str(value)
+        for value in plugin.get("source_files", []) or []
+        if isinstance(value, str) and value.strip()
+    ]
+    explicit_pick = any(
+        str(ice).strip().startswith("pick") for ice in zinit.get("ice", []) or []
+    )
     if source_files and not explicit_pick:
         zinit = dict(zinit)
         zinit["ice"] = list(zinit.get("ice", []) or [])
@@ -528,13 +593,17 @@ def _render_plugin_line(plugin: dict[str, Any]) -> list[str]:
         extra_source_files = source_files[1:] if not explicit_pick else source_files
         if extra_source_files:
             repo_dir = source_name.replace("/", "---")
-            lines.extend([
-                '_dotcli_plugin_root="${ZINIT[PLUGINS_DIR]:-$HOME/.local/share/zinit/plugins}"',
-                f'_dotcli_plugin_dir="$_dotcli_plugin_root/{repo_dir}"',
-            ])
+            lines.extend(
+                [
+                    '_dotcli_plugin_root="${ZINIT[PLUGINS_DIR]:-$HOME/.local/share/zinit/plugins}"',
+                    f'_dotcli_plugin_dir="$_dotcli_plugin_root/{repo_dir}"',
+                ]
+            )
             for relative_path in extra_source_files:
                 safe_path = relative_path.replace('"', '\\"')
-                lines.append(f'[[ -r "$_dotcli_plugin_dir/{safe_path}" ]] && source "$_dotcli_plugin_dir/{safe_path}"')
+                lines.append(
+                    f'[[ -r "$_dotcli_plugin_dir/{safe_path}" ]] && source "$_dotcli_plugin_dir/{safe_path}"'
+                )
             lines.append("unset _dotcli_plugin_dir _dotcli_plugin_root")
     env_detect = dict((plugin.get("detect", {}) or {}).get("env", {}) or {})
     if env_detect:
@@ -557,10 +626,15 @@ def _compinit_fingerprint_inputs() -> list[Path]:
         _default_tools_manifest_path(),
         DOTFILES_DIR / "common" / "sourcing" / "90-tool-init.zsh",
     ]
-    for completion_dir in (Path.home() / ".completions" / "common", Path.home() / ".completions" / "specific"):
+    for completion_dir in (
+        Path.home() / ".completions" / "common",
+        Path.home() / ".completions" / "specific",
+    ):
         if completion_dir.exists():
             inputs.append(completion_dir)
-            inputs.extend(path for path in sorted(completion_dir.rglob("*")) if path.is_file())
+            inputs.extend(
+                path for path in sorted(completion_dir.rglob("*")) if path.is_file()
+            )
     return inputs
 
 
@@ -569,7 +643,9 @@ def _compinit_fingerprint() -> str:
     for path in _compinit_fingerprint_inputs():
         try:
             stat = path.stat()
-            payload = f"{path}:{stat.st_mtime_ns}:{stat.st_size}".encode("utf-8", errors="ignore")
+            payload = f"{path}:{stat.st_mtime_ns}:{stat.st_size}".encode(
+                "utf-8", errors="ignore"
+            )
         except OSError:
             payload = f"{path}:missing".encode("utf-8", errors="ignore")
         digest.update(payload)
@@ -577,7 +653,9 @@ def _compinit_fingerprint() -> str:
     return digest.hexdigest()
 
 
-def render_zinit_plugins(host: str, context: str = "user", path: Path | None = None, dry_run: bool = False) -> dict[str, str]:
+def render_zinit_plugins(
+    host: str, context: str = "user", path: Path | None = None, dry_run: bool = False
+) -> dict[str, str]:
     grouped = {phase: [] for phase in INTERNAL_PHASES}
     for plugin in resolve_plugins(host, context, path):
         lines = _render_plugin_line(plugin)
@@ -612,7 +690,9 @@ def _load_dotclirc() -> dict[str, Any]:
 def _load_hosts_config() -> dict[str, Any]:
     hosts_path = hosts_file()
     try:
-        data = load_validated_yaml_with_legacy_migration(hosts_path, legacy_hosts_files(), validate_hosts_config)
+        data = load_validated_yaml_with_legacy_migration(
+            hosts_path, legacy_hosts_files(), validate_hosts_config
+        )
     except (OSError, RuntimeError, TypeError, ValueError) as exc:
         raise ValueError(format_config_error(exc, hosts_path)) from exc
     if isinstance(data, dict):
@@ -670,7 +750,9 @@ def _host_shell_source(host: str, kind: str) -> Path | None:
 
 
 def _host_file_target(config: dict[str, Any], host: str, rel_path: str) -> str | None:
-    host_mapping = ((config.get("hosts", {}) or {}).get(host, {}) or {}).get("files", {}) or {}
+    host_mapping = ((config.get("hosts", {}) or {}).get(host, {}) or {}).get(
+        "files", {}
+    ) or {}
     entry = host_mapping.get(rel_path)
     if isinstance(entry, dict):
         target = entry.get("target")
@@ -679,11 +761,15 @@ def _host_file_target(config: dict[str, Any], host: str, rel_path: str) -> str |
     return None
 
 
-def _default_contexts_for_host(host: str, hosts_config: dict[str, Any] | None = None) -> list[str]:
+def _default_contexts_for_host(
+    host: str, hosts_config: dict[str, Any] | None = None
+) -> list[str]:
     hosts = hosts_config or _load_hosts_config()
     metadata = hosts.get(host, {}) if isinstance(hosts, dict) else {}
     contexts = ["user", "sudo", "root-login"]
-    if host == "termux" or (isinstance(metadata, dict) and str(metadata.get("kind", "")) == "termux"):
+    if host == "termux" or (
+        isinstance(metadata, dict) and str(metadata.get("kind", "")) == "termux"
+    ):
         contexts.append("termux-root")
     return contexts
 
@@ -698,11 +784,17 @@ def _discover_contexts_from_entries(items: list[dict[str, Any]]) -> set[str]:
     return contexts
 
 
-def _discover_contexts(config: dict[str, Any], manifest: dict[str, Any], host: str) -> list[str]:
+def _discover_contexts(
+    config: dict[str, Any], manifest: dict[str, Any], host: str
+) -> list[str]:
     hosts = _load_hosts_config()
     contexts = set(_default_contexts_for_host(host, hosts))
-    common_files = (config.get("common", {}) or {}).get("files", (config.get("common", {}) or {}))
-    host_files = ((config.get("hosts", {}) or {}).get(host, {}) or {}).get("files", {}) or {}
+    common_files = (config.get("common", {}) or {}).get(
+        "files", (config.get("common", {}) or {})
+    )
+    host_files = ((config.get("hosts", {}) or {}).get(host, {}) or {}).get(
+        "files", {}
+    ) or {}
     for entry in list(common_files.values()) + list(host_files.values()):
         if isinstance(entry, dict):
             contexts.update(_discover_contexts_from_entries([entry]))
@@ -716,7 +808,9 @@ def _discover_contexts(config: dict[str, Any], manifest: dict[str, Any], host: s
     return sorted(contexts or {"user"})
 
 
-def _render_generated_shell_context(host: str, context: str, config: dict[str, Any]) -> list[str]:
+def _render_generated_shell_context(
+    host: str, context: str, config: dict[str, Any]
+) -> list[str]:
     hosts = _load_hosts_config()
     enabled_hosts = {
         name: metadata
@@ -736,16 +830,16 @@ def _render_generated_shell_context(host: str, context: str, config: dict[str, A
 
     lines = [
         "# Generated shell context. Do not edit.",
-        f'export DOTCLI_REPO_ROOT={_shell_quote(repo_root)}',
-        f'export DOTCLI_DOTFILES_DIR={_shell_quote(dotfiles_root)}',
-        f'export DOTCLI_COMMON_DIR={_shell_quote(common_dir)}',
-        f'export DOTCLI_BOOTSTRAP_ZSHRC={_shell_quote(str(zshrc_file()))}',
-        f'export DOTCLI_CURRENT_HOST={_shell_quote(host)}',
-        f'export DOTCLI_CURRENT_HOST_KEY={_shell_quote(current_key)}',
-        f'export DOTCLI_CURRENT_CONTEXT={_shell_quote(context)}',
-        f'export DOTCLI_CURRENT_CONTEXT_FILE={_shell_quote(_context_filename(context))}',
-        f'export DOTCLI_CURRENT_DIR={_shell_quote(current_dir)}',
-        f'export DOTCLI_CURRENT_HOME={_shell_quote(current_home)}',
+        f"export DOTCLI_REPO_ROOT={_shell_quote(repo_root)}",
+        f"export DOTCLI_DOTFILES_DIR={_shell_quote(dotfiles_root)}",
+        f"export DOTCLI_COMMON_DIR={_shell_quote(common_dir)}",
+        f"export DOTCLI_BOOTSTRAP_ZSHRC={_shell_quote(str(zshrc_file()))}",
+        f"export DOTCLI_CURRENT_HOST={_shell_quote(host)}",
+        f"export DOTCLI_CURRENT_HOST_KEY={_shell_quote(current_key)}",
+        f"export DOTCLI_CURRENT_CONTEXT={_shell_quote(context)}",
+        f"export DOTCLI_CURRENT_CONTEXT_FILE={_shell_quote(_context_filename(context))}",
+        f"export DOTCLI_CURRENT_DIR={_shell_quote(current_dir)}",
+        f"export DOTCLI_CURRENT_HOME={_shell_quote(current_home)}",
         f'export DOTCLI_COMMON_ALIASES={_shell_quote(str(_common_shell_source("aliases") or ""))}',
         f'export DOTCLI_COMMON_EXPORTS={_shell_quote(str(_common_shell_source("exports") or ""))}',
         f'export DOTCLI_COMMON_FUNCTIONS={_shell_quote(str(_common_shell_source("functions") or ""))}',
@@ -760,7 +854,9 @@ def _render_generated_shell_context(host: str, context: str, config: dict[str, A
         "DOTCLI_HOST_KEY_MAP=(",
     ]
     for host_name in enabled_hosts:
-        lines.append(f"  {_shell_quote(host_name)} {_shell_quote(_normalize_host_env_key(host_name))}")
+        lines.append(
+            f"  {_shell_quote(host_name)} {_shell_quote(_normalize_host_env_key(host_name))}"
+        )
     lines.extend(
         [
             ")",
@@ -799,7 +895,7 @@ def _render_generated_shell_context(host: str, context: str, config: dict[str, A
             "REPO_ZSHRC": str(host_repo_zshrc or ""),
         }
         for field, value in exports.items():
-            lines.append(f'export DOTCLI_HOST_{host_key}_{field}={_shell_quote(value)}')
+            lines.append(f"export DOTCLI_HOST_{host_key}_{field}={_shell_quote(value)}")
         lines.append("")
 
     lines.extend(
@@ -836,11 +932,11 @@ def _render_generated_shell_context(host: str, context: str, config: dict[str, A
             "dtf_edit() {",
             '  local scope="${1:-}" arg2="${2:-}" arg3="${3:-}" target=""',
             '  case "$scope" in',
-            '    bootstrap)',
+            "    bootstrap)",
             '      [[ "$arg2" == "zshrc" ]] || { print -u2 -- "Usage: dtf_edit bootstrap zshrc"; return 2; }',
             '      target="$DOTCLI_BOOTSTRAP_ZSHRC"',
             "      ;;",
-            '    common)',
+            "    common)",
             '      case "$arg2" in',
             '        aliases) target="$DOTCLI_COMMON_ALIASES" ;;',
             '        exports) target="$DOTCLI_COMMON_EXPORTS" ;;',
@@ -848,7 +944,7 @@ def _render_generated_shell_context(host: str, context: str, config: dict[str, A
             '        *) print -u2 -- "Usage: dtf_edit common aliases|exports|functions"; return 2 ;;',
             "      esac",
             "      ;;",
-            '    current)',
+            "    current)",
             '      case "$arg2" in',
             '        aliases) target="$DOTCLI_CURRENT_ALIASES" ;;',
             '        exports) target="$DOTCLI_CURRENT_EXPORTS" ;;',
@@ -858,10 +954,10 @@ def _render_generated_shell_context(host: str, context: str, config: dict[str, A
             '        *) print -u2 -- "Usage: dtf_edit current aliases|exports|functions|autostart|repo_zshrc"; return 2 ;;',
             "      esac",
             "      ;;",
-            '    host)',
+            "    host)",
             '      [[ -n "$arg2" && -n "$arg3" ]] || { print -u2 -- "Usage: dtf_edit host <host> aliases|exports|functions|autostart|repo_zshrc"; return 2; }',
             '      case "$arg3" in',
-            '        aliases|exports|functions|autostart|repo_zshrc)',
+            "        aliases|exports|functions|autostart|repo_zshrc)",
             '          target="$(_dotcli_host_value "$arg2" "$arg3")"',
             "          ;;",
             '        *) print -u2 -- "Usage: dtf_edit host <host> aliases|exports|functions|autostart|repo_zshrc"; return 2 ;;',
@@ -887,10 +983,16 @@ def _render_generated_shell_context(host: str, context: str, config: dict[str, A
     return lines
 
 
-def _collect_sourceable_entries(config: dict[str, Any], host: str, context: str = "user") -> list[dict[str, Any]]:
+def _collect_sourceable_entries(
+    config: dict[str, Any], host: str, context: str = "user"
+) -> list[dict[str, Any]]:
     entries: list[dict[str, Any]] = []
-    common_files = (config.get("common", {}) or {}).get("files", (config.get("common", {}) or {}))
-    host_files = ((config.get("hosts", {}) or {}).get(host, {}) or {}).get("files", {}) or {}
+    common_files = (config.get("common", {}) or {}).get(
+        "files", (config.get("common", {}) or {})
+    )
+    host_files = ((config.get("hosts", {}) or {}).get(host, {}) or {}).get(
+        "files", {}
+    ) or {}
     merged = dict(common_files)
     merged.update(host_files)
     for rel_path, entry in merged.items():
@@ -902,34 +1004,42 @@ def _collect_sourceable_entries(config: dict[str, Any], host: str, context: str 
         if category == "sourcing":
             target = entry.get("target")
             if isinstance(target, str):
-                phase = _phase_to_internal(entry.get("phase") or _infer_phase(str(rel_path), category))
+                phase = _phase_to_internal(
+                    entry.get("phase") or _infer_phase(str(rel_path), category)
+                )
                 if str(rel_path) == "sourcing/90-tool-init.zsh":
                     continue
-                entries.append({
-                    "host": host,
-                    "context": context,
-                    "logical_name": str(rel_path),
-                    "target": target.lstrip("/"),
-                    "phase": phase,
-                    "phase_public": INTERNAL_TO_PUBLIC_PHASE.get(phase, phase),
-                    "category": category,
-                    "order": _infer_order(entry, str(rel_path)),
-                })
+                entries.append(
+                    {
+                        "host": host,
+                        "context": context,
+                        "logical_name": str(rel_path),
+                        "target": target.lstrip("/"),
+                        "phase": phase,
+                        "phase_public": INTERNAL_TO_PUBLIC_PHASE.get(phase, phase),
+                        "category": category,
+                        "order": _infer_order(entry, str(rel_path)),
+                    }
+                )
         elif category == "home_sourcing" and bool(entry.get("sourced")):
             target = entry.get("target")
             if isinstance(target, str):
-                phase = _phase_to_internal(entry.get("phase") or _infer_phase(str(rel_path), category))
+                phase = _phase_to_internal(
+                    entry.get("phase") or _infer_phase(str(rel_path), category)
+                )
                 target_path = target if target.startswith(".") else f".{target}"
-                entries.append({
-                    "host": host,
-                    "context": context,
-                    "logical_name": target_path,
-                    "target": target_path,
-                    "phase": phase,
-                    "phase_public": INTERNAL_TO_PUBLIC_PHASE.get(phase, phase),
-                    "category": category,
-                    "order": 100 + _infer_order(entry, str(rel_path)),
-                })
+                entries.append(
+                    {
+                        "host": host,
+                        "context": context,
+                        "logical_name": target_path,
+                        "target": target_path,
+                        "phase": phase,
+                        "phase_public": INTERNAL_TO_PUBLIC_PHASE.get(phase, phase),
+                        "category": category,
+                        "order": 100 + _infer_order(entry, str(rel_path)),
+                    }
+                )
     entries.sort(key=_source_item_sort_key)
     return entries
 
@@ -943,6 +1053,7 @@ def _tool_detected(tool: dict[str, Any]) -> bool:
     command = detect.get("command")
     if isinstance(command, str) and command.strip():
         from shutil import which
+
         if which(command.strip()):
             return True
     for file_name in detect.get("files", []) or []:
@@ -951,7 +1062,9 @@ def _tool_detected(tool: dict[str, Any]) -> bool:
     return False
 
 
-def resolve_tools(host: str, context: str = "user", path: Path | None = None) -> list[dict[str, Any]]:
+def resolve_tools(
+    host: str, context: str = "user", path: Path | None = None
+) -> list[dict[str, Any]]:
     manifest = load_tools_manifest(path)
     rows: list[dict[str, Any]] = []
     for name, entry in (manifest.get("tools", {}) or {}).items():
@@ -964,10 +1077,18 @@ def resolve_tools(host: str, context: str = "user", path: Path | None = None) ->
         tool["order"] = int(tool.get("order", 50) or 50)
         tool["host"] = host
         tool["context"] = context
-        tool["active_for_host"] = _tool_matches(tool, host, context) and bool(tool.get("enabled", True))
+        tool["active_for_host"] = _tool_matches(tool, host, context) and bool(
+            tool.get("enabled", True)
+        )
         tool["available"] = _tool_detected(tool)
         rows.append(tool)
-    rows.sort(key=lambda item: (PUBLIC_PHASES.index(item["phase"]), int(item.get("order", 0) or 0), item["name"]))
+    rows.sort(
+        key=lambda item: (
+            PUBLIC_PHASES.index(item["phase"]),
+            int(item.get("order", 0) or 0),
+            item["name"],
+        )
+    )
     return rows
 
 
@@ -1004,7 +1125,9 @@ def _render_tool_init(tool: dict[str, Any]) -> list[str]:
     return []
 
 
-def render_tools_init(host: str, context: str = "user", path: Path | None = None) -> dict[str, str]:
+def render_tools_init(
+    host: str, context: str = "user", path: Path | None = None
+) -> dict[str, str]:
     grouped = {phase: [] for phase in INTERNAL_PHASES}
     for tool in resolve_tools(host, context, path):
         if not tool["active_for_host"]:
@@ -1014,7 +1137,10 @@ def render_tools_init(host: str, context: str = "user", path: Path | None = None
             continue
         grouped[tool["phase_internal"]].append(f"# tool: {tool['name']}")
         grouped[tool["phase_internal"]].extend(lines + [""])
-    return {phase: ("\n".join(grouped[phase]).rstrip() + "\n") if grouped[phase] else "" for phase in INTERNAL_PHASES}
+    return {
+        phase: ("\n".join(grouped[phase]).rstrip() + "\n") if grouped[phase] else ""
+        for phase in INTERNAL_PHASES
+    }
 
 
 def sync_tool_init(host: str | None = None, context: str | None = None) -> Path:
@@ -1040,11 +1166,11 @@ def sync_tool_init(host: str | None = None, context: str | None = None) -> Path:
             "",
             "zcomp-doctor() {",
             "  emulate -L zsh",
-            "  print -r -- \"ZSH_VERSION=$ZSH_VERSION\"",
-            "  print -r -- \"fpath[1..5]=${(j:,:)fpath[1,5]}\"",
-            "  print -r -- \"compinit dump: $ZSH_COMPDUMP\"",
+            '  print -r -- "ZSH_VERSION=$ZSH_VERSION"',
+            '  print -r -- "fpath[1..5]=${(j:,:)fpath[1,5]}"',
+            '  print -r -- "compinit dump: $ZSH_COMPDUMP"',
             "  command -v compaudit >/dev/null 2>&1 && compaudit | sed -n '1,20p'",
-            "  print -r -- \"Try: rm -f ${ZSH_CACHE_DIR}/zcompdump-* && exec zsh\"",
+            '  print -r -- "Try: rm -f ${ZSH_CACHE_DIR}/zcompdump-* && exec zsh"',
             "}",
             "",
         ]
@@ -1059,7 +1185,9 @@ def tool_rows(host: str | None = None, context: str = "user") -> list[dict[str, 
     return resolve_tools(resolved_host, context)
 
 
-def render_zsh(host: str, dry_run: bool = False, context: str | None = None) -> dict[str, str]:
+def render_zsh(
+    host: str, dry_run: bool = False, context: str | None = None
+) -> dict[str, str]:
     config = _load_dotclirc()
     manifest = load_zsh_plugins_manifest()
     contexts = [context] if context else _discover_contexts(config, manifest, host)
@@ -1072,98 +1200,124 @@ def render_zsh(host: str, dry_run: bool = False, context: str | None = None) -> 
         render_shell_assets(host, runtime_context, write=not dry_run)
         source_entries = _collect_sourceable_entries(config, host, runtime_context)
         tool_rendered = render_tools_init(host, runtime_context)
-        shell_context_lines = _render_generated_shell_context(host, runtime_context, config)
+        shell_context_lines = _render_generated_shell_context(
+            host, runtime_context, config
+        )
         zinit_rendered = render_zinit_plugins(host, runtime_context, dry_run=True)
         shell_sections: dict[str, list[str]] = {
-            phase: ["# Generated by dotcli. Do not edit.", f"# host: {host}", f"# context: {runtime_context}", ""]
+            phase: [
+                "# Generated by dotcli. Do not edit.",
+                f"# host: {host}",
+                f"# context: {runtime_context}",
+                "",
+            ]
             for phase in INTERNAL_PHASES
         }
-        shell_sections["pre_zinit"].extend([
-            "typeset -U path fpath",
-            'export PATH="$HOME/.local/bin/common:$HOME/.local/bin/specific:$PATH"',
-            'fpath=($HOME/.completions/common $HOME/.completions/specific $fpath)',
-            "",
-        ])
-        shell_sections["pre_zinit"].extend(_fastfetch_init_lines(runtime_context) + [""])
+        shell_sections["pre_zinit"].extend(
+            [
+                "typeset -U path fpath",
+                'export PATH="$HOME/.local/bin/common:$HOME/.local/bin/specific:$PATH"',
+                "fpath=($HOME/.completions/common $HOME/.completions/specific $fpath)",
+                "",
+            ]
+        )
+        shell_sections["pre_zinit"].extend(
+            _fastfetch_init_lines(runtime_context) + [""]
+        )
         shell_sections["pre_zinit"].extend(shell_context_lines)
         for entry in source_entries:
-            shell_sections[entry["phase"]].append(f'[ -f "$HOME/{entry["target"]}" ] && source "$HOME/{entry["target"]}"')
+            shell_sections[entry["phase"]].append(
+                f'[ -f "$HOME/{entry["target"]}" ] && source "$HOME/{entry["target"]}"'
+            )
         for phase in INTERNAL_PHASES:
             if tool_rendered.get(phase, "").strip():
                 shell_sections[phase].append(tool_rendered[phase].rstrip())
-        shell_sections["zinit_init"].extend([
-            "",
-            'ZINIT_HOME="${ZINIT_HOME:-$HOME/.local/share/zinit/zinit.git}"',
-            'if [ ! -f "$ZINIT_HOME/zinit.zsh" ] && command -v git >/dev/null 2>&1; then',
-            '  mkdir -p "$ZINIT_HOME" 2>/dev/null',
-            '  command git clone https://github.com/zdharma-continuum/zinit "$ZINIT_HOME" >/dev/null 2>&1 || true',
-            "fi",
-            '[ -f "$ZINIT_HOME/zinit.zsh" ] && source "$ZINIT_HOME/zinit.zsh"',
-        ])
+        shell_sections["zinit_init"].extend(
+            [
+                "",
+                'ZINIT_HOME="${ZINIT_HOME:-$HOME/.local/share/zinit/zinit.git}"',
+                'if [ ! -f "$ZINIT_HOME/zinit.zsh" ] && command -v git >/dev/null 2>&1; then',
+                '  mkdir -p "$ZINIT_HOME" 2>/dev/null',
+                '  command git clone https://github.com/zdharma-continuum/zinit "$ZINIT_HOME" >/dev/null 2>&1 || true',
+                "fi",
+                '[ -f "$ZINIT_HOME/zinit.zsh" ] && source "$ZINIT_HOME/zinit.zsh"',
+            ]
+        )
         for phase in INTERNAL_PHASES:
             if zinit_rendered.get(phase, "").strip():
                 shell_sections[phase].append(zinit_rendered[phase].rstrip())
-        if runtime_context in {"termux-root", "sudo", "root-login"} or runtime_context.startswith("chroot-root:"):
+        if runtime_context in {
+            "termux-root",
+            "sudo",
+            "root-login",
+        } or runtime_context.startswith("chroot-root:"):
             shell_sections["post_completion"] = shell_sections["post_completion"][:4]
-            shell_sections["post_completion"].append("# completions disabled by default for admin/root context")
+            shell_sections["post_completion"].append(
+                "# completions disabled by default for admin/root context"
+            )
         else:
             post_completion_entries = shell_sections["post_completion"][4:]
             shell_sections["post_completion"] = shell_sections["post_completion"][:4]
-            shell_sections["post_completion"].extend([
-                "setopt COMPLETE_ALIASES",
-                "zmodload zsh/complist 2>/dev/null || true",
-                "autoload -Uz compinit",
-                "autoload -Uz add-zsh-hook",
-                'ZSH_CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/zsh"',
-                'mkdir -p "$ZSH_CACHE_DIR" 2>/dev/null',
-                'ZSH_COMPDUMP="${ZSH_CACHE_DIR}/zcompdump-${ZSH_VERSION}"',
-                f'DOTCLI_ZSH_COMPINIT_FINGERPRINT={shlex.quote(compinit_fingerprint)}',
-                'DOTCLI_ZSH_COMPDUMP_FINGERPRINT_FILE="${ZSH_COMPDUMP}.dotcli-fingerprint"',
-                '_dotcli_zinit_home="${ZINIT_HOME:-$HOME/.local/share/zinit/zinit.git}"',
-                '_dotcli_zinit_root="${_dotcli_zinit_home:h}"',
-                'if [[ -n "$_dotcli_zinit_root" && -d "$_dotcli_zinit_root/completions" ]]; then',
-                '  for _dotcli_broken_completion in "$_dotcli_zinit_root"/completions/_*(N@); do',
-                '    [[ -e "$_dotcli_broken_completion" ]] || rm -f "$_dotcli_broken_completion"',
-                "  done",
-                "fi",
-                'if [[ -z "${DOTCLI_COMPINIT_DONE:-}" ]]; then',
-                '  typeset -g DOTCLI_COMPINIT_DONE=1',
-                "  integer _dotcli_rebuild_compdump=0",
-                '  [[ ! -s "$ZSH_COMPDUMP" ]] && _dotcli_rebuild_compdump=1',
-                '  [[ ! -s "$DOTCLI_ZSH_COMPDUMP_FINGERPRINT_FILE" ]] && _dotcli_rebuild_compdump=1',
-                "  if (( !_dotcli_rebuild_compdump )); then",
-                '    IFS= read -r _dotcli_saved_compinit_fingerprint < "$DOTCLI_ZSH_COMPDUMP_FINGERPRINT_FILE" || _dotcli_saved_compinit_fingerprint=""',
-                '    [[ "$_dotcli_saved_compinit_fingerprint" != "$DOTCLI_ZSH_COMPINIT_FINGERPRINT" ]] && _dotcli_rebuild_compdump=1',
-                "  fi",
-                "  if (( $+functions[zinit] )) && (( $+functions[zicompinit] )); then",
-                "    if (( _dotcli_rebuild_compdump )); then",
-                '      zicompinit -d "$ZSH_COMPDUMP" >/dev/null 2>&1 || zicompinit -i -d "$ZSH_COMPDUMP" >/dev/null 2>&1',
-                '      print -r -- "$DOTCLI_ZSH_COMPINIT_FINGERPRINT" >| "$DOTCLI_ZSH_COMPDUMP_FINGERPRINT_FILE"',
-                '      command zcompile "$ZSH_COMPDUMP" >/dev/null 2>&1 || true',
-                "    else",
-                '      zicompinit -C -d "$ZSH_COMPDUMP" >/dev/null 2>&1 || zicompinit -i -C -d "$ZSH_COMPDUMP" >/dev/null 2>&1',
-                "    fi",
-                '    (( $+functions[zicdreplay] )) && zicdreplay -q',
-                "  else",
-                "    if (( _dotcli_rebuild_compdump )); then",
-                '      compinit -d "$ZSH_COMPDUMP" >/dev/null 2>&1 || compinit -i -d "$ZSH_COMPDUMP" >/dev/null 2>&1',
-                '      print -r -- "$DOTCLI_ZSH_COMPINIT_FINGERPRINT" >| "$DOTCLI_ZSH_COMPDUMP_FINGERPRINT_FILE"',
-                '      command zcompile "$ZSH_COMPDUMP" >/dev/null 2>&1 || true',
-                "    else",
-                '      compinit -C -d "$ZSH_COMPDUMP" >/dev/null 2>&1 || compinit -i -C -d "$ZSH_COMPDUMP" >/dev/null 2>&1',
-                "    fi",
-                "  fi",
-                "  unset _dotcli_rebuild_compdump _dotcli_saved_compinit_fingerprint",
-                "fi",
-                "unset _dotcli_broken_completion _dotcli_zinit_home _dotcli_zinit_root",
-                "",
-            ])
+            shell_sections["post_completion"].extend(
+                [
+                    "setopt COMPLETE_ALIASES",
+                    "zmodload zsh/complist 2>/dev/null || true",
+                    "autoload -Uz compinit",
+                    "autoload -Uz add-zsh-hook",
+                    'ZSH_CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/zsh"',
+                    'mkdir -p "$ZSH_CACHE_DIR" 2>/dev/null',
+                    'ZSH_COMPDUMP="${ZSH_CACHE_DIR}/zcompdump-${ZSH_VERSION}"',
+                    f"DOTCLI_ZSH_COMPINIT_FINGERPRINT={shlex.quote(compinit_fingerprint)}",
+                    'DOTCLI_ZSH_COMPDUMP_FINGERPRINT_FILE="${ZSH_COMPDUMP}.dotcli-fingerprint"',
+                    '_dotcli_zinit_home="${ZINIT_HOME:-$HOME/.local/share/zinit/zinit.git}"',
+                    '_dotcli_zinit_root="${_dotcli_zinit_home:h}"',
+                    'if [[ -n "$_dotcli_zinit_root" && -d "$_dotcli_zinit_root/completions" ]]; then',
+                    '  for _dotcli_broken_completion in "$_dotcli_zinit_root"/completions/_*(N@); do',
+                    '    [[ -e "$_dotcli_broken_completion" ]] || rm -f "$_dotcli_broken_completion"',
+                    "  done",
+                    "fi",
+                    'if [[ -z "${DOTCLI_COMPINIT_DONE:-}" ]]; then',
+                    "  typeset -g DOTCLI_COMPINIT_DONE=1",
+                    "  integer _dotcli_rebuild_compdump=0",
+                    '  [[ ! -s "$ZSH_COMPDUMP" ]] && _dotcli_rebuild_compdump=1',
+                    '  [[ ! -s "$DOTCLI_ZSH_COMPDUMP_FINGERPRINT_FILE" ]] && _dotcli_rebuild_compdump=1',
+                    "  if (( !_dotcli_rebuild_compdump )); then",
+                    '    IFS= read -r _dotcli_saved_compinit_fingerprint < "$DOTCLI_ZSH_COMPDUMP_FINGERPRINT_FILE" || _dotcli_saved_compinit_fingerprint=""',
+                    '    [[ "$_dotcli_saved_compinit_fingerprint" != "$DOTCLI_ZSH_COMPINIT_FINGERPRINT" ]] && _dotcli_rebuild_compdump=1',
+                    "  fi",
+                    "  if (( $+functions[zinit] )) && (( $+functions[zicompinit] )); then",
+                    "    if (( _dotcli_rebuild_compdump )); then",
+                    '      zicompinit -d "$ZSH_COMPDUMP" >/dev/null 2>&1 || zicompinit -i -d "$ZSH_COMPDUMP" >/dev/null 2>&1',
+                    '      print -r -- "$DOTCLI_ZSH_COMPINIT_FINGERPRINT" >| "$DOTCLI_ZSH_COMPDUMP_FINGERPRINT_FILE"',
+                    '      command zcompile "$ZSH_COMPDUMP" >/dev/null 2>&1 || true',
+                    "    else",
+                    '      zicompinit -C -d "$ZSH_COMPDUMP" >/dev/null 2>&1 || zicompinit -i -C -d "$ZSH_COMPDUMP" >/dev/null 2>&1',
+                    "    fi",
+                    "    (( $+functions[zicdreplay] )) && zicdreplay -q",
+                    "  else",
+                    "    if (( _dotcli_rebuild_compdump )); then",
+                    '      compinit -d "$ZSH_COMPDUMP" >/dev/null 2>&1 || compinit -i -d "$ZSH_COMPDUMP" >/dev/null 2>&1',
+                    '      print -r -- "$DOTCLI_ZSH_COMPINIT_FINGERPRINT" >| "$DOTCLI_ZSH_COMPDUMP_FINGERPRINT_FILE"',
+                    '      command zcompile "$ZSH_COMPDUMP" >/dev/null 2>&1 || true',
+                    "    else",
+                    '      compinit -C -d "$ZSH_COMPDUMP" >/dev/null 2>&1 || compinit -i -C -d "$ZSH_COMPDUMP" >/dev/null 2>&1',
+                    "    fi",
+                    "  fi",
+                    "  unset _dotcli_rebuild_compdump _dotcli_saved_compinit_fingerprint",
+                    "fi",
+                    "unset _dotcli_broken_completion _dotcli_zinit_home _dotcli_zinit_root",
+                    "",
+                ]
+            )
             shell_sections["post_completion"].extend(post_completion_entries)
-        body = "\n".join(
-            line
-            for phase in INTERNAL_PHASES
-            for line in (shell_sections[phase] + [""])
-        ).rstrip() + "\n"
+        body = (
+            "\n".join(
+                line
+                for phase in INTERNAL_PHASES
+                for line in (shell_sections[phase] + [""])
+            ).rstrip()
+            + "\n"
+        )
         file_name = _context_filename(runtime_context)
         outputs[file_name] = body
         if not dry_run:
@@ -1272,7 +1426,12 @@ def zsh_files(host: str, context: str = "user") -> list[dict[str, Any]]:
         ):
             if not should_include:
                 continue
-            path = generated_shell_assets_dir() / host / context / f"{scope}-{'aliases' if kind == 'alias' else 'exports' if kind == 'env' else 'functions'}.sh"
+            path = (
+                generated_shell_assets_dir()
+                / host
+                / context
+                / f"{scope}-{'aliases' if kind == 'alias' else 'exports' if kind == 'env' else 'functions'}.sh"
+            )
             rows.append(
                 {
                     "phase": "pre_init" if kind == "env" else "post_init",
@@ -1291,7 +1450,9 @@ def zsh_missing(host: str, context: str = "user") -> list[dict[str, Any]]:
 
 
 def zsh_phases(host: str, context: str = "user") -> list[dict[str, Any]]:
-    counts: dict[str, dict[str, int]] = {phase: {"files": 0, "plugins": 0} for phase in INTERNAL_PHASES}
+    counts: dict[str, dict[str, int]] = {
+        phase: {"files": 0, "plugins": 0} for phase in INTERNAL_PHASES
+    }
     for item in source_order(host, context):
         phase = item["phase"]
         category = item.get("category")
@@ -1312,15 +1473,27 @@ def zsh_phases(host: str, context: str = "user") -> list[dict[str, Any]]:
 
 def zsh_overrides(host: str, context: str = "user") -> list[dict[str, str]]:
     config = _load_dotclirc()
-    common = (config.get("common", {}) or {}).get("files", (config.get("common", {}) or {}))
-    host_files = ((config.get("hosts", {}) or {}).get(host, {}) or {}).get("files", {}) or {}
+    common = (config.get("common", {}) or {}).get(
+        "files", (config.get("common", {}) or {})
+    )
+    host_files = ((config.get("hosts", {}) or {}).get(host, {}) or {}).get(
+        "files", {}
+    ) or {}
     rows: list[dict[str, str]] = []
     for rel_path, host_entry in host_files.items():
         common_entry = common.get(rel_path)
         if common_entry is None:
             continue
-        common_target = common_entry.get("target") if isinstance(common_entry, dict) else str(common_entry)
-        host_target = host_entry.get("target") if isinstance(host_entry, dict) else str(host_entry)
+        common_target = (
+            common_entry.get("target")
+            if isinstance(common_entry, dict)
+            else str(common_entry)
+        )
+        host_target = (
+            host_entry.get("target")
+            if isinstance(host_entry, dict)
+            else str(host_entry)
+        )
         if str(common_target) != str(host_target):
             rows.append(
                 {
@@ -1340,11 +1513,15 @@ def zsh_why(host: str, context: str, needle: str | None = None) -> dict[str, Any
     if not query:
         raise ValueError("why requires a file, target, or plugin name")
     for item in source_order(host, context):
-        if query in {
-            str(item.get("logical_name", "")),
-            str(item.get("target", "")),
-            str(item.get("plugin", "")),
-        } or query == str(item.get("logical_name", "")).split("/")[-1]:
+        if (
+            query
+            in {
+                str(item.get("logical_name", "")),
+                str(item.get("target", "")),
+                str(item.get("plugin", "")),
+            }
+            or query == str(item.get("logical_name", "")).split("/")[-1]
+        ):
             result = dict(item)
             result["phase"] = result.get("phase_public", result.get("phase"))
             if item.get("category") == "plugin":
@@ -1359,7 +1536,12 @@ def zinit_blocks(host: str, context: str = "user") -> list[dict[str, str]]:
     rendered = render_zinit_plugins(host, context, dry_run=True)
     rows: list[dict[str, str]] = []
     for phase in INTERNAL_PHASES:
-        rows.append({"phase": INTERNAL_TO_PUBLIC_PHASE.get(phase, phase), "content": rendered.get(phase, "")})
+        rows.append(
+            {
+                "phase": INTERNAL_TO_PUBLIC_PHASE.get(phase, phase),
+                "content": rendered.get(phase, ""),
+            }
+        )
     return rows
 
 
@@ -1380,11 +1562,15 @@ def _all_plugins_raw() -> list[dict[str, Any]]:
             row["group_only_hosts"] = list(group.get("only_hosts", []) or [])
             row["group_exclude_hosts"] = list(group.get("exclude_hosts", []) or [])
             row["group_contexts"] = list(group.get("contexts", []) or [])
-            row["group_exclude_contexts"] = list(group.get("exclude_contexts", []) or [])
+            row["group_exclude_contexts"] = list(
+                group.get("exclude_contexts", []) or []
+            )
             row["group_phase"] = group_phase
             row["group_order"] = group_order
             row["_index"] = index
-            row["phase"] = _normalize_public_phase(plugin.get("phase") or group_phase, group_phase)
+            row["phase"] = _normalize_public_phase(
+                plugin.get("phase") or group_phase, group_phase
+            )
             row["order"] = int(plugin.get("order", index) or 0)
             row["zinit"] = _zinit_block(row)
             rows.append(row)
@@ -1411,7 +1597,9 @@ def _rendered_zinit_command(plugin: dict[str, Any]) -> str:
     return " ; ".join(_render_plugin_line(plugin))
 
 
-def zinit_why(host: str, context: str, plugin_name: str | None = None) -> dict[str, Any]:
+def zinit_why(
+    host: str, context: str, plugin_name: str | None = None
+) -> dict[str, Any]:
     if plugin_name is None:
         plugin_name = context
         context = "user"
@@ -1421,7 +1609,11 @@ def zinit_why(host: str, context: str, plugin_name: str | None = None) -> dict[s
     for plugin in _all_plugins_raw():
         name = str(plugin.get("plugin", ""))
         if query == name or query == name.split("/")[-1]:
-            active = bool(plugin.get("enabled", True)) and _plugin_group_matches(plugin, host, context) and _entry_matches(plugin, host, context)
+            active = (
+                bool(plugin.get("enabled", True))
+                and _plugin_group_matches(plugin, host, context)
+                and _entry_matches(plugin, host, context)
+            )
             skip_reason = ""
             if not plugin.get("group_enabled", True):
                 skip_reason = f"group '{plugin['group']}' is disabled"
@@ -1432,7 +1624,9 @@ def zinit_why(host: str, context: str, plugin_name: str | None = None) -> dict[s
                 },
                 context,
             ):
-                skip_reason = f"group '{plugin['group']}' does not match context '{context}'"
+                skip_reason = (
+                    f"group '{plugin['group']}' does not match context '{context}'"
+                )
             elif not _host_matches(
                 {
                     "only_hosts": plugin.get("group_only_hosts", []),
@@ -1459,7 +1653,9 @@ def zinit_why(host: str, context: str, plugin_name: str | None = None) -> dict[s
                 "active_for_host": active,
                 "group_enabled": bool(plugin.get("group_enabled", True)),
                 "group_contexts": list(plugin.get("group_contexts", []) or []),
-                "group_exclude_contexts": list(plugin.get("group_exclude_contexts", []) or []),
+                "group_exclude_contexts": list(
+                    plugin.get("group_exclude_contexts", []) or []
+                ),
                 "exclude_hosts": list(plugin.get("exclude_hosts", []) or []),
                 "only_hosts": list(plugin.get("only_hosts", []) or []),
                 "contexts": list(plugin.get("contexts", []) or []),
@@ -1523,7 +1719,14 @@ def zsh_unused(host: str, context: str = "user") -> list[dict[str, Any]]:
         elif not plugin.get("enabled", True):
             reason = "plugin disabled"
         else:
-            group_active = next((row for row in group_rows(host, context) if row["group"] == plugin["group"]), None)
+            group_active = next(
+                (
+                    row
+                    for row in group_rows(host, context)
+                    if row["group"] == plugin["group"]
+                ),
+                None,
+            )
             if group_active and not group_active["active_for_host"]:
                 reason = f"group '{plugin['group']}' inactive"
         rows.append(
@@ -1556,7 +1759,9 @@ def zsh_unused(host: str, context: str = "user") -> list[dict[str, Any]]:
                 "reason": reason,
             }
         )
-    rows.sort(key=lambda item: (item["kind"], item["phase"], item["group"], item["name"]))
+    rows.sort(
+        key=lambda item: (item["kind"], item["phase"], item["group"], item["name"])
+    )
     return rows
 
 
@@ -1592,11 +1797,20 @@ def startup_doctor(host: str, context: str = "user") -> list[str]:
                 ]
             )
         elif item.get("category") == "tool":
-            key = "::".join([str(item["phase"]), "tool", str(item["logical_name"]), str(item.get("order", ""))])
+            key = "::".join(
+                [
+                    str(item["phase"]),
+                    "tool",
+                    str(item["logical_name"]),
+                    str(item.get("order", "")),
+                ]
+            )
         else:
             key = f"{item['phase']}::{item['logical_name']}"
         if key in seen:
-            issues.append(f"duplicate load item: {item['logical_name']} in {item.get('phase_public', item['phase'])}")
+            issues.append(
+                f"duplicate load item: {item['logical_name']} in {item.get('phase_public', item['phase'])}"
+            )
         seen.add(key)
     if not groups:
         issues.append("no zinit groups configured in zsh_plugins.yaml")
@@ -1604,50 +1818,86 @@ def startup_doctor(host: str, context: str = "user") -> list[str]:
         if tool.get("phase") not in PUBLIC_PHASES:
             issues.append(f"tool {tool['name']} has invalid phase {tool.get('phase')}")
         if tool.get("contexts") and tool.get("exclude_contexts"):
-            overlap = sorted(set(tool.get("contexts", [])) & set(tool.get("exclude_contexts", [])))
+            overlap = sorted(
+                set(tool.get("contexts", [])) & set(tool.get("exclude_contexts", []))
+            )
             if overlap:
-                issues.append(f"tool {tool['name']} has impossible context filters: {', '.join(overlap)}")
+                issues.append(
+                    f"tool {tool['name']} has impossible context filters: {', '.join(overlap)}"
+                )
         init = dict(tool.get("init", {}) or {})
         if init.get("mode") == "eval" and not init.get("use_smartcache", True):
-            issues.append(f"tool {tool['name']} eval init does not use smart_eval/smartcache")
+            issues.append(
+                f"tool {tool['name']} eval init does not use smart_eval/smartcache"
+            )
     duplicates: dict[str, set[str]] = {}
     for row in _all_plugins_raw():
         duplicates.setdefault(str(row.get("plugin")), set()).add(str(row.get("group")))
         if not row.get("group_enabled", True) and row.get("enabled", True):
-            issues.append(f"plugin {row['plugin']} is enabled but group {row['group']} is disabled")
+            issues.append(
+                f"plugin {row['plugin']} is enabled but group {row['group']} is disabled"
+            )
         if row.get("phase") not in PUBLIC_PHASES:
-            issues.append(f"plugin {row['plugin']} has invalid phase {row.get('phase')}")
+            issues.append(
+                f"plugin {row['plugin']} has invalid phase {row.get('phase')}"
+            )
         if row.get("contexts") and row.get("exclude_contexts"):
-            overlap = sorted(set(row.get("contexts", [])) & set(row.get("exclude_contexts", [])))
+            overlap = sorted(
+                set(row.get("contexts", [])) & set(row.get("exclude_contexts", []))
+            )
             if overlap:
-                issues.append(f"plugin {row['plugin']} has impossible context filters: {', '.join(overlap)}")
+                issues.append(
+                    f"plugin {row['plugin']} has impossible context filters: {', '.join(overlap)}"
+                )
         if row.get("only_hosts") and row.get("exclude_hosts"):
-            overlap = sorted(set(row.get("only_hosts", [])) & set(row.get("exclude_hosts", [])))
+            overlap = sorted(
+                set(row.get("only_hosts", [])) & set(row.get("exclude_hosts", []))
+            )
             if overlap:
-                issues.append(f"plugin {row['plugin']} has impossible host filters: {', '.join(overlap)}")
+                issues.append(
+                    f"plugin {row['plugin']} has impossible host filters: {', '.join(overlap)}"
+                )
     for plugin_name, plugin_groups in duplicates.items():
         if len(plugin_groups) > 1:
-            issues.append(f"plugin {plugin_name} is defined in multiple groups: {', '.join(sorted(plugin_groups))}")
+            issues.append(
+                f"plugin {plugin_name} is defined in multiple groups: {', '.join(sorted(plugin_groups))}"
+            )
     hook = hook_status()
     if hook["status"] == "missing":
         issues.append("dotcli zsh hook is not installed in ~/.zshrc")
     elif hook["status"] == "stale":
-        issues.append("dotcli zsh hook exists but does not point at the current generated zshrc")
+        issues.append(
+            "dotcli zsh hook exists but does not point at the current generated zshrc"
+        )
     generated = generated_shell_file("current.zsh")
     if not generated.exists():
         issues.append("generated current.zsh is missing; run `dotcli zsh render`")
     rendered_host = _rendered_current_host()
     if rendered_host and rendered_host != host:
-        issues.append(f"generated current.zsh was rendered for host '{rendered_host}', not '{host}'")
+        issues.append(
+            f"generated current.zsh was rendered for host '{rendered_host}', not '{host}'"
+        )
     context_file = generated_shell_file(_context_filename(context))
     if not context_file.exists():
-        issues.append(f"generated context file is missing for {context}: {context_file}")
+        issues.append(
+            f"generated context file is missing for {context}: {context_file}"
+        )
     for row in zsh_missing(host, context):
-        issues.append(f"generated shell references missing managed target: {row['target']}")
-    if context in {"termux-root", "sudo", "root-login"} or context.startswith("chroot-root:"):
+        issues.append(
+            f"generated shell references missing managed target: {row['target']}"
+        )
+    if context in {"termux-root", "sudo", "root-login"} or context.startswith(
+        "chroot-root:"
+    ):
         completion_file = generated_shell_file(_context_filename(context))
-        if completion_file.exists() and "completions disabled by default for admin/root context" not in completion_file.read_text(encoding="utf-8"):
-            issues.append(f"context {context} is expected to keep completions minimal by default")
+        if (
+            completion_file.exists()
+            and "completions disabled by default for admin/root context"
+            not in completion_file.read_text(encoding="utf-8")
+        ):
+            issues.append(
+                f"context {context} is expected to keep completions minimal by default"
+            )
     return issues
 
 
@@ -1655,7 +1905,9 @@ def zsh_doctor(host: str, context: str = "user") -> list[str]:
     return startup_doctor(host, context)
 
 
-def tool_show(name: str, host: str | None = None, context: str = "user") -> dict[str, Any]:
+def tool_show(
+    name: str, host: str | None = None, context: str = "user"
+) -> dict[str, Any]:
     resolved_host = host or get_host()
     for tool in tool_rows(resolved_host, context):
         if tool["name"] == name:
@@ -1663,7 +1915,9 @@ def tool_show(name: str, host: str | None = None, context: str = "user") -> dict
     raise ValueError(f"Tool '{name}' not found")
 
 
-def tool_doctor(name: str | None = None, host: str | None = None, context: str = "user") -> list[dict[str, Any]]:
+def tool_doctor(
+    name: str | None = None, host: str | None = None, context: str = "user"
+) -> list[dict[str, Any]]:
     rows = tool_rows(host or get_host(), context)
     if name:
         rows = [row for row in rows if row["name"] == name]
@@ -1684,11 +1938,22 @@ def tool_doctor(name: str | None = None, host: str | None = None, context: str =
             problems.append("missing update command")
         if not dict(tool.get("uninstall", {}) or {}).get("command"):
             problems.append("missing uninstall command")
-        issues.append({"name": tool["name"], "available": tool["available"], "active_for_host": tool["active_for_host"], "phase": tool["phase"], "order": tool["order"], "problems": problems})
+        issues.append(
+            {
+                "name": tool["name"],
+                "available": tool["available"],
+                "active_for_host": tool["active_for_host"],
+                "phase": tool["phase"],
+                "order": tool["order"],
+                "problems": problems,
+            }
+        )
     return issues
 
 
-def _find_plugin(groups: dict[str, Any], plugin_name: str, group_filter: str | None = None) -> tuple[str, dict[str, Any], int]:
+def _find_plugin(
+    groups: dict[str, Any], plugin_name: str, group_filter: str | None = None
+) -> tuple[str, dict[str, Any], int]:
     matches: list[tuple[str, dict[str, Any], int]] = []
     for group_name, group in groups.items():
         if group_filter and group_name != group_filter:
@@ -1699,12 +1964,16 @@ def _find_plugin(groups: dict[str, Any], plugin_name: str, group_filter: str | N
             if not isinstance(plugin, dict):
                 continue
             name = plugin.get("plugin")
-            if name == plugin_name or (isinstance(name, str) and name.split("/")[-1] == plugin_name):
+            if name == plugin_name or (
+                isinstance(name, str) and name.split("/")[-1] == plugin_name
+            ):
                 matches.append((group_name, plugin, index))
     if not matches:
         raise ValueError(f"Plugin '{plugin_name}' not found")
     if len(matches) > 1:
-        raise ValueError(f"Plugin '{plugin_name}' is ambiguous; use the full plugin name or --group")
+        raise ValueError(
+            f"Plugin '{plugin_name}' is ambiguous; use the full plugin name or --group"
+        )
     return matches[0]
 
 
@@ -1717,7 +1986,13 @@ def set_mode(mode: str) -> dict[str, Any]:
     return {"mode": mode}
 
 
-def set_plugin_enabled(plugin_name: str, enabled: bool | None = None, toggle: bool = False, group: str | None = None, host: str | None = None) -> dict[str, Any]:
+def set_plugin_enabled(
+    plugin_name: str,
+    enabled: bool | None = None,
+    toggle: bool = False,
+    group: str | None = None,
+    host: str | None = None,
+) -> dict[str, Any]:
     data = load_zsh_plugins_manifest()
     groups = _groups(data)
     group_name, plugin, _ = _find_plugin(groups, plugin_name, group)
@@ -1802,7 +2077,9 @@ def add_plugin(
     if before and after:
         raise ValueError("use only one of --before or --after")
     default_phase = _normalize_public_phase(phase, "init")
-    group_entry = _ensure_group(groups, group, phase=default_phase if group not in groups else None)
+    group_entry = _ensure_group(
+        groups, group, phase=default_phase if group not in groups else None
+    )
     plugins = group_entry.setdefault("plugins", [])
     if not isinstance(plugins, list):
         raise ValueError(f"Group '{group}' has invalid plugin list")
@@ -1813,9 +2090,15 @@ def add_plugin(
     else:
         raise ValueError(f"Plugin '{plugin_name}' already exists in group '{group}'")
     if order is None:
-        sibling_orders = [int(item.get("order", 0) or 0) for item in plugins if isinstance(item, dict)]
+        sibling_orders = [
+            int(item.get("order", 0) or 0) for item in plugins if isinstance(item, dict)
+        ]
         order = (max(sibling_orders) + 10) if sibling_orders else 10
-    new_plugin: dict[str, Any] = {"plugin": plugin_name, "enabled": True, "order": int(order)}
+    new_plugin: dict[str, Any] = {
+        "plugin": plugin_name,
+        "enabled": True,
+        "order": int(order),
+    }
     if phase:
         new_plugin["phase"] = _normalize_public_phase(phase)
     if host:
@@ -1837,7 +2120,9 @@ def remove_plugin(plugin_name: str, group: str | None = None) -> dict[str, Any]:
     return {"group": group_name, "plugin": plugin["plugin"]}
 
 
-def remove_plugins_by_pattern(pattern: str, group: str | None = None) -> list[dict[str, Any]]:
+def remove_plugins_by_pattern(
+    pattern: str, group: str | None = None
+) -> list[dict[str, Any]]:
     data = load_zsh_plugins_manifest()
     groups = _groups(data)
     removed: list[dict[str, Any]] = []
@@ -1884,20 +2169,33 @@ def move_plugin(
         anchor_name = before or after
         for idx, other in enumerate(destination_plugins):
             other_name = other.get("plugin")
-            if other_name == anchor_name or (isinstance(other_name, str) and other_name.split("/")[-1] == anchor_name):
+            if other_name == anchor_name or (
+                isinstance(other_name, str) and other_name.split("/")[-1] == anchor_name
+            ):
                 insert_index = idx if before else idx + 1
                 break
         else:
-            raise ValueError(f"Anchor plugin '{anchor_name}' not found in group '{destination_group}'")
+            raise ValueError(
+                f"Anchor plugin '{anchor_name}' not found in group '{destination_group}'"
+            )
     destination_plugins.insert(insert_index, plugin)
     for idx, item in enumerate(destination_plugins, start=1):
         if isinstance(item, dict):
             item["order"] = idx * 10
     save_zsh_plugins_manifest(data)
-    return {"from_group": group_name, "to_group": destination_group, "plugin": plugin["plugin"]}
+    return {
+        "from_group": group_name,
+        "to_group": destination_group,
+        "plugin": plugin["plugin"],
+    }
 
 
-def set_group_enabled(group_name: str, enabled: bool | None = None, toggle: bool = False, host: str | None = None) -> dict[str, Any]:
+def set_group_enabled(
+    group_name: str,
+    enabled: bool | None = None,
+    toggle: bool = False,
+    host: str | None = None,
+) -> dict[str, Any]:
     data = load_zsh_plugins_manifest()
     groups = _groups(data)
     if group_name not in groups:
@@ -1922,7 +2220,12 @@ def set_group_enabled(group_name: str, enabled: bool | None = None, toggle: bool
     return {"group": group_name}
 
 
-def add_group(group_name: str, phase: str | None = None, description: str | None = None, order: int | None = None) -> dict[str, Any]:
+def add_group(
+    group_name: str,
+    phase: str | None = None,
+    description: str | None = None,
+    order: int | None = None,
+) -> dict[str, Any]:
     if not isinstance(group_name, str) or not group_name.strip():
         raise ValueError("Group name is required unless prompted interactively")
     data = load_zsh_plugins_manifest()
@@ -1930,8 +2233,21 @@ def add_group(group_name: str, phase: str | None = None, description: str | None
     group_name = group_name.strip()
     if group_name in groups:
         raise ValueError(f"Group '{group_name}' already exists")
-    max_order = max((int(group.get("order", 0) or 0) for group in groups.values() if isinstance(group, dict)), default=0)
-    _ensure_group(groups, group_name, phase=phase or "init", order=order if order is not None else max_order + 10, description=description)
+    max_order = max(
+        (
+            int(group.get("order", 0) or 0)
+            for group in groups.values()
+            if isinstance(group, dict)
+        ),
+        default=0,
+    )
+    _ensure_group(
+        groups,
+        group_name,
+        phase=phase or "init",
+        order=order if order is not None else max_order + 10,
+        description=description,
+    )
     save_zsh_plugins_manifest(data)
     return {"group": group_name}
 
@@ -1972,7 +2288,9 @@ def set_group_order(group_name: str, order: int) -> dict[str, Any]:
     return {"group": group_name, "order": int(order)}
 
 
-def set_plugin_order(plugin_name: str, order: int, group: str | None = None) -> dict[str, Any]:
+def set_plugin_order(
+    plugin_name: str, order: int, group: str | None = None
+) -> dict[str, Any]:
     data = load_zsh_plugins_manifest()
     groups = _groups(data)
     group_name, plugin, _ = _find_plugin(groups, plugin_name, group)
@@ -1981,7 +2299,9 @@ def set_plugin_order(plugin_name: str, order: int, group: str | None = None) -> 
     return {"group": group_name, "plugin": plugin["plugin"], "order": int(order)}
 
 
-def set_plugin_phase(plugin_name: str, phase: str, group: str | None = None) -> dict[str, Any]:
+def set_plugin_phase(
+    plugin_name: str, phase: str, group: str | None = None
+) -> dict[str, Any]:
     data = load_zsh_plugins_manifest()
     groups = _groups(data)
     group_name, plugin, _ = _find_plugin(groups, plugin_name, group)
@@ -1990,7 +2310,9 @@ def set_plugin_phase(plugin_name: str, phase: str, group: str | None = None) -> 
     return {"group": group_name, "plugin": plugin["plugin"], "phase": plugin["phase"]}
 
 
-def set_plugin_lucid(plugin_name: str, enabled: bool, group: str | None = None) -> dict[str, Any]:
+def set_plugin_lucid(
+    plugin_name: str, enabled: bool, group: str | None = None
+) -> dict[str, Any]:
     data = load_zsh_plugins_manifest()
     groups = _groups(data)
     group_name, plugin, _ = _find_plugin(groups, plugin_name, group)
@@ -2000,7 +2322,9 @@ def set_plugin_lucid(plugin_name: str, enabled: bool, group: str | None = None) 
     return {"group": group_name, "plugin": plugin["plugin"], "lucid": bool(enabled)}
 
 
-def set_plugin_lazy(plugin_name: str, wait: int, group: str | None = None) -> dict[str, Any]:
+def set_plugin_lazy(
+    plugin_name: str, wait: int, group: str | None = None
+) -> dict[str, Any]:
     data = load_zsh_plugins_manifest()
     groups = _groups(data)
     group_name, plugin, _ = _find_plugin(groups, plugin_name, group)
@@ -2064,7 +2388,14 @@ def plugin_rows(host: str | None = None, context: str = "user") -> list[dict[str
                 "mode": mode,
             }
         )
-    rows.sort(key=lambda item: (PUBLIC_PHASES.index(item["phase"]), item["group_order"], item["order"], str(item["plugin"])))
+    rows.sort(
+        key=lambda item: (
+            PUBLIC_PHASES.index(item["phase"]),
+            item["group_order"],
+            item["order"],
+            str(item["plugin"]),
+        )
+    )
     return rows
 
 
@@ -2095,7 +2426,9 @@ def group_rows(host: str | None = None, context: str = "user") -> list[dict[str,
     return rows
 
 
-def _source_scope(config: dict[str, Any], scope_host: str | None = None) -> dict[str, Any]:
+def _source_scope(
+    config: dict[str, Any], scope_host: str | None = None
+) -> dict[str, Any]:
     if scope_host:
         hosts = config.setdefault("hosts", {})
         host_entry = hosts.setdefault(scope_host, {})
@@ -2103,12 +2436,18 @@ def _source_scope(config: dict[str, Any], scope_host: str | None = None) -> dict
     return config.setdefault("common", {})
 
 
-def _find_source_entry(config: dict[str, Any], logical_name: str, scope_host: str | None = None) -> tuple[dict[str, Any], str]:
+def _find_source_entry(
+    config: dict[str, Any], logical_name: str, scope_host: str | None = None
+) -> tuple[dict[str, Any], str]:
     if scope_host:
-        host_files = ((config.get("hosts", {}) or {}).get(scope_host, {}) or {}).get("files", {}) or {}
+        host_files = ((config.get("hosts", {}) or {}).get(scope_host, {}) or {}).get(
+            "files", {}
+        ) or {}
         entry = host_files.get(logical_name)
         if not isinstance(entry, dict):
-            raise ValueError(f"Source '{logical_name}' not found in host scope '{scope_host}'")
+            raise ValueError(
+                f"Source '{logical_name}' not found in host scope '{scope_host}'"
+            )
         return entry, logical_name
     common = config.get("common", {}) or {}
     entry = common.get(logical_name)
@@ -2118,10 +2457,16 @@ def _find_source_entry(config: dict[str, Any], logical_name: str, scope_host: st
 
 
 def source_rows(host: str, context: str = "user") -> list[dict[str, Any]]:
-    return [row for row in source_order(host, context) if row.get("category") in {"sourcing", "home_sourcing"}]
+    return [
+        row
+        for row in source_order(host, context)
+        if row.get("category") in {"sourcing", "home_sourcing"}
+    ]
 
 
-def set_source_order(logical_name: str, order: int, scope_host: str | None = None) -> dict[str, Any]:
+def set_source_order(
+    logical_name: str, order: int, scope_host: str | None = None
+) -> dict[str, Any]:
     config = _load_dotclirc()
     entry, name = _find_source_entry(config, logical_name, scope_host)
     entry["order"] = int(order)
@@ -2132,7 +2477,9 @@ def set_source_order(logical_name: str, order: int, scope_host: str | None = Non
     return {"logical_name": name, "order": int(order), "host": scope_host or ""}
 
 
-def set_source_phase(logical_name: str, phase: str, scope_host: str | None = None) -> dict[str, Any]:
+def set_source_phase(
+    logical_name: str, phase: str, scope_host: str | None = None
+) -> dict[str, Any]:
     config = _load_dotclirc()
     entry, name = _find_source_entry(config, logical_name, scope_host)
     entry["phase"] = _normalize_public_phase(phase)
@@ -2143,19 +2490,31 @@ def set_source_phase(logical_name: str, phase: str, scope_host: str | None = Non
     return {"logical_name": name, "phase": entry["phase"], "host": scope_host or ""}
 
 
-def move_source(logical_name: str, before: str | None = None, after: str | None = None, scope_host: str | None = None) -> dict[str, Any]:
+def move_source(
+    logical_name: str,
+    before: str | None = None,
+    after: str | None = None,
+    scope_host: str | None = None,
+) -> dict[str, Any]:
     if before and after:
         raise ValueError("use only one of --before or --after")
     config = _load_dotclirc()
     entry, name = _find_source_entry(config, logical_name, scope_host)
     compare_entry, _ = _find_source_entry(config, before or after or "", scope_host)
-    base_order = int(compare_entry.get("order", _infer_order(compare_entry, before or after or "")) or 0)
+    base_order = int(
+        compare_entry.get("order", _infer_order(compare_entry, before or after or ""))
+        or 0
+    )
     entry["order"] = base_order - 5 if before else base_order + 5
     if scope_host:
         save_dotclirc_fragment(config, "host", scope_host, config_file())
     else:
         save_dotclirc_fragment(config, "common", path=config_file())
-    return {"logical_name": name, "order": int(entry["order"]), "host": scope_host or ""}
+    return {
+        "logical_name": name,
+        "order": int(entry["order"]),
+        "host": scope_host or "",
+    }
 
 
 def normalize_sources(write_filename_prefixes: bool = False) -> list[dict[str, Any]]:
@@ -2163,12 +2522,18 @@ def normalize_sources(write_filename_prefixes: bool = False) -> list[dict[str, A
     changes: list[dict[str, Any]] = []
     touched_common = False
     touched_hosts: set[str] = set()
-    scopes: list[tuple[str | None, dict[str, Any]]] = [(None, config.get("common", {}) or {})]
-    for host_name, host_entry in ((config.get("hosts", {}) or {}).items()):
+    scopes: list[tuple[str | None, dict[str, Any]]] = [
+        (None, config.get("common", {}) or {})
+    ]
+    for host_name, host_entry in (config.get("hosts", {}) or {}).items():
         if isinstance(host_entry, dict):
             scopes.append((host_name, host_entry.setdefault("files", {})))
     for host_name, mapping in scopes:
-        items = [(name, entry) for name, entry in mapping.items() if isinstance(entry, dict) and entry.get("category") == "sourcing"]
+        items = [
+            (name, entry)
+            for name, entry in mapping.items()
+            if isinstance(entry, dict) and entry.get("category") == "sourcing"
+        ]
         items.sort(key=lambda item: _infer_order(item[1], item[0]))
         for index, (name, entry) in enumerate(items, start=1):
             entry["order"] = index * 10
@@ -2176,9 +2541,13 @@ def normalize_sources(write_filename_prefixes: bool = False) -> list[dict[str, A
                 touched_hosts.add(host_name)
             else:
                 touched_common = True
-            changes.append({"logical_name": name, "host": host_name or "", "order": entry["order"]})
+            changes.append(
+                {"logical_name": name, "host": host_name or "", "order": entry["order"]}
+            )
             if write_filename_prefixes:
-                path = DOTFILES_DIR / ("common" if host_name is None else host_name) / name
+                path = (
+                    DOTFILES_DIR / ("common" if host_name is None else host_name) / name
+                )
                 if path.exists():
                     suffix = re.sub(r"^\d+[-_]", "", path.name)
                     new_name = f"{index * 10:02d}-{suffix}"
@@ -2191,7 +2560,9 @@ def normalize_sources(write_filename_prefixes: bool = False) -> list[dict[str, A
     return changes
 
 
-def add_tool(name: str, description: str | None = None, *, interactive: bool = False) -> dict[str, Any]:
+def add_tool(
+    name: str, description: str | None = None, *, interactive: bool = False
+) -> dict[str, Any]:
     if not isinstance(name, str) or not name.strip():
         raise ValueError("Tool name is required")
     data = load_tools_manifest()
@@ -2223,7 +2594,13 @@ def remove_tool(name: str) -> dict[str, Any]:
     return {"name": name}
 
 
-def set_tool_enabled(name: str, enabled: bool | None = None, toggle: bool = False, host: str | None = None, context: str | None = None) -> dict[str, Any]:
+def set_tool_enabled(
+    name: str,
+    enabled: bool | None = None,
+    toggle: bool = False,
+    host: str | None = None,
+    context: str | None = None,
+) -> dict[str, Any]:
     data = load_tools_manifest()
     tools = data.setdefault("tools", {})
     tool = tools.get(name)
@@ -2272,7 +2649,11 @@ def hook_status(path: Path | None = None) -> dict[str, Any]:
         return {"status": "missing", "path": target, "installed": False}
     managed = _managed_hook_body()
     installed = managed in content
-    return {"status": "installed" if installed else "stale", "path": target, "installed": installed}
+    return {
+        "status": "installed" if installed else "stale",
+        "path": target,
+        "installed": installed,
+    }
 
 
 def install_hook(path: Path | None = None) -> dict[str, Any]:
@@ -2317,13 +2698,13 @@ def completion_script() -> str:
             "#compdef dotcli",
             "_dotcli_use_fzf() {",
             "  emulate -L zsh",
-            "  local style=\"\"",
+            '  local style=""',
             "  zstyle -s ':completion:*:dotcli:*' use-fzf style || style=\"\"",
-            "  if [[ -n \"${DOTCLI_COMPLETION_FZF:-}\" ]]; then",
+            '  if [[ -n "${DOTCLI_COMPLETION_FZF:-}" ]]; then',
             "    (( $+commands[fzf] ))",
             "    return",
             "  fi",
-            "  case \"$style\" in",
+            '  case "$style" in',
             "    1|yes|true|on)",
             "      (( $+commands[fzf] ))",
             "      return",
@@ -2333,34 +2714,34 @@ def completion_script() -> str:
             "}",
             "_dotcli_fetch_candidates() {",
             "  emulate -L zsh",
-            "  local context=\"${1:-}\"",
+            '  local context="${1:-}"',
             "  shift",
-            "  command dotcli zsh completion candidates \"$context\" \"$@\" 2>/dev/null",
+            '  command dotcli zsh completion candidates "$context" "$@" 2>/dev/null',
             "}",
             "_dotcli_complete_candidates() {",
             "  emulate -L zsh",
-            "  local context=\"${1:-}\"",
+            '  local context="${1:-}"',
             "  shift",
             "  local -a candidates",
-            "  candidates=(\"${(@f)$(_dotcli_fetch_candidates \"$context\" \"$@\")}\")",
+            '  candidates=("${(@f)$(_dotcli_fetch_candidates "$context" "$@")}")',
             "  (( ${#candidates[@]} )) || return 1",
             "  if _dotcli_use_fzf && (( ${#candidates[@]} > 1 )); then",
-            "    case \"$context\" in",
+            '    case "$context" in',
             "      hosts|plugins|groups) ;;",
-            "      *) compadd -Q -- \"${candidates[@]}\"; return 0 ;;",
+            '      *) compadd -Q -- "${candidates[@]}"; return 0 ;;',
             "    esac",
             "    local picked",
-            "    picked=$(printf '%s\\n' \"${candidates[@]}\" | fzf --prompt=\"dotcli ${context}> \" --select-1 --exit-0) || return 1",
-            "    [[ -n \"$picked\" ]] || return 1",
-            "    compadd -Q -- \"$picked\"",
+            '    picked=$(printf \'%s\\n\' "${candidates[@]}" | fzf --prompt="dotcli ${context}> " --select-1 --exit-0) || return 1',
+            '    [[ -n "$picked" ]] || return 1',
+            '    compadd -Q -- "$picked"',
             "    return 0",
             "  fi",
-            "  compadd -Q -- \"${candidates[@]}\"",
+            '  compadd -Q -- "${candidates[@]}"',
             "}",
             "_dotcli() {",
             "  emulate -L zsh",
-            "  local cmd=\"${words[2]:-}\" sub=\"${words[3]:-}\" action=\"${words[4]:-}\" prev=\"${words[CURRENT-1]:-}\"",
-            "  case \"$prev\" in",
+            '  local cmd="${words[2]:-}" sub="${words[3]:-}" action="${words[4]:-}" prev="${words[CURRENT-1]:-}"',
+            '  case "$prev" in',
             "    -H|--for-host)",
             "      _dotcli_complete_candidates hosts",
             "      return",
@@ -2395,7 +2776,7 @@ def completion_script() -> str:
             "    return",
             "  fi",
             "  if (( CURRENT == 3 )); then",
-            "    case \"$cmd\" in",
+            '    case "$cmd" in',
             "      host) _dotcli_complete_candidates host_commands; return ;;",
             "      generate|apply) return ;;",
             "      symlinks) compadd -Q -- info create; return ;;",
@@ -2411,7 +2792,7 @@ def completion_script() -> str:
             "    esac",
             "  fi",
             "  if (( CURRENT == 4 )); then",
-            "    case \"$cmd:$sub\" in",
+            '    case "$cmd:$sub" in',
             "      host:show|host:remove|host:edit)",
             "        _dotcli_complete_candidates hosts",
             "        return",
@@ -2482,7 +2863,7 @@ def completion_script() -> str:
             "        ;;",
             "    esac",
             "  fi",
-            "  case \"$cmd:$sub:$action\" in",
+            '  case "$cmd:$sub:$action" in',
             "    zsh:sources:why|zsh:sources:order|zsh:sources:phase|zsh:sources:move)",
             "      if (( CURRENT == 5 )); then",
             "        _dotcli_complete_candidates source_names",
@@ -2539,10 +2920,10 @@ def completion_script() -> str:
     )
 
 
-
-
 def completion_install(path: Path | None = None) -> dict[str, Any]:
-    target = path or (Path.home() / ".local" / "share" / "zsh" / "site-functions" / "_dotcli")
+    target = path or (
+        Path.home() / ".local" / "share" / "zsh" / "site-functions" / "_dotcli"
+    )
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(completion_script(), encoding="utf-8")
     return {"status": "installed", "path": target, "installed": True}
@@ -2577,20 +2958,156 @@ def completion_candidates(context: str, query: str | None = None) -> list[str]:
     simple_contexts = {
         "commands": commands,
         "host_commands": ["list", "show", "add", "remove", "edit"],
-        "zsh_commands": ["render", "doctor", "source-order", "files", "missing", "unused", "overrides", "phases", "why", "trace", "sources", "hook", "completion", "plugins", "groups", "zinit", "startup", "mode"],
+        "zsh_commands": [
+            "render",
+            "doctor",
+            "source-order",
+            "files",
+            "missing",
+            "unused",
+            "overrides",
+            "phases",
+            "why",
+            "trace",
+            "sources",
+            "hook",
+            "completion",
+            "plugins",
+            "groups",
+            "zinit",
+            "startup",
+            "mode",
+        ],
         "zsh_completion_commands": ["script", "install", "doctor", "candidates"],
-        "zsh_plugin_commands": ["list", "enable", "disable", "toggle", "add", "checklist", "remove", "move", "order", "why", "lucid", "lazy", "phase"],
-        "zsh_group_commands": ["list", "enable", "disable", "toggle", "add", "checklist", "remove", "rename", "order", "why"],
+        "zsh_plugin_commands": [
+            "list",
+            "enable",
+            "disable",
+            "toggle",
+            "add",
+            "checklist",
+            "remove",
+            "move",
+            "order",
+            "why",
+            "lucid",
+            "lazy",
+            "phase",
+        ],
+        "zsh_group_commands": [
+            "list",
+            "enable",
+            "disable",
+            "toggle",
+            "add",
+            "checklist",
+            "remove",
+            "rename",
+            "order",
+            "why",
+        ],
         "zsh_zinit_commands": ["doctor", "order", "blocks", "why", "completions"],
         "zsh_startup_commands": ["plan", "doctor", "trace", "why"],
         "zsh_sources_commands": ["list", "why", "order", "move", "phase", "normalize"],
         "zsh_mode_commands": ["set"],
-        "tool_commands": ["list", "show", "add", "edit", "remove", "enable", "disable", "toggle", "install", "uninstall", "update", "doctor", "check", "sync-init", "checklist"],
-        "bin_commands": ["list", "show", "add", "import", "edit", "remove", "move", "rename", "enable", "disable", "toggle", "backup", "restore", "doctor", "inventory", "orphaned", "checklist", "shadow-map"],
-        "completion_commands": ["list", "show", "add", "edit", "remove", "move", "rename", "enable", "disable", "toggle", "generate", "doctor", "inventory", "checklist"],
-        "alias_commands": ["list", "show", "add", "edit", "remove", "move", "rename", "enable", "disable", "toggle", "doctor", "inventory", "checklist"],
-        "env_commands": ["list", "show", "add", "edit", "remove", "move", "rename", "enable", "disable", "toggle", "doctor", "inventory", "checklist"],
-        "function_commands": ["list", "show", "add", "edit", "remove", "move", "rename", "enable", "disable", "toggle", "doctor", "inventory", "checklist"],
+        "tool_commands": [
+            "list",
+            "show",
+            "add",
+            "edit",
+            "remove",
+            "enable",
+            "disable",
+            "toggle",
+            "install",
+            "uninstall",
+            "update",
+            "doctor",
+            "check",
+            "sync-init",
+            "checklist",
+        ],
+        "bin_commands": [
+            "list",
+            "show",
+            "add",
+            "import",
+            "edit",
+            "remove",
+            "move",
+            "rename",
+            "enable",
+            "disable",
+            "toggle",
+            "backup",
+            "restore",
+            "doctor",
+            "inventory",
+            "orphaned",
+            "checklist",
+            "shadow-map",
+        ],
+        "completion_commands": [
+            "list",
+            "show",
+            "add",
+            "edit",
+            "remove",
+            "move",
+            "rename",
+            "enable",
+            "disable",
+            "toggle",
+            "generate",
+            "doctor",
+            "inventory",
+            "checklist",
+        ],
+        "alias_commands": [
+            "list",
+            "show",
+            "add",
+            "edit",
+            "remove",
+            "move",
+            "rename",
+            "enable",
+            "disable",
+            "toggle",
+            "doctor",
+            "inventory",
+            "checklist",
+        ],
+        "env_commands": [
+            "list",
+            "show",
+            "add",
+            "edit",
+            "remove",
+            "move",
+            "rename",
+            "enable",
+            "disable",
+            "toggle",
+            "doctor",
+            "inventory",
+            "checklist",
+        ],
+        "function_commands": [
+            "list",
+            "show",
+            "add",
+            "edit",
+            "remove",
+            "move",
+            "rename",
+            "enable",
+            "disable",
+            "toggle",
+            "doctor",
+            "inventory",
+            "checklist",
+        ],
         "phases": list(PUBLIC_PHASES),
         "tool_init_modes": ["eval", "source_file", "export", "path", "function"],
         "bin_scopes": ["common", "host"],
@@ -2613,30 +3130,28 @@ def completion_candidates(context: str, query: str | None = None) -> list[str]:
         )
     if context_name == "plugins":
         return _filter_completion_items(
-            [
-                str(row["plugin"])
-                for row in plugin_rows()
-                if row.get("plugin")
-            ],
+            [str(row["plugin"]) for row in plugin_rows() if row.get("plugin")],
             query,
         )
     if context_name == "groups":
         return _filter_completion_items(
-            [
-                str(row["group"])
-                for row in group_rows()
-                if row.get("group")
-            ],
+            [str(row["group"]) for row in group_rows() if row.get("group")],
             query,
         )
     if context_name == "tools":
-        return _filter_completion_items([str(row["name"]) for row in tool_rows()], query)
+        return _filter_completion_items(
+            [str(row["name"]) for row in tool_rows()], query
+        )
     if context_name == "binaries":
-        return _filter_completion_items(binary_names(include_completion_assets=False), query)
+        return _filter_completion_items(
+            binary_names(include_completion_assets=False), query
+        )
     if context_name == "completions":
         return _filter_completion_items(completion_names(), query)
     if context_name == "bin_tags":
-        return _filter_completion_items(binary_tags(include_completion_assets=False), query)
+        return _filter_completion_items(
+            binary_tags(include_completion_assets=False), query
+        )
     if context_name == "aliases":
         return _filter_completion_items(shell_asset_names("alias"), query)
     if context_name == "env_names":
@@ -2650,14 +3165,22 @@ def completion_candidates(context: str, query: str | None = None) -> list[str]:
     if context_name == "function_tags":
         return _filter_completion_items(shell_asset_tags("function"), query)
     if context_name == "source_names":
-        return _filter_completion_items([str(row["logical_name"]) for row in source_rows(get_host())], query)
+        return _filter_completion_items(
+            [str(row["logical_name"]) for row in source_rows(get_host())], query
+        )
     if context_name == "runtime_contexts":
         config = _load_dotclirc()
         manifest = load_zsh_plugins_manifest()
-        return _filter_completion_items(_discover_contexts(config, manifest, get_host()), query)
+        return _filter_completion_items(
+            _discover_contexts(config, manifest, get_host()), query
+        )
     if context_name == "startup_targets":
         return _filter_completion_items(
-            [str(item["logical_name"]) for item in source_order(get_host()) if item.get("logical_name")],
+            [
+                str(item["logical_name"])
+                for item in source_order(get_host())
+                if item.get("logical_name")
+            ],
             query,
         )
     return []
@@ -2672,34 +3195,66 @@ def completion_doctor(host: str, context: str | None = None) -> list[str]:
     if status["status"] == "missing":
         issues.append("~/.zshrc does not contain the dotcli managed hook")
     elif status["status"] == "stale":
-        issues.append("~/.zshrc contains a stale dotcli hook; run `dotcli zsh hook install`")
+        issues.append(
+            "~/.zshrc contains a stale dotcli hook; run `dotcli zsh hook install`"
+        )
     generated = generated_shell_file("current.zsh")
-    completion_target = Path.home() / ".local" / "share" / "zsh" / "site-functions" / "_dotcli"
+    completion_target = (
+        Path.home() / ".local" / "share" / "zsh" / "site-functions" / "_dotcli"
+    )
     if not completion_target.exists():
-        issues.append(f"dotcli completion file is missing at {completion_target}; run `dotcli zsh completion install`")
+        issues.append(
+            f"dotcli completion file is missing at {completion_target}; run `dotcli zsh completion install`"
+        )
     if zshrc.exists():
         content = zshrc.read_text(encoding="utf-8")
-        generated_content = generated.read_text(encoding="utf-8") if generated.exists() else ""
+        generated_content = (
+            generated.read_text(encoding="utf-8") if generated.exists() else ""
+        )
         generated_post = generated_shell_file("post_completion.sh")
-        generated_post_content = generated_post.read_text(encoding="utf-8") if generated_post.exists() else ""
-        if "compinit" not in content and "compinit" not in generated_content and "compinit" not in generated_post_content:
+        generated_post_content = (
+            generated_post.read_text(encoding="utf-8")
+            if generated_post.exists()
+            else ""
+        )
+        if (
+            "compinit" not in content
+            and "compinit" not in generated_content
+            and "compinit" not in generated_post_content
+        ):
             issues.append("~/.zshrc does not appear to run compinit")
-        if "zinit" not in content and "ZINIT_HOME" not in generated_content and not generated.exists():
-            issues.append("zinit bootstrap was not detected in ~/.zshrc or generated files")
+        if (
+            "zinit" not in content
+            and "ZINIT_HOME" not in generated_content
+            and not generated.exists()
+        ):
+            issues.append(
+                "zinit bootstrap was not detected in ~/.zshrc or generated files"
+            )
     else:
         issues.append("~/.zshrc does not exist")
     context_file = generated_shell_file(_context_filename(context))
     if context_file.exists():
         pre_content = context_file.read_text(encoding="utf-8")
         if ".completions/common" not in pre_content:
-            issues.append("generated pre_zinit shell file does not add dotcli completions to fpath")
-    if context in {"termux-root", "sudo", "root-login"} or context.startswith("chroot-root:"):
+            issues.append(
+                "generated pre_zinit shell file does not add dotcli completions to fpath"
+            )
+    if context in {"termux-root", "sudo", "root-login"} or context.startswith(
+        "chroot-root:"
+    ):
         issues.append(f"completion policy is minimal for context '{context}'")
-    completion_plugins = [row for row in plugin_rows(host, context) if row["phase"] == "completion"]
+    completion_plugins = [
+        row for row in plugin_rows(host, context) if row["phase"] == "completion"
+    ]
     if not completion_plugins and context == "user":
-        issues.append(f"no completion-phase plugins resolve for host '{host}' context '{context}'")
+        issues.append(
+            f"no completion-phase plugins resolve for host '{host}' context '{context}'"
+        )
     if generated.exists() and completion_target.exists():
         completion_content = completion_target.read_text(encoding="utf-8")
         if "compdef _dotcli dotcli" not in completion_content:
-            issues.append("installed _dotcli completion file does not define compdef for dotcli")
+            issues.append(
+                "installed _dotcli completion file does not define compdef for dotcli"
+            )
     return issues

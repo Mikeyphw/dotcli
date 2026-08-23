@@ -54,7 +54,11 @@ class OperationStreamJob:
 
     @property
     def finished_at(self) -> str | None:
-        return _utc_now_iso_from_ts(self.completed_at) if self.completed_at is not None else None
+        return (
+            _utc_now_iso_from_ts(self.completed_at)
+            if self.completed_at is not None
+            else None
+        )
 
     @property
     def duration_seconds(self) -> float | None:
@@ -94,18 +98,24 @@ class OperationStreamJob:
             "finished_at": self.finished_at,
             "duration_seconds": self.duration_seconds,
             "duration_text": format_duration(self.duration_seconds),
-            "result": {
-                "ok": bool(result.ok) if result else None,
-                "summary": result.summary if result else None,
-                "entries": [
-                    {"target": entry.target, "ok": entry.ok, "output": entry.output}
-                    for entry in (result.entries if result else [])
-                ],
-            } if result else None,
+            "result": (
+                {
+                    "ok": bool(result.ok) if result else None,
+                    "summary": result.summary if result else None,
+                    "entries": [
+                        {"target": entry.target, "ok": entry.ok, "output": entry.output}
+                        for entry in (result.entries if result else [])
+                    ],
+                }
+                if result
+                else None
+            ),
         }
 
 
-OPERATIONS_HISTORY_PATH = HOME_DIR / ".config" / "dotcli" / "web" / "operations-history.json"
+OPERATIONS_HISTORY_PATH = (
+    HOME_DIR / ".config" / "dotcli" / "web" / "operations-history.json"
+)
 MAX_PERSISTED_JOBS = 100
 
 
@@ -124,9 +134,15 @@ class OperationStreamManager:
     def _persist_history(self) -> None:
         try:
             _ensure_history_parent()
-            jobs = sorted(self._jobs.values(), key=lambda job: (job.completed_at or job.created_at), reverse=True)[:MAX_PERSISTED_JOBS]
+            jobs = sorted(
+                self._jobs.values(),
+                key=lambda job: (job.completed_at or job.created_at),
+                reverse=True,
+            )[:MAX_PERSISTED_JOBS]
             payload = {"jobs": [job.snapshot() for job in jobs]}
-            OPERATIONS_HISTORY_PATH.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+            OPERATIONS_HISTORY_PATH.write_text(
+                json.dumps(payload, indent=2), encoding="utf-8"
+            )
         except Exception:
             return
 
@@ -141,12 +157,18 @@ class OperationStreamManager:
                     action=str(item.get("action") or ""),
                     scope=str(item.get("scope") or ""),
                     dry_run=bool(item.get("dry_run", True)),
-                    selected_hosts=[str(value) for value in item.get("selected_hosts", [])],
+                    selected_hosts=[
+                        str(value) for value in item.get("selected_hosts", [])
+                    ],
                     status=str(item.get("status") or "completed"),
                     summary=str(item.get("summary") or ""),
                     lines=[str(line) for line in item.get("lines", [])],
                     created_at=float(item.get("created_at") or time.time()),
-                    completed_at=float(item.get("completed_at")) if item.get("completed_at") is not None else None,
+                    completed_at=(
+                        float(item.get("completed_at"))
+                        if item.get("completed_at") is not None
+                        else None
+                    ),
                 )
                 self._jobs[job.job_id] = job
                 self._events[job.job_id] = deque()
@@ -156,7 +178,11 @@ class OperationStreamManager:
 
     def recent_jobs(self, *, limit: int = 10) -> list[dict[str, object]]:
         with self._lock:
-            jobs = sorted(self._jobs.values(), key=lambda job: (job.completed_at or job.created_at), reverse=True)
+            jobs = sorted(
+                self._jobs.values(),
+                key=lambda job: (job.completed_at or job.created_at),
+                reverse=True,
+            )
             return [job.snapshot() for job in jobs[:limit]]
 
     def get_job(self, job_id: str) -> OperationStreamJob | None:
@@ -204,13 +230,20 @@ class OperationStreamManager:
                     job.summary = "Operation finished."
                 job.status = status
                 self._persist_history()
-                self._push_event(job.job_id, json.dumps({"type": "done", "snapshot": job.snapshot()}))
+                self._push_event(
+                    job.job_id, json.dumps({"type": "done", "snapshot": job.snapshot()})
+                )
             except Exception as exc:  # pragma: no cover
                 job.status = "error"
                 job.summary = str(exc)
                 job.append_line(str(exc))
                 self._persist_history()
-                self._push_event(job.job_id, json.dumps({"type": "error", "line": str(exc), "snapshot": job.snapshot()}))
+                self._push_event(
+                    job.job_id,
+                    json.dumps(
+                        {"type": "error", "line": str(exc), "snapshot": job.snapshot()}
+                    ),
+                )
             finally:
                 job.completed_at = time.time()
                 self._persist_history()
@@ -234,7 +267,10 @@ class OperationStreamManager:
         cursor = 0
         while True:
             with self._conditions[job_id]:
-                if cursor >= len(self._events[job_id]) and self._jobs[job_id].completed_at is None:
+                if (
+                    cursor >= len(self._events[job_id])
+                    and self._jobs[job_id].completed_at is None
+                ):
                     self._conditions[job_id].wait(timeout=5.0)
                 while cursor < len(self._events[job_id]):
                     payload = self._events[job_id][cursor]
@@ -259,7 +295,11 @@ def start_streamed_operation(
     verbose: bool = False,
 ):
     selected_hosts = [value for value in (hosts or []) if value]
-    selected_scope = "all hosts" if all_hosts else (", ".join(selected_hosts) if selected_hosts else (host or "current host"))
+    selected_scope = (
+        "all hosts"
+        if all_hosts
+        else (", ".join(selected_hosts) if selected_hosts else (host or "current host"))
+    )
 
     return stream_manager.start_job(
         action=action,

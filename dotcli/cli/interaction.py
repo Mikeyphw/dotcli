@@ -65,24 +65,57 @@ def table_overflow(default: object, narrow: bool) -> object:
     return default
 
 
-def make_table(title: str, columns: list[dict[str, object]], *, narrow_headers: set[str] | None = None) -> tuple[Table, list[dict[str, object]]]:
+def make_table(
+    title: str,
+    columns: list[dict[str, object]],
+    *,
+    narrow_headers: set[str] | None = None,
+) -> tuple[Table, list[dict[str, object]]]:
     narrow = is_narrow_terminal()
-    active = columns if not (narrow and narrow_headers) else [c for c in columns if str(c["header"]) in narrow_headers]
-    table = Table(title=title, expand=False, pad_edge=not narrow, box=box.SIMPLE if narrow else box.ROUNDED, show_edge=not narrow)
+    active = (
+        columns
+        if not (narrow and narrow_headers)
+        else [c for c in columns if str(c["header"]) in narrow_headers]
+    )
+    table = Table(
+        title=title,
+        expand=False,
+        pad_edge=not narrow,
+        box=box.SIMPLE if narrow else box.ROUNDED,
+        show_edge=not narrow,
+    )
     for column in active:
         header = str(column["header"])
-        kwargs = {key: value for key, value in column.items() if key not in {"header", "key", "render"}}
+        kwargs = {
+            key: value
+            for key, value in column.items()
+            if key not in {"header", "key", "render"}
+        }
         kwargs["overflow"] = table_overflow(kwargs.get("overflow", "ellipsis"), narrow)
         table.add_column(header, **kwargs)
     return table, active
 
 
-def render_table(title: str, columns: list[dict[str, object]], rows: list[object], *, narrow_headers: set[str] | None = None) -> None:
+def render_table(
+    title: str,
+    columns: list[dict[str, object]],
+    rows: list[object],
+    *,
+    narrow_headers: set[str] | None = None,
+) -> None:
     table, active = make_table(title, columns, narrow_headers=narrow_headers)
     for row in rows:
         rendered = []
         for column in active:
-            value = column["render"](row) if callable(column.get("render")) else (row.get(str(column.get("key", "")), "") if isinstance(row, dict) else "")
+            value = (
+                column["render"](row)
+                if callable(column.get("render"))
+                else (
+                    row.get(str(column.get("key", "")), "")
+                    if isinstance(row, dict)
+                    else ""
+                )
+            )
             rendered.append(str(value))
         table.add_row(*rendered)
     console.print(table)
@@ -120,7 +153,9 @@ def guarded(callable_obj, *args, **kwargs):
         friendly_error(exc)
 
 
-def prune_backups(dotfiles_dir: Path, *, verbose: bool = False, quiet: bool = False) -> int:
+def prune_backups(
+    dotfiles_dir: Path, *, verbose: bool = False, quiet: bool = False
+) -> int:
     matches = []
     for root, _, files in os.walk(dotfiles_dir):
         for name in files:
@@ -141,7 +176,9 @@ def prune_backups(dotfiles_dir: Path, *, verbose: bool = False, quiet: bool = Fa
     return removed
 
 
-def resolve_cli_runtime(host: str | None = None, context: str | None = None) -> dict[str, str]:
+def resolve_cli_runtime(
+    host: str | None = None, context: str | None = None
+) -> dict[str, str]:
     return resolve_runtime(host, context)
 
 
@@ -251,11 +288,15 @@ def host_metadata_from_args(args: argparse.Namespace) -> dict[str, Any]:
     )
 
 
-def write_host_scaffold(host: str, *, force: bool = False, dry_run: bool = False) -> dict[str, list[Path]]:
+def write_host_scaffold(
+    host: str, *, force: bool = False, dry_run: bool = False
+) -> dict[str, list[Path]]:
     return plan_host_scaffold(host, force=force, dry_run=dry_run)
 
 
-def print_host_scaffold(console_obj: Console, result: dict[str, list[Path]], *, dry_run: bool = False) -> None:
+def print_host_scaffold(
+    console_obj: Console, result: dict[str, list[Path]], *, dry_run: bool = False
+) -> None:
     label = "Planned" if dry_run else "Created"
     for group in ("dirs", "files"):
         for path in result.get(group, []):
@@ -273,7 +314,9 @@ def open_in_editor(path: Path) -> None:
 
 
 def edit_text_buffer(initial: str, *, suffix: str = ".txt") -> str:
-    with tempfile.NamedTemporaryFile("w+", encoding="utf-8", suffix=suffix, delete=False) as handle:
+    with tempfile.NamedTemporaryFile(
+        "w+", encoding="utf-8", suffix=suffix, delete=False
+    ) as handle:
         handle.write(initial)
         handle.flush()
         temp_path = Path(handle.name)
@@ -320,7 +363,9 @@ def run_fzf(options: list[str], prompt: str = "Select an option:") -> str | None
         return None
 
 
-def run_fzf_multi(options: list[str], prompt: str = "Select options (TAB to toggle):") -> list[str]:
+def run_fzf_multi(
+    options: list[str], prompt: str = "Select options (TAB to toggle):"
+) -> list[str]:
     if not options:
         return []
     cmd = [
@@ -349,7 +394,9 @@ def run_fzf_multi(options: list[str], prompt: str = "Select options (TAB to togg
         return []
 
 
-def checklist_options(rows: list[dict[str, Any]], key: str) -> tuple[list[str], dict[str, str]]:
+def checklist_options(
+    rows: list[dict[str, Any]], key: str
+) -> tuple[list[str], dict[str, str]]:
     options: list[str] = []
     mapping: dict[str, str] = {}
     for row in rows:
@@ -383,4 +430,3 @@ def pick_or_prompt_name(
         if entered:
             return entered
     return None
-

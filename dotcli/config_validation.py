@@ -9,7 +9,19 @@ from typing import Any, MutableMapping, Sequence
 
 MappingLike = MutableMapping[str, Any]
 
-HOST_ALLOWED_KEYS = {"enabled", "ssh_host", "chroot_path", "files", "kind", "wake_method", "wake_port", "ip", "port", "user", "home"}
+HOST_ALLOWED_KEYS = {
+    "enabled",
+    "ssh_host",
+    "chroot_path",
+    "files",
+    "kind",
+    "wake_method",
+    "wake_port",
+    "ip",
+    "port",
+    "user",
+    "home",
+}
 DOTIGNORE_ALLOWED_TOP_LEVEL_KEYS = {"common", "hosts"}
 DOTIGNORE_ALLOWED_SECTION_KEYS = {"mapping", "sourcing"}
 DOTCLIRC_ALLOWED_TOP_LEVEL_KEYS = {"common", "hosts"}
@@ -67,11 +79,15 @@ def _optional_int(value: Any, where: str) -> None:
         raise ValueError(f"{where} must be an integer")
 
 
-def _reject_unknown_keys(mapping: MappingLike, allowed_keys: set[str], where: str) -> None:
+def _reject_unknown_keys(
+    mapping: MappingLike, allowed_keys: set[str], where: str
+) -> None:
     unknown = sorted(str(key) for key in mapping.keys() if key not in allowed_keys)
     if unknown:
         allowed = ", ".join(sorted(allowed_keys))
-        raise ValueError(f"{where} contains unknown keys: {', '.join(unknown)}. Allowed keys: {allowed}")
+        raise ValueError(
+            f"{where} contains unknown keys: {', '.join(unknown)}. Allowed keys: {allowed}"
+        )
 
 
 def format_config_error(exc: Exception, path: Path | None = None) -> str:
@@ -86,9 +102,13 @@ def validate_hosts_config(data: MappingLike, path: Path) -> MappingLike:
         _reject_unknown_keys(host_mapping, HOST_ALLOWED_KEYS, f"{path}:{host_name}")
         _optional_bool(host_mapping.get("enabled"), f"{path}:{host_name}.enabled")
         _optional_string(host_mapping.get("ssh_host"), f"{path}:{host_name}.ssh_host")
-        _optional_string(host_mapping.get("chroot_path"), f"{path}:{host_name}.chroot_path")
+        _optional_string(
+            host_mapping.get("chroot_path"), f"{path}:{host_name}.chroot_path"
+        )
         _optional_string(host_mapping.get("kind"), f"{path}:{host_name}.kind")
-        _optional_string(host_mapping.get("wake_method"), f"{path}:{host_name}.wake_method")
+        _optional_string(
+            host_mapping.get("wake_method"), f"{path}:{host_name}.wake_method"
+        )
         _optional_int(host_mapping.get("wake_port"), f"{path}:{host_name}.wake_port")
         _optional_string(host_mapping.get("ip"), f"{path}:{host_name}.ip")
         _optional_int(host_mapping.get("port"), f"{path}:{host_name}.port")
@@ -111,7 +131,9 @@ def validate_dotignore_config(data: MappingLike, path: Path) -> MappingLike:
     hosts = _optional_mapping(data.get("hosts"), f"{path}:hosts")
     for host_name, host_value in hosts.items():
         host_mapping = _mapping(host_value, f"{path}:hosts.{host_name}")
-        _reject_unknown_keys(host_mapping, DOTIGNORE_ALLOWED_SECTION_KEYS, f"{path}:hosts.{host_name}")
+        _reject_unknown_keys(
+            host_mapping, DOTIGNORE_ALLOWED_SECTION_KEYS, f"{path}:hosts.{host_name}"
+        )
         _string_list(host_mapping.get("mapping"), f"{path}:hosts.{host_name}.mapping")
         _string_list(host_mapping.get("sourcing"), f"{path}:hosts.{host_name}.sourcing")
     return data
@@ -157,28 +179,70 @@ def validate_dotclirc_config(data: MappingLike, path: Path) -> MappingLike:
     hosts = _optional_mapping(data.get("hosts"), f"{path}:hosts")
     for host_name, host_value in hosts.items():
         host_mapping = _mapping(host_value, f"{path}:hosts.{host_name}")
-        _reject_unknown_keys(host_mapping, HOST_ALLOWED_KEYS, f"{path}:hosts.{host_name}")
+        _reject_unknown_keys(
+            host_mapping, HOST_ALLOWED_KEYS, f"{path}:hosts.{host_name}"
+        )
         files = host_mapping.get("files")
         if files is None:
             files = {
                 key: value
                 for key, value in host_mapping.items()
-                if key not in {"enabled", "ssh_host", "chroot_path", "kind", "wake_method"}
+                if key
+                not in {"enabled", "ssh_host", "chroot_path", "kind", "wake_method"}
             }
         _validate_file_map(files, f"{path}:hosts.{host_name}.files")
         _optional_bool(host_mapping.get("enabled"), f"{path}:hosts.{host_name}.enabled")
-        _optional_string(host_mapping.get("ssh_host"), f"{path}:hosts.{host_name}.ssh_host")
-        _optional_string(host_mapping.get("chroot_path"), f"{path}:hosts.{host_name}.chroot_path")
+        _optional_string(
+            host_mapping.get("ssh_host"), f"{path}:hosts.{host_name}.ssh_host"
+        )
+        _optional_string(
+            host_mapping.get("chroot_path"), f"{path}:hosts.{host_name}.chroot_path"
+        )
         _optional_string(host_mapping.get("kind"), f"{path}:hosts.{host_name}.kind")
-        _optional_string(host_mapping.get("wake_method"), f"{path}:hosts.{host_name}.wake_method")
+        _optional_string(
+            host_mapping.get("wake_method"), f"{path}:hosts.{host_name}.wake_method"
+        )
     return data
 
 
 ZSH_PHASES = {"pre_init", "init", "post_init", "completion"}
 ZSH_TOP_LEVEL_KEYS = {"mode", "default_group", "groups"}
-ZSH_GROUP_ALLOWED_KEYS = {"enabled", "description", "phase", "order", "only_hosts", "exclude_hosts", "contexts", "exclude_contexts", "plugins"}
-ZSH_PLUGIN_ZINIT_ALLOWED_KEYS = {"lucid", "wait", "blockf", "atinit", "atload", "compile", "from", "depth", "ice"}
-ZSH_PLUGIN_ALLOWED_KEYS = {"plugin", "enabled", "order", "zinit", "ice", "only_hosts", "exclude_hosts", "contexts", "exclude_contexts", "phase", "detect", "source_files"}
+ZSH_GROUP_ALLOWED_KEYS = {
+    "enabled",
+    "description",
+    "phase",
+    "order",
+    "only_hosts",
+    "exclude_hosts",
+    "contexts",
+    "exclude_contexts",
+    "plugins",
+}
+ZSH_PLUGIN_ZINIT_ALLOWED_KEYS = {
+    "lucid",
+    "wait",
+    "blockf",
+    "atinit",
+    "atload",
+    "compile",
+    "from",
+    "depth",
+    "ice",
+}
+ZSH_PLUGIN_ALLOWED_KEYS = {
+    "plugin",
+    "enabled",
+    "order",
+    "zinit",
+    "ice",
+    "only_hosts",
+    "exclude_hosts",
+    "contexts",
+    "exclude_contexts",
+    "phase",
+    "detect",
+    "source_files",
+}
 ZSH_PLUGIN_DETECT_KEYS = {"command", "files", "env"}
 TOOLS_TOP_LEVEL_KEYS = {"tools"}
 TOOLS_ENTRY_KEYS = {
@@ -200,7 +264,15 @@ TOOLS_ENTRY_KEYS = {
 }
 TOOLS_DETECT_KEYS = {"command", "files"}
 TOOLS_COMMAND_KEYS = {"command"}
-TOOLS_INIT_KEYS = {"mode", "command", "args", "file", "exports", "use_smartcache", "raw"}
+TOOLS_INIT_KEYS = {
+    "mode",
+    "command",
+    "args",
+    "file",
+    "exports",
+    "use_smartcache",
+    "raw",
+}
 TOOLS_INIT_MODES = {"eval", "source_file", "export", "path", "function", "raw"}
 BINARIES_TOP_LEVEL_KEYS = {"binaries"}
 BINARIES_ENTRY_KEYS = {
@@ -304,59 +376,131 @@ def validate_zsh_plugins_config(data: MappingLike, path: Path) -> MappingLike:
     groups = _optional_mapping(data.get("groups"), f"{path}:groups")
     for group_name, group_value in groups.items():
         group_mapping = _mapping(group_value, f"{path}:groups.{group_name}")
-        _reject_unknown_keys(group_mapping, ZSH_GROUP_ALLOWED_KEYS, f"{path}:groups.{group_name}")
-        _optional_bool(group_mapping.get("enabled"), f"{path}:groups.{group_name}.enabled")
-        _optional_string(group_mapping.get("description"), f"{path}:groups.{group_name}.description")
+        _reject_unknown_keys(
+            group_mapping, ZSH_GROUP_ALLOWED_KEYS, f"{path}:groups.{group_name}"
+        )
+        _optional_bool(
+            group_mapping.get("enabled"), f"{path}:groups.{group_name}.enabled"
+        )
+        _optional_string(
+            group_mapping.get("description"), f"{path}:groups.{group_name}.description"
+        )
         _optional_phase(group_mapping.get("phase"), f"{path}:groups.{group_name}.phase")
         if "order" not in group_mapping:
             raise ValueError(f"{path}:groups.{group_name}.order is required")
         _optional_int(group_mapping.get("order"), f"{path}:groups.{group_name}.order")
-        _string_list(group_mapping.get("only_hosts"), f"{path}:groups.{group_name}.only_hosts")
-        _string_list(group_mapping.get("exclude_hosts"), f"{path}:groups.{group_name}.exclude_hosts")
-        _string_list(group_mapping.get("contexts"), f"{path}:groups.{group_name}.contexts")
-        _string_list(group_mapping.get("exclude_contexts"), f"{path}:groups.{group_name}.exclude_contexts")
+        _string_list(
+            group_mapping.get("only_hosts"), f"{path}:groups.{group_name}.only_hosts"
+        )
+        _string_list(
+            group_mapping.get("exclude_hosts"),
+            f"{path}:groups.{group_name}.exclude_hosts",
+        )
+        _string_list(
+            group_mapping.get("contexts"), f"{path}:groups.{group_name}.contexts"
+        )
+        _string_list(
+            group_mapping.get("exclude_contexts"),
+            f"{path}:groups.{group_name}.exclude_contexts",
+        )
         plugins = group_mapping.get("plugins")
         if plugins is None:
             continue
         if not isinstance(plugins, Sequence) or isinstance(plugins, (str, bytes)):
             raise ValueError(f"{path}:groups.{group_name}.plugins must be a list")
         for index, plugin_value in enumerate(plugins):
-            plugin_mapping = _mapping(plugin_value, f"{path}:groups.{group_name}.plugins[{index}]")
-            _reject_unknown_keys(plugin_mapping, ZSH_PLUGIN_ALLOWED_KEYS, f"{path}:groups.{group_name}.plugins[{index}]")
+            plugin_mapping = _mapping(
+                plugin_value, f"{path}:groups.{group_name}.plugins[{index}]"
+            )
+            _reject_unknown_keys(
+                plugin_mapping,
+                ZSH_PLUGIN_ALLOWED_KEYS,
+                f"{path}:groups.{group_name}.plugins[{index}]",
+            )
             plugin_name = plugin_mapping.get("plugin")
             if not isinstance(plugin_name, str) or not plugin_name.strip():
-                raise ValueError(f"{path}:groups.{group_name}.plugins[{index}].plugin must be a non-empty string")
-            _optional_bool(plugin_mapping.get("enabled"), f"{path}:groups.{group_name}.plugins[{index}].enabled")
+                raise ValueError(
+                    f"{path}:groups.{group_name}.plugins[{index}].plugin must be a non-empty string"
+                )
+            _optional_bool(
+                plugin_mapping.get("enabled"),
+                f"{path}:groups.{group_name}.plugins[{index}].enabled",
+            )
             if "order" not in plugin_mapping:
-                raise ValueError(f"{path}:groups.{group_name}.plugins[{index}].order is required")
-            _optional_int(plugin_mapping.get("order"), f"{path}:groups.{group_name}.plugins[{index}].order")
-            _string_list(plugin_mapping.get("only_hosts"), f"{path}:groups.{group_name}.plugins[{index}].only_hosts")
-            _string_list(plugin_mapping.get("exclude_hosts"), f"{path}:groups.{group_name}.plugins[{index}].exclude_hosts")
-            _string_list(plugin_mapping.get("contexts"), f"{path}:groups.{group_name}.plugins[{index}].contexts")
-            _string_list(plugin_mapping.get("exclude_contexts"), f"{path}:groups.{group_name}.plugins[{index}].exclude_contexts")
-            _optional_phase(plugin_mapping.get("phase"), f"{path}:groups.{group_name}.plugins[{index}].phase")
+                raise ValueError(
+                    f"{path}:groups.{group_name}.plugins[{index}].order is required"
+                )
+            _optional_int(
+                plugin_mapping.get("order"),
+                f"{path}:groups.{group_name}.plugins[{index}].order",
+            )
+            _string_list(
+                plugin_mapping.get("only_hosts"),
+                f"{path}:groups.{group_name}.plugins[{index}].only_hosts",
+            )
+            _string_list(
+                plugin_mapping.get("exclude_hosts"),
+                f"{path}:groups.{group_name}.plugins[{index}].exclude_hosts",
+            )
+            _string_list(
+                plugin_mapping.get("contexts"),
+                f"{path}:groups.{group_name}.plugins[{index}].contexts",
+            )
+            _string_list(
+                plugin_mapping.get("exclude_contexts"),
+                f"{path}:groups.{group_name}.plugins[{index}].exclude_contexts",
+            )
+            _optional_phase(
+                plugin_mapping.get("phase"),
+                f"{path}:groups.{group_name}.plugins[{index}].phase",
+            )
             detect_mapping = plugin_mapping.get("detect")
             if detect_mapping is not None:
-                detect = _mapping(detect_mapping, f"{path}:groups.{group_name}.plugins[{index}].detect")
-                _reject_unknown_keys(detect, ZSH_PLUGIN_DETECT_KEYS, f"{path}:groups.{group_name}.plugins[{index}].detect")
-                _optional_string(detect.get("command"), f"{path}:groups.{group_name}.plugins[{index}].detect.command")
-                _string_list(detect.get("files"), f"{path}:groups.{group_name}.plugins[{index}].detect.files")
+                detect = _mapping(
+                    detect_mapping,
+                    f"{path}:groups.{group_name}.plugins[{index}].detect",
+                )
+                _reject_unknown_keys(
+                    detect,
+                    ZSH_PLUGIN_DETECT_KEYS,
+                    f"{path}:groups.{group_name}.plugins[{index}].detect",
+                )
+                _optional_string(
+                    detect.get("command"),
+                    f"{path}:groups.{group_name}.plugins[{index}].detect.command",
+                )
+                _string_list(
+                    detect.get("files"),
+                    f"{path}:groups.{group_name}.plugins[{index}].detect.files",
+                )
                 env = detect.get("env")
                 if env is not None:
-                    env_mapping = _mapping(env, f"{path}:groups.{group_name}.plugins[{index}].detect.env")
+                    env_mapping = _mapping(
+                        env, f"{path}:groups.{group_name}.plugins[{index}].detect.env"
+                    )
                     for env_key, env_value in env_mapping.items():
                         if not isinstance(env_key, str) or not env_key.strip():
-                            raise ValueError(f"{path}:groups.{group_name}.plugins[{index}].detect.env keys must be non-empty strings")
-                        _optional_string(env_value, f"{path}:groups.{group_name}.plugins[{index}].detect.env.{env_key}")
+                            raise ValueError(
+                                f"{path}:groups.{group_name}.plugins[{index}].detect.env keys must be non-empty strings"
+                            )
+                        _optional_string(
+                            env_value,
+                            f"{path}:groups.{group_name}.plugins[{index}].detect.env.{env_key}",
+                        )
             zinit_mapping = plugin_mapping.get("zinit")
             if zinit_mapping is not None:
-                _validate_zinit_mapping(zinit_mapping, f"{path}:groups.{group_name}.plugins[{index}].zinit")
+                _validate_zinit_mapping(
+                    zinit_mapping, f"{path}:groups.{group_name}.plugins[{index}].zinit"
+                )
             ice = plugin_mapping.get("ice")
             if ice is not None:
                 _string_list(ice, f"{path}:groups.{group_name}.plugins[{index}].ice")
             source_files = plugin_mapping.get("source_files")
             if source_files is not None:
-                _string_list(source_files, f"{path}:groups.{group_name}.plugins[{index}].source_files")
+                _string_list(
+                    source_files,
+                    f"{path}:groups.{group_name}.plugins[{index}].source_files",
+                )
     return data
 
 
@@ -369,11 +513,17 @@ def validate_tools_config(data: MappingLike, path: Path) -> MappingLike:
         tool = _mapping(tool_value, f"{path}:tools.{tool_name}")
         _reject_unknown_keys(tool, TOOLS_ENTRY_KEYS, f"{path}:tools.{tool_name}")
         _optional_bool(tool.get("enabled"), f"{path}:tools.{tool_name}.enabled")
-        _optional_string(tool.get("description"), f"{path}:tools.{tool_name}.description")
+        _optional_string(
+            tool.get("description"), f"{path}:tools.{tool_name}.description"
+        )
         _string_list(tool.get("only_hosts"), f"{path}:tools.{tool_name}.only_hosts")
-        _string_list(tool.get("exclude_hosts"), f"{path}:tools.{tool_name}.exclude_hosts")
+        _string_list(
+            tool.get("exclude_hosts"), f"{path}:tools.{tool_name}.exclude_hosts"
+        )
         _string_list(tool.get("contexts"), f"{path}:tools.{tool_name}.contexts")
-        _string_list(tool.get("exclude_contexts"), f"{path}:tools.{tool_name}.exclude_contexts")
+        _string_list(
+            tool.get("exclude_contexts"), f"{path}:tools.{tool_name}.exclude_contexts"
+        )
         _optional_phase(tool.get("phase"), f"{path}:tools.{tool_name}.phase")
         _optional_int(tool.get("order"), f"{path}:tools.{tool_name}.order")
         _optional_string(tool.get("binary_url"), f"{path}:tools.{tool_name}.binary_url")
@@ -382,36 +532,71 @@ def validate_tools_config(data: MappingLike, path: Path) -> MappingLike:
         detect = tool.get("detect")
         if detect is not None:
             detect_mapping = _mapping(detect, f"{path}:tools.{tool_name}.detect")
-            _reject_unknown_keys(detect_mapping, TOOLS_DETECT_KEYS, f"{path}:tools.{tool_name}.detect")
-            _optional_string(detect_mapping.get("command"), f"{path}:tools.{tool_name}.detect.command")
-            _string_list(detect_mapping.get("files"), f"{path}:tools.{tool_name}.detect.files")
+            _reject_unknown_keys(
+                detect_mapping, TOOLS_DETECT_KEYS, f"{path}:tools.{tool_name}.detect"
+            )
+            _optional_string(
+                detect_mapping.get("command"),
+                f"{path}:tools.{tool_name}.detect.command",
+            )
+            _string_list(
+                detect_mapping.get("files"), f"{path}:tools.{tool_name}.detect.files"
+            )
 
         for command_key in ("install", "uninstall", "update"):
             command_value = tool.get(command_key)
             if command_value is None:
                 continue
-            command_mapping = _mapping(command_value, f"{path}:tools.{tool_name}.{command_key}")
-            _reject_unknown_keys(command_mapping, TOOLS_COMMAND_KEYS, f"{path}:tools.{tool_name}.{command_key}")
-            _optional_string(command_mapping.get("command"), f"{path}:tools.{tool_name}.{command_key}.command")
+            command_mapping = _mapping(
+                command_value, f"{path}:tools.{tool_name}.{command_key}"
+            )
+            _reject_unknown_keys(
+                command_mapping,
+                TOOLS_COMMAND_KEYS,
+                f"{path}:tools.{tool_name}.{command_key}",
+            )
+            _optional_string(
+                command_mapping.get("command"),
+                f"{path}:tools.{tool_name}.{command_key}.command",
+            )
 
         init = tool.get("init")
         if init is not None:
             init_mapping = _mapping(init, f"{path}:tools.{tool_name}.init")
-            _reject_unknown_keys(init_mapping, TOOLS_INIT_KEYS, f"{path}:tools.{tool_name}.init")
+            _reject_unknown_keys(
+                init_mapping, TOOLS_INIT_KEYS, f"{path}:tools.{tool_name}.init"
+            )
             mode = init_mapping.get("mode")
             if not isinstance(mode, str) or mode not in TOOLS_INIT_MODES:
-                raise ValueError(f"{path}:tools.{tool_name}.init.mode must be one of: {', '.join(sorted(TOOLS_INIT_MODES))}")
-            _optional_string(init_mapping.get("command"), f"{path}:tools.{tool_name}.init.command")
-            _string_list(init_mapping.get("args"), f"{path}:tools.{tool_name}.init.args")
-            _optional_string(init_mapping.get("file"), f"{path}:tools.{tool_name}.init.file")
+                raise ValueError(
+                    f"{path}:tools.{tool_name}.init.mode must be one of: {', '.join(sorted(TOOLS_INIT_MODES))}"
+                )
+            _optional_string(
+                init_mapping.get("command"), f"{path}:tools.{tool_name}.init.command"
+            )
+            _string_list(
+                init_mapping.get("args"), f"{path}:tools.{tool_name}.init.args"
+            )
+            _optional_string(
+                init_mapping.get("file"), f"{path}:tools.{tool_name}.init.file"
+            )
             exports = init_mapping.get("exports")
             if exports is not None:
-                exports_mapping = _mapping(exports, f"{path}:tools.{tool_name}.init.exports")
+                exports_mapping = _mapping(
+                    exports, f"{path}:tools.{tool_name}.init.exports"
+                )
                 for key, value in exports_mapping.items():
                     if not isinstance(key, str) or not isinstance(value, str):
-                        raise ValueError(f"{path}:tools.{tool_name}.init.exports must be a string mapping")
-            _optional_bool(init_mapping.get("use_smartcache"), f"{path}:tools.{tool_name}.init.use_smartcache")
-            _optional_string(init_mapping.get("raw"), f"{path}:tools.{tool_name}.init.raw")
+                        raise ValueError(
+                            f"{path}:tools.{tool_name}.init.exports must be a string mapping"
+                        )
+            _optional_bool(
+                init_mapping.get("use_smartcache"),
+                f"{path}:tools.{tool_name}.init.use_smartcache",
+            )
+            _optional_string(
+                init_mapping.get("raw"), f"{path}:tools.{tool_name}.init.raw"
+            )
     return data
 
 
@@ -420,9 +605,14 @@ def validate_binaries_config(data: MappingLike, path: Path) -> MappingLike:
     binaries = _optional_mapping(data.get("binaries"), f"{path}:binaries")
     for binary_name, binary_value in binaries.items():
         binary = _mapping(binary_value, f"{path}:binaries.{binary_name}")
-        _reject_unknown_keys(binary, BINARIES_ENTRY_KEYS, f"{path}:binaries.{binary_name}")
+        _reject_unknown_keys(
+            binary, BINARIES_ENTRY_KEYS, f"{path}:binaries.{binary_name}"
+        )
         asset_kind = binary.get("asset_kind", "binary")
-        if not isinstance(asset_kind, str) or asset_kind not in BINARIES_ASSET_KIND_VALUES:
+        if (
+            not isinstance(asset_kind, str)
+            or asset_kind not in BINARIES_ASSET_KIND_VALUES
+        ):
             raise ValueError(
                 f"{path}:binaries.{binary_name}.asset_kind must be one of: {', '.join(sorted(BINARIES_ASSET_KIND_VALUES))}"
             )
@@ -436,57 +626,99 @@ def validate_binaries_config(data: MappingLike, path: Path) -> MappingLike:
         if asset_kind == "binary":
             source_path = binary.get("source_path")
             if not isinstance(source_path, str) or not source_path.strip():
-                raise ValueError(f"{path}:binaries.{binary_name}.source_path must be a non-empty string")
+                raise ValueError(
+                    f"{path}:binaries.{binary_name}.source_path must be a non-empty string"
+                )
         else:
-            _optional_string(binary.get("source_path"), f"{path}:binaries.{binary_name}.source_path")
-        _optional_string(binary.get("target_name"), f"{path}:binaries.{binary_name}.target_name")
-        _optional_string(binary.get("description"), f"{path}:binaries.{binary_name}.description")
+            _optional_string(
+                binary.get("source_path"), f"{path}:binaries.{binary_name}.source_path"
+            )
+        _optional_string(
+            binary.get("target_name"), f"{path}:binaries.{binary_name}.target_name"
+        )
+        _optional_string(
+            binary.get("description"), f"{path}:binaries.{binary_name}.description"
+        )
         kind = binary.get("kind")
-        if kind is not None and (not isinstance(kind, str) or kind not in BINARIES_KIND_VALUES):
+        if kind is not None and (
+            not isinstance(kind, str) or kind not in BINARIES_KIND_VALUES
+        ):
             raise ValueError(
                 f"{path}:binaries.{binary_name}.kind must be one of: {', '.join(sorted(BINARIES_KIND_VALUES))}"
             )
-        _optional_string(binary.get("language"), f"{path}:binaries.{binary_name}.language")
-        _optional_string(binary.get("interpreter"), f"{path}:binaries.{binary_name}.interpreter")
+        _optional_string(
+            binary.get("language"), f"{path}:binaries.{binary_name}.language"
+        )
+        _optional_string(
+            binary.get("interpreter"), f"{path}:binaries.{binary_name}.interpreter"
+        )
         _string_list(binary.get("tags"), f"{path}:binaries.{binary_name}.tags")
         _string_list(binary.get("aliases"), f"{path}:binaries.{binary_name}.aliases")
-        _optional_string(binary.get("completion_name"), f"{path}:binaries.{binary_name}.completion_name")
+        _optional_string(
+            binary.get("completion_name"),
+            f"{path}:binaries.{binary_name}.completion_name",
+        )
 
         completion = binary.get("completion")
         if completion is not None:
-            completion_mapping = _mapping(completion, f"{path}:binaries.{binary_name}.completion")
+            completion_mapping = _mapping(
+                completion, f"{path}:binaries.{binary_name}.completion"
+            )
             _reject_unknown_keys(
                 completion_mapping,
                 BINARIES_COMPLETION_KEYS,
                 f"{path}:binaries.{binary_name}.completion",
             )
-            _optional_bool(completion_mapping.get("enabled"), f"{path}:binaries.{binary_name}.completion.enabled")
-            _optional_string(completion_mapping.get("path"), f"{path}:binaries.{binary_name}.completion.path")
-            _optional_string(completion_mapping.get("kind"), f"{path}:binaries.{binary_name}.completion.kind")
+            _optional_bool(
+                completion_mapping.get("enabled"),
+                f"{path}:binaries.{binary_name}.completion.enabled",
+            )
+            _optional_string(
+                completion_mapping.get("path"),
+                f"{path}:binaries.{binary_name}.completion.path",
+            )
+            _optional_string(
+                completion_mapping.get("kind"),
+                f"{path}:binaries.{binary_name}.completion.kind",
+            )
             _optional_string(
                 completion_mapping.get("generated_by"),
                 f"{path}:binaries.{binary_name}.completion.generated_by",
             )
         elif asset_kind == "completion_only":
-            raise ValueError(f"{path}:binaries.{binary_name}.completion is required for completion_only entries")
+            raise ValueError(
+                f"{path}:binaries.{binary_name}.completion is required for completion_only entries"
+            )
 
         for command_key in ("build", "update", "doctor"):
             command_value = binary.get(command_key)
             if command_value is None:
                 continue
-            command_mapping = _mapping(command_value, f"{path}:binaries.{binary_name}.{command_key}")
+            command_mapping = _mapping(
+                command_value, f"{path}:binaries.{binary_name}.{command_key}"
+            )
             _reject_unknown_keys(
                 command_mapping,
                 BINARIES_COMMAND_KEYS,
                 f"{path}:binaries.{binary_name}.{command_key}",
             )
-            _optional_string(command_mapping.get("command"), f"{path}:binaries.{binary_name}.{command_key}.command")
+            _optional_string(
+                command_mapping.get("command"),
+                f"{path}:binaries.{binary_name}.{command_key}.command",
+            )
 
         backup = binary.get("backup")
         if backup is not None:
             backup_mapping = _mapping(backup, f"{path}:binaries.{binary_name}.backup")
-            _reject_unknown_keys(backup_mapping, BINARIES_BACKUP_KEYS, f"{path}:binaries.{binary_name}.backup")
-            _optional_string(backup_mapping.get("local"), f"{path}:binaries.{binary_name}.backup.local")
+            _reject_unknown_keys(
+                backup_mapping,
+                BINARIES_BACKUP_KEYS,
+                f"{path}:binaries.{binary_name}.backup",
+            )
+            _optional_string(
+                backup_mapping.get("local"),
+                f"{path}:binaries.{binary_name}.backup.local",
+            )
             _optional_string(
                 backup_mapping.get("git_safety_ref"),
                 f"{path}:binaries.{binary_name}.backup.git_safety_ref",
@@ -499,28 +731,45 @@ def validate_completions_config(data: MappingLike, path: Path) -> MappingLike:
     completions = _optional_mapping(data.get("completions"), f"{path}:completions")
     for entry_name, entry_value in completions.items():
         entry = _mapping(entry_value, f"{path}:completions.{entry_name}")
-        _reject_unknown_keys(entry, COMPLETIONS_ENTRY_KEYS, f"{path}:completions.{entry_name}")
+        _reject_unknown_keys(
+            entry, COMPLETIONS_ENTRY_KEYS, f"{path}:completions.{entry_name}"
+        )
         _optional_bool(entry.get("enabled"), f"{path}:completions.{entry_name}.enabled")
         scope = entry.get("scope")
         if not isinstance(scope, str) or scope not in COMPLETIONS_SCOPE_VALUES:
-            raise ValueError(f"{path}:completions.{entry_name}.scope must be one of: {', '.join(sorted(COMPLETIONS_SCOPE_VALUES))}")
+            raise ValueError(
+                f"{path}:completions.{entry_name}.scope must be one of: {', '.join(sorted(COMPLETIONS_SCOPE_VALUES))}"
+            )
         _optional_string(entry.get("host"), f"{path}:completions.{entry_name}.host")
         target_name = entry.get("target_name")
         if not isinstance(target_name, str) or not target_name.strip():
-            raise ValueError(f"{path}:completions.{entry_name}.target_name must be a non-empty string")
+            raise ValueError(
+                f"{path}:completions.{entry_name}.target_name must be a non-empty string"
+            )
         source_path = entry.get("source_path")
         if not isinstance(source_path, str) or not source_path.strip():
-            raise ValueError(f"{path}:completions.{entry_name}.source_path must be a non-empty string")
+            raise ValueError(
+                f"{path}:completions.{entry_name}.source_path must be a non-empty string"
+            )
         kind = entry.get("kind")
         if not isinstance(kind, str) or kind not in COMPLETIONS_KIND_VALUES:
-            raise ValueError(f"{path}:completions.{entry_name}.kind must be one of: {', '.join(sorted(COMPLETIONS_KIND_VALUES))}")
-        _optional_string(entry.get("description"), f"{path}:completions.{entry_name}.description")
+            raise ValueError(
+                f"{path}:completions.{entry_name}.kind must be one of: {', '.join(sorted(COMPLETIONS_KIND_VALUES))}"
+            )
+        _optional_string(
+            entry.get("description"), f"{path}:completions.{entry_name}.description"
+        )
         _string_list(entry.get("tags"), f"{path}:completions.{entry_name}.tags")
         _string_list(entry.get("aliases"), f"{path}:completions.{entry_name}.aliases")
-        _optional_string(entry.get("generated_by"), f"{path}:completions.{entry_name}.generated_by")
+        _optional_string(
+            entry.get("generated_by"), f"{path}:completions.{entry_name}.generated_by"
+        )
         _optional_string(entry.get("binary"), f"{path}:completions.{entry_name}.binary")
         _string_list(entry.get("contexts"), f"{path}:completions.{entry_name}.contexts")
-        _string_list(entry.get("exclude_contexts"), f"{path}:completions.{entry_name}.exclude_contexts")
+        _string_list(
+            entry.get("exclude_contexts"),
+            f"{path}:completions.{entry_name}.exclude_contexts",
+        )
     return data
 
 
@@ -528,7 +777,9 @@ def _validate_shell_asset_common(entry: MappingLike, where: str) -> None:
     _optional_bool(entry.get("enabled"), f"{where}.enabled")
     scope = entry.get("scope")
     if not isinstance(scope, str) or scope not in SHELL_ASSET_SCOPE_VALUES:
-        raise ValueError(f"{where}.scope must be one of: {', '.join(sorted(SHELL_ASSET_SCOPE_VALUES))}")
+        raise ValueError(
+            f"{where}.scope must be one of: {', '.join(sorted(SHELL_ASSET_SCOPE_VALUES))}"
+        )
     _optional_string(entry.get("host"), f"{where}.host")
     _string_list(entry.get("contexts"), f"{where}.contexts")
     _string_list(entry.get("exclude_contexts"), f"{where}.exclude_contexts")
@@ -546,7 +797,9 @@ def validate_aliases_config(data: MappingLike, path: Path) -> MappingLike:
         _validate_shell_asset_common(entry, f"{path}:aliases.{entry_name}")
         name = entry.get("name")
         if not isinstance(name, str) or not name.strip():
-            raise ValueError(f"{path}:aliases.{entry_name}.name must be a non-empty string")
+            raise ValueError(
+                f"{path}:aliases.{entry_name}.name must be a non-empty string"
+            )
         value = entry.get("value")
         if not isinstance(value, str):
             raise ValueError(f"{path}:aliases.{entry_name}.value must be a string")
@@ -564,9 +817,14 @@ def validate_env_config(data: MappingLike, path: Path) -> MappingLike:
         if not isinstance(name, str) or not name.strip():
             raise ValueError(f"{path}:env.{entry_name}.name must be a non-empty string")
         has_value = isinstance(entry.get("value"), str)
-        has_secret_ref = isinstance(entry.get("secret_ref"), str) and str(entry.get("secret_ref")).strip()
+        has_secret_ref = (
+            isinstance(entry.get("secret_ref"), str)
+            and str(entry.get("secret_ref")).strip()
+        )
         if has_value == bool(has_secret_ref):
-            raise ValueError(f"{path}:env.{entry_name} must define exactly one of value or secret_ref")
+            raise ValueError(
+                f"{path}:env.{entry_name} must define exactly one of value or secret_ref"
+            )
         _optional_bool(entry.get("export"), f"{path}:env.{entry_name}.export")
     return data
 
@@ -576,17 +834,25 @@ def validate_functions_config(data: MappingLike, path: Path) -> MappingLike:
     entries = _optional_mapping(data.get("functions"), f"{path}:functions")
     for entry_name, entry_value in entries.items():
         entry = _mapping(entry_value, f"{path}:functions.{entry_name}")
-        _reject_unknown_keys(entry, FUNCTIONS_ENTRY_KEYS, f"{path}:functions.{entry_name}")
+        _reject_unknown_keys(
+            entry, FUNCTIONS_ENTRY_KEYS, f"{path}:functions.{entry_name}"
+        )
         _validate_shell_asset_common(entry, f"{path}:functions.{entry_name}")
         name = entry.get("name")
         if not isinstance(name, str) or not name.strip():
-            raise ValueError(f"{path}:functions.{entry_name}.name must be a non-empty string")
+            raise ValueError(
+                f"{path}:functions.{entry_name}.name must be a non-empty string"
+            )
         body = entry.get("body")
         if not isinstance(body, str):
             raise ValueError(f"{path}:functions.{entry_name}.body must be a string")
         style = entry.get("style")
-        if style is not None and (not isinstance(style, str) or style not in FUNCTION_STYLE_VALUES):
-            raise ValueError(f"{path}:functions.{entry_name}.style must be one of: {', '.join(sorted(FUNCTION_STYLE_VALUES))}")
+        if style is not None and (
+            not isinstance(style, str) or style not in FUNCTION_STYLE_VALUES
+        ):
+            raise ValueError(
+                f"{path}:functions.{entry_name}.style must be one of: {', '.join(sorted(FUNCTION_STYLE_VALUES))}"
+            )
         shell = entry.get("shell")
         if shell is not None and not isinstance(shell, str):
             raise ValueError(f"{path}:functions.{entry_name}.shell must be a string")
@@ -608,15 +874,21 @@ def validate_warnings_config(data: MappingLike, path: Path) -> MappingLike:
     _reject_unknown_keys(data, WARNINGS_TOP_LEVEL_KEYS, str(path))
     warnings = _optional_mapping(data.get("warnings"), f"{path}:warnings")
     default_level = warnings.get("default")
-    if default_level is not None and (not isinstance(default_level, str) or default_level not in WARNINGS_LEVEL_VALUES):
-        raise ValueError(f"{path}:warnings.default must be one of: {', '.join(sorted(WARNINGS_LEVEL_VALUES))}")
+    if default_level is not None and (
+        not isinstance(default_level, str) or default_level not in WARNINGS_LEVEL_VALUES
+    ):
+        raise ValueError(
+            f"{path}:warnings.default must be one of: {', '.join(sorted(WARNINGS_LEVEL_VALUES))}"
+        )
     for source_name, source_rules in warnings.items():
         if source_name == "default":
             continue
         rules = _mapping(source_rules, f"{path}:warnings.{source_name}")
         for code, level in rules.items():
             if not isinstance(code, str) or not code.strip():
-                raise ValueError(f"{path}:warnings.{source_name} keys must be non-empty strings")
+                raise ValueError(
+                    f"{path}:warnings.{source_name} keys must be non-empty strings"
+                )
             if not isinstance(level, str) or level not in WARNINGS_LEVEL_VALUES:
                 raise ValueError(
                     f"{path}:warnings.{source_name}.{code} must be one of: {', '.join(sorted(WARNINGS_LEVEL_VALUES))}"

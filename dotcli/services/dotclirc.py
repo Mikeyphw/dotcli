@@ -8,7 +8,11 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Iterable, MutableMapping
 
-from dotcli.config_io import dump_yaml, load_validated_yaml_with_legacy_migration, load_yaml
+from dotcli.config_io import (
+    dump_yaml,
+    load_validated_yaml_with_legacy_migration,
+    load_yaml,
+)
 from dotcli.config_validation import format_config_error, validate_dotclirc_config
 from dotcli.errors import NotFoundError, ValidationError
 from dotcli.paths import config_file, legacy_config_files
@@ -36,7 +40,9 @@ def dotclirc_host_file(host: str, path: Path | None = None) -> Path:
 def dotclirc_fragments_exist(path: Path | None = None) -> bool:
     common_path = dotclirc_common_file(path)
     hosts_path = dotclirc_hosts_dir(path)
-    return common_path.exists() or (hosts_path.exists() and any(hosts_path.glob("*.yaml")))
+    return common_path.exists() or (
+        hosts_path.exists() and any(hosts_path.glob("*.yaml"))
+    )
 
 
 def _legacy_paths(paths: Iterable[Path] | None) -> list[Path]:
@@ -56,7 +62,9 @@ def _load_fragment(path: Path) -> MappingLike:
         raise _validation_error(exc, path) from exc
 
 
-def load_dotclirc(path: Path | None = None, legacy_paths: Iterable[Path] | None = None) -> dict[str, Any]:
+def load_dotclirc(
+    path: Path | None = None, legacy_paths: Iterable[Path] | None = None
+) -> dict[str, Any]:
     """Load dotclirc as the merged legacy shape: {"common": ..., "hosts": ...}."""
     config_path = path or config_file()
     fragments_dir = dotclirc_dir(config_path)
@@ -90,7 +98,9 @@ def load_dotclirc(path: Path | None = None, legacy_paths: Iterable[Path] | None 
             host_name = host_path.stem
             host_data = _load_fragment(host_path)
             try:
-                validate_dotclirc_config({"common": {}, "hosts": {host_name: host_data}}, host_path)
+                validate_dotclirc_config(
+                    {"common": {}, "hosts": {host_name: host_data}}, host_path
+                )
             except (TypeError, ValueError) as exc:
                 raise _validation_error(exc, host_path) from exc
             merged["hosts"][host_name] = host_data
@@ -107,7 +117,9 @@ def _write_all_fragments(config: MappingLike, config_path: Path) -> list[Path]:
     dump_yaml(written[0], config.get("common", {}) or {})
     for host_name in sorted((config.get("hosts", {}) or {}).keys()):
         target = dotclirc_host_file(host_name, config_path)
-        dump_yaml(target, (config.get("hosts", {}) or {}).get(host_name, {}) or {"files": {}})
+        dump_yaml(
+            target, (config.get("hosts", {}) or {}).get(host_name, {}) or {"files": {}}
+        )
         written.append(target)
     return written
 
@@ -131,7 +143,9 @@ def save_dotclirc_fragment(
         data = config.get("common", {}) or {}
     elif scope == "host":
         if not host:
-            raise ValidationError("host is required when saving a host dotclirc fragment")
+            raise ValidationError(
+                "host is required when saving a host dotclirc fragment"
+            )
         target = dotclirc_host_file(host, config_path)
         hosts = config.get("hosts", {}) or {}
         data = hosts.get(host, {}) or {"files": {}}

@@ -18,13 +18,15 @@ from .config_io import load_validated_yaml_with_legacy_migration
 from .config_validation import format_config_error, validate_hosts_config
 from rich.console import Console
 
-
 HostRef = str | dict
 TERMUX_HOST_NAMES = {"termux", "termux_root"}
 
+
 def _load_hosts_config() -> dict[str, dict]:
     try:
-        data = load_validated_yaml_with_legacy_migration(hosts_file(), legacy_hosts_files(), validate_hosts_config)
+        data = load_validated_yaml_with_legacy_migration(
+            hosts_file(), legacy_hosts_files(), validate_hosts_config
+        )
     except (OSError, RuntimeError, TypeError, ValueError) as exc:
         raise ValueError(format_config_error(exc, hosts_file())) from exc
     return dict(data)
@@ -115,7 +117,15 @@ def _ssh_command_for(metadata: dict[str, str], remote_command: str) -> list[str]
 def _ssh_test_cmd(metadata: dict[str, str]) -> list[str] | None:
     ssh_host = metadata.get("ssh_host")
     if isinstance(ssh_host, str) and ssh_host:
-        return ["ssh", "-o", "ConnectTimeout=2", "-o", "BatchMode=yes", ssh_host, "date"]
+        return [
+            "ssh",
+            "-o",
+            "ConnectTimeout=2",
+            "-o",
+            "BatchMode=yes",
+            ssh_host,
+            "date",
+        ]
     ip = metadata.get("ip")
     if not isinstance(ip, str) or not ip:
         return None
@@ -132,7 +142,9 @@ def _ssh_test_cmd(metadata: dict[str, str]) -> list[str] | None:
 def _wait_for_ssh(host: str, metadata: dict, verbose: bool, wake_label: str) -> bool:
     console = Console()
     if verbose:
-        console.print(f"[blue]{wake_label} sent for {host}, waiting for SSH to become available[/blue]")
+        console.print(
+            f"[blue]{wake_label} sent for {host}, waiting for SSH to become available[/blue]"
+        )
     test_cmd = _ssh_test_cmd(metadata)
     if not test_cmd:
         if verbose:
@@ -148,7 +160,9 @@ def _wait_for_ssh(host: str, metadata: dict, verbose: bool, wake_label: str) -> 
         except subprocess.CalledProcessError:
             continue
     if verbose:
-        console.print(f"[red]SSH connection to {host} not restored after {wake_label}[/red]")
+        console.print(
+            f"[red]SSH connection to {host} not restored after {wake_label}[/red]"
+        )
     return False
 
 
@@ -158,7 +172,9 @@ def _http_post_termux_trigger(host: str, metadata: dict, verbose: bool) -> bool:
     port = metadata.get("wake_port")
     if not isinstance(ip, str) or not ip or not isinstance(port, int):
         if verbose:
-            console.print(f"[yellow]No IP/wake port for {host}, skipping HTTP wake trigger[/yellow]")
+            console.print(
+                f"[yellow]No IP/wake port for {host}, skipping HTTP wake trigger[/yellow]"
+            )
         return False
     url = f"http://{ip}:{port}"
     request = urllib.request.Request(
@@ -170,7 +186,12 @@ def _http_post_termux_trigger(host: str, metadata: dict, verbose: bool) -> bool:
     try:
         with urllib.request.urlopen(request, timeout=3) as response:
             response.read()
-    except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError) as exc:
+    except (
+        urllib.error.URLError,
+        http.client.HTTPException,
+        TimeoutError,
+        OSError,
+    ) as exc:
         if verbose:
             console.print(f"[yellow]Wake POST failed for {host}: {exc}[/yellow]")
         return False
@@ -206,12 +227,16 @@ def _send_command_termux_trigger(host: str, metadata: dict, verbose: bool) -> bo
         output = f"{exc.stdout or ''}\n{exc.stderr or ''}"
     except OSError as exc:
         if verbose:
-            console.print(f"[yellow]send_command wake failed for {host}: {exc}[/yellow]")
+            console.print(
+                f"[yellow]send_command wake failed for {host}: {exc}[/yellow]"
+            )
         return False
 
     if "Trigger sent" not in output:
         if verbose:
-            console.print(f"[yellow]send_command did not report a trigger for {host}[/yellow]")
+            console.print(
+                f"[yellow]send_command did not report a trigger for {host}[/yellow]"
+            )
         return False
     return _wait_for_ssh(host, metadata, verbose, "send_command wake")
 
@@ -228,7 +253,6 @@ def termux_trigger(host, verbose=False):
     if verbose:
         console.print(f"[yellow]No wake method configured for {host}[/yellow]")
     return False
-
 
 
 def get_hosts() -> list[str]:
@@ -257,7 +281,9 @@ def rsync_sync(host, dry_run=False, verbose=False):
     ssh_host = metadata.get("ssh_host")
     ssh_target = _ssh_host_for(metadata)
     if not ssh_target:
-        console.print(f"[red]Error: No SSH target defined for {host} in hosts.yaml[/red]")
+        console.print(
+            f"[red]Error: No SSH target defined for {host} in hosts.yaml[/red]"
+        )
         return False
 
     dotfiles_dir = DOTFILES_DIR
@@ -287,16 +313,22 @@ def rsync_sync(host, dry_run=False, verbose=False):
     except subprocess.CalledProcessError as e:
         if is_termux_related_host(host) and _should_attempt_wake(e) and not dry_run:
             if verbose:
-                console.print(f"[yellow]Host {host} appears down, attempting Termux trigger...[/yellow]")
+                console.print(
+                    f"[yellow]Host {host} appears down, attempting Termux trigger...[/yellow]"
+                )
             if termux_trigger(host, verbose):
                 if verbose:
-                    console.print(f"[green]Host {host} woke up, retrying sync...[/green]")
+                    console.print(
+                        f"[green]Host {host} woke up, retrying sync...[/green]"
+                    )
                 try:
                     result = subprocess.run(cmd, check=True, capture_output=not verbose)
                     console.print(f"[green]Synced dotfiles to {host}[/green]")
                     return True
                 except subprocess.CalledProcessError as e2:
-                    console.print(f"[red]Error syncing to {host} after trigger: {e2}[/red]")
+                    console.print(
+                        f"[red]Error syncing to {host} after trigger: {e2}[/red]"
+                    )
                     return False
             else:
                 console.print(f"[red]Failed to wake Termux host {host}[/red]")
@@ -323,11 +355,12 @@ def is_host_online(host, verbose=False):
         return False
 
     try:
-        result = subprocess.run(test_cmd, capture_output=True, text=True, timeout=10, check=True)
+        result = subprocess.run(
+            test_cmd, capture_output=True, text=True, timeout=10, check=True
+        )
         return result.returncode == 0
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
         return False
-
 
 
 def rsync_exec(host, command, dry_run=False, verbose=False):
@@ -342,21 +375,26 @@ def rsync_exec(host, command, dry_run=False, verbose=False):
 
     ssh_target = _ssh_host_for(metadata)
     if not ssh_target:
-        console.print(f"[red]Error: No SSH target defined for {host} in hosts.yaml[/red]")
+        console.print(
+            f"[red]Error: No SSH target defined for {host} in hosts.yaml[/red]"
+        )
         return False
 
     if is_chroot_host(metadata):
-        chroot_path = metadata.get("chroot_path", "/data/local/tmp/chrootubuntu/home/mike")
-        wrapped_command = (
-            "su -c /data/local/tmp/start.sh -c "
-            + shlex.quote(f"cd {shlex.quote(chroot_path)} && {command}")
+        chroot_path = metadata.get(
+            "chroot_path", "/data/local/tmp/chrootubuntu/home/mike"
+        )
+        wrapped_command = "su -c /data/local/tmp/start.sh -c " + shlex.quote(
+            f"cd {shlex.quote(chroot_path)} && {command}"
         )
     else:
         wrapped_command = command
 
     cmd = _ssh_command_for(metadata, wrapped_command)
     if not cmd:
-        console.print(f"[red]Error: No SSH target defined for {host} in hosts.yaml[/red]")
+        console.print(
+            f"[red]Error: No SSH target defined for {host} in hosts.yaml[/red]"
+        )
         return False
 
     if verbose or dry_run:
@@ -371,19 +409,29 @@ def rsync_exec(host, command, dry_run=False, verbose=False):
             console.print(f"[green]Executed on {host}: {command}[/green]")
         return True
     except subprocess.CalledProcessError as e:
-        if is_termux_related_host(host) and _uses_wake(host) and _should_attempt_wake(e):
+        if (
+            is_termux_related_host(host)
+            and _uses_wake(host)
+            and _should_attempt_wake(e)
+        ):
             if verbose:
-                console.print(f"[yellow]Host {host} appears down, attempting configured wake trigger...[/yellow]")
+                console.print(
+                    f"[yellow]Host {host} appears down, attempting configured wake trigger...[/yellow]"
+                )
             if termux_trigger(host, verbose):
                 if verbose:
-                    console.print(f"[green]Host {host} woke up, retrying command...[/green]")
+                    console.print(
+                        f"[green]Host {host} woke up, retrying command...[/green]"
+                    )
                 try:
                     subprocess.run(cmd, check=True, capture_output=not verbose)
                     if verbose:
                         console.print(f"[green]Executed on {host}: {command}[/green]")
                     return True
                 except subprocess.CalledProcessError as e2:
-                    console.print(f"[red]Error executing on {host} after trigger: {e2}[/red]")
+                    console.print(
+                        f"[red]Error executing on {host} after trigger: {e2}[/red]"
+                    )
                     return False
             else:
                 console.print(f"[red]Failed to wake host {host}[/red]")
@@ -443,10 +491,16 @@ def rsync_exec_main(args):
 
     for host in target_hosts:
         # Skip non-online hosts except termux-related hosts (which have trigger logic)
-        if not args.dry_run and not is_termux_related_host(host) and not is_host_online(host, verbose=args.verbose):
+        if (
+            not args.dry_run
+            and not is_termux_related_host(host)
+            and not is_host_online(host, verbose=args.verbose)
+        ):
             if args.verbose:
                 console.print(f"[yellow]Skipping offline host {host}[/yellow]")
             continue
-        success = rsync_exec(host, remote_command, dry_run=args.dry_run, verbose=args.verbose)
+        success = rsync_exec(
+            host, remote_command, dry_run=args.dry_run, verbose=args.verbose
+        )
         if not success and not args.dry_run:
             break

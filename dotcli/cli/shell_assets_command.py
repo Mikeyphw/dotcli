@@ -47,9 +47,17 @@ def dispatch_shell_asset_family(
         "env": parser_bundle.env_parser,
         "function": parser_bundle.function_parser,
     }[args.command]
-    row_fn = {"alias": alias_rows, "env": env_rows, "function": function_rows}[args.command]
-    doctor_fn = {"alias": alias_doctor, "env": env_doctor, "function": function_doctor}[args.command]
-    inventory_fn = {"alias": alias_inventory, "env": env_inventory, "function": function_inventory}[args.command]
+    row_fn = {"alias": alias_rows, "env": env_rows, "function": function_rows}[
+        args.command
+    ]
+    doctor_fn = {"alias": alias_doctor, "env": env_doctor, "function": function_doctor}[
+        args.command
+    ]
+    inventory_fn = {
+        "alias": alias_inventory,
+        "env": env_inventory,
+        "function": function_inventory,
+    }[args.command]
     return handle_shell_asset_command(
         args,
         command_name=args.command,

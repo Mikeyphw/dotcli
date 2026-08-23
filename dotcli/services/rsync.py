@@ -7,7 +7,12 @@ import subprocess
 from typing import Any, Callable, TypeVar
 
 from dotcli import rsync as legacy_rsync
-from dotcli.errors import ExternalServiceError, NotFoundError, PermissionError, ValidationError
+from dotcli.errors import (
+    ExternalServiceError,
+    NotFoundError,
+    PermissionError,
+    ValidationError,
+)
 
 T = TypeVar("T")
 
@@ -66,11 +71,15 @@ def get_hosts():
 
 
 def get_host_metadata(host: str, hosts_config: dict[str, Any] | None = None):
-    return _map_legacy_errors(legacy_rsync.get_host_metadata, _require_host(host), hosts_config)
+    return _map_legacy_errors(
+        legacy_rsync.get_host_metadata, _require_host(host), hosts_config
+    )
 
 
 def rsync_sync(host: str, dry_run: bool = False, verbose: bool = False):
-    return _map_legacy_errors(legacy_rsync.rsync_sync, _require_host(host), dry_run, verbose)
+    return _map_legacy_errors(
+        legacy_rsync.rsync_sync, _require_host(host), dry_run, verbose
+    )
 
 
 def is_host_online(host: str, verbose: bool = False):
@@ -78,4 +87,10 @@ def is_host_online(host: str, verbose: bool = False):
 
 
 def rsync_exec(host: str, command, dry_run: bool = False, verbose: bool = False):
-    return _map_legacy_errors(legacy_rsync.rsync_exec, _require_host(host), _require_command(command), dry_run, verbose)
+    return _map_legacy_errors(
+        legacy_rsync.rsync_exec,
+        _require_host(host),
+        _require_command(command),
+        dry_run,
+        verbose,
+    )

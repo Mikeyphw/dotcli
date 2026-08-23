@@ -58,6 +58,10 @@ include = ["dotcli*"]
 line-length = 88
 target-version = ["py39"]
 
+# Devtool validates from repository root. Keep Black aligned with the
+# repository's documented formatting command: `black dotcli/`.
+include = '^/dotcli/.*\.pyi?$'
+
 [tool.isort]
 profile = "black"
 

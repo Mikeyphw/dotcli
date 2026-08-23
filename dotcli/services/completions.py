@@ -8,7 +8,12 @@ from pathlib import Path
 from typing import Any, Callable, TypeVar
 
 from dotcli import completion_manager as legacy_completions
-from dotcli.errors import ExternalServiceError, NotFoundError, PermissionError, ValidationError
+from dotcli.errors import (
+    ExternalServiceError,
+    NotFoundError,
+    PermissionError,
+    ValidationError,
+)
 
 T = TypeVar("T")
 
@@ -43,11 +48,20 @@ def _require_path(path: str | Path | None, field: str = "path") -> Path:
 
 
 def load_completions_manifest(path: str | Path | None = None):
-    return _map_legacy_errors(legacy_completions.load_completions_manifest, None if path is None else _require_path(path))
+    return _map_legacy_errors(
+        legacy_completions.load_completions_manifest,
+        None if path is None else _require_path(path),
+    )
 
 
-def save_completions_manifest(data: dict[str, Any], path: str | Path | None = None) -> None:
-    return _map_legacy_errors(legacy_completions.save_completions_manifest, data, None if path is None else _require_path(path))
+def save_completions_manifest(
+    data: dict[str, Any], path: str | Path | None = None
+) -> None:
+    return _map_legacy_errors(
+        legacy_completions.save_completions_manifest,
+        data,
+        None if path is None else _require_path(path),
+    )
 
 
 def migrate_legacy_completion_assets():
@@ -67,7 +81,10 @@ def show_completion(name: str):
 
 
 def find_completion_for_binary(binary_name: str):
-    return _map_legacy_errors(legacy_completions.find_completion_for_binary, _require_name(binary_name, "binary_name"))
+    return _map_legacy_errors(
+        legacy_completions.find_completion_for_binary,
+        _require_name(binary_name, "binary_name"),
+    )
 
 
 def add_completion(name: str):
@@ -79,7 +96,11 @@ def remove_completion(name: str):
 
 
 def rename_completion(name: str, new_name: str):
-    return _map_legacy_errors(legacy_completions.rename_completion, _require_name(name), _require_name(new_name, "new_name"))
+    return _map_legacy_errors(
+        legacy_completions.rename_completion,
+        _require_name(name),
+        _require_name(new_name, "new_name"),
+    )
 
 
 def move_completion(name: str):
@@ -87,7 +108,9 @@ def move_completion(name: str):
 
 
 def set_completion_enabled(name: str):
-    return _map_legacy_errors(legacy_completions.set_completion_enabled, _require_name(name))
+    return _map_legacy_errors(
+        legacy_completions.set_completion_enabled, _require_name(name)
+    )
 
 
 def relink_completion(name: str):
@@ -95,11 +118,15 @@ def relink_completion(name: str):
 
 
 def generate_completion(name: str):
-    return _map_legacy_errors(legacy_completions.generate_completion, _require_name(name))
+    return _map_legacy_errors(
+        legacy_completions.generate_completion, _require_name(name)
+    )
 
 
 def edit_completion_targets(name: str):
-    return _map_legacy_errors(legacy_completions.edit_completion_targets, _require_name(name))
+    return _map_legacy_errors(
+        legacy_completions.edit_completion_targets, _require_name(name)
+    )
 
 
 def completion_inventory():

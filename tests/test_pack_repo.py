@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import subprocess
 import tarfile
 from pathlib import Path
@@ -7,6 +8,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = REPO_ROOT / "dotfiles" / "common" / "bin" / "pack_repo"
+TEST_PATH = os.environ.get("PATH", os.defpath)
 
 
 def _run_git(repo_dir: Path, *args: str) -> None:
@@ -63,7 +65,7 @@ def test_pack_repo_creates_timestamped_archive_and_cleans_previous_ones(tmp_path
     result = subprocess.run(
         [str(SCRIPT), str(repo_dir)],
         cwd=REPO_ROOT,
-        env={"HOME": str(output_home), "PATH": "/usr/bin:/bin"},
+        env={"HOME": str(output_home), "PATH": TEST_PATH},
         text=True,
         capture_output=True,
         check=True,
@@ -100,7 +102,7 @@ def test_pack_repo_can_include_git_metadata(tmp_path):
     subprocess.run(
         [str(SCRIPT), "--include-git", "--output-dir", str(output_dir), str(repo_dir)],
         cwd=REPO_ROOT,
-        env={"HOME": str(tmp_path / "home"), "PATH": "/usr/bin:/bin"},
+        env={"HOME": str(tmp_path / "home"), "PATH": TEST_PATH},
         text=True,
         capture_output=True,
         check=True,

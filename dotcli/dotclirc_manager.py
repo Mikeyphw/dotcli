@@ -25,7 +25,9 @@ def _legacy_value_error(exc: Exception) -> ValueError:
     return ValueError(str(exc))
 
 
-def load_dotclirc(path: Path | None = None, legacy_paths: Iterable[Path] | None = None) -> dict[str, Any]:
+def load_dotclirc(
+    path: Path | None = None, legacy_paths: Iterable[Path] | None = None
+) -> dict[str, Any]:
     try:
         return _service_load_dotclirc(path, legacy_paths)
     except (ValidationError, NotFoundError) as exc:
@@ -48,6 +50,7 @@ def save_dotclirc(config: MappingLike, path: Path | None = None) -> list[Path]:
     config_path = path
     if config_path is None:
         from dotcli.paths import config_file
+
         config_path = config_file()
 
     common_target = dotclirc_common_file(config_path)
@@ -55,7 +58,9 @@ def save_dotclirc(config: MappingLike, path: Path | None = None) -> list[Path]:
     written = [common_target]
     for host_name in sorted((config.get("hosts", {}) or {}).keys()):
         target = dotclirc_host_file(host_name, config_path)
-        dump_yaml(target, (config.get("hosts", {}) or {}).get(host_name, {}) or {"files": {}})
+        dump_yaml(
+            target, (config.get("hosts", {}) or {}).get(host_name, {}) or {"files": {}}
+        )
         written.append(target)
     return written
 

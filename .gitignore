@@ -19,3 +19,5 @@ dist/
 .venv/
 site/
 pip-wheel-metadata/
+venv/
+.devtool/

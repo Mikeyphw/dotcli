@@ -12,7 +12,6 @@ from .rsync import rsync_exec, is_chroot_host, get_hosts
 from .builder import get_host
 from rich.console import Console
 
-
 DEFAULT_PUSH_MESSAGE = "dotcli update"
 REMOTE_DOTCLI_BIN = "~/.local/bin/dotcli"
 
@@ -22,7 +21,9 @@ def _remote_dotcli_command(*args: str) -> str:
     return f"zsh -lc {shlex.quote(dotcli_command)}"
 
 
-def git_push(dry_run=False, verbose=False, auto_add=False, message=DEFAULT_PUSH_MESSAGE):
+def git_push(
+    dry_run=False, verbose=False, auto_add=False, message=DEFAULT_PUSH_MESSAGE
+):
     """Stage, commit, and push changes to the remote git repository."""
     console = Console()
     repo_dir = DOTCLI_DIR
@@ -31,7 +32,9 @@ def git_push(dry_run=False, verbose=False, auto_add=False, message=DEFAULT_PUSH_
         console.print(f"[red]Error: DOTCLI directory {repo_dir} does not exist[/red]")
         return False
 
-    commit_message = str(message or DEFAULT_PUSH_MESSAGE).strip() or DEFAULT_PUSH_MESSAGE
+    commit_message = (
+        str(message or DEFAULT_PUSH_MESSAGE).strip() or DEFAULT_PUSH_MESSAGE
+    )
     commands = [
         ["git", "add", "-A"],
         ["git", "commit", "-m", commit_message],
@@ -64,8 +67,13 @@ def git_push(dry_run=False, verbose=False, auto_add=False, message=DEFAULT_PUSH_
                 )
                 if part
             )
-            if cmd[:2] == ["git", "push"] and ("non-fast-forward" in error_details or "Updates were rejected" in error_details):
-                console.print("[yellow]Push failed due to conflicts. You may need to pull first.[/yellow]")
+            if cmd[:2] == ["git", "push"] and (
+                "non-fast-forward" in error_details
+                or "Updates were rejected" in error_details
+            ):
+                console.print(
+                    "[yellow]Push failed due to conflicts. You may need to pull first.[/yellow]"
+                )
             return False
 
     console.print("[green]Pushed changes to remote repository[/green]")
@@ -90,7 +98,9 @@ def git_pull(dry_run=False, verbose=False):
         return True
 
     try:
-        result = subprocess.run(cmd, cwd=repo_dir, check=True, capture_output=not verbose)
+        result = subprocess.run(
+            cmd, cwd=repo_dir, check=True, capture_output=not verbose
+        )
         console.print("[green]Pulled changes from remote repository[/green]")
         return True
     except subprocess.CalledProcessError as e:
@@ -116,7 +126,9 @@ def git_status(dry_run=False, verbose=False):
         return True
 
     try:
-        result = subprocess.run(cmd, cwd=repo_dir, check=True, capture_output=True, text=True)
+        result = subprocess.run(
+            cmd, cwd=repo_dir, check=True, capture_output=True, text=True
+        )
     except subprocess.CalledProcessError as e:
         console.print(f"[red]Error checking git status: {e}[/red]")
         return False
@@ -137,7 +149,7 @@ def _resolve_push_targets(args) -> list[str]:
         if invalid:
             raise ValueError(f"Unknown or disabled host(s): {', '.join(invalid)}")
         return selected_hosts
-    if getattr(args, 'all', False):
+    if getattr(args, "all", False):
         current_host = get_host()
         hosts = get_hosts()
         return [h for h in hosts if h != current_host and not is_chroot_host(h)]
@@ -157,7 +169,7 @@ def git_push_main(args):
     success = git_push(
         dry_run=args.dry_run,
         verbose=args.verbose,
-        auto_add=getattr(args, 'auto_add', False),
+        auto_add=getattr(args, "auto_add", False),
         message=getattr(args, "message", DEFAULT_PUSH_MESSAGE),
     )
     if not success and not args.dry_run:
@@ -168,22 +180,34 @@ def git_push_main(args):
         failed_hosts = []
         for host in target_hosts:
             console.print(f"[blue]Running dotcli pull on {host}...[/blue]")
-            if not rsync_exec(host, _remote_dotcli_command("git", "pull"), dry_run=args.dry_run, verbose=args.verbose):
+            if not rsync_exec(
+                host,
+                _remote_dotcli_command("git", "pull"),
+                dry_run=args.dry_run,
+                verbose=args.verbose,
+            ):
                 failed_hosts.append(host)
         if failed_hosts:
-            console.print(f"[yellow]Remote pull failed on: {', '.join(failed_hosts)}[/yellow]")
+            console.print(
+                f"[yellow]Remote pull failed on: {', '.join(failed_hosts)}[/yellow]"
+            )
 
 
 def git_pull_main(args):
     """Main function for git pull subcommand."""
-    if getattr(args, 'all', False):
+    if getattr(args, "all", False):
         console = Console()
         current_host = get_host()
         hosts = get_hosts()
         other_hosts = [h for h in hosts if h != current_host and not is_chroot_host(h)]
         for host in other_hosts:
             console.print(f"[blue]Running dotcli push on {host}...[/blue]")
-            rsync_exec(host, _remote_dotcli_command("git", "push"), dry_run=args.dry_run, verbose=args.verbose)
+            rsync_exec(
+                host,
+                _remote_dotcli_command("git", "push"),
+                dry_run=args.dry_run,
+                verbose=args.verbose,
+            )
 
     success = git_pull(dry_run=args.dry_run, verbose=args.verbose)
     if not success and not args.dry_run:
@@ -208,8 +232,18 @@ def resolve_conflicts(dry_run=False, verbose=False):
 
     # Check for conflicted files
     try:
-        status_result = subprocess.run(["git", "status", "--porcelain"], cwd=repo_dir, capture_output=True, text=True, check=True)
-        conflicted_files = [line[3:] for line in status_result.stdout.splitlines() if line.startswith('UU ')]
+        status_result = subprocess.run(
+            ["git", "status", "--porcelain"],
+            cwd=repo_dir,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        conflicted_files = [
+            line[3:]
+            for line in status_result.stdout.splitlines()
+            if line.startswith("UU ")
+        ]
     except subprocess.CalledProcessError as e:
         console.print(f"[red]Error checking git status: {e}[/red]")
         return False
@@ -225,17 +259,39 @@ def resolve_conflicts(dry_run=False, verbose=False):
     # Resolve conflicts by accepting incoming changes
     for file in conflicted_files:
         try:
-            subprocess.run(["git", "checkout", "--theirs", file], cwd=repo_dir, check=True, capture_output=not verbose)
-            subprocess.run(["git", "add", file], cwd=repo_dir, check=True, capture_output=not verbose)
+            subprocess.run(
+                ["git", "checkout", "--theirs", file],
+                cwd=repo_dir,
+                check=True,
+                capture_output=not verbose,
+            )
+            subprocess.run(
+                ["git", "add", file],
+                cwd=repo_dir,
+                check=True,
+                capture_output=not verbose,
+            )
             if verbose:
-                console.print(f"[blue]Resolved conflict in {file} by accepting incoming changes[/blue]")
+                console.print(
+                    f"[blue]Resolved conflict in {file} by accepting incoming changes[/blue]"
+                )
         except subprocess.CalledProcessError as e:
             console.print(f"[red]Error resolving conflict in {file}: {e}[/red]")
             return False
 
     # Commit the resolved conflicts
     try:
-        subprocess.run(["git", "commit", "-m", "Resolved merge conflicts by accepting incoming changes"], cwd=repo_dir, check=True, capture_output=not verbose)
+        subprocess.run(
+            [
+                "git",
+                "commit",
+                "-m",
+                "Resolved merge conflicts by accepting incoming changes",
+            ],
+            cwd=repo_dir,
+            check=True,
+            capture_output=not verbose,
+        )
         console.print("[green]Merge conflicts resolved and committed[/green]")
         return True
     except subprocess.CalledProcessError as e:

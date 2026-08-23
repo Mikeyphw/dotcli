@@ -35,7 +35,12 @@ from dotcli.cli.bins_command import dispatch_bin_command
 from dotcli.cli.completion_command import dispatch_completion_command
 from dotcli.cli.tools_command import dispatch_tool_command
 from dotcli.rsync import rsync_sync_main, rsync_exec_main
-from dotcli.git import git_push_main, git_pull_main, git_status_main, resolve_conflicts_main
+from dotcli.git import (
+    git_push_main,
+    git_pull_main,
+    git_status_main,
+    resolve_conflicts_main,
+)
 from dotcli.config_io import dump_yaml, load_yaml_with_legacy_migration
 from dotcli.dotclirc_manager import (
     dotclirc_dir,
@@ -55,7 +60,11 @@ from dotcli.paths import (
     legacy_hosts_files,
     tools_file,
 )
-from dotcli.config_validation import format_config_error, validate_dotclirc_config, validate_hosts_config
+from dotcli.config_validation import (
+    format_config_error,
+    validate_dotclirc_config,
+    validate_hosts_config,
+)
 from dotcli.bin_manager import (
     DEFAULT_COMPLETION_KINDS,
     DEFAULT_INTERPRETERS,
@@ -208,5 +217,7 @@ from dotcli.zsh import (
 bindings_module = sys.modules[__name__]
 
 
-def _print_host_scaffold_result(result: dict[str, list[Path]], dry_run: bool = False) -> None:
+def _print_host_scaffold_result(
+    result: dict[str, list[Path]], dry_run: bool = False
+) -> None:
     _print_host_scaffold(console, result, dry_run=dry_run)

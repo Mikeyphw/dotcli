@@ -29,7 +29,15 @@ DEFAULT_WARNING_POLICY: dict[str, Any] = {
     }
 }
 
-_PREFERRED_SUBJECT_KEYS = ("name", "target_name", "binary", "logical_name", "plugin", "kind", "path")
+_PREFERRED_SUBJECT_KEYS = (
+    "name",
+    "target_name",
+    "binary",
+    "logical_name",
+    "plugin",
+    "kind",
+    "path",
+)
 _KV_LABEL_RE = re.compile(r"^[A-Za-z0-9_.:-]+$")
 
 
@@ -67,7 +75,9 @@ def _policy_rules(policy: Mapping[str, Any] | None) -> Mapping[str, Any]:
     return warnings
 
 
-def warning_level_for(source: str, code: str, policy: Mapping[str, Any] | None = None) -> str:
+def warning_level_for(
+    source: str, code: str, policy: Mapping[str, Any] | None = None
+) -> str:
     warnings = _policy_rules(policy)
     source_rules = warnings.get(source, {})
     if isinstance(source_rules, Mapping) and code in source_rules:
@@ -85,7 +95,9 @@ def _first_string(value: Any) -> str:
     return ""
 
 
-def _subject_for_item(source: str, item: Mapping[str, Any], subject_key: str = "name") -> str:
+def _subject_for_item(
+    source: str, item: Mapping[str, Any], subject_key: str = "name"
+) -> str:
     candidate = _first_string(item.get(subject_key))
     if candidate:
         return candidate
@@ -164,13 +176,31 @@ def _problem_code(source: str, problem: str) -> str:
             return "eval_without_smartcache"
     if source == "zsh":
         patterns = [
-            (r"^generated context file is missing for ", "missing_generated_context_file"),
-            (r"^generated shell references missing managed target: ", "missing_managed_target"),
-            (r"^~/.zshrc does not contain the dotcli managed hook$", "missing_managed_hook"),
-            (r"^~/.zshrc contains a stale dotcli hook; run `dotcli zsh hook install`$", "stale_managed_hook"),
-            (r"^dotcli completion file is missing at ", "missing_dotcli_completion_file"),
+            (
+                r"^generated context file is missing for ",
+                "missing_generated_context_file",
+            ),
+            (
+                r"^generated shell references missing managed target: ",
+                "missing_managed_target",
+            ),
+            (
+                r"^~/.zshrc does not contain the dotcli managed hook$",
+                "missing_managed_hook",
+            ),
+            (
+                r"^~/.zshrc contains a stale dotcli hook; run `dotcli zsh hook install`$",
+                "stale_managed_hook",
+            ),
+            (
+                r"^dotcli completion file is missing at ",
+                "missing_dotcli_completion_file",
+            ),
             (r"^~/.zshrc does not appear to run compinit$", "missing_compinit"),
-            (r"^context .* is expected to keep completions minimal by default$", "root_context_completion_minimal"),
+            (
+                r"^context .* is expected to keep completions minimal by default$",
+                "root_context_completion_minimal",
+            ),
         ]
         for pattern, code in patterns:
             if re.match(pattern, problem):
@@ -179,12 +209,18 @@ def _problem_code(source: str, problem: str) -> str:
     return slug or "generic"
 
 
-def _render_message(source: str, subject: str, problem: str, item: Mapping[str, Any] | None = None) -> str:
+def _render_message(
+    source: str, subject: str, problem: str, item: Mapping[str, Any] | None = None
+) -> str:
     if source == "zsh":
         return problem
     if source == "tool" and problem.startswith("missing command:"):
         command = problem.split(":", 1)[1].strip()
-        return f"{subject}: missing command {command}" if subject else f"missing command {command}"
+        return (
+            f"{subject}: missing command {command}"
+            if subject
+            else f"missing command {command}"
+        )
     if item is not None and _first_string(item.get("message")):
         return problem
     if subject and subject != source:
@@ -196,7 +232,13 @@ def _render_message(source: str, subject: str, problem: str, item: Mapping[str, 
     return problem
 
 
-def findings_from_items(source: str, items: Iterable[Any], *, subject_key: str = "name", policy: Mapping[str, Any] | None = None) -> list[DiagnosticFinding]:
+def findings_from_items(
+    source: str,
+    items: Iterable[Any],
+    *,
+    subject_key: str = "name",
+    policy: Mapping[str, Any] | None = None,
+) -> list[DiagnosticFinding]:
     findings: list[DiagnosticFinding] = []
     for item in items or []:
         if isinstance(item, DiagnosticFinding):
@@ -208,18 +250,34 @@ def findings_from_items(source: str, items: Iterable[Any], *, subject_key: str =
                 continue
             code = _problem_code(source, problem)
             level = warning_level_for(source, code, policy)
-            findings.append(DiagnosticFinding(source=source, code=code, level=level, message=problem, subject=""))
+            findings.append(
+                DiagnosticFinding(
+                    source=source, code=code, level=level, message=problem, subject=""
+                )
+            )
             continue
         if isinstance(item, Mapping):
-            message = _first_string(item.get("message")) or _first_string(item.get("problem"))
+            message = _first_string(item.get("message")) or _first_string(
+                item.get("problem")
+            )
             problems = item.get("problems")
             subject = _subject_for_item(source, item, subject_key=subject_key)
             if message:
                 code = _problem_code(source, message)
                 level = warning_level_for(source, code, policy)
-                findings.append(DiagnosticFinding(source=source, code=code, level=level, message=_render_message(source, subject, message, item), subject=subject))
+                findings.append(
+                    DiagnosticFinding(
+                        source=source,
+                        code=code,
+                        level=level,
+                        message=_render_message(source, subject, message, item),
+                        subject=subject,
+                    )
+                )
                 continue
-            if isinstance(problems, Iterable) and not isinstance(problems, (str, bytes)):
+            if isinstance(problems, Iterable) and not isinstance(
+                problems, (str, bytes)
+            ):
                 for problem in problems:
                     problem_text = _first_string(problem) or str(problem).strip()
                     if not problem_text:
@@ -231,7 +289,9 @@ def findings_from_items(source: str, items: Iterable[Any], *, subject_key: str =
                             source=source,
                             code=code,
                             level=level,
-                            message=_render_message(source, subject, problem_text, item),
+                            message=_render_message(
+                                source, subject, problem_text, item
+                            ),
                             subject=subject,
                             details=(problem_text,),
                         )
@@ -256,7 +316,11 @@ def findings_from_items(source: str, items: Iterable[Any], *, subject_key: str =
         if text:
             code = _problem_code(source, text)
             level = warning_level_for(source, code, policy)
-            findings.append(DiagnosticFinding(source=source, code=code, level=level, message=text, subject=""))
+            findings.append(
+                DiagnosticFinding(
+                    source=source, code=code, level=level, message=text, subject=""
+                )
+            )
     return findings
 
 
@@ -264,17 +328,21 @@ def messages_from_findings(findings: Iterable[DiagnosticFinding]) -> list[str]:
     return [finding.message for finding in findings if finding.message.strip()]
 
 
-def warning_findings(findings: Iterable[DiagnosticFinding], *, policy: Mapping[str, Any] | None = None) -> list[DiagnosticFinding]:
+def warning_findings(
+    findings: Iterable[DiagnosticFinding], *, policy: Mapping[str, Any] | None = None
+) -> list[DiagnosticFinding]:
     result: list[DiagnosticFinding] = []
     for finding in findings:
         level = warning_level_for(finding.source, finding.code, policy)
         if level in {"warning", "error"}:
-            result.append(DiagnosticFinding(
-                source=finding.source,
-                code=finding.code,
-                level=level,
-                message=finding.message,
-                subject=finding.subject,
-                details=finding.details,
-            ))
+            result.append(
+                DiagnosticFinding(
+                    source=finding.source,
+                    code=finding.code,
+                    level=level,
+                    message=finding.message,
+                    subject=finding.subject,
+                    details=finding.details,
+                )
+            )
     return result

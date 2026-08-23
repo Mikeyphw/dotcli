@@ -8,7 +8,9 @@ from typing import Any
 from rich.console import Console
 
 
-def dispatch_parsed_args(args: Any, *, parser_bundle: Any, console: Console, bindings: ModuleType) -> int | None:
+def dispatch_parsed_args(
+    args: Any, *, parser_bundle: Any, console: Console, bindings: ModuleType
+) -> int | None:
     command_parsers = {
         "host": parser_bundle.host_parser,
         "symlinks": parser_bundle.symlinks_parser,
@@ -34,7 +36,9 @@ def dispatch_parsed_args(args: Any, *, parser_bundle: Any, console: Console, bin
         )
 
     if args.command == "config":
-        return bindings.handle_config_command(args, console=console, parser=parser_bundle.parser)
+        return bindings.handle_config_command(
+            args, console=console, parser=parser_bundle.parser
+        )
 
     if args.command == "host":
         return bindings.handle_host_command(
@@ -51,13 +55,17 @@ def dispatch_parsed_args(args: Any, *, parser_bundle: Any, console: Console, bin
         )
 
     if args.command == "generate":
-        return bindings.handle_generate_command(args, generate_main_fn=bindings.generate_main)
+        return bindings.handle_generate_command(
+            args, generate_main_fn=bindings.generate_main
+        )
 
     if args.command == "apply":
         return bindings.handle_apply_command(args, apply_main_fn=bindings.apply_main)
 
     if args.command == "symlinks":
-        return bindings.handle_symlinks_command(args, console=console, parser=command_parsers["symlinks"])
+        return bindings.handle_symlinks_command(
+            args, console=console, parser=command_parsers["symlinks"]
+        )
 
     if args.command in {"alias", "env", "function"}:
         return bindings.dispatch_shell_asset_family(
@@ -219,7 +227,9 @@ def dispatch_parsed_args(args: Any, *, parser_bundle: Any, console: Console, bin
         )
 
     if args.command == "prune":
-        return bindings.handle_prune_command(args, prune_backups_fn=bindings.prune_backups)
+        return bindings.handle_prune_command(
+            args, prune_backups_fn=bindings.prune_backups
+        )
 
     if args.command == "bin":
         return bindings.dispatch_bin_command(
@@ -283,4 +293,6 @@ def main_impl(*, bindings: ModuleType) -> int | None:
     args = parser.parse_args(parsed_argv)
 
     console = bindings.Console()
-    return dispatch_parsed_args(args, parser_bundle=parser_bundle, console=console, bindings=bindings)
+    return dispatch_parsed_args(
+        args, parser_bundle=parser_bundle, console=console, bindings=bindings
+    )

@@ -40,7 +40,10 @@ except ImportError:  # pragma: no cover - fallback for reduced test/runtime envi
 
         def dump(self, data, stream) -> None:
             serializable = dict(data) if isinstance(data, dict) else data
-            _pyyaml.safe_dump(serializable, stream, sort_keys=False, default_flow_style=False)
+            _pyyaml.safe_dump(
+                serializable, stream, sort_keys=False, default_flow_style=False
+            )
+
 
 try:
     import json5  # type: ignore
@@ -99,7 +102,9 @@ def load_json5(path: Path) -> dict[str, Any]:
     if not path.exists():
         return {}
     if json5 is None:
-        raise RuntimeError("json5 is required to migrate legacy .json5 configuration files")
+        raise RuntimeError(
+            "json5 is required to migrate legacy .json5 configuration files"
+        )
     with path.open("r", encoding="utf-8") as handle:
         data = json5.load(handle)
     return dict(_ensure_mapping(data, path))
@@ -130,7 +135,9 @@ def migrate_legacy_config(yaml_path: Path, legacy_paths: list[Path]) -> MappingL
     return {}
 
 
-def load_yaml_with_legacy_migration(yaml_path: Path, legacy_paths: list[Path]) -> MappingLike:
+def load_yaml_with_legacy_migration(
+    yaml_path: Path, legacy_paths: list[Path]
+) -> MappingLike:
     """Load YAML, automatically migrating legacy JSON/JSON5 files if needed."""
     if yaml_path.exists():
         return load_yaml(yaml_path)

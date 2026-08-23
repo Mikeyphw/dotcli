@@ -30,7 +30,10 @@ from .paths import (
 )
 
 SECRET_KEY_ENV = "DOTCLI_SECRET_KEY"
-SECRET_NAME_RE = re.compile(r"(secret|token|password|passwd|api[_-]?key|private[_-]?key|access[_-]?key|auth)", re.I)
+SECRET_NAME_RE = re.compile(
+    r"(secret|token|password|passwd|api[_-]?key|private[_-]?key|access[_-]?key|auth)",
+    re.I,
+)
 SHELL_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 FUNCTION_START_RE = re.compile(r"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*\(\)\s*\{\s*$")
 ASSET_KINDS = ("alias", "env", "function")
@@ -74,7 +77,9 @@ def _save_manifest(path: Path, validator: Any, data: dict[str, Any]) -> None:
 
 
 def load_aliases_manifest(path: Path | None = None) -> dict[str, Any]:
-    return _load_manifest(path or aliases_file(), validate_aliases_config, _empty_alias_manifest)
+    return _load_manifest(
+        path or aliases_file(), validate_aliases_config, _empty_alias_manifest
+    )
 
 
 def save_aliases_manifest(data: dict[str, Any], path: Path | None = None) -> None:
@@ -90,7 +95,9 @@ def save_env_manifest(data: dict[str, Any], path: Path | None = None) -> None:
 
 
 def load_functions_manifest(path: Path | None = None) -> dict[str, Any]:
-    return _load_manifest(path or functions_file(), validate_functions_config, _empty_functions_manifest)
+    return _load_manifest(
+        path or functions_file(), validate_functions_config, _empty_functions_manifest
+    )
 
 
 def save_functions_manifest(data: dict[str, Any], path: Path | None = None) -> None:
@@ -102,7 +109,10 @@ def _secret_passphrase_available() -> bool:
 
 
 def _interactive_secret_prompt_available() -> bool:
-    return bool(getattr(sys.stdin, "isatty", lambda: False)() and getattr(sys.stderr, "isatty", lambda: False)())
+    return bool(
+        getattr(sys.stdin, "isatty", lambda: False)()
+        and getattr(sys.stderr, "isatty", lambda: False)()
+    )
 
 
 def _ensure_secret_passphrase(target: Path, *, operation: str) -> str:
@@ -114,7 +124,9 @@ def _ensure_secret_passphrase(target: Path, *, operation: str) -> str:
     prompt = f"Enter passphrase for {target.name}: "
     entered = getpass.getpass(prompt).strip()
     if not entered:
-        raise ValueError(f"{SECRET_KEY_ENV} prompt was empty; cannot {operation} {target}")
+        raise ValueError(
+            f"{SECRET_KEY_ENV} prompt was empty; cannot {operation} {target}"
+        )
     os.environ[SECRET_KEY_ENV] = entered
     return entered
 
@@ -125,13 +137,25 @@ def load_env_secrets(path: Path | None = None) -> dict[str, str]:
         return {}
     _ensure_secret_passphrase(target, operation="decrypt")
     result = subprocess.run(
-        ["openssl", "enc", "-aes-256-cbc", "-d", "-pbkdf2", "-pass", f"env:{SECRET_KEY_ENV}", "-in", str(target)],
+        [
+            "openssl",
+            "enc",
+            "-aes-256-cbc",
+            "-d",
+            "-pbkdf2",
+            "-pass",
+            f"env:{SECRET_KEY_ENV}",
+            "-in",
+            str(target),
+        ],
         check=False,
         capture_output=True,
         text=True,
     )
     if result.returncode != 0:
-        raise ValueError(f"Failed to decrypt {target}: {result.stderr.strip() or 'openssl error'}")
+        raise ValueError(
+            f"Failed to decrypt {target}: {result.stderr.strip() or 'openssl error'}"
+        )
     data = load_yaml_from_string(result.stdout)
     validate_env_secrets_config(data, target)
     secrets = dict((data.get("secrets", {}) or {}))
@@ -147,14 +171,26 @@ def save_env_secrets(secrets: dict[str, str], path: Path | None = None) -> None:
     dump_yaml_to_stream(data, buffer)
     target.parent.mkdir(parents=True, exist_ok=True)
     result = subprocess.run(
-        ["openssl", "enc", "-aes-256-cbc", "-pbkdf2", "-salt", "-pass", f"env:{SECRET_KEY_ENV}", "-out", str(target)],
+        [
+            "openssl",
+            "enc",
+            "-aes-256-cbc",
+            "-pbkdf2",
+            "-salt",
+            "-pass",
+            f"env:{SECRET_KEY_ENV}",
+            "-out",
+            str(target),
+        ],
         check=False,
         input=buffer.getvalue(),
         capture_output=True,
         text=True,
     )
     if result.returncode != 0:
-        raise ValueError(f"Failed to encrypt {target}: {result.stderr.strip() or 'openssl error'}")
+        raise ValueError(
+            f"Failed to encrypt {target}: {result.stderr.strip() or 'openssl error'}"
+        )
 
 
 def load_yaml_from_string(text: str) -> dict[str, Any]:
@@ -176,7 +212,9 @@ def _entry_key(name: str, scope: str, host: str | None = None) -> str:
     return name
 
 
-def _resolve_runtime(host: str | None = None, context: str | None = None) -> dict[str, str]:
+def _resolve_runtime(
+    host: str | None = None, context: str | None = None
+) -> dict[str, str]:
     resolved_host = host or os.environ.get("DOTCLI_PARENT_HOST") or get_host()
     explicit_context = context or os.environ.get("DOTCLI_SHELL_CONTEXT", "").strip()
     if explicit_context:
@@ -212,7 +250,11 @@ def _context_matches(entry: dict[str, Any], context: str) -> bool:
 
 
 def _entry_matches(entry: dict[str, Any], host: str, context: str) -> bool:
-    return bool(entry.get("enabled", True)) and _host_matches(entry, host) and _context_matches(entry, context)
+    return (
+        bool(entry.get("enabled", True))
+        and _host_matches(entry, host)
+        and _context_matches(entry, context)
+    )
 
 
 def _scope_sort_key(entry: dict[str, Any]) -> tuple[int, str]:
@@ -224,7 +266,9 @@ def _scope_sort_key(entry: dict[str, Any]) -> tuple[int, str]:
     return (2, str(entry.get("host", "") or ""))
 
 
-def _entry_sort_key(name: str, entry: dict[str, Any]) -> tuple[int, tuple[int, str], str]:
+def _entry_sort_key(
+    name: str, entry: dict[str, Any]
+) -> tuple[int, tuple[int, str], str]:
     return (int(entry.get("order", 50) or 50), _scope_sort_key(entry), name)
 
 
@@ -259,13 +303,27 @@ def _save_manifest_for_kind(kind: str, data: dict[str, Any]) -> None:
 
 def _source_file_for(kind: str, scope: str, host: str | None = None) -> Path:
     if scope == "common":
-        return DOTFILES_DIR / "common" / "sourcing" / f"{'aliases' if kind == 'alias' else 'exports' if kind == 'env' else 'functions'}.sh"
+        return (
+            DOTFILES_DIR
+            / "common"
+            / "sourcing"
+            / f"{'aliases' if kind == 'alias' else 'exports' if kind == 'env' else 'functions'}.sh"
+        )
     if scope == PC_COMMON_SCOPE:
-        suffix = "aliases" if kind == "alias" else "exports" if kind == "env" else "functions"
+        suffix = (
+            "aliases"
+            if kind == "alias"
+            else "exports" if kind == "env" else "functions"
+        )
         return DOTFILES_DIR / "common" / "sourcing" / f"{PC_COMMON_SCOPE}-{suffix}.sh"
     if not host:
         raise ValueError("host-scoped source files require host")
-    return DOTFILES_DIR / host / "home_sourcing" / f"{'aliases' if kind == 'alias' else 'exports' if kind == 'env' else 'functions'}.sh"
+    return (
+        DOTFILES_DIR
+        / host
+        / "home_sourcing"
+        / f"{'aliases' if kind == 'alias' else 'exports' if kind == 'env' else 'functions'}.sh"
+    )
 
 
 def _generated_asset_file(host: str, context: str, scope: str, kind: str) -> Path:
@@ -301,20 +359,31 @@ def _secret_like(name: str) -> bool:
 
 def _alias_entries() -> list[tuple[str, dict[str, Any]]]:
     data = load_aliases_manifest()
-    return sorted(((data.get("aliases", {}) or {}).items()), key=lambda item: _entry_sort_key(item[0], item[1]))
+    return sorted(
+        ((data.get("aliases", {}) or {}).items()),
+        key=lambda item: _entry_sort_key(item[0], item[1]),
+    )
 
 
 def _env_entries() -> list[tuple[str, dict[str, Any]]]:
     data = load_env_manifest()
-    return sorted(((data.get("env", {}) or {}).items()), key=lambda item: _entry_sort_key(item[0], item[1]))
+    return sorted(
+        ((data.get("env", {}) or {}).items()),
+        key=lambda item: _entry_sort_key(item[0], item[1]),
+    )
 
 
 def _function_entries() -> list[tuple[str, dict[str, Any]]]:
     data = load_functions_manifest()
-    return sorted(((data.get("functions", {}) or {}).items()), key=lambda item: _entry_sort_key(item[0], item[1]))
+    return sorted(
+        ((data.get("functions", {}) or {}).items()),
+        key=lambda item: _entry_sort_key(item[0], item[1]),
+    )
 
 
-def alias_rows(host: str | None = None, context: str | None = None) -> list[dict[str, Any]]:
+def alias_rows(
+    host: str | None = None, context: str | None = None
+) -> list[dict[str, Any]]:
     runtime = _resolve_runtime(host, context)
     rows: list[dict[str, Any]] = []
     for key, entry in _alias_entries():
@@ -331,14 +400,18 @@ def alias_rows(host: str | None = None, context: str | None = None) -> list[dict
                 "order": int(entry.get("order", 50) or 50),
                 "contexts": list(entry.get("contexts", []) or []),
                 "exclude_contexts": list(entry.get("exclude_contexts", []) or []),
-                "active_for_runtime": _entry_matches(entry, runtime["host"], runtime["context"]),
+                "active_for_runtime": _entry_matches(
+                    entry, runtime["host"], runtime["context"]
+                ),
                 "entry": deepcopy(entry),
             }
         )
     return rows
 
 
-def env_rows(host: str | None = None, context: str | None = None) -> list[dict[str, Any]]:
+def env_rows(
+    host: str | None = None, context: str | None = None
+) -> list[dict[str, Any]]:
     runtime = _resolve_runtime(host, context)
     rows: list[dict[str, Any]] = []
     for key, entry in _env_entries():
@@ -357,14 +430,18 @@ def env_rows(host: str | None = None, context: str | None = None) -> list[dict[s
                 "order": int(entry.get("order", 50) or 50),
                 "contexts": list(entry.get("contexts", []) or []),
                 "exclude_contexts": list(entry.get("exclude_contexts", []) or []),
-                "active_for_runtime": _entry_matches(entry, runtime["host"], runtime["context"]),
+                "active_for_runtime": _entry_matches(
+                    entry, runtime["host"], runtime["context"]
+                ),
                 "entry": deepcopy(entry),
             }
         )
     return rows
 
 
-def function_rows(host: str | None = None, context: str | None = None) -> list[dict[str, Any]]:
+def function_rows(
+    host: str | None = None, context: str | None = None
+) -> list[dict[str, Any]]:
     runtime = _resolve_runtime(host, context)
     rows: list[dict[str, Any]] = []
     for key, entry in _function_entries():
@@ -382,14 +459,18 @@ def function_rows(host: str | None = None, context: str | None = None) -> list[d
                 "contexts": list(entry.get("contexts", []) or []),
                 "exclude_contexts": list(entry.get("exclude_contexts", []) or []),
                 "style": str(entry.get("style", "block") or "block"),
-                "active_for_runtime": _entry_matches(entry, runtime["host"], runtime["context"]),
+                "active_for_runtime": _entry_matches(
+                    entry, runtime["host"], runtime["context"]
+                ),
                 "entry": deepcopy(entry),
             }
         )
     return rows
 
 
-def _render_alias_lines(entries: list[tuple[str, dict[str, Any]]], host: str, context: str, scope: str) -> list[str]:
+def _render_alias_lines(
+    entries: list[tuple[str, dict[str, Any]]], host: str, context: str, scope: str
+) -> list[str]:
     lines = ["# Generated by dotcli. Do not edit.", ""]
     for _, entry in entries:
         if str(entry.get("scope", "common")) != scope:
@@ -400,7 +481,13 @@ def _render_alias_lines(entries: list[tuple[str, dict[str, Any]]], host: str, co
     return lines + [""]
 
 
-def _render_env_lines(entries: list[tuple[str, dict[str, Any]]], host: str, context: str, scope: str, secrets: dict[str, str]) -> list[str]:
+def _render_env_lines(
+    entries: list[tuple[str, dict[str, Any]]],
+    host: str,
+    context: str,
+    scope: str,
+    secrets: dict[str, str],
+) -> list[str]:
     lines = ["# Generated by dotcli. Do not edit.", ""]
     for _, entry in entries:
         if str(entry.get("scope", "common")) != scope:
@@ -421,7 +508,9 @@ def _render_env_lines(entries: list[tuple[str, dict[str, Any]]], host: str, cont
     return lines + [""]
 
 
-def _render_function_lines(entries: list[tuple[str, dict[str, Any]]], host: str, context: str, scope: str) -> list[str]:
+def _render_function_lines(
+    entries: list[tuple[str, dict[str, Any]]], host: str, context: str, scope: str
+) -> list[str]:
     lines = ["# Generated by dotcli. Do not edit.", ""]
     for _, entry in entries:
         if str(entry.get("scope", "common")) != scope:
@@ -443,7 +532,9 @@ def _render_function_lines(entries: list[tuple[str, dict[str, Any]]], host: str,
     return lines
 
 
-def render_shell_assets(host: str, context: str, *, write: bool = True) -> dict[str, str]:
+def render_shell_assets(
+    host: str, context: str, *, write: bool = True
+) -> dict[str, str]:
     alias_entries = _alias_entries()
     env_entries = _env_entries()
     function_entries = _function_entries()
@@ -456,13 +547,30 @@ def render_shell_assets(host: str, context: str, *, write: bool = True) -> dict[
                 raise
     outputs: dict[str, str] = {}
     for scope in SUPPORTED_SCOPES:
-        outputs[_rendered_asset_relative(scope, "alias")] = "\n".join(_render_alias_lines(alias_entries, host, context, scope)).rstrip() + "\n"
-        outputs[_rendered_asset_relative(scope, "env")] = "\n".join(_render_env_lines(env_entries, host, context, scope, secrets)).rstrip() + "\n"
-        outputs[_rendered_asset_relative(scope, "function")] = "\n".join(_render_function_lines(function_entries, host, context, scope)).rstrip() + "\n"
+        outputs[_rendered_asset_relative(scope, "alias")] = (
+            "\n".join(_render_alias_lines(alias_entries, host, context, scope)).rstrip()
+            + "\n"
+        )
+        outputs[_rendered_asset_relative(scope, "env")] = (
+            "\n".join(
+                _render_env_lines(env_entries, host, context, scope, secrets)
+            ).rstrip()
+            + "\n"
+        )
+        outputs[_rendered_asset_relative(scope, "function")] = (
+            "\n".join(
+                _render_function_lines(function_entries, host, context, scope)
+            ).rstrip()
+            + "\n"
+        )
     if write:
         for relative_name, content in outputs.items():
             scope, file_name = relative_name.rsplit("-", 1)
-            kind = "alias" if "aliases" in file_name else "env" if "exports" in file_name else "function"
+            kind = (
+                "alias"
+                if "aliases" in file_name
+                else "env" if "exports" in file_name else "function"
+            )
             target = _generated_asset_file(host, context, scope, kind)
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(content, encoding="utf-8")
@@ -476,27 +584,45 @@ def _stub_content(scope: str, kind: str, leftovers: str) -> str:
     root_line = '_dotcli_shell_assets_root="${XDG_CONFIG_HOME:-$HOME/.config}/dotcli/generated/shell-assets/${DOTCLI_CURRENT_HOST:-unknown}/${DOTCLI_CURRENT_CONTEXT:-user}"'
 
     def source_generated(relative_name: str, *, indent: str = "") -> None:
-        lines.append(f'{indent}[[ -r "$_dotcli_shell_assets_root/{relative_name}" ]] && source "$_dotcli_shell_assets_root/{relative_name}"')
+        lines.append(
+            f'{indent}[[ -r "$_dotcli_shell_assets_root/{relative_name}" ]] && source "$_dotcli_shell_assets_root/{relative_name}"'
+        )
 
     if scope == "common":
         lines.append(root_line)
         if kind == "alias":
             source_generated(_rendered_asset_relative("common", "function"))
             source_generated(_rendered_asset_relative("common", "alias"))
-            lines.append('if [[ "${DOTCLI_CURRENT_HOST:-}" != "termux" && "${DOTCLI_CURRENT_HOST:-}" != "termux_root" ]]; then')
-            source_generated(_rendered_asset_relative(PC_COMMON_SCOPE, "function"), indent="  ")
-            source_generated(_rendered_asset_relative(PC_COMMON_SCOPE, "alias"), indent="  ")
+            lines.append(
+                'if [[ "${DOTCLI_CURRENT_HOST:-}" != "termux" && "${DOTCLI_CURRENT_HOST:-}" != "termux_root" ]]; then'
+            )
+            source_generated(
+                _rendered_asset_relative(PC_COMMON_SCOPE, "function"), indent="  "
+            )
+            source_generated(
+                _rendered_asset_relative(PC_COMMON_SCOPE, "alias"), indent="  "
+            )
             lines.append("fi")
         elif kind == "env":
             source_generated(_rendered_asset_relative("common", "env"))
-            lines.append('if [[ "${DOTCLI_CURRENT_HOST:-}" != "termux" && "${DOTCLI_CURRENT_HOST:-}" != "termux_root" ]]; then')
-            source_generated(_rendered_asset_relative(PC_COMMON_SCOPE, "function"), indent="  ")
-            source_generated(_rendered_asset_relative(PC_COMMON_SCOPE, "env"), indent="  ")
+            lines.append(
+                'if [[ "${DOTCLI_CURRENT_HOST:-}" != "termux" && "${DOTCLI_CURRENT_HOST:-}" != "termux_root" ]]; then'
+            )
+            source_generated(
+                _rendered_asset_relative(PC_COMMON_SCOPE, "function"), indent="  "
+            )
+            source_generated(
+                _rendered_asset_relative(PC_COMMON_SCOPE, "env"), indent="  "
+            )
             lines.append("fi")
         else:
             source_generated(_rendered_asset_relative("common", "function"))
-            lines.append('if [[ "${DOTCLI_CURRENT_HOST:-}" != "termux" && "${DOTCLI_CURRENT_HOST:-}" != "termux_root" ]]; then')
-            source_generated(_rendered_asset_relative(PC_COMMON_SCOPE, "function"), indent="  ")
+            lines.append(
+                'if [[ "${DOTCLI_CURRENT_HOST:-}" != "termux" && "${DOTCLI_CURRENT_HOST:-}" != "termux_root" ]]; then'
+            )
+            source_generated(
+                _rendered_asset_relative(PC_COMMON_SCOPE, "function"), indent="  "
+            )
             lines.append("fi")
         lines.append("unset _dotcli_shell_assets_root")
     else:
@@ -512,8 +638,12 @@ def _stub_content(scope: str, kind: str, leftovers: str) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
-def _parse_alias_file(path: Path) -> tuple[list[dict[str, Any]], list[dict[str, Any]], str]:
-    text = _strip_managed_stub(path.read_text(encoding="utf-8") if path.exists() else "")
+def _parse_alias_file(
+    path: Path,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], str]:
+    text = _strip_managed_stub(
+        path.read_text(encoding="utf-8") if path.exists() else ""
+    )
     aliases: list[dict[str, Any]] = []
     functions: list[dict[str, Any]] = []
     leftovers: list[str] = []
@@ -542,11 +672,18 @@ def _parse_alias_file(path: Path) -> tuple[list[dict[str, Any]], list[dict[str, 
             continue
         leftovers.append(line)
         index += 1
-    return aliases, functions, "\n".join(leftovers).strip() + ("\n" if any(line.strip() for line in leftovers) else "")
+    return (
+        aliases,
+        functions,
+        "\n".join(leftovers).strip()
+        + ("\n" if any(line.strip() for line in leftovers) else ""),
+    )
 
 
 def _parse_env_file(path: Path) -> tuple[list[dict[str, Any]], str]:
-    text = _strip_managed_stub(path.read_text(encoding="utf-8") if path.exists() else "")
+    text = _strip_managed_stub(
+        path.read_text(encoding="utf-8") if path.exists() else ""
+    )
     entries: list[dict[str, Any]] = []
     leftovers: list[str] = []
     for line in text.splitlines():
@@ -555,11 +692,15 @@ def _parse_env_file(path: Path) -> tuple[list[dict[str, Any]], str]:
             entries.append({"name": match.group(1), "value": match.group(2).strip()})
         else:
             leftovers.append(line)
-    return entries, "\n".join(leftovers).strip() + ("\n" if any(line.strip() for line in leftovers) else "")
+    return entries, "\n".join(leftovers).strip() + (
+        "\n" if any(line.strip() for line in leftovers) else ""
+    )
 
 
 def _parse_function_file(path: Path) -> tuple[list[dict[str, Any]], str]:
-    text = _strip_managed_stub(path.read_text(encoding="utf-8") if path.exists() else "")
+    text = _strip_managed_stub(
+        path.read_text(encoding="utf-8") if path.exists() else ""
+    )
     functions: list[dict[str, Any]] = []
     leftovers: list[str] = []
     lines = text.splitlines()
@@ -582,15 +723,31 @@ def _parse_function_file(path: Path) -> tuple[list[dict[str, Any]], str]:
             index += 1
         body = "\n".join(block[1:-1]).rstrip()
         functions.append({"name": name, "body": body})
-    return functions, "\n".join(leftovers).strip() + ("\n" if any(line.strip() for line in leftovers) else "")
+    return functions, "\n".join(leftovers).strip() + (
+        "\n" if any(line.strip() for line in leftovers) else ""
+    )
 
 
-def _derive_tags(name: str, scope: str, host: str | None = None, body: str = "") -> list[str]:
+def _derive_tags(
+    name: str, scope: str, host: str | None = None, body: str = ""
+) -> list[str]:
     tags = [scope]
     if host:
         tags.append(host)
     lowered = f"{name} {body}".lower()
-    for candidate in ("git", "media", "network", "termux", "crypto", "sync", "video", "archive", "python", "bash", "zsh"):
+    for candidate in (
+        "git",
+        "media",
+        "network",
+        "termux",
+        "crypto",
+        "sync",
+        "video",
+        "archive",
+        "python",
+        "bash",
+        "zsh",
+    ):
         if candidate in lowered:
             tags.append(candidate)
     return sorted(dict.fromkeys(tags))
@@ -608,7 +765,9 @@ def _strip_managed_stub(text: str) -> str:
     return current
 
 
-def _default_description(kind: str, name: str, scope: str, host: str | None = None) -> str:
+def _default_description(
+    kind: str, name: str, scope: str, host: str | None = None
+) -> str:
     location = scope if scope in {"common", PC_COMMON_SCOPE} else f"host:{host}"
     return f"{kind} {name} ({location})"
 
@@ -626,7 +785,13 @@ def migrate_shell_assets() -> dict[str, Any]:
             secrets = load_env_secrets()
         except ValueError:
             secrets = {}
-    hosts = [path.name for path in DOTFILES_DIR.iterdir() if path.is_dir() and (path / "home_sourcing").exists() and path.name not in {"common", "bin"}]
+    hosts = [
+        path.name
+        for path in DOTFILES_DIR.iterdir()
+        if path.is_dir()
+        and (path / "home_sourcing").exists()
+        and path.name not in {"common", "bin"}
+    ]
     changed_files: list[Path] = []
     imported = {"aliases": 0, "env": 0, "functions": 0, "secret_refs": 0}
 
@@ -648,7 +813,9 @@ def migrate_shell_assets() -> dict[str, Any]:
                 "scope": scope,
                 "name": alias["name"],
                 "value": alias["value"],
-                "description": _default_description("alias", alias["name"], scope, host),
+                "description": _default_description(
+                    "alias", alias["name"], scope, host
+                ),
                 "tags": _derive_tags(alias["name"], scope, host, alias["value"]),
                 "order": order,
             }
@@ -664,8 +831,12 @@ def migrate_shell_assets() -> dict[str, Any]:
                 "enabled": True,
                 "scope": scope,
                 "name": env_entry["name"],
-                "description": _default_description("env", env_entry["name"], scope, host),
-                "tags": _derive_tags(env_entry["name"], scope, host, env_entry["value"]),
+                "description": _default_description(
+                    "env", env_entry["name"], scope, host
+                ),
+                "tags": _derive_tags(
+                    env_entry["name"], scope, host, env_entry["value"]
+                ),
                 "order": order,
                 "export": True,
             }
@@ -695,7 +866,9 @@ def migrate_shell_assets() -> dict[str, Any]:
                 "body": fn["body"],
                 "style": "block",
                 "shell": "zsh",
-                "description": _default_description("function", fn["name"], scope, host),
+                "description": _default_description(
+                    "function", fn["name"], scope, host
+                ),
                 "tags": _derive_tags(fn["name"], scope, host, fn["body"]),
                 "order": order,
             }
@@ -703,9 +876,15 @@ def migrate_shell_assets() -> dict[str, Any]:
                 functions_section[key]["host"] = host
             imported["functions"] += 1
 
-        alias_file.write_text(_stub_content(scope, "alias", alias_leftovers), encoding="utf-8")
-        env_file_path.write_text(_stub_content(scope, "env", env_leftovers), encoding="utf-8")
-        function_file.write_text(_stub_content(scope, "function", function_leftovers), encoding="utf-8")
+        alias_file.write_text(
+            _stub_content(scope, "alias", alias_leftovers), encoding="utf-8"
+        )
+        env_file_path.write_text(
+            _stub_content(scope, "env", env_leftovers), encoding="utf-8"
+        )
+        function_file.write_text(
+            _stub_content(scope, "function", function_leftovers), encoding="utf-8"
+        )
         changed_files.extend([alias_file, env_file_path, function_file])
 
     save_aliases_manifest(aliases_data)
@@ -722,7 +901,11 @@ def _find_entry(kind: str, key_or_name: str) -> tuple[str, dict[str, Any]]:
     section = data.setdefault(section_name, {})
     if key_or_name in section and isinstance(section[key_or_name], dict):
         return key_or_name, section[key_or_name]
-    matches = [(key, entry) for key, entry in section.items() if isinstance(entry, dict) and str(entry.get("name", "")) == key_or_name]
+    matches = [
+        (key, entry)
+        for key, entry in section.items()
+        if isinstance(entry, dict) and str(entry.get("name", "")) == key_or_name
+    ]
     if not matches:
         raise ValueError(f"{kind} '{key_or_name}' not found")
     if len(matches) > 1:
@@ -761,7 +944,9 @@ def shell_asset_editor_state(kind: str, key_or_name: str) -> dict[str, Any]:
     }
 
 
-def update_shell_asset_content(kind: str, key_or_name: str, content: str) -> dict[str, Any]:
+def update_shell_asset_content(
+    kind: str, key_or_name: str, content: str
+) -> dict[str, Any]:
     data = _load_manifest_for_kind(kind)
     key, entry = _find_entry(kind, key_or_name)
     if kind == "alias":
@@ -781,7 +966,21 @@ def update_shell_asset_content(kind: str, key_or_name: str, content: str) -> dic
     return {"key": key, "name": str(entry.get("name", key))}
 
 
-def add_shell_asset(kind: str, name: str, *, value: str = "", body: str = "", scope: str = "common", host: str | None = None, description: str = "", tags: list[str] | None = None, contexts: list[str] | None = None, export: bool = True, secret: bool = False, secret_ref: str | None = None) -> dict[str, Any]:
+def add_shell_asset(
+    kind: str,
+    name: str,
+    *,
+    value: str = "",
+    body: str = "",
+    scope: str = "common",
+    host: str | None = None,
+    description: str = "",
+    tags: list[str] | None = None,
+    contexts: list[str] | None = None,
+    export: bool = True,
+    secret: bool = False,
+    secret_ref: str | None = None,
+) -> dict[str, Any]:
     data = _load_manifest_for_kind(kind)
     section_name = _manifest_section(kind)
     section = data.setdefault(section_name, {})
@@ -851,7 +1050,9 @@ def rename_shell_asset(kind: str, key_or_name: str, new_name: str) -> dict[str, 
     return {"key": new_key, "name": new_name}
 
 
-def move_shell_asset(kind: str, key_or_name: str, *, scope: str, host: str | None = None) -> dict[str, Any]:
+def move_shell_asset(
+    kind: str, key_or_name: str, *, scope: str, host: str | None = None
+) -> dict[str, Any]:
     data = _load_manifest_for_kind(kind)
     section_name = _manifest_section(kind)
     section = data[section_name]
@@ -876,13 +1077,19 @@ def move_shell_asset(kind: str, key_or_name: str, *, scope: str, host: str | Non
     return {"key": new_key, "name": old_name}
 
 
-def set_shell_asset_enabled(kind: str, key_or_name: str, *, enabled: bool | None = None, toggle: bool = False) -> dict[str, Any]:
+def set_shell_asset_enabled(
+    kind: str, key_or_name: str, *, enabled: bool | None = None, toggle: bool = False
+) -> dict[str, Any]:
     data = _load_manifest_for_kind(kind)
     key, entry = _find_entry(kind, key_or_name)
     current = bool(entry.get("enabled", True))
     entry["enabled"] = (not current) if toggle else bool(enabled)
     _save_manifest_for_kind(kind, data)
-    return {"key": key, "name": str(entry.get("name", key)), "enabled": bool(entry["enabled"])}
+    return {
+        "key": key,
+        "name": str(entry.get("name", key)),
+        "enabled": bool(entry["enabled"]),
+    }
 
 
 def shell_asset_names(kind: str) -> list[str]:
@@ -900,7 +1107,13 @@ def shell_asset_tags(kind: str) -> list[str]:
 
 def _inventory_for_kind(kind: str) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
-    scopes = [("common", None)] + [("host", path.name) for path in DOTFILES_DIR.iterdir() if path.is_dir() and (path / "home_sourcing").exists() and path.name not in {"common", "bin"}]
+    scopes = [("common", None)] + [
+        ("host", path.name)
+        for path in DOTFILES_DIR.iterdir()
+        if path.is_dir()
+        and (path / "home_sourcing").exists()
+        and path.name not in {"common", "bin"}
+    ]
     for scope, host in scopes:
         path = _source_file_for(kind, scope, host)
         if not path.exists():
@@ -912,7 +1125,15 @@ def _inventory_for_kind(kind: str) -> list[dict[str, Any]]:
         else:
             _, leftovers = _parse_function_file(path)
         if leftovers.strip():
-            rows.append({"scope": scope, "host": host or "", "path": path, "kind": "unmanaged-shell-block", "leftover": leftovers.strip()})
+            rows.append(
+                {
+                    "scope": scope,
+                    "host": host or "",
+                    "path": path,
+                    "kind": "unmanaged-shell-block",
+                    "leftover": leftovers.strip(),
+                }
+            )
     return rows
 
 
@@ -928,7 +1149,9 @@ def function_inventory() -> list[dict[str, Any]]:
     return _inventory_for_kind("function")
 
 
-def alias_doctor(host: str | None = None, context: str | None = None) -> list[dict[str, Any]]:
+def alias_doctor(
+    host: str | None = None, context: str | None = None
+) -> list[dict[str, Any]]:
     issues: list[dict[str, Any]] = []
     seen: dict[str, list[str]] = {}
     for row in alias_rows(host, context):
@@ -936,7 +1159,14 @@ def alias_doctor(host: str | None = None, context: str | None = None) -> list[di
         if not SHELL_NAME_RE.match(row["name"]):
             problems.append("invalid alias name")
         seen.setdefault(row["name"], []).append(row["key"])
-        issues.append({"name": row["name"], "scope": row["scope"], "host": row["host"], "problems": problems})
+        issues.append(
+            {
+                "name": row["name"],
+                "scope": row["scope"],
+                "host": row["host"],
+                "problems": problems,
+            }
+        )
     for name, keys in seen.items():
         if len(keys) > 1:
             for issue in issues:
@@ -945,7 +1175,9 @@ def alias_doctor(host: str | None = None, context: str | None = None) -> list[di
     return issues
 
 
-def env_doctor(host: str | None = None, context: str | None = None) -> list[dict[str, Any]]:
+def env_doctor(
+    host: str | None = None, context: str | None = None
+) -> list[dict[str, Any]]:
     issues: list[dict[str, Any]] = []
     secrets: dict[str, str] = {}
     secret_error = ""
@@ -966,7 +1198,15 @@ def env_doctor(host: str | None = None, context: str | None = None) -> list[dict
         if (not row["is_secret"]) and _secret_like(row["name"]):
             problems.append("secret-looking variable stored in plaintext manifest")
         seen.setdefault(row["name"], []).append(row["key"])
-        issues.append({"name": row["name"], "scope": row["scope"], "host": row["host"], "secret": row["is_secret"], "problems": problems})
+        issues.append(
+            {
+                "name": row["name"],
+                "scope": row["scope"],
+                "host": row["host"],
+                "secret": row["is_secret"],
+                "problems": problems,
+            }
+        )
     for name, keys in seen.items():
         if len(keys) > 1:
             for issue in issues:
@@ -975,7 +1215,9 @@ def env_doctor(host: str | None = None, context: str | None = None) -> list[dict
     return issues
 
 
-def function_doctor(host: str | None = None, context: str | None = None) -> list[dict[str, Any]]:
+def function_doctor(
+    host: str | None = None, context: str | None = None
+) -> list[dict[str, Any]]:
     issues: list[dict[str, Any]] = []
     seen: dict[str, list[str]] = {}
     for row in function_rows(host, context):
@@ -985,7 +1227,14 @@ def function_doctor(host: str | None = None, context: str | None = None) -> list
         if not str(row["body"]).strip():
             problems.append("empty function body")
         seen.setdefault(row["name"], []).append(row["key"])
-        issues.append({"name": row["name"], "scope": row["scope"], "host": row["host"], "problems": problems})
+        issues.append(
+            {
+                "name": row["name"],
+                "scope": row["scope"],
+                "host": row["host"],
+                "problems": problems,
+            }
+        )
     for name, keys in seen.items():
         if len(keys) > 1:
             for issue in issues:

@@ -6,12 +6,16 @@ import os
 
 from dotcli.errors import ValidationError
 
-
 _LOCAL_BIND_HOSTS = {"127.0.0.1", "::1", "localhost"}
 
 
 def _remote_binding_allowed() -> bool:
-    return os.environ.get("DOTCLI_WEB_ALLOW_REMOTE", "").strip().lower() in {"1", "true", "yes", "on"}
+    return os.environ.get("DOTCLI_WEB_ALLOW_REMOTE", "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
 
 
 def ensure_localhost_binding(host: str) -> None:
@@ -35,7 +39,9 @@ def run_web_server(
     ensure_localhost_binding(host)
     try:
         import uvicorn
-    except ImportError as exc:  # pragma: no cover - exercised through CLI error handling
+    except (
+        ImportError
+    ) as exc:  # pragma: no cover - exercised through CLI error handling
         raise ValidationError(
             "Web server dependencies are not installed. Install dotcli with the 'web' extra."
         ) from exc
