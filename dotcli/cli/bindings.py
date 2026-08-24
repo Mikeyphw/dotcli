@@ -19,7 +19,6 @@ from dotcli.cli.dispatch import (
     handle_config_command,
     handle_generate_command,
     handle_git_command,
-    handle_host_command,
     handle_host_info_command,
     handle_prune_command,
     handle_rsync_command,
@@ -28,6 +27,7 @@ from dotcli.cli.dispatch import (
     handle_web_command,
     handle_zsh_command,
 )
+from dotcli.cli.host_command import handle_host_command
 from dotcli.cli.ops import dispatch_ops_command
 from dotcli.cli.shell_assets_command import dispatch_shell_asset_family
 from dotcli.cli.zsh_command import dispatch_zsh_command

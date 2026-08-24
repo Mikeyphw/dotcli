@@ -50,6 +50,7 @@ from .config_io import (
     load_json,
     load_validated_yaml_with_legacy_migration,
 )
+from .read_only_config import load_dotclirc_read_only, load_mapping_read_only
 from .dotclirc_manager import dotclirc_dir, load_dotclirc, save_dotclirc
 from .config_validation import (
     format_config_error,
@@ -182,12 +183,17 @@ def _make_entry(
     return entry
 
 
-def _load_hosts_config() -> Dict[str, Any]:
-    """Load hosts config, auto-migrating legacy JSON/JSON5 files when needed."""
+def _load_hosts_config(*, read_only: bool = False) -> Dict[str, Any]:
+    """Load hosts config, suppressing migration when planning read-only work."""
     try:
-        data = load_validated_yaml_with_legacy_migration(
-            hosts_file(), legacy_hosts_files(), validate_hosts_config
-        )
+        if read_only:
+            data = load_mapping_read_only(
+                hosts_file(), legacy_hosts_files(), validate_hosts_config
+            )
+        else:
+            data = load_validated_yaml_with_legacy_migration(
+                hosts_file(), legacy_hosts_files(), validate_hosts_config
+            )
     except (
         FileNotFoundError,
         RuntimeError,
@@ -199,8 +205,10 @@ def _load_hosts_config() -> Dict[str, Any]:
     return cast(Dict[str, Any], data)
 
 
-def _load_ignore_config(dotfiles_dir: Path) -> Dict[str, Any]:
-    """Load ignore config, auto-migrating legacy JSON/JSON5 files when needed."""
+def _load_ignore_config(
+    dotfiles_dir: Path, *, read_only: bool = False
+) -> Dict[str, Any]:
+    """Load ignore config, suppressing migration during dry-run planning."""
     ignore_path = dotignore_file()
     if ignore_path.parent != dotfiles_dir:
         ignore_path = dotfiles_dir / ignore_path.name
@@ -209,9 +217,14 @@ def _load_ignore_config(dotfiles_dir: Path) -> Dict[str, Any]:
         legacy_paths = legacy_dotignore_files()
 
     try:
-        data = load_validated_yaml_with_legacy_migration(
-            ignore_path, legacy_paths, validate_dotignore_config
-        )
+        if read_only:
+            data = load_mapping_read_only(
+                ignore_path, legacy_paths, validate_dotignore_config
+            )
+        else:
+            data = load_validated_yaml_with_legacy_migration(
+                ignore_path, legacy_paths, validate_dotignore_config
+            )
     except (
         FileNotFoundError,
         RuntimeError,
@@ -223,11 +236,14 @@ def _load_ignore_config(dotfiles_dir: Path) -> Dict[str, Any]:
     return cast(Dict[str, Any], data)
 
 
-def _load_dotclirc_config() -> Dict[str, Any]:
-    """Load dotclirc config, auto-migrating legacy JSON/JSON5 files when needed."""
+def _load_dotclirc_config(*, read_only: bool = False) -> Dict[str, Any]:
+    """Load Dotclirc without migration when the caller is planning only."""
     config_path = config_file()
     try:
-        data = load_dotclirc(config_path, legacy_config_files())
+        if read_only:
+            data = load_dotclirc_read_only(config_path, legacy_config_files())
+        else:
+            data = load_dotclirc(config_path, legacy_config_files())
     except (
         FileNotFoundError,
         RuntimeError,
@@ -239,9 +255,12 @@ def _load_dotclirc_config() -> Dict[str, Any]:
     return cast(Dict[str, Any], data)
 
 
-def get_hosts():
-    """Get the canonical list of enabled build hosts from hosts.yaml."""
-    data = _load_hosts_config()
+def get_hosts(*, read_only: bool = False):
+    """Get enabled build hosts without migrating config when requested."""
+    # Keep the normal call shape compatible with existing adapters/tests that
+    # replace _load_hosts_config with a zero-argument callable. Only the
+    # explicit planning path opts into the new keyword.
+    data = _load_hosts_config(read_only=True) if read_only else _load_hosts_config()
     return enabled_host_names(data)
 
 
@@ -277,14 +296,14 @@ def _path_and_parent_variants(rel_path: str) -> list[str]:
 
 
 def load_ignore_patterns(
-    dotfiles_dir: Path, host: str
+    dotfiles_dir: Path, host: str, *, read_only: bool = False
 ) -> tuple[list[re.Pattern[str]], list[re.Pattern[str]]]:
     """Load ignore patterns from .dotignore.yaml at the root of $DOTFILES."""
     mapping_patterns: list[str] = []
     sourcing_patterns: list[str] = []
 
     try:
-        data = _load_ignore_config(dotfiles_dir)
+        data = _load_ignore_config(dotfiles_dir, read_only=read_only)
     except ValueError as exc:
         _legacy_stderr(f"Warning: {exc}")
         return _compile_ignore_patterns(mapping_patterns), _compile_ignore_patterns(
@@ -541,10 +560,12 @@ def scan_file(
         )
 
 
-def scan_files(dotfiles_dir, host) -> Dict[str, Any]:
+def scan_files(dotfiles_dir, host, *, read_only: bool = False) -> Dict[str, Any]:
     """Scan directories and return structured mappings."""
     mappings: Dict[str, Any] = {"common": {}, "hosts": {host: {}}}
-    mapping_patterns, _ = load_ignore_patterns(dotfiles_dir, host)
+    mapping_patterns, _ = load_ignore_patterns(
+        dotfiles_dir, host, read_only=read_only
+    )
 
     def scan_scope(scope_dir, scope_name, dest_dict: Dict[str, Dict[str, Any]]):
         if not scope_dir.exists():
@@ -956,7 +977,8 @@ def _generate_impl(args, *, apply_targets: bool = False) -> dict[str, Any]:
     from .zsh import render_zsh, startup_doctor
 
     dotfiles_dir = DOTFILES_DIR
-    hosts = get_hosts()
+    dry_run = bool(getattr(args, "dry_run", False))
+    hosts = get_hosts(read_only=dry_run)
     current_host = _selected_host(getattr(args, "for_host", None))
     target_hosts = hosts if getattr(args, "all_hosts", False) else [current_host]
     if current_host not in hosts:
@@ -969,7 +991,8 @@ def _generate_impl(args, *, apply_targets: bool = False) -> dict[str, Any]:
         _legacy_stdout(f"Dotfiles dir: {dotfiles_dir}")
 
     state_file_path = state_file(dotfiles_dir)
-    migrate_legacy_builder_state(state_file_path)
+    if not dry_run:
+        migrate_legacy_builder_state(state_file_path)
     refresh = bool(getattr(args, "refresh", False))
     if (
         not getattr(args, "dry_run", False)
@@ -986,7 +1009,7 @@ def _generate_impl(args, *, apply_targets: bool = False) -> dict[str, Any]:
 
     all_scanned_mappings: Dict[str, Any] = {"common": {}, "hosts": {}}
     for host in hosts:
-        scanned_mappings = scan_files(dotfiles_dir, host)
+        scanned_mappings = scan_files(dotfiles_dir, host, read_only=dry_run)
         all_scanned_mappings["common"].update(scanned_mappings.get("common", {}))
         all_scanned_mappings["hosts"][host] = scanned_mappings.get("hosts", {}).get(
             host, {}
@@ -995,7 +1018,7 @@ def _generate_impl(args, *, apply_targets: bool = False) -> dict[str, Any]:
     config_file_path = config_file()
     existing_config: Dict[str, Any] = {}
     try:
-        existing_config = _load_dotclirc_config()
+        existing_config = _load_dotclirc_config(read_only=dry_run)
     except ValueError as exc:
         _legacy_stderr(f"Warning: {exc}")
 
@@ -1024,21 +1047,63 @@ def _generate_impl(args, *, apply_targets: bool = False) -> dict[str, Any]:
             dotfiles_dir, host, flat_files, getattr(args, "dry_run", False)
         )
 
-    render_zsh(current_host, dry_run=getattr(args, "dry_run", False))
+    if dry_run:
+        # render_zsh and the legacy symlink planner own loader references that
+        # normally auto-migrate legacy config. Temporarily replace only those
+        # loader references so dry-run stays a filesystem invariant while still
+        # producing the same render/symlink plan.
+        from . import symlinks as symlinks_module
+        from . import zsh as zsh_module
 
-    if apply_targets:
-        create_symlinks(
-            host=current_host,
-            all_hosts=False,
-            dry_run=getattr(args, "dry_run", False),
-            verbose=getattr(args, "verbose", False),
-            quiet=getattr(args, "quiet", False),
-            force=getattr(args, "force", False),
+        original_zsh_hosts = zsh_module._load_hosts_config
+        original_zsh_dotclirc = zsh_module._load_dotclirc
+        original_symlink_loader = symlinks_module.load_symlink_config
+        zsh_module._load_hosts_config = lambda: dict(
+            _load_hosts_config(read_only=True)
         )
-        issues = startup_doctor(current_host)
-        if issues:
-            for issue in issues:
-                _legacy_stdout(f"apply doctor: {issue}")
+        zsh_module._load_dotclirc = lambda: dict(
+            _load_dotclirc_config(read_only=True)
+        )
+        symlinks_module.load_symlink_config = lambda path, legacy_paths: dict(
+            load_dotclirc_read_only(Path(path), legacy_paths)
+        )
+        try:
+            render_zsh(current_host, dry_run=True)
+            if apply_targets:
+                create_symlinks(
+                    host=current_host,
+                    all_hosts=False,
+                    dry_run=True,
+                    verbose=getattr(args, "verbose", False),
+                    quiet=getattr(args, "quiet", False),
+                    force=getattr(args, "force", False),
+                )
+                # Keep read-only loaders installed through doctor/inspection as
+                # well: an apply dry-run must not migrate while merely checking
+                # the plan it just produced.
+                issues = startup_doctor(current_host)
+                if issues:
+                    for issue in issues:
+                        _legacy_stdout(f"apply doctor: {issue}")
+        finally:
+            zsh_module._load_hosts_config = original_zsh_hosts
+            zsh_module._load_dotclirc = original_zsh_dotclirc
+            symlinks_module.load_symlink_config = original_symlink_loader
+    else:
+        render_zsh(current_host, dry_run=False)
+        if apply_targets:
+            create_symlinks(
+                host=current_host,
+                all_hosts=False,
+                dry_run=False,
+                verbose=getattr(args, "verbose", False),
+                quiet=getattr(args, "quiet", False),
+                force=getattr(args, "force", False),
+            )
+            issues = startup_doctor(current_host)
+            if issues:
+                for issue in issues:
+                    _legacy_stdout(f"apply doctor: {issue}")
 
     state = {}
     common_dir_path = common_dir()
