@@ -5,7 +5,6 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Iterable, MutableMapping
 
-from dotcli.config_io import dump_yaml
 from dotcli.errors import NotFoundError, ValidationError
 from dotcli.services.dotclirc import (
     dotclirc_common_file,
@@ -15,6 +14,7 @@ from dotcli.services.dotclirc import (
     dotclirc_hosts_dir,
     load_dotclirc as _service_load_dotclirc,
     split_dotclirc as _service_split_dotclirc,
+    save_dotclirc as _service_save_dotclirc,
     save_dotclirc_fragment as _service_save_dotclirc_fragment,
 )
 
@@ -47,22 +47,10 @@ def save_dotclirc_fragment(
 
 
 def save_dotclirc(config: MappingLike, path: Path | None = None) -> list[Path]:
-    config_path = path
-    if config_path is None:
-        from dotcli.paths import config_file
-
-        config_path = config_file()
-
-    common_target = dotclirc_common_file(config_path)
-    dump_yaml(common_target, config.get("common", {}) or {})
-    written = [common_target]
-    for host_name in sorted((config.get("hosts", {}) or {}).keys()):
-        target = dotclirc_host_file(host_name, config_path)
-        dump_yaml(
-            target, (config.get("hosts", {}) or {}).get(host_name, {}) or {"files": {}}
-        )
-        written.append(target)
-    return written
+    try:
+        return _service_save_dotclirc(config, path)
+    except ValidationError as exc:
+        raise _legacy_value_error(exc) from exc
 
 
 def remove_dotclirc_host_fragment(host: str, path: Path | None = None) -> Path:

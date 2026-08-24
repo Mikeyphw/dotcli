@@ -72,17 +72,13 @@ def test_legacy_single_file_fallback(tmp_path):
     assert "testhost" in data["hosts"]
 
 
-def test_fragments_take_precedence_over_legacy_file(tmp_path):
+def test_mixed_monolith_and_fragments_are_rejected(tmp_path):
     config_path = tmp_path / "dotclirc.yaml"
     _write_legacy(config_path)
     _write_fragments(config_path)
-    legacy_text = config_path.read_text(encoding="utf-8").replace("testhost", "legacyhost")
-    config_path.write_text(legacy_text, encoding="utf-8")
 
-    data = dotclirc_manager.load_dotclirc(config_path, legacy_paths=[])
-
-    assert "testhost" in data["hosts"]
-    assert "legacyhost" not in data["hosts"]
+    with pytest.raises(ValueError, match="Ambiguous Dotclirc state"):
+        dotclirc_manager.load_dotclirc(config_path, legacy_paths=[])
 
 
 def test_invalid_host_fragment_reports_fragment_path(tmp_path):

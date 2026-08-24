@@ -8,6 +8,7 @@ special mapping rules, and automatic sourcing.sh generation.
 
 import argparse
 import fnmatch
+import hashlib
 import re
 import json
 import os
@@ -23,6 +24,7 @@ from .paths import (
     COMMON_ENV_DIR,
     COMPLETIONS_COMMON_DIR,
     COMPLETIONS_SPECIFIC_DIR,
+    CONFIG_FILE_NAME,
     state_file,
     legacy_state_file,
     config_file,
@@ -51,13 +53,32 @@ from .config_io import (
     load_validated_yaml_with_legacy_migration,
 )
 from .read_only_config import load_dotclirc_read_only, load_mapping_read_only
-from .dotclirc_manager import dotclirc_dir, load_dotclirc, save_dotclirc
+from .dotclirc_manager import (
+    dotclirc_dir,
+    dotclirc_fragments_exist,
+    load_dotclirc,
+    save_dotclirc,
+)
 from .config_validation import (
     format_config_error,
     validate_dotclirc_config,
     validate_dotignore_config,
     validate_hosts_config,
 )
+
+
+HOST_METADATA_KEYS = {
+    "enabled",
+    "ssh_host",
+    "chroot_path",
+    "kind",
+    "wake_method",
+    "wake_port",
+    "ip",
+    "port",
+    "user",
+    "home",
+}
 
 
 def get_host():
@@ -102,7 +123,11 @@ def _normalize_home_sourcing_target(rel_path: Path) -> str:
 
 
 def _sourcing_logical_name(rel_path: str) -> str:
-    return Path(rel_path).name
+    """Preserve the full sourcing-relative identity, not only the basename."""
+    normalized = Path(rel_path.replace(os.sep, "/")).as_posix()
+    if normalized.startswith("sourcing/"):
+        return normalized[len("sourcing/") :]
+    return normalized
 
 
 def _infer_order(entry: dict[str, Any], rel_path: str) -> int:
@@ -183,16 +208,74 @@ def _make_entry(
     return entry
 
 
-def _load_hosts_config(*, read_only: bool = False) -> Dict[str, Any]:
-    """Load hosts config, suppressing migration when planning read-only work."""
+def _is_default_dotfiles_root(dotfiles_dir: Path) -> bool:
+    return Path(dotfiles_dir) == Path(DOTFILES_DIR)
+
+
+def _config_path(dotfiles_dir: Path) -> Path:
+    if _is_default_dotfiles_root(dotfiles_dir):
+        return config_file()
+    return Path(dotfiles_dir) / "bin" / CONFIG_FILE_NAME
+
+
+def _legacy_config_paths(dotfiles_dir: Path) -> list[Path]:
+    if _is_default_dotfiles_root(dotfiles_dir):
+        return list(legacy_config_files())
+    root = Path(dotfiles_dir) / "bin"
+    return [root / "dotclirc.json", root / "dotclirc.json5"]
+
+
+def _hosts_path(dotfiles_dir: Path) -> Path:
+    if _is_default_dotfiles_root(dotfiles_dir):
+        return hosts_file()
+    return Path(dotfiles_dir) / "bin" / "hosts.yaml"
+
+
+def _legacy_hosts_paths(dotfiles_dir: Path) -> list[Path]:
+    if _is_default_dotfiles_root(dotfiles_dir):
+        return list(legacy_hosts_files())
+    root = Path(dotfiles_dir) / "bin"
+    return [root / "hosts.json", root / "hosts.json5"]
+
+
+def _dotignore_path(dotfiles_dir: Path) -> Path:
+    if _is_default_dotfiles_root(dotfiles_dir):
+        return dotignore_file()
+    return Path(dotfiles_dir) / ".dotignore.yaml"
+
+
+def _legacy_dotignore_paths(dotfiles_dir: Path) -> list[Path]:
+    if _is_default_dotfiles_root(dotfiles_dir):
+        return list(legacy_dotignore_files())
+    root = Path(dotfiles_dir)
+    return [root / ".dotignore.json", root / ".dotignore.json5"]
+
+
+def _common_path(dotfiles_dir: Path) -> Path:
+    if _is_default_dotfiles_root(dotfiles_dir):
+        return common_dir()
+    return Path(dotfiles_dir) / "common"
+
+
+def _host_path(dotfiles_dir: Path, host: str) -> Path:
+    if _is_default_dotfiles_root(dotfiles_dir):
+        return host_dir(host)
+    return Path(dotfiles_dir) / validate_host_id(host)
+
+
+def _load_hosts_config(
+    *, read_only: bool = False, dotfiles_dir: Path | None = None
+) -> Dict[str, Any]:
+    """Load hosts config from the requested repository root."""
+    root = Path(dotfiles_dir or DOTFILES_DIR)
+    path = _hosts_path(root)
+    legacy = _legacy_hosts_paths(root)
     try:
         if read_only:
-            data = load_mapping_read_only(
-                hosts_file(), legacy_hosts_files(), validate_hosts_config
-            )
+            data = load_mapping_read_only(path, legacy, validate_hosts_config)
         else:
             data = load_validated_yaml_with_legacy_migration(
-                hosts_file(), legacy_hosts_files(), validate_hosts_config
+                path, legacy, validate_hosts_config
             )
     except (
         FileNotFoundError,
@@ -201,21 +284,16 @@ def _load_hosts_config(*, read_only: bool = False) -> Dict[str, Any]:
         ValueError,
         json.JSONDecodeError,
     ) as exc:
-        raise ValueError(format_config_error(exc, hosts_file())) from exc
+        raise ValueError(format_config_error(exc, path)) from exc
     return cast(Dict[str, Any], data)
-
 
 def _load_ignore_config(
     dotfiles_dir: Path, *, read_only: bool = False
 ) -> Dict[str, Any]:
-    """Load ignore config, suppressing migration during dry-run planning."""
-    ignore_path = dotignore_file()
-    if ignore_path.parent != dotfiles_dir:
-        ignore_path = dotfiles_dir / ignore_path.name
-        legacy_paths = [dotfiles_dir / path.name for path in legacy_dotignore_files()]
-    else:
-        legacy_paths = legacy_dotignore_files()
-
+    """Load ignore config from the requested repository root."""
+    root = Path(dotfiles_dir)
+    ignore_path = _dotignore_path(root)
+    legacy_paths = _legacy_dotignore_paths(root)
     try:
         if read_only:
             data = load_mapping_read_only(
@@ -235,15 +313,18 @@ def _load_ignore_config(
         raise ValueError(format_config_error(exc, ignore_path)) from exc
     return cast(Dict[str, Any], data)
 
-
-def _load_dotclirc_config(*, read_only: bool = False) -> Dict[str, Any]:
-    """Load Dotclirc without migration when the caller is planning only."""
-    config_path = config_file()
+def _load_dotclirc_config(
+    *, read_only: bool = False, dotfiles_dir: Path | None = None
+) -> Dict[str, Any]:
+    """Load Dotclirc from the requested repository without path-global drift."""
+    root = Path(dotfiles_dir or DOTFILES_DIR)
+    config_path = _config_path(root)
+    legacy = _legacy_config_paths(root)
     try:
         if read_only:
-            data = load_dotclirc_read_only(config_path, legacy_config_files())
+            data = load_dotclirc_read_only(config_path, legacy)
         else:
-            data = load_dotclirc(config_path, legacy_config_files())
+            data = load_dotclirc(config_path, legacy)
     except (
         FileNotFoundError,
         RuntimeError,
@@ -254,13 +335,16 @@ def _load_dotclirc_config(*, read_only: bool = False) -> Dict[str, Any]:
         raise ValueError(format_config_error(exc, config_path)) from exc
     return cast(Dict[str, Any], data)
 
-
-def get_hosts(*, read_only: bool = False):
-    """Get enabled build hosts without migrating config when requested."""
-    # Keep the normal call shape compatible with existing adapters/tests that
-    # replace _load_hosts_config with a zero-argument callable. Only the
-    # explicit planning path opts into the new keyword.
-    data = _load_hosts_config(read_only=True) if read_only else _load_hosts_config()
+def get_hosts(
+    *, read_only: bool = False, dotfiles_dir: Path | None = None
+):
+    """Get enabled build hosts from the requested repository root."""
+    if dotfiles_dir is None:
+        data = _load_hosts_config(read_only=True) if read_only else _load_hosts_config()
+    else:
+        data = _load_hosts_config(
+            read_only=read_only, dotfiles_dir=dotfiles_dir
+        )
     return enabled_host_names(data)
 
 
@@ -302,13 +386,7 @@ def load_ignore_patterns(
     mapping_patterns: list[str] = []
     sourcing_patterns: list[str] = []
 
-    try:
-        data = _load_ignore_config(dotfiles_dir, read_only=read_only)
-    except ValueError as exc:
-        _legacy_stderr(f"Warning: {exc}")
-        return _compile_ignore_patterns(mapping_patterns), _compile_ignore_patterns(
-            sourcing_patterns
-        )
+    data = _load_ignore_config(dotfiles_dir, read_only=read_only)
 
     common = data.get("common", {})
     if not isinstance(common, dict):
@@ -347,26 +425,68 @@ def should_ignore(rel_path: str, ignore_patterns: list[Any]) -> bool:
     return False
 
 
-def _get_path_mtime(path: Path) -> float:
-    if not path.exists():
-        return 0.0
-    return path.stat().st_mtime
+def _path_fingerprint(path: Path) -> dict[str, Any]:
+    """Return a deletion-sensitive, content-based fingerprint for a path."""
+    target = Path(path)
+    if target.is_symlink():
+        return {
+            "exists": True,
+            "kind": "symlink",
+            "target": os.readlink(target),
+        }
+    if not target.exists():
+        return {"exists": False}
+    if target.is_file():
+        digest = hashlib.sha256(target.read_bytes()).hexdigest()
+        return {
+            "exists": True,
+            "kind": "file",
+            "sha256": digest,
+            "size": target.stat().st_size,
+        }
+    if target.is_dir():
+        digest = hashlib.sha256()
+        count = 0
+        for child in sorted(target.rglob("*"), key=lambda item: item.as_posix()):
+            rel = child.relative_to(target).as_posix()
+            if child.is_symlink():
+                record = f"L\0{rel}\0{os.readlink(child)}\0".encode()
+            elif child.is_file():
+                record = (
+                    f"F\0{rel}\0{child.stat().st_size}\0".encode()
+                    + hashlib.sha256(child.read_bytes()).digest()
+                )
+                count += 1
+            elif child.is_dir():
+                record = f"D\0{rel}\0".encode()
+            else:
+                continue
+            digest.update(record)
+        return {
+            "exists": True,
+            "kind": "dir",
+            "sha256": digest.hexdigest(),
+            "files": count,
+        }
+    return {"exists": True, "kind": "other"}
 
 
-def _tracked_input_paths() -> dict[str, Path]:
+def _tracked_input_paths(dotfiles_dir: Path | None = None) -> dict[str, Path]:
+    root = Path(dotfiles_dir or DOTFILES_DIR)
+    config_path = _config_path(root)
     paths: dict[str, Path] = {
-        "__hosts_config__": hosts_file(),
-        "__ignore_config__": dotignore_file(),
-        "__generated_config__": config_file(),
+        "__hosts_config__": _hosts_path(root),
+        "__ignore_config__": _dotignore_path(root),
+        "__generated_config__": config_path,
+        "__generated_fragments__": dotclirc_dir(config_path),
     }
-    for index, legacy in enumerate(legacy_hosts_files(), start=1):
+    for index, legacy in enumerate(_legacy_hosts_paths(root), start=1):
         paths[f"__legacy_hosts_{index}__"] = legacy
-    for index, legacy in enumerate(legacy_dotignore_files(), start=1):
+    for index, legacy in enumerate(_legacy_dotignore_paths(root), start=1):
         paths[f"__legacy_ignore_{index}__"] = legacy
-    for index, legacy in enumerate(legacy_config_files(), start=1):
+    for index, legacy in enumerate(_legacy_config_paths(root), start=1):
         paths[f"__legacy_config_{index}__"] = legacy
     return paths
-
 
 def _looks_like_legacy_builder_state(data: object) -> bool:
     if not isinstance(data, dict) or not data:
@@ -409,41 +529,34 @@ def _save_builder_state(path: Path, state: dict[str, Any]) -> None:
 
 
 def should_build_for_hosts(args, dotfiles_dir, hosts, state_file):
-    """Check if build should run based on directory and config input changes."""
+    """Check build inputs using existence/content fingerprints, not mtimes."""
     if getattr(args, "refresh", getattr(args, "update", False)):
         return True
 
-    config_file_path = config_file()
-    if not config_file_path.exists() or not state_file.exists():
+    root = Path(dotfiles_dir)
+    config_path = _config_path(root)
+    if (
+        not config_path.exists()
+        and not dotclirc_fragments_exist(config_path)
+    ) or not Path(state_file).exists():
         return True
 
     try:
-        state = load_json(state_file)
+        state = load_json(Path(state_file))
     except (json.JSONDecodeError, FileNotFoundError, TypeError):
         return True
 
-    common_dir_path = common_dir()
-    if common_dir_path.exists():
-        common_mtime = state.get("common", 0)
-        current_mtime = get_dir_mtime(common_dir_path)
-        if current_mtime > common_mtime:
-            return True
-
+    expected: dict[str, Any] = {
+        "common": _path_fingerprint(_common_path(root)),
+    }
     for host in hosts:
-        host_dir_path = host_dir(host)
-        if host_dir_path.exists():
-            host_mtime = state.get(host, 0)
-            current_mtime = get_dir_mtime(host_dir_path)
-            if current_mtime > host_mtime:
-                return True
+        expected[host] = _path_fingerprint(_host_path(root, host))
+    for key, path in _tracked_input_paths(root).items():
+        expected[key] = _path_fingerprint(path)
 
-    for key, path in _tracked_input_paths().items():
-        current_mtime = _get_path_mtime(path)
-        if current_mtime > state.get(key, 0):
-            return True
-
-    return False
-
+    # Old mtime-only state intentionally causes one rebuild, after which the
+    # persisted state uses the richer fingerprint representation.
+    return any(state.get(key) != value for key, value in expected.items())
 
 def get_dir_mtime(directory):
     """Get the latest modification time for a directory recursively."""
@@ -459,16 +572,22 @@ def scan_directory(
     rel_path: Path,
     scope_name: str,
     dest_dict: Dict[str, Dict[str, Any]],
-    ignore_patterns: list[str],
+    ignore_patterns: list[Any],
+    sourcing_ignore_patterns: list[Any] | None = None,
 ) -> None:
-    """Convention-based directory mapping with explicit special handling."""
+    """Convention-based directory mapping with category-specific ignores."""
     if rel_path.name == "sourcing":
+        active_patterns = (
+            sourcing_ignore_patterns
+            if sourcing_ignore_patterns is not None
+            else ignore_patterns
+        )
         for fp in sorted(path.rglob("*")):
             if not fp.is_file():
                 continue
             inner_rel = fp.relative_to(path.parent)
             rel_str = str(inner_rel)
-            if should_ignore(rel_str, ignore_patterns):
+            if should_ignore(rel_str, active_patterns):
                 continue
             if scope_name == "common" and rel_str == "config/dotcli":
                 continue
@@ -561,38 +680,45 @@ def scan_file(
 
 
 def scan_files(dotfiles_dir, host, *, read_only: bool = False) -> Dict[str, Any]:
-    """Scan directories and return structured mappings."""
+    """Scan the explicitly supplied repository root with category ignores."""
+    root = Path(dotfiles_dir)
     mappings: Dict[str, Any] = {"common": {}, "hosts": {host: {}}}
-    mapping_patterns, _ = load_ignore_patterns(
-        dotfiles_dir, host, read_only=read_only
+    mapping_patterns, sourcing_patterns = load_ignore_patterns(
+        root, host, read_only=read_only
     )
 
-    def scan_scope(scope_dir, scope_name, dest_dict: Dict[str, Dict[str, Any]]):
+    def scan_scope(
+        scope_dir: Path,
+        scope_name: str,
+        dest_dict: Dict[str, Dict[str, Any]],
+    ) -> None:
         if not scope_dir.exists():
             return
-
-        # Only iterate the *top-level entries* in this scope
-        for path in scope_dir.iterdir():
+        for path in sorted(scope_dir.iterdir(), key=lambda item: item.name):
             rel = path.relative_to(scope_dir)
             rel_str = str(rel)
-
-            # Skip if matches ignore patterns
-            if should_ignore(rel_str, mapping_patterns):
+            top_patterns = (
+                sourcing_patterns if rel.name == "sourcing" else mapping_patterns
+            )
+            if should_ignore(rel_str, top_patterns):
                 continue
-            # Keep the runtime dotcli state tree out of the generated symlink plan.
             if scope_name == "common" and rel_str == "config/dotcli":
                 continue
-
             if path.is_dir():
-                scan_directory(path, rel, scope_name, dest_dict, mapping_patterns)
+                scan_directory(
+                    path,
+                    rel,
+                    scope_name,
+                    dest_dict,
+                    mapping_patterns,
+                    sourcing_patterns,
+                )
             else:
                 scan_file(path, rel, scope_name, dest_dict)
 
-    scan_scope(common_dir(), "common", mappings["common"])
-    scan_scope(host_dir(host), host, mappings["hosts"][host])
-
+    scan_scope(_common_path(root), "common", mappings["common"])
+    scan_scope(_host_path(root, host), host, mappings["hosts"][host])
     return mappings
-
 
 def apply_mapping_rules(
     rel_path: Path, scope: str, is_file: bool = True
@@ -613,10 +739,13 @@ def apply_mapping_rules(
         return str(Path(".config").joinpath(*relative)) if relative else ".config"
 
     if "sourcing" in parts[:-1]:
+        index = parts.index("sourcing")
+        remainder = parts[index + 1 :]
+        relative = Path(*remainder) if remainder else Path(filename)
         return (
-            str(Path(COMMON_ENV_DIR) / filename)
+            str(Path(COMMON_ENV_DIR) / relative)
             if scope == "common"
-            else str(Path(filename))
+            else str(relative)
         )
 
     if "bin" in parts[:-1]:
@@ -648,10 +777,11 @@ def apply_mapping_rules(
         )
 
     if is_file and len(parts) > 1 and parts[0] == "sourcing":
+        relative = Path(*parts[1:])
         return (
-            str(Path(COMMON_ENV_DIR) / filename)
+            str(Path(COMMON_ENV_DIR) / relative)
             if scope == "common"
-            else str(Path(filename))
+            else str(relative)
         )
 
     if is_file and len(parts) > 1 and parts[0] == "config":
@@ -703,12 +833,15 @@ def _normalize_entry(
     return None
 
 
-def normalize_config(config: Dict[str, Any]) -> Dict[str, Any]:
-    """Convert legacy config shapes to normalized dict entries using source filesystem data."""
+def normalize_config(
+    config: Dict[str, Any], dotfiles_dir: Path | None = None
+) -> Dict[str, Any]:
+    """Normalize legacy file maps while preserving recognized host metadata."""
+    root = Path(dotfiles_dir or DOTFILES_DIR)
     common_config = config.get("common")
     if isinstance(common_config, dict):
         for key, value in list(common_config.items()):
-            source_path = common_dir() / key
+            source_path = _common_path(root) / key
             normalized = _normalize_entry(
                 key, value, source_path, include_ignore_hosts=True
             )
@@ -722,25 +855,28 @@ def normalize_config(config: Dict[str, Any]) -> Dict[str, Any]:
         for host_name, host_value in list(hosts_config.items()):
             if not isinstance(host_value, dict):
                 continue
-            file_map = host_value.get("files", host_value)
-            if not isinstance(file_map, dict):
-                continue
+            metadata = {
+                key: value
+                for key, value in host_value.items()
+                if key in HOST_METADATA_KEYS
+            }
+            if isinstance(host_value.get("files"), dict):
+                file_map = dict(host_value["files"])
+            else:
+                file_map = {
+                    key: value
+                    for key, value in host_value.items()
+                    if key not in HOST_METADATA_KEYS and key != "files"
+                }
             for key, value in list(file_map.items()):
-                source_path = host_dir(host_name) / key
+                source_path = _host_path(root, host_name) / key
                 normalized = _normalize_entry(key, value, source_path)
                 if normalized is None:
                     del file_map[key]
                 else:
                     file_map[key] = normalized
-            if "files" not in host_value:
-                metadata = {
-                    k: v
-                    for k, v in host_value.items()
-                    if k != "files" and not isinstance(v, dict)
-                }
-                hosts_config[host_name] = {**metadata, "files": file_map}
+            hosts_config[host_name] = {**metadata, "files": file_map}
     return config
-
 
 def dump_json_with_comments(data, file, indent=2):
     """
@@ -829,16 +965,13 @@ def generate_dotsyncrc(
     host: str,
     existing_config: Dict[str, Any] | None = None,
 ) -> Dict[str, Any]:
-    """Generate a pruned dotclirc.yaml config for a single host using old convention logic plus explicit overrides."""
+    """Merge convention discovery with explicit common/host configuration."""
+    root = Path(dotfiles_dir)
     config: Dict[str, Any] = {"common": {}, "hosts": {}}
-    existing_config = normalize_config(existing_config or {})
+    existing_config = normalize_config(existing_config or {}, root)
 
-    metadata: Dict[str, Any] = {}
-    try:
-        all_metadata = _load_hosts_config()
-        metadata = cast(Dict[str, Any], all_metadata.get(host, {}))
-    except ValueError as exc:
-        _legacy_stderr(f"Warning: {exc}")
+    all_metadata = _load_hosts_config(dotfiles_dir=root)
+    metadata = cast(Dict[str, Any], all_metadata.get(host, {}))
 
     existing_common = (
         existing_config.get("common", {})
@@ -847,6 +980,10 @@ def generate_dotsyncrc(
     )
     for key, value in mappings.get("common", {}).items():
         config["common"][key] = _merge_file_entry(value, existing_common.get(key))
+    # Preserve explicit-only common entries just like explicit-only host files.
+    for key, value in existing_common.items():
+        if key not in config["common"]:
+            config["common"][key] = value
 
     existing_hosts = (
         existing_config.get("hosts", {})
@@ -864,18 +1001,15 @@ def generate_dotsyncrc(
         else {}
     )
 
-    host_files = {}
+    host_files: dict[str, Any] = {}
     for key, value in mappings.get("hosts", {}).get(host, {}).items():
         host_files[key] = _merge_file_entry(value, existing_host_files.get(key))
-
-    # preserve explicit-only host entries that are not generated by conventions
     for key, value in existing_host_files.items():
-        if key not in host_files and key not in mappings.get("hosts", {}).get(host, {}):
+        if key not in host_files:
             host_files[key] = value
 
     config["hosts"][host] = {**metadata, "files": host_files}
     return config
-
 
 def _build_sourcing_manifest(
     files: Dict[str, Dict[str, Any]], host: str
@@ -913,7 +1047,7 @@ def _build_sourcing_manifest(
 
 def generate_sourcing_sh(dotfiles_dir, host, files, dry_run=False):
     """Generate host-specific sourcing.sh from normalized sourceable entries."""
-    sourcing_dir_path = sourcing_dir(host)
+    sourcing_dir_path = Path(dotfiles_dir) / validate_host_id(host)
     sourcing_file_path = sourcing_file(sourcing_dir_path)
 
     if not dry_run:
@@ -978,7 +1112,7 @@ def _generate_impl(args, *, apply_targets: bool = False) -> dict[str, Any]:
 
     dotfiles_dir = DOTFILES_DIR
     dry_run = bool(getattr(args, "dry_run", False))
-    hosts = get_hosts(read_only=dry_run)
+    hosts = get_hosts(read_only=dry_run, dotfiles_dir=dotfiles_dir)
     current_host = _selected_host(getattr(args, "for_host", None))
     target_hosts = hosts if getattr(args, "all_hosts", False) else [current_host]
     if current_host not in hosts:
@@ -1015,12 +1149,16 @@ def _generate_impl(args, *, apply_targets: bool = False) -> dict[str, Any]:
             host, {}
         )
 
-    config_file_path = config_file()
+    config_file_path = _config_path(Path(dotfiles_dir))
     existing_config: Dict[str, Any] = {}
     try:
-        existing_config = _load_dotclirc_config(read_only=dry_run)
-    except ValueError as exc:
-        _legacy_stderr(f"Warning: {exc}")
+        existing_config = _load_dotclirc_config(
+            read_only=dry_run, dotfiles_dir=dotfiles_dir
+        )
+    except ValueError:
+        # Malformed configuration is an input failure, not an ignorable builder
+        # warning. Fail closed rather than generating from partial assumptions.
+        raise
 
     new_config = {"common": {}, "hosts": {}}
     for host_name in hosts:
@@ -1059,10 +1197,10 @@ def _generate_impl(args, *, apply_targets: bool = False) -> dict[str, Any]:
         original_zsh_dotclirc = zsh_module._load_dotclirc
         original_symlink_loader = symlinks_module.load_symlink_config
         zsh_module._load_hosts_config = lambda: dict(
-            _load_hosts_config(read_only=True)
+            _load_hosts_config(read_only=True, dotfiles_dir=dotfiles_dir)
         )
         zsh_module._load_dotclirc = lambda: dict(
-            _load_dotclirc_config(read_only=True)
+            _load_dotclirc_config(read_only=True, dotfiles_dir=dotfiles_dir)
         )
         symlinks_module.load_symlink_config = lambda path, legacy_paths: dict(
             load_dotclirc_read_only(Path(path), legacy_paths)
@@ -1105,18 +1243,14 @@ def _generate_impl(args, *, apply_targets: bool = False) -> dict[str, Any]:
                 for issue in issues:
                     _legacy_stdout(f"apply doctor: {issue}")
 
-    state = {}
-    common_dir_path = common_dir()
-    if common_dir_path.exists():
-        state["common"] = get_dir_mtime(common_dir_path)
-    for host in hosts:
-        host_dir_path = host_dir(host)
-        if host_dir_path.exists():
-            state[host] = get_dir_mtime(host_dir_path)
-    for key, path in _tracked_input_paths().items():
-        state[key] = _get_path_mtime(path)
-
-    if not getattr(args, "dry_run", False):
+    if not dry_run:
+        state: dict[str, Any] = {
+            "common": _path_fingerprint(_common_path(Path(dotfiles_dir))),
+        }
+        for host in hosts:
+            state[host] = _path_fingerprint(_host_path(Path(dotfiles_dir), host))
+        for key, path in _tracked_input_paths(Path(dotfiles_dir)).items():
+            state[key] = _path_fingerprint(path)
         _save_builder_state(state_file_path, state)
 
     _legacy_stdout("Apply complete" if apply_targets else "Generate complete")
