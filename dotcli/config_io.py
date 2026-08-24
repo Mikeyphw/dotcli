@@ -16,9 +16,11 @@ from pathlib import Path
 from typing import Any, MutableMapping
 
 try:
-    from ruamel.yaml import YAML
+    from ruamel.yaml import YAML, YAMLError
 except ImportError:  # pragma: no cover - fallback for reduced test/runtime environments
     import yaml as _pyyaml
+
+    YAMLError = _pyyaml.YAMLError
 
     class CommentedMap(dict):
         """Minimal stand-in for ruamel.yaml.comments.CommentedMap."""
@@ -66,7 +68,7 @@ def _ensure_mapping(data: Any, path: Path) -> MappingLike:
     if data is None:
         return {}
     if not isinstance(data, MutableMapping):
-        raise TypeError(f"Expected a mapping in {path}, got {type(data).__name__}")
+        raise ValueError(f"Expected a mapping in {path}, got {type(data).__name__}")
     return data
 
 
@@ -74,8 +76,11 @@ def load_yaml(path: Path) -> MappingLike:
     """Load a YAML mapping from disk, preserving ruamel round-trip objects."""
     if not path.exists():
         return {}
-    with path.open("r", encoding="utf-8") as handle:
-        data = _yaml.load(handle)
+    try:
+        with path.open("r", encoding="utf-8") as handle:
+            data = _yaml.load(handle)
+    except YAMLError as exc:
+        raise ValueError(f"Invalid YAML in {path}: {exc}") from exc
     return _ensure_mapping(data, path)
 
 

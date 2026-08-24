@@ -36,10 +36,7 @@ def _hostname_command() -> str:
 
 
 def _configured_hosts() -> dict[str, dict[str, Any]]:
-    try:
-        _, data = load_hosts_manifest()
-    except Exception:
-        return {}
+    _, data = load_hosts_manifest()
     return data
 
 

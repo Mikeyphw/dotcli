@@ -10,7 +10,6 @@ import subprocess
 import shlex
 import urllib.request
 import urllib.error
-import sys
 import time
 from pathlib import Path
 from .paths import DOTFILES_DIR, DOTCLI_DIR, hosts_file, legacy_hosts_files
@@ -18,6 +17,9 @@ from .config_io import load_validated_yaml_with_legacy_migration
 from .config_validation import format_config_error, validate_hosts_config
 from .invariants import enabled_host_names
 from rich.console import Console
+
+from .errors import ValidationError
+from .results import OperationResult
 
 HostRef = str | dict
 TERMUX_HOST_NAMES = {"termux", "termux_root"}
@@ -437,67 +439,61 @@ def rsync_exec(host, command, dry_run=False, verbose=False):
         return False
 
 
-def rsync_sync_main(args):
-    """Main function for rsync sync subcommand."""
-    console = Console()
-    hosts = get_hosts()
+def _requested_rsync_hosts(args, hosts: list[str]) -> list[str]:
     if not hosts:
-        console.print("[red]No hosts found in hosts.yaml[/red]")
-        return
-
+        raise ValidationError("No enabled hosts found in hosts.yaml")
     if args.all:
-        target_hosts = hosts
-    elif args.host:
+        return hosts
+    if args.host:
         if args.host not in hosts:
-            console.print(f"[red]Host {args.host} not found in hosts.yaml[/red]")
-            return
-        target_hosts = [args.host]
-    else:
-        console.print("[red]Specify --for-host or --all-hosts[/red]")
-        return
+            raise ValidationError(f"Host {args.host} not found or disabled")
+        return [args.host]
+    raise ValidationError("Specify --for-host or --all-hosts")
 
+
+def rsync_sync_main(args):
+    """Sync requested hosts and preserve partial failures in the result."""
+    target_hosts = _requested_rsync_hosts(args, get_hosts())
+    successes: list[str] = []
+    failures: list[str] = []
     for host in target_hosts:
-        success = rsync_sync(host, dry_run=args.dry_run, verbose=args.verbose)
-        if not success and not args.dry_run:
-            break
+        if rsync_sync(host, dry_run=args.dry_run, verbose=args.verbose):
+            successes.append(host)
+        else:
+            failures.append(host)
+    if failures:
+        return OperationResult.failure(
+            "Rsync sync completed with failures",
+            successes=successes,
+            failures=failures,
+        )
+    return OperationResult.success("Rsync sync completed", successes=successes)
 
 
 def rsync_exec_main(args):
-    """Main function for rsync exec subcommand."""
-    console = Console()
-    hosts = get_hosts()
-    if not hosts:
-        console.print("[red]No hosts found in hosts.yaml[/red]")
-        return
-
+    """Execute a command on requested hosts with a typed partial result."""
     remote_command = getattr(args, "remote_command", None)
     if not remote_command:
-        console.print("[red]Specify --command[/red]")
-        return
-
-    if args.all:
-        target_hosts = hosts
-    elif args.host:
-        if args.host not in hosts:
-            console.print(f"[red]Host {args.host} not found in hosts.yaml[/red]")
-            return
-        target_hosts = [args.host]
-    else:
-        console.print("[red]Specify --for-host or --all-hosts[/red]")
-        return
-
+        raise ValidationError("Specify --command")
+    target_hosts = _requested_rsync_hosts(args, get_hosts())
+    successes: list[str] = []
+    failures: list[str] = []
     for host in target_hosts:
-        # Skip non-online hosts except termux-related hosts (which have trigger logic)
         if (
             not args.dry_run
             and not is_termux_related_host(host)
             and not is_host_online(host, verbose=args.verbose)
         ):
-            if args.verbose:
-                console.print(f"[yellow]Skipping offline host {host}[/yellow]")
+            failures.append(f"{host}: offline")
             continue
-        success = rsync_exec(
-            host, remote_command, dry_run=args.dry_run, verbose=args.verbose
+        if rsync_exec(host, remote_command, dry_run=args.dry_run, verbose=args.verbose):
+            successes.append(host)
+        else:
+            failures.append(host)
+    if failures:
+        return OperationResult.failure(
+            "Rsync exec completed with failures",
+            successes=successes,
+            failures=failures,
         )
-        if not success and not args.dry_run:
-            break
+    return OperationResult.success("Rsync exec completed", successes=successes)

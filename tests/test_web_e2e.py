@@ -1,4 +1,3 @@
-
 from fastapi.testclient import TestClient
 
 from dotcli.web.app import create_app
@@ -43,18 +42,25 @@ def _operations_state(*, selected_hosts=None, result=None, error_state=None):
         git_available=True,
         rsync_available=True,
         selected_hosts=selected_hosts or [],
-        diagnostics=["Operations are available through the shared git and rsync services."],
+        diagnostics=[
+            "Operations are available through the shared git and rsync services."
+        ],
         result=result,
         error_state=error_state,
     )
 
 
 def test_symlinks_preview_post_renders_plan(monkeypatch):
-    monkeypatch.setattr("dotcli.web.state.load_symlinks_state", lambda host=None, all_hosts=False: _symlink_state())
+    monkeypatch.setattr(
+        "dotcli.web.state.load_symlinks_state",
+        lambda host=None, all_hosts=False: _symlink_state(),
+    )
 
     client = TestClient(create_app())
     token = client.get("/symlinks").cookies.get("dotcli_csrf_token")
-    response = client.post("/symlinks/preview", data={"host": "termux", "csrf_token": token})
+    response = client.post(
+        "/symlinks/preview", data={"host": "termux", "csrf_token": token}
+    )
 
     assert response.status_code == 200
     assert "Planned links" in response.text
@@ -62,19 +68,27 @@ def test_symlinks_preview_post_renders_plan(monkeypatch):
 
 
 def test_symlinks_apply_requires_confirmation(monkeypatch):
-    monkeypatch.setattr("dotcli.web.state.load_symlinks_state", lambda host=None, all_hosts=False: _symlink_state())
+    monkeypatch.setattr(
+        "dotcli.web.state.load_symlinks_state",
+        lambda host=None, all_hosts=False: _symlink_state(),
+    )
 
     client = TestClient(create_app())
     token = client.get("/symlinks").cookies.get("dotcli_csrf_token")
-    response = client.post("/symlinks/apply", data={"host": "termux", "csrf_token": token})
+    response = client.post(
+        "/symlinks/apply", data={"host": "termux", "csrf_token": token}
+    )
 
-    assert response.status_code == 200
+    assert response.status_code == 400
     assert "Live symlink apply requires confirmation" in response.text
     assert "Suggested next steps" in response.text
 
 
 def test_symlinks_apply_with_confirmation_renders_result(monkeypatch):
-    monkeypatch.setattr("dotcli.web.state.load_symlinks_state", lambda host=None, all_hosts=False: _symlink_state())
+    monkeypatch.setattr(
+        "dotcli.web.state.load_symlinks_state",
+        lambda host=None, all_hosts=False: _symlink_state(),
+    )
     monkeypatch.setattr(
         "dotcli.web.state.apply_symlinks_state",
         lambda host=None, all_hosts=False, force=False: _symlink_state(
@@ -122,7 +136,12 @@ def test_operations_dry_run_renders_result_without_confirmation(monkeypatch):
     token = client.get("/operations").cookies.get("dotcli_csrf_token")
     response = client.post(
         "/operations/run",
-        data={"action": "rsync-sync", "hosts": ["alpha"], "csrf_token": token, "dry_run": "1"},
+        data={
+            "action": "rsync-sync",
+            "hosts": ["alpha"],
+            "csrf_token": token,
+            "dry_run": "1",
+        },
     )
 
     assert response.status_code == 200
@@ -133,17 +152,24 @@ def test_operations_dry_run_renders_result_without_confirmation(monkeypatch):
 def test_operations_live_run_without_dry_run_requires_confirmation(monkeypatch):
     monkeypatch.setattr(
         "dotcli.web.state.load_operations_state",
-        lambda host=None, selected_hosts=None: _operations_state(selected_hosts=selected_hosts or []),
+        lambda host=None, selected_hosts=None: _operations_state(
+            selected_hosts=selected_hosts or []
+        ),
     )
 
     client = TestClient(create_app())
     token = client.get("/operations").cookies.get("dotcli_csrf_token")
     response = client.post(
         "/operations/run",
-        data={"action": "rsync-sync", "hosts": ["alpha"], "csrf_token": token, "dry_run": "0"},
+        data={
+            "action": "rsync-sync",
+            "hosts": ["alpha"],
+            "csrf_token": token,
+            "dry_run": "0",
+        },
     )
 
-    assert response.status_code == 200
+    assert response.status_code == 400
     assert "Live operations require confirmation" in response.text
     assert "Suggested next steps" in response.text
 

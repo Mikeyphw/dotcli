@@ -26,7 +26,7 @@ def _map_legacy_errors(func: Callable[..., T], *args: Any, **kwargs: Any) -> T:
         raise PermissionError(str(exc)) from exc
     except subprocess.CalledProcessError as exc:
         raise ExternalServiceError(str(exc)) from exc
-    except (TypeError, ValueError) as exc:
+    except ValueError as exc:
         raise ValidationError(str(exc)) from exc
 
 

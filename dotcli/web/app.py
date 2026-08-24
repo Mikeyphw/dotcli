@@ -17,7 +17,7 @@ CSRF_COOKIE_NAME = "dotcli_csrf_token"
 
 def create_app():
     try:
-        from fastapi import FastAPI, Request
+        from fastapi import FastAPI, HTTPException, Request
         from fastapi.responses import HTMLResponse, StreamingResponse
         from fastapi.staticfiles import StaticFiles
         from fastapi.templating import Jinja2Templates
@@ -168,6 +168,7 @@ def create_app():
             active_path="/symlinks",
             error_state=error_state,
             page_feedback=_symlinks_feedback(state),
+            status_code=error_state.status_code if error_state is not None else 200,
         )
 
     def _render_operations_page(
@@ -194,6 +195,7 @@ def create_app():
             page_feedback=_operations_feedback(state),
             stream_job=stream_job,
             selected_job_id=selected_job_id,
+            status_code=error_state.status_code if error_state is not None else 200,
         )
 
     def _banner(level: str, title: str, message: str, *, details=None, stats=None):
@@ -702,6 +704,8 @@ def create_app():
 
     @app.get("/operations/jobs/{job_id}/events")
     def operations_stream_events(job_id: str):
+        if stream_manager.get_job(job_id) is None:
+            raise HTTPException(status_code=404, detail="Operation job not found")
         return StreamingResponse(
             stream_manager.event_stream(job_id), media_type="text/event-stream"
         )

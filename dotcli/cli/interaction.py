@@ -16,11 +16,13 @@ from rich.table import Table
 from rich.theme import Theme
 
 from dotcli.cli.presenters import print_error, print_success
+from dotcli.errors import translate_legacy_error
 from dotcli.cli.runtime import stdout_console
 from dotcli.config_validation import validate_dotclirc_config
 from dotcli.dotclirc_manager import dotclirc_dir, load_dotclirc
 from dotcli.paths import DOTFILES_DIR, config_file, legacy_config_files
 from dotcli.services.hosts import metadata_from_values, plan_host_scaffold
+from dotcli.results import OperationResult
 from dotcli.shell_assets import shell_asset_editor_state, update_shell_asset_content
 from dotcli.zsh import resolve_runtime
 
@@ -136,8 +138,8 @@ def render_kv_table(title: str, items: list[tuple[str, object]]) -> None:
 
 
 def friendly_error(exc: Exception) -> None:
-    print_error(console, exc)
-    raise SystemExit(1)
+    translated = translate_legacy_error(exc)
+    raise translated
 
 
 def print_warning(message: str) -> None:
@@ -155,25 +157,40 @@ def guarded(callable_obj, *args, **kwargs):
 
 def prune_backups(
     dotfiles_dir: Path, *, verbose: bool = False, quiet: bool = False
-) -> int:
+) -> OperationResult:
     matches = []
     for root, _, files in os.walk(dotfiles_dir):
         for name in files:
             if name.endswith(".bak"):
                 matches.append(Path(root) / name)
-    removed = 0
+    removed: list[str] = []
+    failures: list[str] = []
     for path in matches:
         try:
             path.unlink()
-            removed += 1
+            removed.append(str(path))
             if verbose and not quiet:
                 print_success(console, f"Removed {path}")
         except OSError as exc:
+            failures.append(f"{path}: {exc}")
             if not quiet:
                 print_error(console, exc)
     if not quiet:
-        console.print(f"Removed {removed} backup file(s).")
-    return removed
+        console.print(f"Removed {len(removed)} backup file(s).")
+        if failures:
+            console.print(
+                f"[red]Failed to remove {len(failures)} backup file(s).[/red]"
+            )
+    if failures:
+        return OperationResult.failure(
+            "Backup prune completed with failures",
+            successes=removed,
+            failures=failures,
+        )
+    return OperationResult.success(
+        "Backup prune completed",
+        successes=removed,
+    )
 
 
 def resolve_cli_runtime(

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 
+from dotcli.results import NOT_HANDLED
 from dotcli.cli.dispatch import (
     handle_git_command,
     handle_rsync_command,
@@ -44,4 +45,4 @@ def dispatch_ops_command(
     if args.command == "web":
         return handle_web_command(args, run_web_server_fn=run_web_server_fn)
 
-    return None
+    return NOT_HANDLED

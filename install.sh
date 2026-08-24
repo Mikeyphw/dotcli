@@ -338,27 +338,25 @@ if [[ ! -x "$VENV_PY" ]]; then
   exit 1
 fi
 
-pip_install_target=".[web]"
+pip_install_target="."
 INSTALL_WEB_WITH_PIP=0
 
-if [[ "$WITH_DEV" -eq 1 ]]; then
+if [[ "$WITH_WEB" -eq 1 && "$WITH_DEV" -eq 1 ]]; then
   pip_install_target=".[web,dev]"
-fi
-
-if [[ "$WITH_WEB" -eq 0 && "$WITH_DEV" -eq 0 ]]; then
+elif [[ "$WITH_WEB" -eq 1 ]]; then
   pip_install_target=".[web]"
-elif [[ "$WITH_WEB" -eq 0 && "$WITH_DEV" -eq 1 ]]; then
-  pip_install_target=".[web,dev]"
+elif [[ "$WITH_DEV" -eq 1 ]]; then
+  pip_install_target=".[dev]"
 fi
 
-if [[ "$IS_TERMUX" -eq 1 ]]; then
+if [[ "$IS_TERMUX" -eq 1 && "$WITH_WEB" -eq 1 ]]; then
   INSTALL_WEB_WITH_PIP=1
   if [[ "$WITH_DEV" -eq 1 ]]; then
     pip_install_target=".[dev]"
   else
     pip_install_target="."
   fi
-  ui_note "Termux detected: web dependencies will be installed with pip with the Android pydantic-core index."
+  ui_note "Termux detected: requested web dependencies will use the Android pydantic-core index."
 fi
 
 ui_title "Installing dependencies"

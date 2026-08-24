@@ -9,25 +9,28 @@ from dotcli.exit_codes import INTERRUPTED, VALIDATION_ERROR
 
 def make_console():
     stream = StringIO()
-    return Console(file=stream, force_terminal=False, color_system=None, width=120), stream
+    return (
+        Console(file=stream, force_terminal=False, color_system=None, width=120),
+        stream,
+    )
 
 
-def test_keyboard_interrupt_goes_to_stdout_and_returns_interrupted():
+def test_keyboard_interrupt_goes_to_stderr_and_returns_interrupted():
     out, out_stream = make_console()
     err, err_stream = make_console()
     code = handle_top_level_exception(KeyboardInterrupt(), out=out, err=err)
     assert code == INTERRUPTED
-    assert "Cancelled." in out_stream.getvalue()
-    assert err_stream.getvalue() == ""
+    assert out_stream.getvalue() == ""
+    assert "Cancelled." in err_stream.getvalue()
 
 
-def test_eof_error_goes_to_stdout_and_returns_interrupted():
+def test_eof_error_goes_to_stderr_and_returns_interrupted():
     out, out_stream = make_console()
     err, err_stream = make_console()
     code = handle_top_level_exception(EOFError(), out=out, err=err)
     assert code == INTERRUPTED
-    assert "Input cancelled." in out_stream.getvalue()
-    assert err_stream.getvalue() == ""
+    assert out_stream.getvalue() == ""
+    assert "Input cancelled." in err_stream.getvalue()
 
 
 def test_typed_error_goes_to_stderr_and_returns_mapped_code():

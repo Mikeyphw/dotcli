@@ -7,6 +7,8 @@ from typing import Any
 
 from rich.console import Console
 
+from dotcli.results import NOT_HANDLED
+
 
 def dispatch_parsed_args(
     args: Any, *, parser_bundle: Any, console: Console, bindings: ModuleType
@@ -274,7 +276,7 @@ def dispatch_parsed_args(
         git_status_main_fn=bindings.git_status_main,
         resolve_conflicts_main_fn=bindings.resolve_conflicts_main,
     )
-    if ops_result is not None:
+    if ops_result is not NOT_HANDLED:
         return ops_result
 
     parser_bundle.parser.print_help()

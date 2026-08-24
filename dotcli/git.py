@@ -4,13 +4,15 @@ Git module for pushing and pulling the dotcli repo.
 """
 
 import subprocess
-import sys
 import shlex
 from pathlib import Path
-from .paths import DOTCLI_DIR
+from .paths import DOTCLI_DIR, repository_root
 from .rsync import rsync_exec, is_chroot_host, get_hosts
 from .builder import get_host
 from rich.console import Console
+
+from .errors import ValidationError
+from .results import OperationResult
 
 DEFAULT_PUSH_MESSAGE = "dotcli update"
 REMOTE_DOTCLI_BIN = "~/.local/bin/dotcli"
@@ -26,7 +28,7 @@ def git_push(
 ):
     """Stage, commit, and push changes to the remote git repository."""
     console = Console()
-    repo_dir = DOTCLI_DIR
+    repo_dir = repository_root(require=True)
 
     if not repo_dir.exists():
         console.print(f"[red]Error: DOTCLI directory {repo_dir} does not exist[/red]")
@@ -83,7 +85,7 @@ def git_push(
 def git_pull(dry_run=False, verbose=False):
     """Pull changes from the remote git repository."""
     console = Console()
-    repo_dir = DOTCLI_DIR
+    repo_dir = repository_root(require=True)
 
     if not repo_dir.exists():
         console.print(f"[red]Error: DOTCLI directory {repo_dir} does not exist[/red]")
@@ -111,7 +113,7 @@ def git_pull(dry_run=False, verbose=False):
 def git_status(dry_run=False, verbose=False):
     """Show local git status for the dotcli repo."""
     console = Console()
-    repo_dir = DOTCLI_DIR
+    repo_dir = repository_root(require=True)
 
     if not repo_dir.exists():
         console.print(f"[red]Error: DOTCLI directory {repo_dir} does not exist[/red]")
@@ -157,14 +159,11 @@ def _resolve_push_targets(args) -> list[str]:
 
 
 def git_push_main(args):
-    """Main function for git push subcommand."""
+    """Run git push locally and propagate pull to requested hosts."""
     try:
         target_hosts = _resolve_push_targets(args)
     except ValueError as exc:
-        Console().print(f"[red]{exc}[/red]")
-        if not args.dry_run:
-            sys.exit(1)
-        return
+        raise ValidationError(str(exc)) from exc
 
     success = git_push(
         dry_run=args.dry_run,
@@ -172,29 +171,40 @@ def git_push_main(args):
         auto_add=getattr(args, "auto_add", False),
         message=getattr(args, "message", DEFAULT_PUSH_MESSAGE),
     )
-    if not success and not args.dry_run:
-        sys.exit(1)
+    if not success:
+        return OperationResult.failure("Git push failed", failures=("local",))
 
-    if target_hosts and success:
+    successes = ["local"]
+    failed_hosts: list[str] = []
+    if target_hosts:
         console = Console()
-        failed_hosts = []
         for host in target_hosts:
             console.print(f"[blue]Running dotcli pull on {host}...[/blue]")
-            if not rsync_exec(
+            if rsync_exec(
                 host,
                 _remote_dotcli_command("git", "pull"),
                 dry_run=args.dry_run,
                 verbose=args.verbose,
             ):
+                successes.append(host)
+            else:
                 failed_hosts.append(host)
         if failed_hosts:
             console.print(
                 f"[yellow]Remote pull failed on: {', '.join(failed_hosts)}[/yellow]"
             )
+            return OperationResult.failure(
+                "Git push completed with remote propagation failures",
+                successes=successes,
+                failures=failed_hosts,
+            )
+    return OperationResult.success("Git push completed", successes=successes)
 
 
 def git_pull_main(args):
-    """Main function for git pull subcommand."""
+    """Run requested remote pushes and then pull locally."""
+    successes: list[str] = []
+    failed_hosts: list[str] = []
     if getattr(args, "all", False):
         console = Console()
         current_host = get_host()
@@ -202,29 +212,42 @@ def git_pull_main(args):
         other_hosts = [h for h in hosts if h != current_host and not is_chroot_host(h)]
         for host in other_hosts:
             console.print(f"[blue]Running dotcli push on {host}...[/blue]")
-            rsync_exec(
+            if rsync_exec(
                 host,
                 _remote_dotcli_command("git", "push"),
                 dry_run=args.dry_run,
                 verbose=args.verbose,
-            )
+            ):
+                successes.append(host)
+            else:
+                failed_hosts.append(host)
 
     success = git_pull(dry_run=args.dry_run, verbose=args.verbose)
-    if not success and not args.dry_run:
-        sys.exit(1)
+    if success:
+        successes.append("local")
+    else:
+        failed_hosts.append("local")
+
+    if failed_hosts:
+        return OperationResult.failure(
+            "Git pull completed with failures",
+            successes=successes,
+            failures=failed_hosts,
+        )
+    return OperationResult.success("Git pull completed", successes=successes)
 
 
 def git_status_main(args):
-    """Main function for git status subcommand."""
-    success = git_status(dry_run=args.dry_run, verbose=args.verbose)
-    if not success and not args.dry_run:
-        sys.exit(1)
+    """Run git status with a typed result."""
+    if git_status(dry_run=args.dry_run, verbose=args.verbose):
+        return OperationResult.success("Git status completed", successes=("local",))
+    return OperationResult.failure("Git status failed", failures=("local",))
 
 
 def resolve_conflicts(dry_run=False, verbose=False):
     """Resolve merge conflicts by accepting incoming changes."""
     console = Console()
-    repo_dir = DOTCLI_DIR
+    repo_dir = repository_root(require=True)
 
     if not repo_dir.exists():
         console.print(f"[red]Error: DOTCLI directory {repo_dir} does not exist[/red]")
@@ -300,7 +323,11 @@ def resolve_conflicts(dry_run=False, verbose=False):
 
 
 def resolve_conflicts_main(args):
-    """Main function for git resolve subcommand."""
-    success = resolve_conflicts(dry_run=args.dry_run, verbose=args.verbose)
-    if not success and not args.dry_run:
-        sys.exit(1)
+    """Run conflict resolution with a typed result."""
+    if resolve_conflicts(dry_run=args.dry_run, verbose=args.verbose):
+        return OperationResult.success(
+            "Git conflict resolution completed", successes=("local",)
+        )
+    return OperationResult.failure(
+        "Git conflict resolution failed", failures=("local",)
+    )

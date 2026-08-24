@@ -28,10 +28,10 @@ def handle_top_level_exception(
     err_console = err or stderr_console()
     out_console = out or stdout_console()
     if isinstance(error, KeyboardInterrupt):
-        print_cancelled(out_console, "Cancelled.")
+        print_cancelled(err_console, "Cancelled.")
         return INTERRUPTED
     if isinstance(error, EOFError):
-        print_cancelled(out_console, "Input cancelled.")
+        print_cancelled(err_console, "Input cancelled.")
         return INTERRUPTED
     print_error(err_console, error)
     if isinstance(error, DotcliError):

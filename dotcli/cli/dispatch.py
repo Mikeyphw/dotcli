@@ -45,6 +45,8 @@ from dotcli.dotclirc_manager import (
     split_dotclirc,
 )
 from dotcli.paths import DOTFILES_DIR, config_file, legacy_config_files
+from dotcli.errors import NotFoundError
+from dotcli.results import OperationResult, operation_exit_code
 from dotcli.services.hosts import (
     load_hosts_manifest,
     metadata_from_values,
@@ -103,7 +105,7 @@ def handle_host_command(
         host_name = args.host or get_current_host()
         metadata = hosts_data.get(host_name)
         if not isinstance(metadata, dict):
-            raise SystemExit(1)
+            raise NotFoundError(f"Host not found: {host_name}")
         render_host_metadata(console, host_name, metadata)
         return None
 
@@ -179,8 +181,7 @@ def handle_host_command(
     if sub == "edit":
         host_name = getattr(args, "host", None)
         if host_name and host_name not in hosts_data:
-            console.print(f"[red]Host not found:[/red] {host_name}")
-            raise SystemExit(1)
+            raise NotFoundError(f"Host not found: {host_name}")
         open_in_editor(hosts_path)
         return None
 
@@ -271,12 +272,12 @@ def handle_apply_command(args: argparse.Namespace, *, apply_main_fn) -> int | No
 
 def handle_prune_command(args: argparse.Namespace, *, prune_backups_fn) -> int | None:
     dotfiles_dir = Path(getattr(args, "dotfiles_dir", None) or DOTFILES_DIR)
-    prune_backups_fn(
+    result = prune_backups_fn(
         dotfiles_dir,
         verbose=getattr(args, "verbose", False),
         quiet=getattr(args, "quiet", False),
     )
-    return None
+    return operation_exit_code(result)
 
 
 def handle_rsync_command(
@@ -288,11 +289,9 @@ def handle_rsync_command(
 ) -> int | None:
     sub = getattr(args, "rsync_command", None)
     if sub == "sync":
-        rsync_sync_main_fn(args)
-        return None
+        return operation_exit_code(rsync_sync_main_fn(args))
     if sub == "exec":
-        rsync_exec_main_fn(args)
-        return None
+        return operation_exit_code(rsync_exec_main_fn(args))
     parser.print_help()
     return None
 
@@ -308,17 +307,13 @@ def handle_git_command(
 ) -> int | None:
     sub = getattr(args, "git_command", None)
     if sub == "push":
-        git_push_main_fn(args)
-        return None
+        return operation_exit_code(git_push_main_fn(args))
     if sub == "pull":
-        git_pull_main_fn(args)
-        return None
+        return operation_exit_code(git_pull_main_fn(args))
     if sub == "status":
-        git_status_main_fn(args)
-        return None
+        return operation_exit_code(git_status_main_fn(args))
     if sub == "resolve":
-        resolve_conflicts_main_fn(args)
-        return None
+        return operation_exit_code(resolve_conflicts_main_fn(args))
     parser.print_help()
     return None
 

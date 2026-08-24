@@ -58,6 +58,7 @@ from .paths import (
     legacy_hosts_files,
     legacy_config_files,
     DOTCLI_DIR,
+    repository_root,
     DOTFILES_DIR,
     tools_file,
     generated_shell_assets_dir,
@@ -824,7 +825,7 @@ def _render_generated_shell_context(
     current_metadata = enabled_hosts.get(host, {})
     current_home = str(current_metadata.get("home") or Path.home())
     current_key = _normalize_host_env_key(host)
-    repo_root = str(DOTCLI_DIR)
+    repo_root = str(repository_root(require=True))
     dotfiles_root = str(DOTFILES_DIR)
     common_dir = str(DOTFILES_DIR / "common")
     current_dir = str(DOTFILES_DIR / host)

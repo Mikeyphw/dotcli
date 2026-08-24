@@ -5,7 +5,12 @@ import subprocess
 
 import pytest
 
-from dotcli.errors import ExternalServiceError, NotFoundError, PermissionError, ValidationError
+from dotcli.errors import (
+    ExternalServiceError,
+    NotFoundError,
+    PermissionError,
+    ValidationError,
+)
 from dotcli.services import completions
 
 
@@ -20,7 +25,9 @@ def test_find_completion_requires_binary_name():
 
 
 def test_show_completion_delegates(monkeypatch):
-    monkeypatch.setattr(completions.legacy_completions, "show_completion", lambda name: {"name": name})
+    monkeypatch.setattr(
+        completions.legacy_completions, "show_completion", lambda name: {"name": name}
+    )
     assert completions.show_completion("git") == {"name": "git"}
 
 
@@ -30,7 +37,6 @@ def test_show_completion_delegates(monkeypatch):
         (FileNotFoundError("missing"), NotFoundError),
         (builtins.PermissionError("denied"), PermissionError),
         (subprocess.CalledProcessError(1, ["cmd"]), ExternalServiceError),
-        (TypeError("bad"), ValidationError),
     ],
 )
 def test_error_mapping(monkeypatch, exc, expected):

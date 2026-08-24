@@ -13,9 +13,33 @@ from pathlib import Path
 
 from .invariants import validate_host_id, validate_name_component
 
-DOTCLI_DIR = Path(__file__).parent.parent
-DOTFILES_DIR = Path(os.environ.get("DOTFILES", DOTCLI_DIR / "dotfiles"))
+PACKAGE_PARENT = Path(__file__).resolve().parent.parent
 HOME_DIR = Path.home()
+
+
+def repository_root(*, require: bool = False) -> Path:
+    """Return the managed Dotcli repository root or fail clearly when required."""
+    configured = os.environ.get("DOTCLI_REPO_ROOT", "").strip()
+    if configured:
+        root = Path(configured).expanduser().resolve(strict=False)
+    else:
+        configured_dotfiles = os.environ.get("DOTFILES", "").strip()
+        if configured_dotfiles:
+            root = Path(configured_dotfiles).expanduser().resolve(strict=False).parent
+        else:
+            root = PACKAGE_PARENT
+    if require and not (root / "dotfiles").is_dir():
+        raise RuntimeError(
+            "Dotcli managed repository was not found. Set DOTCLI_REPO_ROOT to the "
+            "repository root or DOTFILES to its dotfiles directory."
+        )
+    return root
+
+
+DOTCLI_DIR = repository_root()
+DOTFILES_DIR = Path(
+    os.environ.get("DOTFILES", str(DOTCLI_DIR / "dotfiles"))
+).expanduser()
 
 COMMON_ENV_DIR = ".common-env"
 COMPLETIONS_COMMON_DIR = ".completions/common"

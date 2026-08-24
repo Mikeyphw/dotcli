@@ -61,11 +61,18 @@ def load_hosts_manifest(
 ) -> tuple[Path, dict[str, dict[str, Any]]]:
     """Load and validate the hosts manifest."""
     resolved_path = Path(path or hosts_file())
-    data = load_validated_yaml_with_legacy_migration(
-        resolved_path,
-        legacy_paths if legacy_paths is not None else legacy_hosts_files(),
-        validate_hosts_config,
-    )
+    try:
+        data = load_validated_yaml_with_legacy_migration(
+            resolved_path,
+            legacy_paths if legacy_paths is not None else legacy_hosts_files(),
+            validate_hosts_config,
+        )
+    except ValidationError:
+        raise
+    except (OSError, ValueError) as exc:
+        raise ValidationError(
+            f"Invalid hosts config in {resolved_path}: {exc}"
+        ) from exc
     if not isinstance(data, dict):
         raise ValidationError(f"Invalid hosts config shape in {resolved_path}")
     normalized: dict[str, dict[str, Any]] = {}
