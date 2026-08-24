@@ -136,6 +136,21 @@ def validate_context_id(value: Any, field: str = "context") -> str:
     return text
 
 
+def context_key(value: Any, field: str = "context") -> str:
+    """Return a reversible, filename-safe key for a validated shell context."""
+    text = validate_context_id(value, field)
+    return text.replace("-", "~2d").replace(".", "~2e").replace(":", "~3a")
+
+
+def context_from_key(value: Any, field: str = "context key") -> str:
+    """Decode a context key emitted by :func:`context_key`."""
+    text = _require_string(value, field)
+    decoded = text.replace("~3a", ":").replace("~2e", ".").replace("~2d", "-")
+    if context_key(decoded) != text:
+        raise ValueError(f"{field} is not a canonical context key")
+    return decoded
+
+
 def validate_shell_variable(value: Any, field: str = "environment variable") -> str:
     text = _require_string(value, field)
     if not _SHELL_NAME_RE.fullmatch(text):

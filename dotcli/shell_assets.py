@@ -558,7 +558,8 @@ def _render_env_lines(
             rendered_value = _shell_quote(secrets[secret_ref])
         else:
             rendered_value = _render_env_value(str(entry.get("value", "")))
-        lines.append(f"export {name}={rendered_value}")
+        prefix = "export " if bool(entry.get("export", True)) else ""
+        lines.append(f"{prefix}{name}={rendered_value}")
     return lines + [""]
 
 
@@ -702,6 +703,103 @@ def _stub_content(scope: str, kind: str, leftovers: str) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
+def _shell_brace_delta(
+    line: str,
+    *,
+    parameter_depth: int = 0,
+    quote: str | None = None,
+) -> tuple[int, int, str | None]:
+    """Count structural braces while ignoring quotes, comments, and ${...}."""
+    delta = 0
+    escaped = False
+    index = 0
+    while index < len(line):
+        char = line[index]
+        if escaped:
+            escaped = False
+            index += 1
+            continue
+        if quote == "'":
+            if char == "'":
+                quote = None
+            index += 1
+            continue
+        if quote == '"':
+            if char == "\\":
+                escaped = True
+            elif char == '"':
+                quote = None
+            index += 1
+            continue
+        if char == "#" and parameter_depth == 0:
+            break
+        if char == "'":
+            quote = "'"
+            index += 1
+            continue
+        if char == '"':
+            quote = '"'
+            index += 1
+            continue
+        if char == "\\":
+            escaped = True
+            index += 1
+            continue
+        if char == "$" and index + 1 < len(line) and line[index + 1] == "{":
+            parameter_depth += 1
+            index += 2
+            continue
+        if parameter_depth:
+            if char == "{":
+                parameter_depth += 1
+            elif char == "}":
+                parameter_depth -= 1
+            index += 1
+            continue
+        if char == "{":
+            delta += 1
+        elif char == "}":
+            delta -= 1
+        index += 1
+    return delta, parameter_depth, quote
+
+
+def _consume_function_block(lines: list[str], start: int) -> tuple[list[str], int]:
+    depth = 0
+    parameter_depth = 0
+    quote: str | None = None
+    block: list[str] = []
+    index = start
+    while index < len(lines):
+        current = lines[index]
+        block.append(current)
+        delta, parameter_depth, quote = _shell_brace_delta(
+            current,
+            parameter_depth=parameter_depth,
+            quote=quote,
+        )
+        depth += delta
+        index += 1
+        if depth <= 0 and block and quote is None and parameter_depth == 0:
+            break
+    if depth != 0 or parameter_depth != 0 or quote is not None:
+        raise ValueError(
+            f"unterminated shell function beginning at line {start + 1}"
+        )
+    return block, index
+
+
+def _function_body(block: list[str]) -> str:
+    if not block:
+        return ""
+    if len(block) == 1:
+        text = block[0]
+        start = text.find("{")
+        end = text.rfind("}")
+        return text[start + 1 : end].strip() if start >= 0 and end > start else ""
+    return "\n".join(block[1:-1]).rstrip()
+
+
 def _parse_alias_file(
     path: Path,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], str]:
@@ -723,16 +821,8 @@ def _parse_alias_file(
         fn_match = FUNCTION_START_RE.match(line)
         if fn_match:
             name = fn_match.group(1)
-            brace_count = line.count("{") - line.count("}")
-            block = [line]
-            index += 1
-            while index < len(lines) and brace_count > 0:
-                current = lines[index]
-                block.append(current)
-                brace_count += current.count("{") - current.count("}")
-                index += 1
-            body = "\n".join(block[1:-1]).rstrip()
-            functions.append({"name": name, "body": body})
+            block, index = _consume_function_block(lines, index)
+            functions.append({"name": name, "body": _function_body(block)})
             continue
         leftovers.append(line)
         index += 1
@@ -783,16 +873,8 @@ def _parse_function_file(path: Path) -> tuple[list[dict[str, Any]], str]:
             index += 1
             continue
         name = fn_match.group(1)
-        brace_count = line.count("{") - line.count("}")
-        block = [line]
-        index += 1
-        while index < len(lines) and brace_count > 0:
-            current = lines[index]
-            block.append(current)
-            brace_count += current.count("{") - current.count("}")
-            index += 1
-        body = "\n".join(block[1:-1]).rstrip()
-        functions.append({"name": name, "body": body})
+        block, index = _consume_function_block(lines, index)
+        functions.append({"name": name, "body": _function_body(block)})
     return functions, "\n".join(leftovers).strip() + (
         "\n" if any(line.strip() for line in leftovers) else ""
     )
@@ -842,6 +924,60 @@ def _default_description(
     return f"{kind} {name} ({location})"
 
 
+def _migration_equivalent(
+    kind: str,
+    existing: dict[str, Any],
+    candidate: dict[str, Any],
+    *,
+    secrets: dict[str, str] | None = None,
+) -> bool:
+    common_fields = ("name", "scope", "host")
+    if any(
+        str(existing.get(field, "") or "") != str(candidate.get(field, "") or "")
+        for field in common_fields
+    ):
+        return False
+    if kind == "alias":
+        return str(existing.get("value", "")) == str(candidate.get("value", ""))
+    if kind == "function":
+        return str(existing.get("body", "")).strip() == str(
+            candidate.get("body", "")
+        ).strip()
+    if bool(existing.get("export", True)) != bool(candidate.get("export", True)):
+        return False
+    existing_ref = str(existing.get("secret_ref", "") or "")
+    candidate_ref = str(candidate.get("secret_ref", "") or "")
+    if existing_ref or candidate_ref:
+        if not existing_ref or not candidate_ref:
+            return False
+        values = secrets or {}
+        return values.get(existing_ref) == values.get(candidate_ref)
+    return str(existing.get("value", "")).strip() == str(
+        candidate.get("value", "")
+    ).strip()
+
+
+def _merge_migrated_entry(
+    section: dict[str, Any],
+    key: str,
+    candidate: dict[str, Any],
+    *,
+    kind: str,
+    secrets: dict[str, str] | None = None,
+) -> bool:
+    existing = section.get(key)
+    if existing is None:
+        section[key] = candidate
+        return True
+    if not isinstance(existing, dict) or not _migration_equivalent(
+        kind, existing, candidate, secrets=secrets
+    ):
+        raise ValueError(
+            f"migration conflict for {kind} '{key}': existing manifest value differs"
+        )
+    return False
+
+
 def migrate_shell_assets() -> dict[str, Any]:
     aliases_data = load_aliases_manifest()
     env_data = load_env_manifest()
@@ -865,7 +1001,9 @@ def migrate_shell_assets() -> dict[str, Any]:
     imported = {"aliases": 0, "env": 0, "functions": 0, "secret_refs": 0}
     planned_rewrites: dict[Path, str] = {}
 
-    scopes = [("common", None)] + [("host", host) for host in sorted(hosts)]
+    scopes = [("common", None), (PC_COMMON_SCOPE, None)] + [
+        ("host", host) for host in sorted(hosts)
+    ]
     for scope, host in scopes:
         alias_file = _source_file_for("alias", scope, host)
         env_file_path = _source_file_for("env", scope, host)
@@ -876,9 +1014,7 @@ def migrate_shell_assets() -> dict[str, Any]:
 
         for order, alias in enumerate(parsed_aliases, start=10):
             key = _entry_key(alias["name"], scope, host)
-            if key in aliases_section:
-                continue
-            aliases_section[key] = {
+            record: dict[str, Any] = {
                 "enabled": True,
                 "scope": scope,
                 "name": alias["name"],
@@ -888,14 +1024,15 @@ def migrate_shell_assets() -> dict[str, Any]:
                 "order": order,
             }
             if host:
-                aliases_section[key]["host"] = host
-            imported["aliases"] += 1
+                record["host"] = host
+            if _merge_migrated_entry(
+                aliases_section, key, record, kind="alias"
+            ):
+                imported["aliases"] += 1
 
         preserved_secret_lines: list[str] = []
         for order, env_entry in enumerate(parsed_env, start=10):
             key = _entry_key(env_entry["name"], scope, host)
-            if key in env_section:
-                continue
             record: dict[str, Any] = {
                 "enabled": True,
                 "scope": scope,
@@ -912,15 +1049,18 @@ def migrate_shell_assets() -> dict[str, Any]:
                     preserved_secret_lines.append(str(env_entry.get("raw", "")))
                     continue
                 secret_ref = key.lower()
-                if secret_ref in _secret_ref_owners(env_data):
+                owners = _secret_ref_owners(env_data).get(secret_ref, [])
+                if any(owner != key for owner in owners):
                     raise ValueError(f"secret_ref '{secret_ref}' is already owned")
                 record["secret_ref"] = secret_ref
                 secrets[secret_ref] = env_entry["value"].strip("'\"")
                 imported["secret_refs"] += 1
             else:
                 record["value"] = env_entry["value"].strip()
-            env_section[key] = record
-            imported["env"] += 1
+            if _merge_migrated_entry(
+                env_section, key, record, kind="env", secrets=secrets
+            ):
+                imported["env"] += 1
 
         if preserved_secret_lines:
             preserved = "\n".join(line for line in preserved_secret_lines if line)
@@ -930,9 +1070,7 @@ def migrate_shell_assets() -> dict[str, Any]:
         combined_functions = parsed_functions + alias_functions
         for order, fn in enumerate(combined_functions, start=10):
             key = _entry_key(fn["name"], scope, host)
-            if key in functions_section:
-                continue
-            functions_section[key] = {
+            record = {
                 "enabled": True,
                 "scope": scope,
                 "name": fn["name"],
@@ -944,8 +1082,11 @@ def migrate_shell_assets() -> dict[str, Any]:
                 "order": order,
             }
             if host:
-                functions_section[key]["host"] = host
-            imported["functions"] += 1
+                record["host"] = host
+            if _merge_migrated_entry(
+                functions_section, key, record, kind="function"
+            ):
+                imported["functions"] += 1
 
         planned_rewrites[alias_file] = _stub_content(scope, "alias", alias_leftovers)
         planned_rewrites[env_file_path] = _stub_content(scope, "env", env_leftovers)
@@ -1192,6 +1333,7 @@ def set_shell_asset_enabled(
     key, entry = _find_entry(kind, key_or_name)
     current = bool(entry.get("enabled", True))
     entry["enabled"] = (not current) if toggle else bool(enabled)
+    data[_manifest_section(kind)][key] = entry
     _save_manifest_for_kind(kind, data)
     return {
         "key": key,
@@ -1215,7 +1357,7 @@ def shell_asset_tags(kind: str) -> list[str]:
 
 def _inventory_for_kind(kind: str) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
-    scopes = [("common", None)] + [
+    scopes = [("common", None), (PC_COMMON_SCOPE, None)] + [
         ("host", path.name)
         for path in DOTFILES_DIR.iterdir()
         if path.is_dir()
