@@ -6,11 +6,14 @@ import shlex
 import shutil
 import stat
 import subprocess
+import uuid
 from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from . import completion_manager as completions
+from .asset_transactions import FilesystemTransaction
 from .config_io import dump_yaml, load_yaml
 from .config_validation import format_config_error, validate_binaries_config
 from .completion_manager import (
@@ -28,7 +31,12 @@ from .completion_manager import (
     set_completion_enabled,
 )
 from .host_resolution import get_host
-from .invariants import confined_path, validate_host_id, validate_name_component
+from .invariants import (
+    confined_path,
+    safe_relative_path,
+    validate_host_id,
+    validate_name_component,
+)
 from .paths import DOTCLI_DIR, DOTFILES_DIR, HOME_DIR, backup_dir, binaries_file
 
 DEFAULT_INTERPRETERS = [
@@ -203,7 +211,18 @@ def _resolve_entry_path(entry: dict[str, Any]) -> Path:
     source_path = str(entry.get("source_path", "")).strip()
     if not source_path:
         raise ValueError("entry is missing source_path")
-    return confined_path(DOTFILES_DIR, source_path, "binary source_path")
+    relative = safe_relative_path(source_path, "binary source_path")
+    base = Path(DOTFILES_DIR).resolve(strict=False)
+    candidate = base / relative
+    # Resolve the parent to reject symlink-directory escapes while intentionally
+    # preserving the final component itself. Binary assets may legitimately be
+    # symlinks and backup/restore must operate on the link object, not its target.
+    parent = candidate.parent.resolve(strict=False)
+    try:
+        parent.relative_to(base)
+    except ValueError as exc:
+        raise ValueError(f"binary source_path resolves outside {base}") from exc
+    return parent / candidate.name
 
 
 def _resolve_completion_path(entry: dict[str, Any]) -> Path | None:
@@ -392,11 +411,82 @@ def _backup_root_for_name(name: str) -> Path:
     return backup_dir("bin") / name
 
 
+def _lexists(path: Path) -> bool:
+    return path.is_symlink() or path.exists()
+
+
 def _safe_copy(path: Path, destination: Path) -> None:
-    if not path.exists():
+    if not _lexists(path):
         return
     _ensure_target_parent(destination)
-    shutil.copy2(path, destination)
+    shutil.copy2(path, destination, follow_symlinks=False)
+
+
+def _asset_descriptor(path: Path) -> dict[str, Any]:
+    if path.is_symlink():
+        return {
+            "kind": "symlink",
+            "link_target": os.readlink(path),
+            "mode": stat.S_IMODE(path.lstat().st_mode),
+        }
+    if not path.exists():
+        return {"kind": "absent"}
+    if not path.is_file():
+        raise ValueError(f"Unsupported binary/completion asset type: {path}")
+    return {
+        "kind": "file",
+        "mode": stat.S_IMODE(path.stat().st_mode),
+    }
+
+
+def _backup_asset(path: Path, destination: Path) -> dict[str, Any]:
+    descriptor = _asset_descriptor(path)
+    if descriptor["kind"] != "absent":
+        _safe_copy(path, destination)
+    return descriptor
+
+
+def _restore_asset(
+    destination: Path, backup_payload: Path, descriptor: dict[str, Any]
+) -> None:
+    if _lexists(destination):
+        destination.unlink()
+    kind = str(descriptor.get("kind", ""))
+    if kind == "absent":
+        return
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    if kind == "symlink":
+        link_target = str(descriptor.get("link_target", ""))
+        if not link_target:
+            raise ValueError("Backup symlink metadata is missing link_target")
+        destination.symlink_to(link_target)
+        return
+    if kind == "file":
+        if not backup_payload.is_file():
+            raise ValueError(f"Backup payload is missing: {backup_payload}")
+        shutil.copy2(backup_payload, destination)
+        mode = int(descriptor.get("mode", stat.S_IMODE(destination.stat().st_mode)))
+        os.chmod(destination, mode)
+        return
+    raise ValueError(f"Unsupported backup asset kind: {kind or '<missing>'}")
+
+
+def _new_backup_path(name: str) -> tuple[str, Path]:
+    root = _backup_root_for_name(name)
+    root.mkdir(parents=True, exist_ok=True)
+    for _ in range(20):
+        backup_id = (
+            datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
+            + "-"
+            + uuid.uuid4().hex[:12]
+        )
+        backup_path = root / backup_id
+        try:
+            backup_path.mkdir(parents=False, exist_ok=False)
+        except FileExistsError:
+            continue
+        return backup_id, backup_path
+    raise RuntimeError(f"Unable to allocate a unique backup directory for '{name}'")
 
 
 def _repo_is_clean() -> bool:
@@ -415,56 +505,82 @@ def _create_git_safety_branch(name: str) -> str:
         raise ValueError(
             "git worktree is dirty; commit or stash changes before destructive bin operations"
         )
-    branch_name = f"bin-backup/{name}-{_timestamp().lower()}"
+    branch_name = f"bin-backup/{name}-{_timestamp().lower()}-{uuid.uuid4().hex[:8]}"
     subprocess.run(["git", "branch", branch_name, "HEAD"], cwd=DOTCLI_DIR, check=True)
     return branch_name
 
 
 def _copy_manifest_snapshot(backup_path: Path) -> None:
-    manifest_path = _default_binaries_manifest_path()
-    if manifest_path.exists():
-        _safe_copy(manifest_path, backup_path / "binaries.yaml")
+    binaries_path = _default_binaries_manifest_path()
+    completions_path = Path(completions.completions_file())
+    if binaries_path.exists():
+        _safe_copy(binaries_path, backup_path / "binaries.yaml")
+    if completions_path.exists():
+        _safe_copy(completions_path, backup_path / "completions.yaml")
 
 
 def backup_binary(name: str, *, include_git_safety: bool = False) -> dict[str, Any]:
-    entry = dict(load_binaries_manifest().setdefault("binaries", {}).get(name) or {})
-    if not entry:
+    binaries_data = load_binaries_manifest()
+    entry = deepcopy(binaries_data.setdefault("binaries", {}).get(name))
+    if not isinstance(entry, dict):
         raise ValueError(f"Binary '{name}' not found")
-    timestamp = _timestamp()
-    backup_path = _backup_root_for_name(name) / timestamp
-    backup_path.mkdir(parents=True, exist_ok=True)
+    completion_name = str(entry.get("completion_name", "") or "")
+    completions_data = completions.load_completions_manifest()
+    completion_entry = deepcopy(
+        completions_data.setdefault("completions", {}).get(completion_name)
+    ) if completion_name else None
+    if completion_name and not isinstance(completion_entry, dict):
+        raise ValueError(
+            f"Binary '{name}' references missing completion '{completion_name}'"
+        )
+
+    backup_id, backup_path = _new_backup_path(name)
     binary_path = (
         None if _asset_kind(entry) == "completion_only" else _resolve_entry_path(entry)
     )
-    completion_name = str(entry.get("completion_name", "") or "")
-    completion_path = None
-    if completion_name:
-        try:
-            completion_path = edit_completion_targets(completion_name)[0]
-        except (ValueError, IndexError):
-            completion_path = None
-    if binary_path is not None:
-        _safe_copy(binary_path, backup_path / "bin" / binary_path.name)
-    if completion_path is not None:
-        _safe_copy(completion_path, backup_path / "completion" / completion_path.name)
+    completion_path = (
+        completions._resolve_entry_path(completion_entry)
+        if isinstance(completion_entry, dict)
+        else None
+    )
+    binary_descriptor = (
+        {"kind": "absent"}
+        if binary_path is None
+        else _backup_asset(binary_path, backup_path / "assets" / "binary")
+    )
+    completion_descriptor = (
+        {"kind": "absent"}
+        if completion_path is None
+        else _backup_asset(
+            completion_path, backup_path / "assets" / "completion"
+        )
+    )
     _copy_manifest_snapshot(backup_path)
-    metadata = {
+    metadata: dict[str, Any] = {
+        "backup_version": 2,
+        "backup_id": backup_id,
         "name": name,
-        "timestamp": timestamp,
-        "source_path": str(entry.get("source_path", "")),
-        "completion_path": str(entry.get("completion", {}).get("path", "")),
+        "timestamp": _timestamp(),
+        "binary_entry": entry,
+        "completion_name": completion_name,
+        "completion_entry": completion_entry or {},
+        "binary_asset": binary_descriptor,
+        "completion_asset": completion_descriptor,
     }
     if include_git_safety:
         metadata["git_safety_ref"] = _create_git_safety_branch(name)
     dump_yaml(backup_path / "metadata.yaml", metadata)
-    data = load_binaries_manifest()
-    manifest_entry = data.setdefault("binaries", {}).get(name)
+
+    # Reload after writing the backup so the newly recorded backup metadata can never
+    # be discarded later by a stale pre-backup manifest object.
+    current = load_binaries_manifest()
+    manifest_entry = current.setdefault("binaries", {}).get(name)
     if isinstance(manifest_entry, dict):
         manifest_entry.setdefault("backup", {})
         manifest_entry["backup"]["local"] = str(backup_path)
         if metadata.get("git_safety_ref"):
             manifest_entry["backup"]["git_safety_ref"] = metadata["git_safety_ref"]
-        save_binaries_manifest(data)
+        save_binaries_manifest(current)
     return {
         "name": name,
         "backup_path": backup_path,
@@ -480,50 +596,176 @@ def _latest_backup(name: str) -> Path | None:
     return backups[-1] if backups else None
 
 
+def _restore_transaction_paths(
+    current_entry: dict[str, Any] | None,
+    restored_entry: dict[str, Any],
+    current_completions: dict[str, Any],
+    restored_completion: dict[str, Any] | None,
+) -> list[Path]:
+    paths: list[Path] = [
+        _default_binaries_manifest_path(),
+        Path(completions.completions_file()),
+    ]
+    for entry in (current_entry, restored_entry):
+        if isinstance(entry, dict) and _asset_kind(entry) != "completion_only":
+            try:
+                paths.append(_resolve_entry_path(entry).parent)
+            except ValueError:
+                pass
+    for entry in current_completions.values():
+        if isinstance(entry, dict):
+            try:
+                paths.append(completions._resolve_entry_path(entry).parent)
+            except ValueError:
+                pass
+    if isinstance(restored_completion, dict):
+        paths.append(completions._resolve_entry_path(restored_completion).parent)
+    return paths
+
+
 def restore_binary(name: str, backup_path: Path | None = None) -> dict[str, Any]:
     source_backup = backup_path or _latest_backup(name)
-    if source_backup is None or not source_backup.exists():
+    if source_backup is None or not source_backup.is_dir():
         raise ValueError(f"No backup found for '{name}'")
-    metadata = load_yaml(source_backup / "metadata.yaml")
-    manifest_snapshot = source_backup / "binaries.yaml"
-    if manifest_snapshot.exists():
-        data = load_yaml(manifest_snapshot)
-        binaries = dict(data.get("binaries", {}) or {})
-        entry = deepcopy(binaries.get(name))
-        if isinstance(entry, dict):
-            current = load_binaries_manifest()
-            current.setdefault("binaries", {})[name] = entry
-            save_binaries_manifest(current)
-    entry = show_binary(name)["entry"]
-    binary_path = (
-        None if _asset_kind(entry) == "completion_only" else _resolve_entry_path(entry)
-    )
-    completion_name = str(entry.get("completion_name", "") or "")
-    completion_path = None
-    if completion_name:
-        try:
-            completion_path = edit_completion_targets(completion_name)[0]
-        except (ValueError, IndexError):
-            completion_path = None
-    backed_bin = (
-        source_backup
-        / "bin"
-        / Path(
-            str(metadata.get("source_path", binary_path.name if binary_path else ""))
-        ).name
-    )
-    if binary_path is not None and backed_bin.exists():
-        _ensure_target_parent(binary_path)
-        shutil.copy2(backed_bin, binary_path)
-    if completion_path is not None:
-        backed_completion = (
-            source_backup
-            / "completion"
-            / Path(str(metadata.get("completion_path", completion_path.name))).name
+    metadata_path = source_backup / "metadata.yaml"
+    if not metadata_path.is_file():
+        raise ValueError(f"Backup metadata is missing for '{name}'")
+    metadata = load_yaml(metadata_path)
+    if not isinstance(metadata, dict):
+        raise ValueError("Backup metadata must be a mapping")
+    backup_name = str(metadata.get("name", "") or "")
+    if backup_name != name:
+        raise ValueError(
+            f"Backup belongs to binary '{backup_name or '<unknown>'}', not '{name}'"
         )
-        if backed_completion.exists():
-            _ensure_target_parent(completion_path)
-            shutil.copy2(backed_completion, completion_path)
+    if int(metadata.get("backup_version", 0) or 0) != 2:
+        raise ValueError("Unsupported or incomplete binary backup format")
+
+    binaries_snapshot_path = source_backup / "binaries.yaml"
+    completions_snapshot_path = source_backup / "completions.yaml"
+    if not binaries_snapshot_path.is_file():
+        raise ValueError("Backup is missing binaries.yaml")
+    binaries_snapshot = load_yaml(binaries_snapshot_path)
+    if not isinstance(binaries_snapshot, dict):
+        raise ValueError("Backup binaries manifest is invalid")
+    restored_entry = deepcopy(
+        (binaries_snapshot.get("binaries", {}) or {}).get(name)
+    )
+    if not isinstance(restored_entry, dict):
+        raise ValueError(f"Backup does not contain binary '{name}'")
+
+    completion_name = str(restored_entry.get("completion_name", "") or "")
+    restored_completion: dict[str, Any] | None = None
+    if completion_name:
+        if not completions_snapshot_path.is_file():
+            raise ValueError("Backup is missing completions.yaml")
+        completion_snapshot = load_yaml(completions_snapshot_path)
+        if not isinstance(completion_snapshot, dict):
+            raise ValueError("Backup completions manifest is invalid")
+        candidate = deepcopy(
+            (completion_snapshot.get("completions", {}) or {}).get(completion_name)
+        )
+        if not isinstance(candidate, dict):
+            raise ValueError(
+                f"Backup is missing paired completion '{completion_name}'"
+            )
+        if str(candidate.get("binary", "") or "") not in {"", name}:
+            raise ValueError(
+                f"Backup completion '{completion_name}' belongs to another binary"
+            )
+        candidate["binary"] = name
+        restored_completion = candidate
+
+    binary_descriptor = metadata.get("binary_asset")
+    completion_descriptor = metadata.get("completion_asset")
+    if not isinstance(binary_descriptor, dict) or not isinstance(
+        completion_descriptor, dict
+    ):
+        raise ValueError("Backup asset metadata is incomplete")
+    if binary_descriptor.get("kind") == "file" and not (
+        source_backup / "assets" / "binary"
+    ).is_file():
+        raise ValueError("Backup binary payload is missing")
+    if completion_name and completion_descriptor.get("kind") == "file" and not (
+        source_backup / "assets" / "completion"
+    ).is_file():
+        raise ValueError("Backup completion payload is missing")
+
+    current_binaries = load_binaries_manifest()
+    current_entry = deepcopy(
+        current_binaries.setdefault("binaries", {}).get(name)
+    )
+    current_completions = completions.load_completions_manifest()
+    completion_entries = current_completions.setdefault("completions", {})
+    transaction_paths = _restore_transaction_paths(
+        current_entry if isinstance(current_entry, dict) else None,
+        restored_entry,
+        completion_entries,
+        restored_completion,
+    )
+
+    target_binary_path = (
+        None
+        if _asset_kind(restored_entry) == "completion_only"
+        else _resolve_entry_path(restored_entry)
+    )
+    target_completion_path = (
+        completions._resolve_entry_path(restored_completion)
+        if restored_completion is not None
+        else None
+    )
+    try:
+        with FilesystemTransaction(transaction_paths) as transaction:
+            if isinstance(current_entry, dict) and _asset_kind(current_entry) != "completion_only":
+                current_path = _resolve_entry_path(current_entry)
+                if target_binary_path is None or current_path != target_binary_path:
+                    if _lexists(current_path):
+                        current_path.unlink()
+            for current_name, current_completion in list(completion_entries.items()):
+                if not isinstance(current_completion, dict):
+                    continue
+                if str(current_completion.get("binary", "") or "") != name:
+                    continue
+                if current_name == completion_name:
+                    continue
+                current_path = completions._resolve_entry_path(current_completion)
+                if _lexists(current_path):
+                    current_path.unlink()
+                completion_entries.pop(current_name, None)
+
+            if target_binary_path is not None:
+                _restore_asset(
+                    target_binary_path,
+                    source_backup / "assets" / "binary",
+                    binary_descriptor,
+                )
+            if restored_completion is not None and target_completion_path is not None:
+                _restore_asset(
+                    target_completion_path,
+                    source_backup / "assets" / "completion",
+                    completion_descriptor,
+                )
+                completion_entries[completion_name] = restored_completion
+            else:
+                for current_name, current_completion in list(completion_entries.items()):
+                    if isinstance(current_completion, dict) and str(
+                        current_completion.get("binary", "") or ""
+                    ) == name:
+                        completion_entries.pop(current_name, None)
+                restored_entry.pop("completion_name", None)
+
+            restored_entry.setdefault("backup", {})
+            restored_entry["backup"]["local"] = str(source_backup)
+            git_ref = str(metadata.get("git_safety_ref", "") or "")
+            if git_ref:
+                restored_entry["backup"]["git_safety_ref"] = git_ref
+            current_binaries["binaries"][name] = restored_entry
+            completions.save_completions_manifest(current_completions)
+            save_binaries_manifest(current_binaries)
+            transaction.commit()
+    except Exception:
+        completions._invalidate_completion_caches()
+        raise
     return {"name": name, "backup_path": source_backup}
 
 
@@ -923,12 +1165,12 @@ def add_binary(
     if not isinstance(name, str) or not name.strip():
         raise ValueError("Binary name is required unless --interactive is used")
     name = validate_name_component(name, "binary name")
+    if scope == "host" and not host:
+        host = get_host()
     data = load_binaries_manifest()
     binaries = data.setdefault("binaries", {})
     if name in binaries:
         raise ValueError(f"Binary '{name}' already exists")
-    if scope == "host" and not host:
-        host = get_host()
     entry = _default_entry(
         name,
         scope=scope,
@@ -941,15 +1183,20 @@ def add_binary(
         generated_by="",
         tags=tags,
     )
-    binaries[name] = entry
-    save_binaries_manifest(data)
     binary_path = _resolve_entry_path(entry)
-    _write_script_template(binary_path, interpreter=interpreter)
-    completion_path = None
+    if _lexists(binary_path):
+        raise ValueError(f"Binary destination already exists and is unmanaged: {binary_path}")
+
     completion_name = ""
+    completion_path: Path | None = None
+    completions_data = completions.load_completions_manifest()
+    completion_entry: dict[str, Any] | None = None
     if with_completion or generated_by:
         completion_name = name
-        completion_result = add_completion(
+        completion_entries = completions_data.setdefault("completions", {})
+        if completion_name in completion_entries:
+            raise ValueError(f"Completion '{completion_name}' already exists")
+        completion_entry = completions._default_entry(
             completion_name,
             target_name=str(entry.get("target_name", name)),
             scope=scope,
@@ -961,20 +1208,44 @@ def add_binary(
             binary=name,
             aliases=list(entry.get("aliases", []) or []),
         )
-        completion_path = completion_result["path"]
-        data = load_binaries_manifest()
-        binary_entry = dict((data.get("binaries", {}) or {}).get(name) or {})
-        if binary_entry:
-            binary_entry["completion_name"] = completion_name
-            data.setdefault("binaries", {})[name] = binary_entry
+        completion_path = completions._resolve_entry_path(completion_entry)
+        if not generated_by and completions._lexists(completion_path):
+            raise ValueError(
+                f"Completion destination already exists and is unmanaged: {completion_path}"
+            )
+        entry["completion_name"] = completion_name
+        completion_entries[completion_name] = completion_entry
+    binaries[name] = entry
+
+    transaction_paths = [
+        binary_path.parent,
+        _default_binaries_manifest_path(),
+        Path(completions.completions_file()),
+    ]
+    if completion_path is not None:
+        transaction_paths.append(completion_path.parent)
+    try:
+        with FilesystemTransaction(transaction_paths) as transaction:
+            _write_script_template(binary_path, interpreter=interpreter)
+            if completion_entry is not None and completion_path is not None and not generated_by:
+                completions._write_completion_stub(
+                    completion_path,
+                    str(entry.get("target_name", name)),
+                    aliases=list(entry.get("aliases", []) or []),
+                )
+            if completion_entry is not None:
+                completions.save_completions_manifest(completions_data)
             save_binaries_manifest(data)
+            transaction.commit()
+    except Exception:
+        completions._invalidate_completion_caches()
+        raise
     return {
         "name": name,
         "path": binary_path,
         "completion_name": completion_name,
         "completion_path": completion_path,
     }
-
 
 def add_completion_only(
     name: str,
@@ -1066,72 +1337,260 @@ def _remove_paths(entry: dict[str, Any]) -> dict[str, Path | None]:
 def remove_binary(name: str) -> dict[str, Any]:
     data = load_binaries_manifest()
     binaries = data.setdefault("binaries", {})
-    entry = dict(binaries.get(name) or {})
-    if not entry:
+    entry = deepcopy(binaries.get(name))
+    if not isinstance(entry, dict):
         raise ValueError(f"Binary '{name}' not found")
+    # Backup happens after all read-only preflight, and becomes the rollback baseline.
     backup = backup_binary(name, include_git_safety=True)
-    removed_paths = _remove_paths(entry)
-    binaries.pop(name)
-    save_binaries_manifest(data)
-    return {"name": name, **removed_paths, **backup}
-
+    data = load_binaries_manifest()
+    binaries = data.setdefault("binaries", {})
+    entry = deepcopy(binaries.get(name))
+    if not isinstance(entry, dict):
+        raise ValueError(f"Binary '{name}' disappeared after backup")
+    completions_data = completions.load_completions_manifest()
+    completion_name = str(entry.get("completion_name", "") or "")
+    completion_entry = deepcopy(
+        completions_data.setdefault("completions", {}).get(completion_name)
+    ) if completion_name else None
+    binary_path = None if _asset_kind(entry) == "completion_only" else _resolve_entry_path(entry)
+    completion_path = (
+        completions._resolve_entry_path(completion_entry)
+        if isinstance(completion_entry, dict)
+        else None
+    )
+    transaction_paths = [
+        _default_binaries_manifest_path(),
+        Path(completions.completions_file()),
+    ]
+    if binary_path is not None:
+        transaction_paths.append(binary_path.parent)
+    if completion_path is not None:
+        transaction_paths.append(completion_path.parent)
+    try:
+        with FilesystemTransaction(transaction_paths) as transaction:
+            if binary_path is not None and _lexists(binary_path):
+                binary_path.unlink()
+            if completion_path is not None and completions._lexists(completion_path):
+                completion_path.unlink()
+            if completion_name:
+                completions_data["completions"].pop(completion_name, None)
+            binaries.pop(name, None)
+            completions.save_completions_manifest(completions_data)
+            save_binaries_manifest(data)
+            transaction.commit()
+    except Exception:
+        completions._invalidate_completion_caches()
+        raise
+    return {
+        "name": name,
+        "binary_path": binary_path,
+        "completion_path": completion_path,
+        **backup,
+    }
 
 def rename_binary(name: str, new_name: str) -> dict[str, Any]:
     name = validate_name_component(name, "binary name")
     new_name = validate_name_component(new_name, "new binary name")
     data = load_binaries_manifest()
     binaries = data.setdefault("binaries", {})
-    entry = dict(binaries.get(name) or {})
-    if not entry:
+    entry = deepcopy(binaries.get(name))
+    if not isinstance(entry, dict):
         raise ValueError(f"Binary '{name}' not found")
     if new_name in binaries:
         raise ValueError(f"Binary '{new_name}' already exists")
-    backup = backup_binary(name, include_git_safety=True)
     binary_path = _resolve_entry_path(entry)
     new_binary_path = binary_path.with_name(new_name)
-    if binary_path.exists():
-        binary_path.rename(new_binary_path)
-    completion_name = str(entry.get("completion_name", "") or "")
-    if completion_name:
-        relink_completion(completion_name, target_name=new_name, binary=new_name)
-    source_rel = Path(str(entry.get("source_path", "")))
-    entry["source_path"] = str(source_rel.with_name(new_name))
-    entry["target_name"] = new_name
-    binaries.pop(name)
-    binaries[new_name] = entry
-    save_binaries_manifest(data)
-    return {"name": name, "new_name": new_name, **backup}
+    if binary_path != new_binary_path and _lexists(new_binary_path):
+        raise ValueError(f"Binary destination already exists: {new_binary_path}")
 
+    completions_data = completions.load_completions_manifest()
+    completion_name = str(entry.get("completion_name", "") or "")
+    completion_entry = deepcopy(
+        completions_data.setdefault("completions", {}).get(completion_name)
+    ) if completion_name else None
+    completion_path = None
+    new_completion_path = None
+    if completion_name:
+        if not isinstance(completion_entry, dict):
+            raise ValueError(
+                f"Binary '{name}' references missing completion '{completion_name}'"
+            )
+        owner = str(completion_entry.get("binary", "") or "")
+        if owner not in {"", name}:
+            raise ValueError(
+                f"Completion '{completion_name}' belongs to binary '{owner}'"
+            )
+        completion_path = completions._resolve_entry_path(completion_entry)
+        new_completion_path = completions._completion_root(
+            str(completion_entry.get("scope", "common")),
+            str(completion_entry.get("host", "") or "") or None,
+        ) / completions._completion_file_name(
+            new_name, str(completion_entry.get("kind", "zsh") or "zsh")
+        )
+        if completion_path != new_completion_path and completions._lexists(
+            new_completion_path
+        ):
+            raise ValueError(
+                f"Completion destination already exists: {new_completion_path}"
+            )
+
+    backup = backup_binary(name, include_git_safety=True)
+    data = load_binaries_manifest()
+    binaries = data.setdefault("binaries", {})
+    entry = deepcopy(binaries.get(name))
+    completions_data = completions.load_completions_manifest()
+    if not isinstance(entry, dict):
+        raise ValueError(f"Binary '{name}' disappeared after backup")
+    transaction_paths = [
+        binary_path.parent,
+        new_binary_path.parent,
+        _default_binaries_manifest_path(),
+        Path(completions.completions_file()),
+    ]
+    if completion_path is not None:
+        transaction_paths.append(completion_path.parent)
+    if new_completion_path is not None:
+        transaction_paths.append(new_completion_path.parent)
+    try:
+        with FilesystemTransaction(transaction_paths) as transaction:
+            if _lexists(binary_path) and binary_path != new_binary_path:
+                binary_path.rename(new_binary_path)
+            source_rel = Path(str(entry.get("source_path", "")))
+            entry["source_path"] = str(source_rel.with_name(new_name))
+            entry["target_name"] = new_name
+            binaries.pop(name, None)
+            binaries[new_name] = entry
+            if completion_name and isinstance(completion_entry, dict):
+                live_completion = completions_data["completions"].get(completion_name)
+                if not isinstance(live_completion, dict):
+                    raise ValueError(
+                        f"Completion '{completion_name}' disappeared after backup"
+                    )
+                if (
+                    completion_path is not None
+                    and new_completion_path is not None
+                    and completions._lexists(completion_path)
+                    and completion_path != new_completion_path
+                ):
+                    completions._ensure_parent(new_completion_path)
+                    shutil.move(str(completion_path), str(new_completion_path))
+                live_completion["binary"] = new_name
+                live_completion["target_name"] = new_name
+                if new_completion_path is not None:
+                    live_completion["source_path"] = str(
+                        new_completion_path.relative_to(DOTFILES_DIR)
+                    )
+                completions_data["completions"][completion_name] = live_completion
+            completions.save_completions_manifest(completions_data)
+            save_binaries_manifest(data)
+            transaction.commit()
+    except Exception:
+        completions._invalidate_completion_caches()
+        raise
+    return {"name": name, "new_name": new_name, **backup}
 
 def move_binary(name: str, *, scope: str, host: str | None = None) -> dict[str, Any]:
     data = load_binaries_manifest()
     binaries = data.setdefault("binaries", {})
-    entry = dict(binaries.get(name) or {})
-    if not entry:
+    entry = deepcopy(binaries.get(name))
+    if not isinstance(entry, dict):
         raise ValueError(f"Binary '{name}' not found")
     if scope == "host" and not host:
         raise ValueError("moving to host scope requires --for-host")
-    backup = backup_binary(name, include_git_safety=True)
     current_binary_path = _resolve_entry_path(entry)
     target_binary_path = (
         _binary_root(scope, host) / Path(str(entry.get("target_name", name))).name
     )
-    _ensure_target_parent(target_binary_path)
-    if current_binary_path.exists():
-        shutil.move(str(current_binary_path), str(target_binary_path))
-    entry["scope"] = scope
-    if scope == "host":
-        entry["host"] = host
-    else:
-        entry.pop("host", None)
-    entry["source_path"] = str(target_binary_path.relative_to(DOTFILES_DIR))
-    completion_name = str(entry.get("completion_name", "") or "")
-    if completion_name:
-        move_completion(completion_name, scope=scope, host=host)
-    binaries[name] = entry
-    save_binaries_manifest(data)
-    return {"name": name, "scope": scope, "host": host or "", **backup}
+    if current_binary_path != target_binary_path and _lexists(target_binary_path):
+        raise ValueError(f"Binary destination already exists: {target_binary_path}")
 
+    completions_data = completions.load_completions_manifest()
+    completion_name = str(entry.get("completion_name", "") or "")
+    completion_entry = deepcopy(
+        completions_data.setdefault("completions", {}).get(completion_name)
+    ) if completion_name else None
+    completion_path = None
+    target_completion_path = None
+    if completion_name:
+        if not isinstance(completion_entry, dict):
+            raise ValueError(
+                f"Binary '{name}' references missing completion '{completion_name}'"
+            )
+        completion_path = completions._resolve_entry_path(completion_entry)
+        target_completion_path = completions._completion_root(scope, host) / (
+            completions._completion_file_name(
+                str(completion_entry.get("target_name", name)),
+                str(completion_entry.get("kind", "zsh") or "zsh"),
+            )
+        )
+        if completion_path != target_completion_path and completions._lexists(
+            target_completion_path
+        ):
+            raise ValueError(
+                f"Completion destination already exists: {target_completion_path}"
+            )
+
+    backup = backup_binary(name, include_git_safety=True)
+    data = load_binaries_manifest()
+    binaries = data.setdefault("binaries", {})
+    entry = deepcopy(binaries.get(name))
+    completions_data = completions.load_completions_manifest()
+    if not isinstance(entry, dict):
+        raise ValueError(f"Binary '{name}' disappeared after backup")
+    transaction_paths = [
+        current_binary_path.parent,
+        target_binary_path.parent,
+        _default_binaries_manifest_path(),
+        Path(completions.completions_file()),
+    ]
+    if completion_path is not None:
+        transaction_paths.append(completion_path.parent)
+    if target_completion_path is not None:
+        transaction_paths.append(target_completion_path.parent)
+    try:
+        with FilesystemTransaction(transaction_paths) as transaction:
+            _ensure_target_parent(target_binary_path)
+            if _lexists(current_binary_path) and current_binary_path != target_binary_path:
+                shutil.move(str(current_binary_path), str(target_binary_path))
+            entry["scope"] = scope
+            if scope == "host":
+                entry["host"] = host
+            else:
+                entry.pop("host", None)
+            entry["source_path"] = str(target_binary_path.relative_to(DOTFILES_DIR))
+            binaries[name] = entry
+            if completion_name:
+                live_completion = completions_data["completions"].get(completion_name)
+                if not isinstance(live_completion, dict):
+                    raise ValueError(
+                        f"Completion '{completion_name}' disappeared after backup"
+                    )
+                if (
+                    completion_path is not None
+                    and target_completion_path is not None
+                    and completions._lexists(completion_path)
+                    and completion_path != target_completion_path
+                ):
+                    completions._ensure_parent(target_completion_path)
+                    shutil.move(str(completion_path), str(target_completion_path))
+                live_completion["scope"] = scope
+                if scope == "host":
+                    live_completion["host"] = host
+                else:
+                    live_completion.pop("host", None)
+                if target_completion_path is not None:
+                    live_completion["source_path"] = str(
+                        target_completion_path.relative_to(DOTFILES_DIR)
+                    )
+                live_completion["binary"] = name
+                completions_data["completions"][completion_name] = live_completion
+            completions.save_completions_manifest(completions_data)
+            save_binaries_manifest(data)
+            transaction.commit()
+    except Exception:
+        completions._invalidate_completion_caches()
+        raise
+    return {"name": name, "scope": scope, "host": host or "", **backup}
 
 def set_binary_enabled(
     name: str, enabled: bool | None = None, toggle: bool = False

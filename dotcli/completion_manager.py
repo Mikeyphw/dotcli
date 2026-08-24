@@ -8,6 +8,7 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
+from .asset_transactions import FilesystemTransaction
 from .config_io import dump_yaml, load_yaml
 from .config_validation import (
     format_config_error,
@@ -94,6 +95,113 @@ def _ensure_parent(path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
 
 
+def _lexists(path: Path) -> bool:
+    return path.is_symlink() or path.exists()
+
+
+def _binaries_manifest_path() -> Path:
+    return Path(binaries_file())
+
+
+def _completions_manifest_path() -> Path:
+    return Path(completions_file())
+
+
+def _load_binaries_for_relationships() -> dict[str, Any]:
+    path = _binaries_manifest_path()
+    if not path.exists():
+        return {"binaries": {}}
+    data = load_yaml(path)
+    validate_binaries_config(data, path)
+    return dict(data) if isinstance(data, dict) else {"binaries": {}}
+
+
+def _save_binaries_for_relationships(data: dict[str, Any]) -> None:
+    path = _binaries_manifest_path()
+    validate_binaries_config(data, path)
+    dump_yaml(path, data)
+
+
+def _completion_semantics(entry: dict[str, Any]) -> tuple[Any, ...]:
+    return (
+        str(entry.get("scope", "common")),
+        str(entry.get("host", "") or ""),
+        str(entry.get("target_name", "")),
+        str(entry.get("source_path", "")),
+        str(entry.get("kind", "zsh") or "zsh"),
+        str(entry.get("generated_by", "") or ""),
+    )
+
+
+def _validate_binary_link(
+    binaries_data: dict[str, Any],
+    completions_data: dict[str, Any],
+    *,
+    binary: str,
+    completion_name: str,
+) -> None:
+    binaries = binaries_data.setdefault("binaries", {})
+    completions = completions_data.setdefault("completions", {})
+    binary_entry = binaries.get(binary)
+    completion_entry = completions.get(completion_name)
+    if not isinstance(binary_entry, dict):
+        raise ValueError(f"Binary '{binary}' not found")
+    if not isinstance(completion_entry, dict):
+        raise ValueError(f"Completion '{completion_name}' not found")
+    existing_completion = str(binary_entry.get("completion_name", "") or "")
+    if existing_completion and existing_completion != completion_name:
+        raise ValueError(
+            f"Binary '{binary}' is already linked to completion "
+            f"'{existing_completion}'"
+        )
+    existing_binary = str(completion_entry.get("binary", "") or "")
+    if existing_binary and existing_binary != binary:
+        raise ValueError(
+            f"Completion '{completion_name}' is already linked to binary "
+            f"'{existing_binary}'"
+        )
+
+
+def _attach_binary_link(
+    binaries_data: dict[str, Any],
+    completions_data: dict[str, Any],
+    *,
+    binary: str,
+    completion_name: str,
+) -> None:
+    _validate_binary_link(
+        binaries_data,
+        completions_data,
+        binary=binary,
+        completion_name=completion_name,
+    )
+    binary_entry = binaries_data["binaries"][binary]
+    completion_entry = completions_data["completions"][completion_name]
+    binary_entry["completion_name"] = completion_name
+    completion_entry["binary"] = binary
+
+
+def _detach_binary_link(
+    binaries_data: dict[str, Any],
+    completions_data: dict[str, Any],
+    *,
+    completion_name: str,
+) -> None:
+    completion_entry = completions_data.setdefault("completions", {}).get(
+        completion_name
+    )
+    if not isinstance(completion_entry, dict):
+        return
+    binary = str(completion_entry.get("binary", "") or "")
+    if binary:
+        binary_entry = binaries_data.setdefault("binaries", {}).get(binary)
+        if isinstance(binary_entry, dict) and str(
+            binary_entry.get("completion_name", "") or ""
+        ) == completion_name:
+            binary_entry.pop("completion_name", None)
+    completion_entry.pop("binary", None)
+
+
 def _write_completion_stub(
     path: Path, command_name: str, aliases: list[str] | None = None
 ) -> None:
@@ -155,8 +263,8 @@ def _compdef_targets(path: Path) -> list[str]:
 
 def migrate_legacy_completion_assets() -> None:
     global _LEGACY_MIGRATION_CACHE_KEY
-    binaries_path = Path(binaries_file())
-    completions_path = Path(completions_file())
+    binaries_path = _binaries_manifest_path()
+    completions_path = _completions_manifest_path()
     cache_key = (_path_state(binaries_path), _path_state(completions_path))
     if _LEGACY_MIGRATION_CACHE_KEY == cache_key:
         return
@@ -179,6 +287,35 @@ def migrate_legacy_completion_assets() -> None:
     binaries = dict((binaries_data.get("binaries", {}) or {}))
     completions = dict((completions_data.get("completions", {}) or {}))
     changed = False
+
+    def merge_candidate(completion_name: str, candidate: dict[str, Any]) -> None:
+        nonlocal changed
+        existing = completions.get(completion_name)
+        if existing is None:
+            completions[completion_name] = candidate
+            changed = True
+            return
+        if not isinstance(existing, dict):
+            raise ValueError(
+                f"Legacy completion migration collision for '{completion_name}'"
+            )
+        if _completion_semantics(existing) != _completion_semantics(candidate):
+            raise ValueError(
+                f"Legacy completion migration collision for '{completion_name}': "
+                "existing completion has different ownership or payload"
+            )
+        candidate_binary = str(candidate.get("binary", "") or "")
+        existing_binary = str(existing.get("binary", "") or "")
+        if candidate_binary and existing_binary not in {"", candidate_binary}:
+            raise ValueError(
+                f"Legacy completion migration collision for '{completion_name}': "
+                f"already linked to binary '{existing_binary}'"
+            )
+        if candidate_binary and not existing_binary:
+            existing["binary"] = candidate_binary
+            completions[completion_name] = existing
+            changed = True
+
     for name, entry in list(binaries.items()):
         if not isinstance(entry, dict):
             continue
@@ -186,30 +323,8 @@ def migrate_legacy_completion_assets() -> None:
         asset_kind = str(entry.get("asset_kind", "binary") or "binary")
         if asset_kind == "completion_only":
             completion_name = name
-            if completion_name not in completions:
-                completions[completion_name] = {
-                    "enabled": bool(entry.get("enabled", True)),
-                    "scope": str(entry.get("scope", "common")),
-                    "host": str(entry.get("host", "") or ""),
-                    "target_name": str(entry.get("target_name", name)),
-                    "source_path": str(completion.get("path", "")),
-                    "kind": str(completion.get("kind", "zsh") or "zsh"),
-                    "description": str(entry.get("description", "") or ""),
-                    "tags": list(entry.get("tags", []) or []),
-                    "aliases": list(entry.get("aliases", []) or []),
-                    "generated_by": str(completion.get("generated_by", "") or ""),
-                }
-                if not completions[completion_name]["host"]:
-                    completions[completion_name].pop("host", None)
-            binaries.pop(name, None)
-            changed = True
-            continue
-        if not completion:
-            continue
-        completion_name = str(entry.get("completion_name", "") or name)
-        if completion_name not in completions:
-            completions[completion_name] = {
-                "enabled": bool(completion.get("enabled", True)),
+            candidate = {
+                "enabled": bool(entry.get("enabled", True)),
                 "scope": str(entry.get("scope", "common")),
                 "host": str(entry.get("host", "") or ""),
                 "target_name": str(entry.get("target_name", name)),
@@ -219,10 +334,32 @@ def migrate_legacy_completion_assets() -> None:
                 "tags": list(entry.get("tags", []) or []),
                 "aliases": list(entry.get("aliases", []) or []),
                 "generated_by": str(completion.get("generated_by", "") or ""),
-                "binary": name,
             }
-            if not completions[completion_name]["host"]:
-                completions[completion_name].pop("host", None)
+            if not candidate["host"]:
+                candidate.pop("host", None)
+            merge_candidate(completion_name, candidate)
+            binaries.pop(name, None)
+            changed = True
+            continue
+        if not completion:
+            continue
+        completion_name = str(entry.get("completion_name", "") or name)
+        candidate = {
+            "enabled": bool(completion.get("enabled", True)),
+            "scope": str(entry.get("scope", "common")),
+            "host": str(entry.get("host", "") or ""),
+            "target_name": str(entry.get("target_name", name)),
+            "source_path": str(completion.get("path", "")),
+            "kind": str(completion.get("kind", "zsh") or "zsh"),
+            "description": str(entry.get("description", "") or ""),
+            "tags": list(entry.get("tags", []) or []),
+            "aliases": list(entry.get("aliases", []) or []),
+            "generated_by": str(completion.get("generated_by", "") or ""),
+            "binary": name,
+        }
+        if not candidate["host"]:
+            candidate.pop("host", None)
+        merge_candidate(completion_name, candidate)
         entry["completion_name"] = completion_name
         entry.pop("completion", None)
         binaries[name] = entry
@@ -232,8 +369,10 @@ def migrate_legacy_completion_assets() -> None:
         completions_data["completions"] = completions
         validate_binaries_config(binaries_data, binaries_path)
         validate_completions_config(completions_data, completions_path)
-        dump_yaml(binaries_path, binaries_data)
-        dump_yaml(completions_path, completions_data)
+        with FilesystemTransaction([binaries_path, completions_path]) as transaction:
+            dump_yaml(completions_path, completions_data)
+            dump_yaml(binaries_path, binaries_data)
+            transaction.commit()
         _invalidate_completion_caches()
         _LEGACY_MIGRATION_CACHE_KEY = (
             _path_state(binaries_path),
@@ -389,12 +528,12 @@ def add_completion(
         raise ValueError("Completion name is required unless --interactive is used")
     name = validate_name_component(name, "completion name")
     target_name = validate_name_component(target_name, "completion target_name")
+    if scope == "host" and not host:
+        host = get_host()
     data = load_completions_manifest()
     completions = data.setdefault("completions", {})
     if name in completions:
         raise ValueError(f"Completion '{name}' already exists")
-    if scope == "host" and not host:
-        host = get_host()
     entry = _default_entry(
         name,
         target_name=target_name,
@@ -409,13 +548,34 @@ def add_completion(
         contexts=contexts,
         source_path=source_path,
     )
-    completions[name] = entry
-    save_completions_manifest(data)
     completion_path = _resolve_entry_path(entry)
-    if not generated_by:
-        _write_completion_stub(completion_path, target_name, aliases=aliases)
+    if source_path is None and not generated_by and _lexists(completion_path):
+        raise ValueError(
+            f"Completion destination already exists and is unmanaged: {completion_path}"
+        )
+    binaries_data = _load_binaries_for_relationships()
+    completions[name] = entry
+    if binary:
+        _attach_binary_link(
+            binaries_data, data, binary=binary, completion_name=name
+        )
+    transaction_paths = [
+        _completions_manifest_path(),
+        _binaries_manifest_path(),
+        _completion_root(scope, host),
+    ]
+    try:
+        with FilesystemTransaction(transaction_paths) as transaction:
+            if not generated_by and source_path is None:
+                _write_completion_stub(completion_path, target_name, aliases=aliases)
+            save_completions_manifest(data)
+            if binary:
+                _save_binaries_for_relationships(binaries_data)
+            transaction.commit()
+    except Exception:
+        _invalidate_completion_caches()
+        raise
     return {"name": name, "path": completion_path}
-
 
 def remove_completion(name: str) -> dict[str, Any]:
     data = load_completions_manifest()
@@ -424,12 +584,22 @@ def remove_completion(name: str) -> dict[str, Any]:
     if not entry:
         raise ValueError(f"Completion '{name}' not found")
     path = _resolve_entry_path(entry)
-    if path.exists():
-        path.unlink()
-    completions.pop(name, None)
-    save_completions_manifest(data)
+    binaries_data = _load_binaries_for_relationships()
+    _detach_binary_link(binaries_data, data, completion_name=name)
+    try:
+        with FilesystemTransaction(
+            [path.parent, _completions_manifest_path(), _binaries_manifest_path()]
+        ) as transaction:
+            if _lexists(path):
+                path.unlink()
+            completions.pop(name, None)
+            save_completions_manifest(data)
+            _save_binaries_for_relationships(binaries_data)
+            transaction.commit()
+    except Exception:
+        _invalidate_completion_caches()
+        raise
     return {"name": name, "path": path}
-
 
 def rename_completion(name: str, new_name: str) -> dict[str, Any]:
     name = validate_name_component(name, "completion name")
@@ -442,17 +612,28 @@ def rename_completion(name: str, new_name: str) -> dict[str, Any]:
     if new_name in completions:
         raise ValueError(f"Completion '{new_name}' already exists")
     path = _resolve_entry_path(entry)
-    target_name = str(entry.get("target_name", name))
-    kind = str(entry.get("kind", "zsh") or "zsh")
-    new_path = path.with_name(_completion_file_name(target_name, kind))
-    if path.exists() and path != new_path:
-        path.rename(new_path)
-    entry["source_path"] = str(new_path.relative_to(DOTFILES_DIR))
-    completions.pop(name, None)
-    completions[new_name] = entry
-    save_completions_manifest(data)
-    return {"name": name, "new_name": new_name, "path": new_path}
-
+    binaries_data = _load_binaries_for_relationships()
+    binary = str(entry.get("binary", "") or "")
+    if binary:
+        binary_entry = binaries_data.setdefault("binaries", {}).get(binary)
+        if isinstance(binary_entry, dict) and str(
+            binary_entry.get("completion_name", "") or ""
+        ) == name:
+            binary_entry["completion_name"] = new_name
+    try:
+        with FilesystemTransaction(
+            [path.parent, _completions_manifest_path(), _binaries_manifest_path()]
+        ) as transaction:
+            completions.pop(name, None)
+            completions[new_name] = entry
+            save_completions_manifest(data)
+            if binary:
+                _save_binaries_for_relationships(binaries_data)
+            transaction.commit()
+    except Exception:
+        _invalidate_completion_caches()
+        raise
+    return {"name": name, "new_name": new_name, "path": path}
 
 def move_completion(
     name: str, *, scope: str, host: str | None = None
@@ -468,19 +649,30 @@ def move_completion(
     target = _completion_root(scope, host) / _completion_file_name(
         str(entry.get("target_name", name)), str(entry.get("kind", "zsh") or "zsh")
     )
-    _ensure_parent(target)
-    if path.exists():
-        shutil.move(str(path), str(target))
-    entry["scope"] = scope
-    entry["source_path"] = str(target.relative_to(DOTFILES_DIR))
-    if scope == "host":
-        entry["host"] = host
-    else:
-        entry.pop("host", None)
-    completions[name] = entry
-    save_completions_manifest(data)
+    if path != target and _lexists(target):
+        raise ValueError(f"Completion destination already exists: {target}")
+    old_root = path.parent
+    new_root = target.parent
+    try:
+        with FilesystemTransaction(
+            [old_root, new_root, _completions_manifest_path()]
+        ) as transaction:
+            _ensure_parent(target)
+            if _lexists(path) and path != target:
+                shutil.move(str(path), str(target))
+            entry["scope"] = scope
+            entry["source_path"] = str(target.relative_to(DOTFILES_DIR))
+            if scope == "host":
+                entry["host"] = host
+            else:
+                entry.pop("host", None)
+            completions[name] = entry
+            save_completions_manifest(data)
+            transaction.commit()
+    except Exception:
+        _invalidate_completion_caches()
+        raise
     return {"name": name, "path": target, "scope": scope, "host": host or ""}
-
 
 def set_completion_enabled(
     name: str, *, enabled: bool | None = None, toggle: bool = False
@@ -510,27 +702,53 @@ def relink_completion(
     old_path = _resolve_entry_path(entry)
     next_scope = scope or str(entry.get("scope", "common"))
     next_host = host if next_scope == "host" else None
+    if next_scope == "host" and not next_host:
+        next_host = get_host()
     next_target = target_name or str(entry.get("target_name", name))
+    next_target = validate_name_component(next_target, "completion target_name")
     next_kind = str(entry.get("kind", "zsh") or "zsh")
     new_path = _completion_root(next_scope, next_host) / _completion_file_name(
         next_target, next_kind
     )
-    if old_path.exists() and old_path != new_path:
-        _ensure_parent(new_path)
-        shutil.move(str(old_path), str(new_path))
-    entry["scope"] = next_scope
-    entry["target_name"] = next_target
-    entry["source_path"] = str(new_path.relative_to(DOTFILES_DIR))
-    if binary:
-        entry["binary"] = binary
-    elif binary == "":
-        entry.pop("binary", None)
-    if next_scope == "host" and next_host:
-        entry["host"] = next_host
-    else:
-        entry.pop("host", None)
-    data["completions"][name] = entry
-    save_completions_manifest(data)
+    if old_path != new_path and _lexists(new_path):
+        raise ValueError(f"Completion destination already exists: {new_path}")
+    binaries_data = _load_binaries_for_relationships()
+    old_binary = str(entry.get("binary", "") or "")
+    if binary is not None:
+        _detach_binary_link(binaries_data, data, completion_name=name)
+        if binary:
+            entry["binary"] = binary
+            _attach_binary_link(
+                binaries_data, data, binary=binary, completion_name=name
+            )
+        else:
+            entry.pop("binary", None)
+    transaction_paths = [
+        old_path.parent,
+        new_path.parent,
+        _completions_manifest_path(),
+        _binaries_manifest_path(),
+    ]
+    try:
+        with FilesystemTransaction(transaction_paths) as transaction:
+            if _lexists(old_path) and old_path != new_path:
+                _ensure_parent(new_path)
+                shutil.move(str(old_path), str(new_path))
+            entry["scope"] = next_scope
+            entry["target_name"] = next_target
+            entry["source_path"] = str(new_path.relative_to(DOTFILES_DIR))
+            if next_scope == "host" and next_host:
+                entry["host"] = next_host
+            else:
+                entry.pop("host", None)
+            data["completions"][name] = entry
+            save_completions_manifest(data)
+            if binary is not None or old_binary:
+                _save_binaries_for_relationships(binaries_data)
+            transaction.commit()
+    except Exception:
+        _invalidate_completion_caches()
+        raise
     return {
         "name": name,
         "path": new_path,
@@ -538,7 +756,6 @@ def relink_completion(
         "scope": next_scope,
         "host": next_host or "",
     }
-
 
 def generate_completion(name: str) -> dict[str, Any]:
     info = show_completion(name)
