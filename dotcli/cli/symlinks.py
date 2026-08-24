@@ -9,7 +9,7 @@ from rich.console import Console
 
 from dotcli.cli.presenters import print_success, render_issue_list
 from dotcli.host_resolution import get_host
-from dotcli.paths import DOTFILES_DIR, config_file, legacy_config_files
+from dotcli.paths import DOTFILES_DIR, config_file, legacy_config_files, tracking_dir
 from dotcli.services.symlinks import (
     apply_symlink_plan,
     load_symlink_config,
@@ -64,7 +64,7 @@ def apply_cli_symlink_plan(
     """Apply a symlink plan and return a normalized mutation summary."""
     result = apply_symlink_plan(
         plan,
-        tracking_base=tracking_base or (DOTFILES_DIR / ".state"),
+        tracking_base=tracking_base or tracking_dir(),
         dry_run=dry_run,
         force=force,
     )
@@ -76,7 +76,9 @@ def apply_cli_symlink_plan(
         "total_links": total_links,
         "created": len(result.get("created", [])),
         "skipped": len(result.get("skipped", [])),
+        "removed": len(result.get("removed", [])),
         "errors": len(errors),
+        "ok": bool(result.get("ok", not errors)),
         "dry_run": dry_run,
         "error_messages": [
             str(item.get("error", item)) if isinstance(item, dict) else str(item)
@@ -96,9 +98,10 @@ def render_cli_symlink_result(
     if mutation["dry_run"]:
         print_success(console, f"Dry-run symlink plan ready {detail}")
         return
-    print_success(console, f"Applied symlink plan {detail}")
     if mutation["error_messages"]:
         render_issue_list(console, mutation["error_messages"], success_message="")
+        return
+    print_success(console, f"Applied symlink plan {detail}")
 
 
 def render_cli_symlink_info(console: Console, *, summary: dict[str, Any]) -> None:

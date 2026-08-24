@@ -212,7 +212,7 @@ def handle_symlinks_command(
         )
         if not bool(getattr(args, "quiet", False)):
             render_cli_symlink_result(console, summary=summary, mutation=mutation)
-        return 0
+        return 0 if bool(mutation.get("ok", mutation.get("errors", 0) == 0)) else 5
     parser.print_help()
     return 0
 

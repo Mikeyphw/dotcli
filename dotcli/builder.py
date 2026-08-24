@@ -44,6 +44,7 @@ from .paths import (
 from rich.console import Console
 from typing import Dict, Any, Optional, cast
 from .host_resolution import get_host as resolve_current_host, host_detection_details
+from .errors import ExternalServiceError
 from .invariants import enabled_host_names, validate_host_id
 from .config_io import (
     dump_json,
@@ -1230,7 +1231,7 @@ def _generate_impl(args, *, apply_targets: bool = False) -> dict[str, Any]:
     else:
         render_zsh(current_host, dry_run=False)
         if apply_targets:
-            create_symlinks(
+            symlink_result = create_symlinks(
                 host=current_host,
                 all_hosts=False,
                 dry_run=False,
@@ -1238,6 +1239,10 @@ def _generate_impl(args, *, apply_targets: bool = False) -> dict[str, Any]:
                 quiet=getattr(args, "quiet", False),
                 force=getattr(args, "force", False),
             )
+            if not symlink_result.ok:
+                raise ExternalServiceError(
+                    symlink_result.summary or "Symlink reconciliation failed"
+                )
             issues = startup_doctor(current_host)
             if issues:
                 for issue in issues:

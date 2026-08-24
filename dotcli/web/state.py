@@ -15,6 +15,7 @@ from dotcli.paths import (
     legacy_config_files,
     hosts_file,
     legacy_hosts_files,
+    tracking_dir,
 )
 from dotcli.services import binaries as binaries_service
 from dotcli.services import completions as completions_service
@@ -672,7 +673,7 @@ def apply_symlinks_state(
     )
     result = apply_symlink_plan(
         plan,
-        tracking_base=DOTFILES_DIR / ".state",
+        tracking_base=tracking_dir(),
         force=force,
     )
     summary = SymlinkApplySummary(
@@ -682,6 +683,9 @@ def apply_symlinks_state(
         backups=len(result.get("backups", [])),
         error_messages=[str(message) for message in result.get("errors", [])],
     )
+    apply_error = None
+    if result.get("errors"):
+        apply_error = "Symlink reconciliation failed; ownership state was not committed."
     return SymlinksPageState(
         current_host=state.current_host,
         available_hosts=state.available_hosts,
@@ -689,7 +693,7 @@ def apply_symlinks_state(
         rows=state.rows,
         total_links=state.total_links,
         summary=state.summary,
-        error=state.error,
+        error=apply_error or state.error,
         apply_summary=summary,
     )
 

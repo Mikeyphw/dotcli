@@ -44,7 +44,13 @@ class TestSymlinksFunctions:
             assert mock_console.return_value.print.called
 
     @patch("dotcli.symlinks._load_symlink_config")
-    def test_create_symlinks_uses_explicit_host(self, mock_load):
+    def test_create_symlinks_uses_explicit_host(self, mock_load, tmp_path):
+        dotfiles = tmp_path / "dotfiles"
+        home = tmp_path / "home"
+        tracking = tmp_path / "tracking"
+        source = dotfiles / "host2" / "file2.txt"
+        source.parent.mkdir(parents=True)
+        source.write_text("host2", encoding="utf-8")
         mock_load.return_value = {
             "common": {},
             "hosts": {
@@ -53,11 +59,17 @@ class TestSymlinksFunctions:
             },
         }
 
-        with patch("pathlib.Path.exists", return_value=True),              patch("dotcli.symlinks.Console"),              patch("pathlib.Path.mkdir"),              patch("pathlib.Path.symlink_to") as mock_symlink,              patch("pathlib.Path.unlink"),              patch("pathlib.Path.open"),              patch("dotcli.symlinks.tracking_dir", return_value=Path("/tracking")),              patch("dotcli.symlinks._prepare_target_path", return_value=(True, None)),              patch("pathlib.Path.is_symlink", return_value=False):
-            symlinks.create_symlinks(host="host2")
+        with patch("dotcli.symlinks.DOTFILES_DIR", dotfiles), patch(
+            "dotcli.symlinks.HOME_DIR", home
+        ), patch("dotcli.symlinks.tracking_dir", return_value=tracking), patch(
+            "dotcli.symlinks.dotclirc_fragments_exist", return_value=True
+        ), patch("dotcli.symlinks.Console"):
+            result = symlinks.create_symlinks(host="host2")
 
-        source = mock_symlink.call_args[0][0]
-        assert str(source).endswith("/host2/file2.txt")
+        target = home / ".target2"
+        assert result.ok is True
+        assert target.is_symlink()
+        assert target.resolve() == source.resolve()
 
     @patch("dotcli.symlinks._load_symlink_config")
     def test_show_symlinks_info_with_mappings(self, mock_load):

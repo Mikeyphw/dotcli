@@ -20,6 +20,7 @@ from .config_validation import format_config_error
 from .dotclirc_manager import dotclirc_fragments_exist
 from .errors import NotFoundError, ValidationError
 from .host_resolution import get_host
+from .results import OperationResult
 from .paths import (
     DOTFILES_DIR,
     HOME_DIR,
@@ -182,10 +183,7 @@ def create_symlinks(
     all_hosts=False,
     force=False,
 ):
-    """Create symlinks for specified hosts based on dotclirc.yaml."""
-    import json
-    import stat
-
+    """Create symlinks through the canonical ownership-aware reconciler."""
     console = Console(quiet=quiet)
     config_file_path = config_file()
 
@@ -194,17 +192,18 @@ def create_symlinks(
         and not config_file_path.exists()
         and not any(path.exists() for path in legacy_config_files())
     ):
+        message = (
+            f"Config file {config_file_path} does not exist. "
+            "Run `dotcli generate` first."
+        )
         if not quiet:
             console.print(
                 Panel(
-                    color(
-                        f"Config file {config_file_path} does not exist. Run `dotcli generate` first.",
-                        COLOR_ERROR,
-                    ),
+                    color(message, COLOR_ERROR),
                     title=color("Error", COLOR_ERROR),
                 )
             )
-        return
+        return OperationResult.failure(message, failures=[message])
 
     try:
         config = _load_symlink_config()
@@ -212,122 +211,116 @@ def create_symlinks(
             config, host=host, all_hosts=all_hosts, hosts=hosts
         )
     except ValueError as exc:
+        message = str(exc)
         if not quiet:
             title = (
                 "Configuration Error"
-                if "Invalid" in str(exc) or "error" in str(exc).lower()
+                if "Invalid" in message or "error" in message.lower()
                 else "Error"
             )
             console.print(
-                Panel(color(str(exc), COLOR_ERROR), title=color(title, COLOR_ERROR))
+                Panel(color(message, COLOR_ERROR), title=color(title, COLOR_ERROR))
             )
-        return
+        return OperationResult.failure(message, failures=[message])
 
     if not target_hosts:
+        message = "No matching hosts found in config."
         if not quiet:
             console.print(
                 Panel(
-                    color("No matching hosts found in config.", COLOR_ERROR),
+                    color(message, COLOR_ERROR),
                     title=color("Error", COLOR_ERROR),
                 )
             )
-        return
+        return OperationResult.failure(message, failures=[message])
 
     plan = plan_symlinks(
-        config, target_hosts=target_hosts, dotfiles_dir=DOTFILES_DIR, home_dir=HOME_DIR
+        config,
+        target_hosts=target_hosts,
+        dotfiles_dir=DOTFILES_DIR,
+        home_dir=HOME_DIR,
     )
-    total_created = 0
-    total_errors = 0
-    errors: list[str] = []
+    result = apply_symlink_plan(
+        plan,
+        tracking_base=tracking_dir(),
+        dry_run=dry_run,
+        force=force,
+    )
 
-    for target_host in target_hosts:
-        if verbose and not quiet:
-            console.print(
-                color(f"Creating symlinks for host: {target_host}", COLOR_HEADER)
-            )
-
-        created_symlinks = []
-        managed_targets = _load_tracked_targets(target_host)
-
-        for spec in plan.get(target_host, []):
-            source = spec.source
-            target_path = spec.target
-            source_str = str(source).replace(str(DOTFILES_DIR), "$DOTFILES")
-            target_str = str(target_path).replace(str(HOME_DIR), "$HOME")
-
-            if dry_run:
-                if not quiet:
-                    console.print(
-                        f"{color('Would create symlink:', COLOR_DIM)} {color(source_str, COLOR_SOURCE)} -> {color(target_str, COLOR_TARGET)}"
-                    )
-                    if spec.executable_hint:
-                        console.print(
-                            color("Target looks like an executable path", COLOR_INFO)
-                        )
-                    if spec.file_type == "file" and spec.executable:
-                        console.print(
-                            color("Would set executable permission", COLOR_EXEC)
-                        )
-                total_created += 1
-                continue
-
-            try:
-                target_path.parent.mkdir(parents=True, exist_ok=True)
-                can_create, warning = _prepare_target_path(
-                    target_path=target_path,
-                    source=source,
-                    managed_targets=managed_targets,
-                    force=force,
-                    console=console,
-                    quiet=quiet,
-                    verbose=verbose,
-                )
-                if warning:
-                    raise OSError(warning)
-                if not can_create:
-                    continue
-                target_path.symlink_to(source)
-                if spec.file_type == "file" and spec.executable:
-                    source.chmod(
-                        source.stat().st_mode
-                        | stat.S_IXUSR
-                        | stat.S_IXGRP
-                        | stat.S_IXOTH
-                    )
-                created_symlinks.append({"source": source_str, "target": target_str})
-                total_created += 1
-                if verbose and not quiet:
-                    console.print(
-                        f"{color('Created symlink:', COLOR_CREATED)} {color(source_str, COLOR_SOURCE)} -> {color(target_str, COLOR_TARGET)}"
-                    )
-                    if spec.executable_hint:
-                        console.print(
-                            color("Executable-style target created", COLOR_INFO)
-                        )
-            except OSError as exc:
-                total_errors += 1
-                errors.append(f"{source_str} -> {target_str}: {exc}")
-                if not quiet:
-                    console.print(
-                        f"{color('Error creating symlink:', COLOR_ERROR)} "
-                        f"{color(source_str, COLOR_SOURCE)} -> {color(target_str, COLOR_TARGET)}: {exc}"
-                    )
+    created = list(result.get("created", []))
+    skipped = list(result.get("skipped", []))
+    removed = list(result.get("removed", []))
+    errors = list(result.get("errors", []))
 
     if not quiet:
-        if dry_run:
+        if verbose:
+            for row in created:
+                source = str(row.get("source", "")).replace(
+                    str(DOTFILES_DIR), "$DOTFILES"
+                )
+                target = str(row.get("target", "")).replace(
+                    str(HOME_DIR), "$HOME"
+                )
+                verb = "Would create symlink" if dry_run else "Created symlink"
+                console.print(
+                    f"{color(verb + ':', COLOR_CREATED)} "
+                    f"{color(source, COLOR_SOURCE)} -> "
+                    f"{color(target, COLOR_TARGET)}"
+                )
+            for row in removed:
+                target = str(row.get("target", "")).replace(
+                    str(HOME_DIR), "$HOME"
+                )
+                verb = "Would remove stale symlink" if dry_run else "Removed stale symlink"
+                console.print(f"{color(verb + ':', COLOR_DIM)} {target}")
+
+        if errors:
+            console.print(
+                color(f"Encountered {len(errors)} errors.", COLOR_ERROR)
+            )
+            for item in errors:
+                message = (
+                    str(item.get("error", item))
+                    if isinstance(item, dict)
+                    else str(item)
+                )
+                console.print(color(message, COLOR_ERROR))
+        elif dry_run:
             console.print(
                 color(
-                    f"Dry run complete. Would create {total_created} symlinks.",
+                    f"Dry run complete. {len(created)} desired symlinks and "
+                    f"{len(removed)} stale removals planned.",
                     COLOR_INFO,
                 )
             )
         else:
-            console.print(color(f"Created {total_created} symlinks.", COLOR_INFO))
-        if total_errors:
-            console.print(color(f"Encountered {total_errors} errors.", COLOR_ERROR))
-            for error in errors:
-                console.print(color(error, COLOR_ERROR))
+            console.print(
+                color(
+                    f"Reconciled {len(created) + len(skipped)} symlinks; "
+                    f"removed {len(removed)} stale links.",
+                    COLOR_INFO,
+                )
+            )
 
+    success_rows = [
+        str(item.get("target", ""))
+        for item in created + skipped + removed
+        if isinstance(item, dict)
+    ]
+    if errors:
+        failures = [
+            str(item.get("error", item)) if isinstance(item, dict) else str(item)
+            for item in errors
+        ]
+        return OperationResult.failure(
+            "Symlink reconciliation failed",
+            successes=success_rows,
+            failures=failures,
+        )
+    return OperationResult.success(
+        "Symlink reconciliation planned" if dry_run else "Symlink reconciliation complete",
+        successes=success_rows,
+    )
 
 def show_symlinks_info():
     """Display symlink mappings for the current host."""

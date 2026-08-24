@@ -690,7 +690,7 @@ def _all_bin_roots(
             ]
         )
         for host_name in sorted(set(hosts)):
-            if host_name == "common" or host_name == "bin":
+            if host_name in {"common", "bin"}:
                 continue
             roots.append(
                 (
@@ -703,57 +703,80 @@ def _all_bin_roots(
     return roots
 
 
-def inventory_rows(
-    *, kind: str = "all", host: str | None = None, scope: str | None = None
+def _managed_binary_providers(
+    *, host: str | None = None, scope: str | None = None
 ) -> list[dict[str, Any]]:
+    providers: list[dict[str, Any]] = []
+    for row in binary_rows(scope=scope, host=host):
+        if row.get("asset_kind") != "binary" or not row.get("enabled", True):
+            continue
+        providers.append(
+            {
+                "name": str(row.get("target_name") or row["name"]),
+                "scope": str(row.get("scope") or "common"),
+                "host": str(row.get("host") or ""),
+                "path": row.get("path"),
+                "provider": "managed",
+                "manifest_name": str(row["name"]),
+            }
+        )
+    return providers
+
+
+def _scan_unmanaged_inventory(
+    *, host: str | None = None, scope: str | None = None
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     managed_paths = _inventory_managed_paths()
     rows: list[dict[str, Any]] = []
-    command_index: dict[str, list[tuple[str, str | None]]] = {}
-    for managed in binary_rows(scope=scope, host=host):
-        if managed["asset_kind"] == "binary":
-            command_index.setdefault(managed["target_name"], []).append(
-                (managed["scope"], managed["host"] or None)
-            )
+    providers: list[dict[str, Any]] = []
+
     for current_scope, current_host, bin_root, completion_root in _all_bin_roots(
         scope=scope, host=host
     ):
         if bin_root.exists():
-            for path in sorted(path for path in bin_root.iterdir() if path.is_file()):
+            for path in sorted(
+                (item for item in bin_root.rglob("*") if item.is_file()),
+                key=lambda item: item.relative_to(bin_root).as_posix(),
+            ):
                 if path in managed_paths:
                     continue
+                relative_name = path.relative_to(bin_root).as_posix()
                 if _is_ignored_non_binary(path):
                     rows.append(
                         {
                             "kind": "ignored-non-binary",
                             "scope": current_scope,
                             "host": current_host or "",
-                            "name": path.name,
+                            "name": relative_name,
                             "path": path,
                             "shadowing": False,
                         }
                     )
                     continue
-                command_name = path.name
-                shadowed_by = []
-                if current_scope == "host" and command_name in command_index:
-                    shadowed_by = [
-                        item[0]
-                        for item in command_index[command_name]
-                        if item[0] == "common"
-                    ]
-                rows.append(
+                row = {
+                    "kind": "unmanaged-binary",
+                    "scope": current_scope,
+                    "host": current_host or "",
+                    "name": relative_name,
+                    "path": path,
+                    "shadowing": False,
+                }
+                rows.append(row)
+                providers.append(
                     {
-                        "kind": "unmanaged-binary",
+                        "name": relative_name,
                         "scope": current_scope,
                         "host": current_host or "",
-                        "name": command_name,
                         "path": path,
-                        "shadowing": bool(shadowed_by),
+                        "provider": "unmanaged",
+                        "manifest_name": "",
                     }
                 )
+
         if completion_root.exists():
             for path in sorted(
-                path for path in completion_root.iterdir() if path.is_file()
+                (item for item in completion_root.iterdir() if item.is_file()),
+                key=lambda item: item.name,
             ):
                 if path in managed_paths:
                     continue
@@ -767,31 +790,110 @@ def inventory_rows(
                         "shadowing": False,
                     }
                 )
+
+    return rows, providers
+
+
+def _provider_label(provider: dict[str, Any]) -> str:
+    scope = provider["scope"]
+    host = provider.get("host") or "common"
+    source = provider.get("manifest_name") or str(provider.get("path") or "")
+    return f"{provider['provider']}:{scope}:{host}:{source}"
+
+
+def _shadow_rows(providers: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    by_name: dict[str, list[dict[str, Any]]] = {}
+    for provider in providers:
+        by_name.setdefault(str(provider["name"]), []).append(provider)
+
+    shadows: list[dict[str, Any]] = []
+    for name, named in sorted(by_name.items()):
+        common = [item for item in named if item["scope"] == "common"]
+        host_names = sorted(
+            {
+                str(item.get("host") or "")
+                for item in named
+                if item["scope"] == "host" and item.get("host")
+            }
+        )
+
+        # Multiple common providers coexist for every host, so report the
+        # conflict globally even when host-specific providers also exist.
+        if len(common) > 1:
+            shadows.append(
+                {
+                    "kind": "shadow-map",
+                    "scope": "common",
+                    "host": "",
+                    "name": name,
+                    "path": None,
+                    "shadowing": True,
+                    "providers": [_provider_label(item) for item in common],
+                }
+            )
+
+        for host_name in host_names:
+            active = common + [
+                item
+                for item in named
+                if item["scope"] == "host" and item.get("host") == host_name
+            ]
+            if len(active) <= 1:
+                continue
+            shadows.append(
+                {
+                    "kind": "shadow-map",
+                    "scope": "host",
+                    "host": host_name,
+                    "name": name,
+                    "path": None,
+                    "shadowing": True,
+                    "providers": [_provider_label(item) for item in active],
+                }
+            )
+
+    return shadows
+
+
+def inventory_rows(
+    *, kind: str = "all", host: str | None = None, scope: str | None = None
+) -> list[dict[str, Any]]:
+    rows, unmanaged_providers = _scan_unmanaged_inventory(host=host, scope=scope)
     if kind == "unmanaged":
         return rows
     if kind == "orphaned":
         return [row for row in rows if row["kind"] == "orphaned-completion"]
-    managed_duplicates: list[dict[str, Any]] = []
-    for target_name, sources in sorted(command_index.items()):
-        scopes = {item[0] for item in sources}
-        if len(sources) > 1 or ("common" in scopes and "host" in scopes):
-            managed_duplicates.append(
-                {
-                    "kind": "shadow-map",
-                    "scope": "",
-                    "host": "",
-                    "name": target_name,
-                    "path": None,
-                    "shadowing": True,
-                    "providers": [
-                        f"{scope}:{host or 'common'}" for scope, host in sources
-                    ],
-                }
-            )
-    if kind == "shadow-map":
-        return managed_duplicates
-    return rows + managed_duplicates
 
+    providers = _managed_binary_providers(host=host, scope=scope)
+    providers.extend(unmanaged_providers)
+    shadows = _shadow_rows(providers)
+
+    # Mark concrete unmanaged rows when they participate in an effective-host
+    # collision. This keeps existing inventory presentation useful while the
+    # shadow-map rows carry complete provider identity.
+    shadow_keys = {
+        (row["host"], row["name"])
+        for row in shadows
+        if row.get("host")
+    }
+    common_shadow_names = {
+        row["name"]
+        for row in shadows
+        if row.get("scope") == "common" and not row.get("host")
+    }
+    for row in rows:
+        if row["kind"] != "unmanaged-binary":
+            continue
+        if row["scope"] == "common":
+            row["shadowing"] = row["name"] in common_shadow_names or any(
+                name == row["name"] for _, name in shadow_keys
+            )
+        else:
+            row["shadowing"] = (row["host"], row["name"]) in shadow_keys
+
+    if kind == "shadow-map":
+        return shadows
+    return rows + shadows
 
 def show_binary(name: str) -> dict[str, Any]:
     data = load_binaries_manifest()
