@@ -42,9 +42,15 @@ class TestPaths:
     def test_config_file(self):
         assert paths.config_file() == Path("/fake/dotfiles/bin/test.yaml")
 
+    @patch.dict(os.environ, {}, clear=True)
+    @patch("dotcli.paths.DOTFILES_DIR", Path("/fake/repo/dotfiles"))
     @patch("dotcli.paths.HOME_DIR", Path("/fake/home"))
     def test_state_file(self):
-        assert paths.state_file() == Path("/fake/home/.state.json")
+        state = paths.state_file()
+        assert state.parent == Path("/fake/home/.local/state/dotcli/builder")
+        assert state.name.startswith("dotfiles-")
+        assert state.suffix == ".json"
+        assert paths.legacy_state_file() == Path("/fake/home/.state.json")
 
     @patch("dotcli.paths.DOTFILES_DIR", Path("/fake/dotfiles"))
     def test_common_dir(self):

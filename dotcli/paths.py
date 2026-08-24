@@ -6,8 +6,12 @@ This module centralizes all path-related variables and functions.
 
 from __future__ import annotations
 
+import hashlib
 import os
+import re
 from pathlib import Path
+
+from .invariants import validate_host_id, validate_name_component
 
 DOTCLI_DIR = Path(__file__).parent.parent
 DOTFILES_DIR = Path(os.environ.get("DOTFILES", DOTCLI_DIR / "dotfiles"))
@@ -19,9 +23,30 @@ COMPLETIONS_SPECIFIC_DIR = ".completions/specific"
 CONFIG_FILE_NAME = os.environ.get("DOTCLI_CONFIG_FILE", "dotclirc.yaml")
 
 
-def state_file() -> Path:
-    """Return the path to the state file."""
-    return HOME_DIR / ".state.json"
+def state_root(home: Path | None = None) -> Path:
+    """Return Dotcli's XDG state root without creating it."""
+    configured = os.environ.get("XDG_STATE_HOME", "").strip()
+    if configured:
+        return Path(configured).expanduser() / "dotcli"
+    return (home or HOME_DIR) / ".local" / "state" / "dotcli"
+
+
+def legacy_state_file(home: Path | None = None) -> Path:
+    """Return the pre-OV02 global builder state path."""
+    return (home or HOME_DIR) / ".state.json"
+
+
+def _state_repo_key(dotfiles_dir: Path) -> str:
+    repo = Path(dotfiles_dir).expanduser().resolve(strict=False)
+    slug = re.sub(r"[^A-Za-z0-9_.-]+", "-", repo.name).strip("-._") or "dotfiles"
+    digest = hashlib.sha256(os.fsencode(str(repo))).hexdigest()[:16]
+    return f"{slug}-{digest}"
+
+
+def state_file(dotfiles_dir: Path | None = None, *, home: Path | None = None) -> Path:
+    """Return the per-repository namespaced builder state path."""
+    repo = Path(dotfiles_dir or DOTFILES_DIR)
+    return state_root(home) / "builder" / f"{_state_repo_key(repo)}.json"
 
 
 def config_file() -> Path:
@@ -44,7 +69,7 @@ def common_dir() -> Path:
 
 def host_dir(host: str) -> Path:
     """Return the path to the host-specific directory."""
-    return DOTFILES_DIR / host
+    return DOTFILES_DIR / validate_host_id(host)
 
 
 def hosts_file() -> Path:
@@ -80,7 +105,7 @@ def legacy_dotignore_files() -> list[Path]:
 
 def sourcing_dir(host: str) -> Path:
     """Return the path to the sourcing directory."""
-    return DOTFILES_DIR / host
+    return DOTFILES_DIR / validate_host_id(host)
 
 
 def sourcing_file(base_dir: Path) -> Path:
@@ -154,8 +179,8 @@ def generated_shell_dir() -> Path:
 
 
 def generated_shell_file(name: str) -> Path:
-    """Return a generated shell artifact path by file name."""
-    return generated_shell_dir() / name
+    """Return a generated shell artifact path by safe file name."""
+    return generated_shell_dir() / validate_name_component(name, "generated shell file")
 
 
 def zshrc_file() -> Path:

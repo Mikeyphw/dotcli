@@ -13,6 +13,11 @@ from typing import Any, Iterable
 
 from dotcli.dotclirc_manager import load_dotclirc
 from dotcli.errors import ExternalServiceError, NotFoundError, ValidationError
+from dotcli.invariants import (
+    configured_host_names,
+    enabled_host_names,
+    validate_host_id,
+)
 
 
 @dataclass(frozen=True)
@@ -49,19 +54,23 @@ def resolve_target_hosts(
     current_host: str,
 ) -> list[str]:
     """Resolve the target host selection for symlink actions."""
-    available_hosts = list(config.get("hosts", {}).keys())
+    host_config = config.get("hosts", {}) or {}
+    available_hosts = configured_host_names(host_config)
+    enabled_hosts = enabled_host_names(host_config)
     if hosts:
-        unknown = [name for name in hosts if name not in available_hosts]
+        requested = [validate_host_id(name) for name in hosts]
+        unknown = [name for name in requested if name not in available_hosts]
         if unknown:
             raise ValidationError(f"Unknown host(s): {', '.join(unknown)}")
-        return list(hosts)
+        return requested
     if all_hosts:
-        return available_hosts
+        return enabled_hosts
     if host:
-        if host not in available_hosts:
-            raise NotFoundError(f"Host '{host}' not found in config")
-        return [host]
-    if current_host in available_hosts:
+        requested = validate_host_id(host)
+        if requested not in available_hosts:
+            raise NotFoundError(f"Host '{requested}' not found in config")
+        return [requested]
+    if current_host in enabled_hosts:
         return [current_host]
     raise NotFoundError(
         f"Current host '{current_host}' not found in config. Use --for-host to choose a host or --all-hosts for all hosts."

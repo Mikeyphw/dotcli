@@ -15,6 +15,7 @@ from .config_validation import (
     validate_completions_config,
 )
 from .host_resolution import get_host
+from .invariants import confined_path, validate_host_id, validate_name_component
 from .paths import DOTCLI_DIR, DOTFILES_DIR, binaries_file, completions_file
 
 DEFAULT_COMPLETION_KINDS = ["zsh", "bash", "fish", "generated"]
@@ -79,7 +80,7 @@ def _completion_root(scope: str, host: str | None = None) -> Path:
         return DOTFILES_DIR / "common" / "completions"
     if not host:
         raise ValueError("host scope requires a host name")
-    return DOTFILES_DIR / host / "completions"
+    return DOTFILES_DIR / validate_host_id(host) / "completions"
 
 
 def _completion_file_name(target_name: str, kind: str = "zsh") -> str:
@@ -126,7 +127,7 @@ def _resolve_entry_path(entry: dict[str, Any]) -> Path:
     source_path = str(entry.get("source_path", "")).strip()
     if not source_path:
         raise ValueError("completion entry is missing source_path")
-    return DOTFILES_DIR / source_path
+    return confined_path(DOTFILES_DIR, source_path, "completion source_path")
 
 
 def _contexts_match(entry: dict[str, Any], context: str | None = None) -> bool:
@@ -386,6 +387,8 @@ def add_completion(
 ) -> dict[str, Any]:
     if not isinstance(name, str) or not name.strip():
         raise ValueError("Completion name is required unless --interactive is used")
+    name = validate_name_component(name, "completion name")
+    target_name = validate_name_component(target_name, "completion target_name")
     data = load_completions_manifest()
     completions = data.setdefault("completions", {})
     if name in completions:
@@ -429,6 +432,8 @@ def remove_completion(name: str) -> dict[str, Any]:
 
 
 def rename_completion(name: str, new_name: str) -> dict[str, Any]:
+    name = validate_name_component(name, "completion name")
+    new_name = validate_name_component(new_name, "new completion name")
     data = load_completions_manifest()
     completions = data.setdefault("completions", {})
     entry = dict(completions.get(name) or {})

@@ -33,6 +33,13 @@ from .shell_assets import (
     shell_asset_tags,
 )
 from .host_resolution import get_host
+from .invariants import (
+    configured_host_names,
+    enabled_host_names,
+    host_env_key,
+    validate_context_id,
+    validate_host_id,
+)
 from .config_io import dump_yaml, load_yaml, load_validated_yaml_with_legacy_migration
 from .dotclirc_manager import load_dotclirc, save_dotclirc_fragment
 from .config_validation import (
@@ -344,7 +351,7 @@ def resolve_runtime(
 
 
 def _context_filename(context: str) -> str:
-    return f"{_normalize_context_name(context)}.zsh"
+    return f"{validate_context_id(_normalize_context_name(context))}.zsh"
 
 
 def _context_dispatch_lines(default_host: str) -> list[str]:
@@ -701,10 +708,7 @@ def _load_hosts_config() -> dict[str, Any]:
 
 
 def _normalize_host_env_key(host: str) -> str:
-    normalized = re.sub(r"[^A-Za-z0-9]+", "_", host).strip("_")
-    if not normalized:
-        return "UNKNOWN"
-    return normalized.upper()
+    return host_env_key(host)
 
 
 def _shell_quote(value: str) -> str:
@@ -1114,7 +1118,7 @@ def _render_tool_init(tool: dict[str, Any]) -> list[str]:
     if mode == "export":
         lines: list[str] = []
         for key, value in dict(init.get("exports", {}) or {}).items():
-            lines.append(f'export {key}="{value}"')
+            lines.append(f"export {key}={_shell_quote(str(value))}")
         return lines
     if mode == "path":
         file_name = str(init.get("file") or "").strip()
@@ -1188,6 +1192,9 @@ def tool_rows(host: str | None = None, context: str = "user") -> list[dict[str, 
 def render_zsh(
     host: str, dry_run: bool = False, context: str | None = None
 ) -> dict[str, str]:
+    host = validate_host_id(host)
+    if context is not None:
+        context = validate_context_id(context)
     config = _load_dotclirc()
     manifest = load_zsh_plugins_manifest()
     contexts = [context] if context else _discover_contexts(config, manifest, host)
@@ -1428,8 +1435,8 @@ def zsh_files(host: str, context: str = "user") -> list[dict[str, Any]]:
                 continue
             path = (
                 generated_shell_assets_dir()
-                / host
-                / context
+                / validate_host_id(host)
+                / validate_context_id(context)
                 / f"{scope}-{'aliases' if kind == 'alias' else 'exports' if kind == 'env' else 'functions'}.sh"
             )
             rows.append(
@@ -2794,7 +2801,7 @@ def completion_script() -> str:
             "  if (( CURRENT == 4 )); then",
             '    case "$cmd:$sub" in',
             "      host:show|host:remove|host:edit)",
-            "        _dotcli_complete_candidates hosts",
+            "        _dotcli_complete_candidates managed_hosts",
             "        return",
             "        ;;",
             "      zsh:completion)",
@@ -3118,16 +3125,14 @@ def completion_candidates(context: str, query: str | None = None) -> list[str]:
     }
     if context_name in simple_contexts:
         return _filter_completion_items(simple_contexts[context_name], query)
-    if context_name == "hosts":
+    if context_name in {"hosts", "managed_hosts"}:
         hosts = _load_hosts_config()
-        return _filter_completion_items(
-            [
-                name
-                for name, metadata in hosts.items()
-                if isinstance(metadata, dict) and metadata.get("enabled", True)
-            ],
-            query,
+        names = (
+            enabled_host_names(hosts)
+            if context_name == "hosts"
+            else configured_host_names(hosts)
         )
+        return _filter_completion_items(names, query)
     if context_name == "plugins":
         return _filter_completion_items(
             [str(row["plugin"]) for row in plugin_rows() if row.get("plugin")],

@@ -39,12 +39,9 @@ def _require_name(name: str | None, field: str = "name") -> str:
 
 
 def _require_path(path: str | Path | None, field: str = "path") -> Path:
-    if path is None:
+    if path is None or (isinstance(path, str) and not path.strip()):
         raise ValidationError(f"{field} is required")
-    resolved = Path(path)
-    if not str(resolved).strip():
-        raise ValidationError(f"{field} is required")
-    return resolved
+    return Path(path)
 
 
 def load_binaries_manifest(path: str | Path | None = None):

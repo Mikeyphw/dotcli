@@ -28,6 +28,7 @@ from .completion_manager import (
     set_completion_enabled,
 )
 from .host_resolution import get_host
+from .invariants import confined_path, validate_host_id, validate_name_component
 from .paths import DOTCLI_DIR, DOTFILES_DIR, HOME_DIR, backup_dir, binaries_file
 
 DEFAULT_INTERPRETERS = [
@@ -79,7 +80,7 @@ def _binary_root(scope: str, host: str | None = None) -> Path:
         return DOTFILES_DIR / "common" / "bin"
     if not host:
         raise ValueError("host scope requires a host name")
-    return DOTFILES_DIR / host / "bin"
+    return DOTFILES_DIR / validate_host_id(host) / "bin"
 
 
 def _completion_root(scope: str, host: str | None = None) -> Path:
@@ -87,7 +88,7 @@ def _completion_root(scope: str, host: str | None = None) -> Path:
         return DOTFILES_DIR / "common" / "completions"
     if not host:
         raise ValueError("host scope requires a host name")
-    return DOTFILES_DIR / host / "completions"
+    return DOTFILES_DIR / validate_host_id(host) / "completions"
 
 
 def _completion_file_name(target_name: str, kind: str = "zsh") -> str:
@@ -202,8 +203,7 @@ def _resolve_entry_path(entry: dict[str, Any]) -> Path:
     source_path = str(entry.get("source_path", "")).strip()
     if not source_path:
         raise ValueError("entry is missing source_path")
-    path = DOTFILES_DIR / source_path
-    return path
+    return confined_path(DOTFILES_DIR, source_path, "binary source_path")
 
 
 def _resolve_completion_path(entry: dict[str, Any]) -> Path | None:
@@ -211,7 +211,7 @@ def _resolve_completion_path(entry: dict[str, Any]) -> Path | None:
     path = str(completion.get("path", "")).strip()
     if not path:
         return None
-    return DOTFILES_DIR / path
+    return confined_path(DOTFILES_DIR, path, "binary completion path")
 
 
 def _scan_completion_candidates(root: Path, target_name: str) -> list[Path]:
@@ -820,6 +820,7 @@ def add_binary(
 ) -> dict[str, Any]:
     if not isinstance(name, str) or not name.strip():
         raise ValueError("Binary name is required unless --interactive is used")
+    name = validate_name_component(name, "binary name")
     data = load_binaries_manifest()
     binaries = data.setdefault("binaries", {})
     if name in binaries:
@@ -974,6 +975,8 @@ def remove_binary(name: str) -> dict[str, Any]:
 
 
 def rename_binary(name: str, new_name: str) -> dict[str, Any]:
+    name = validate_name_component(name, "binary name")
+    new_name = validate_name_component(new_name, "new binary name")
     data = load_binaries_manifest()
     binaries = data.setdefault("binaries", {})
     entry = dict(binaries.get(name) or {})

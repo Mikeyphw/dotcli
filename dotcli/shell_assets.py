@@ -20,6 +20,7 @@ from .config_validation import (
     validate_functions_config,
 )
 from .host_resolution import get_host
+from .invariants import validate_context_id, validate_host_id
 from .paths import (
     DOTFILES_DIR,
     aliases_file,
@@ -327,6 +328,8 @@ def _source_file_for(kind: str, scope: str, host: str | None = None) -> Path:
 
 
 def _generated_asset_file(host: str, context: str, scope: str, kind: str) -> Path:
+    host = validate_host_id(host)
+    context = validate_context_id(context)
     suffix = {"alias": "aliases", "env": "exports", "function": "functions"}[kind]
     return generated_shell_assets_dir() / host / context / f"{scope}-{suffix}.sh"
 
@@ -535,6 +538,8 @@ def _render_function_lines(
 def render_shell_assets(
     host: str, context: str, *, write: bool = True
 ) -> dict[str, str]:
+    host = validate_host_id(host)
+    context = validate_context_id(context)
     alias_entries = _alias_entries()
     env_entries = _env_entries()
     function_entries = _function_entries()

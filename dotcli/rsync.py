@@ -16,6 +16,7 @@ from pathlib import Path
 from .paths import DOTFILES_DIR, DOTCLI_DIR, hosts_file, legacy_hosts_files
 from .config_io import load_validated_yaml_with_legacy_migration
 from .config_validation import format_config_error, validate_hosts_config
+from .invariants import enabled_host_names
 from rich.console import Console
 
 HostRef = str | dict
@@ -258,11 +259,7 @@ def termux_trigger(host, verbose=False):
 def get_hosts() -> list[str]:
     """Get list of enabled hosts from hosts.yaml."""
     data = _load_hosts_config()
-    return [
-        host
-        for host, metadata in data.items()
-        if isinstance(metadata, dict) and metadata.get("enabled", True)
-    ]
+    return enabled_host_names(data)
 
 
 def get_host_metadata(host: str, hosts_config: dict[str, dict] | None = None) -> dict:

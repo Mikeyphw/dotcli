@@ -9,6 +9,7 @@ from dotcli.config_io import dump_yaml, load_validated_yaml_with_legacy_migratio
 from dotcli.config_validation import validate_hosts_config
 from dotcli.dotclirc_manager import dotclirc_dir, save_dotclirc_fragment
 from dotcli.errors import NotFoundError, ValidationError
+from dotcli.invariants import enabled_host_names, validate_host_id, validate_port
 from dotcli.paths import DOTFILES_DIR, hosts_file, legacy_hosts_files
 
 TERMUX_HOSTS = {"termux", "termux_root"}
@@ -70,8 +71,16 @@ def load_hosts_manifest(
     normalized: dict[str, dict[str, Any]] = {}
     for name, metadata in data.items():
         if isinstance(metadata, dict):
-            normalized[str(name)] = dict(metadata)
+            normalized[validate_host_id(name)] = dict(metadata)
     return resolved_path, normalized
+
+
+def configured_hosts(data: Mapping[str, Mapping[str, Any]]) -> list[str]:
+    return [validate_host_id(name) for name in data.keys()]
+
+
+def enabled_hosts(data: Mapping[str, Mapping[str, Any]]) -> list[str]:
+    return enabled_host_names(data)
 
 
 def metadata_from_values(
@@ -88,20 +97,22 @@ def metadata_from_values(
     wake_port: int | None = None,
 ) -> dict[str, Any]:
     """Build a validated host metadata record."""
-    if not str(user).strip():
+    if not isinstance(user, str) or not user.strip():
         raise ValidationError("Host user is required")
-    if not str(ip).strip():
+    if not isinstance(ip, str) or not ip.strip():
         raise ValidationError("Host IP is required")
-    if int(port) <= 0:
-        raise ValidationError("Host port must be a positive integer")
-    if not str(home).strip():
+    try:
+        validated_port = validate_port(port, "Host port")
+    except ValueError as exc:
+        raise ValidationError(str(exc)) from exc
+    if not isinstance(home, str) or not home.strip():
         raise ValidationError("Host home is required")
 
     metadata: dict[str, Any] = {
         "enabled": not disabled,
         "user": str(user),
         "ip": str(ip),
-        "port": int(port),
+        "port": validated_port,
         "home": str(home),
     }
     optional = {
@@ -113,6 +124,11 @@ def metadata_from_values(
     }
     for key, value in optional.items():
         if value is not None:
+            if key == "wake_port":
+                try:
+                    value = validate_port(value, "Host wake_port")
+                except ValueError as exc:
+                    raise ValidationError(str(exc)) from exc
             metadata[key] = value
     return metadata
 
@@ -126,9 +142,13 @@ def register_host(
     force: bool = False,
 ) -> dict[str, dict[str, Any]]:
     """Return updated hosts data with the host registered."""
-    if not str(host_name).strip():
-        raise ValidationError("Host name is required")
-    next_data = {str(name): dict(value) for name, value in hosts_data.items()}
+    try:
+        host_name = validate_host_id(host_name, "Host name")
+    except ValueError as exc:
+        raise ValidationError(str(exc)) from exc
+    next_data = {
+        validate_host_id(name): dict(value) for name, value in hosts_data.items()
+    }
     exists = isinstance(next_data.get(host_name), dict)
     if exists and not (update or force):
         raise ValidationError(f"Host already exists: {host_name}")
@@ -140,7 +160,13 @@ def remove_host(
     *, hosts_data: Mapping[str, Mapping[str, Any]], host_name: str
 ) -> dict[str, dict[str, Any]]:
     """Return updated hosts data with the host removed."""
-    next_data = {str(name): dict(value) for name, value in hosts_data.items()}
+    try:
+        host_name = validate_host_id(host_name, "Host name")
+    except ValueError as exc:
+        raise ValidationError(str(exc)) from exc
+    next_data = {
+        validate_host_id(name): dict(value) for name, value in hosts_data.items()
+    }
     if host_name not in next_data:
         raise NotFoundError(f"Host not found: {host_name}")
     next_data.pop(host_name, None)
@@ -163,6 +189,10 @@ def plan_host_scaffold(
     dry_run: bool = False,
 ) -> dict[str, list[Path]]:
     """Plan or apply the standard host scaffold under dotfiles/<host>."""
+    try:
+        host = validate_host_id(host)
+    except ValueError as exc:
+        raise ValidationError(str(exc)) from exc
     host_root = (dotfiles_dir or DOTFILES_DIR) / host
     created: list[Path] = []
     skipped: list[Path] = []

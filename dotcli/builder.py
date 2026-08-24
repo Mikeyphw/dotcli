@@ -24,6 +24,7 @@ from .paths import (
     COMPLETIONS_COMMON_DIR,
     COMPLETIONS_SPECIFIC_DIR,
     state_file,
+    legacy_state_file,
     config_file,
     legacy_config_files,
     common_dir,
@@ -41,7 +42,9 @@ from .paths import (
 from rich.console import Console
 from typing import Dict, Any, Optional, cast
 from .host_resolution import get_host as resolve_current_host, host_detection_details
+from .invariants import enabled_host_names, validate_host_id
 from .config_io import (
+    dump_json,
     dump_yaml,
     dump_yaml_to_stream,
     load_json,
@@ -237,19 +240,9 @@ def _load_dotclirc_config() -> Dict[str, Any]:
 
 
 def get_hosts():
-    """Get list of hosts from hosts.yaml, falling back to the current host."""
-    try:
-        data = _load_hosts_config()
-    except ValueError as exc:
-        _legacy_stderr(f"Warning: {exc}")
-        return [get_host()]
-
-    enabled_hosts = [
-        host
-        for host, metadata in data.items()
-        if isinstance(metadata, dict) and metadata.get("enabled", True)
-    ]
-    return enabled_hosts or [get_host()]
+    """Get the canonical list of enabled build hosts from hosts.yaml."""
+    data = _load_hosts_config()
+    return enabled_host_names(data)
 
 
 def _normalize_ignore_patterns(patterns: list[str]) -> list[str]:
@@ -354,6 +347,46 @@ def _tracked_input_paths() -> dict[str, Path]:
     for index, legacy in enumerate(legacy_config_files(), start=1):
         paths[f"__legacy_config_{index}__"] = legacy
     return paths
+
+
+def _looks_like_legacy_builder_state(data: object) -> bool:
+    if not isinstance(data, dict) or not data:
+        return False
+    required = {"__hosts_config__", "__ignore_config__", "__generated_config__"}
+    if not required.issubset(data):
+        return False
+    return all(isinstance(key, str) for key in data)
+
+
+def migrate_legacy_builder_state(destination: Path, legacy: Path | None = None) -> Path:
+    """Copy recognizable legacy builder state to the namespaced path, then archive it."""
+    destination = Path(destination)
+    legacy_path = Path(legacy or legacy_state_file())
+    if destination.exists() or not legacy_path.exists():
+        return destination
+    try:
+        data = load_json(legacy_path)
+    except (OSError, TypeError, json.JSONDecodeError):
+        return destination
+    if not _looks_like_legacy_builder_state(data):
+        return destination
+    dump_json(destination, data)
+    backup = legacy_path.with_name(f"{legacy_path.name}.migrated.bak")
+    index = 1
+    while backup.exists():
+        backup = legacy_path.with_name(f"{legacy_path.name}.migrated.{index}.bak")
+        index += 1
+    try:
+        legacy_path.replace(backup)
+    except OSError:
+        # The namespaced state is already durable; leaving the legacy file in place
+        # is safe and prevents a migration cleanup failure from losing state.
+        pass
+    return destination
+
+
+def _save_builder_state(path: Path, state: dict[str, Any]) -> None:
+    dump_json(path, state)
 
 
 def should_build_for_hosts(args, dotfiles_dir, hosts, state_file):
@@ -907,7 +940,7 @@ def backup_files(dotfiles_dir, dry_run=False):
 
 
 def _selected_host(for_host: str | None = None) -> str:
-    selected = (for_host or get_host()).strip()
+    selected = validate_host_id((for_host or get_host()).strip(), "host")
     if not selected or selected == "unknown":
         details = host_detection_details()
         raise ValueError(
@@ -935,7 +968,8 @@ def _generate_impl(args, *, apply_targets: bool = False) -> dict[str, Any]:
         _legacy_stdout(f"Target hosts: {target_hosts}")
         _legacy_stdout(f"Dotfiles dir: {dotfiles_dir}")
 
-    state_file_path = state_file()
+    state_file_path = state_file(dotfiles_dir)
+    migrate_legacy_builder_state(state_file_path)
     refresh = bool(getattr(args, "refresh", False))
     if (
         not getattr(args, "dry_run", False)
@@ -1018,8 +1052,7 @@ def _generate_impl(args, *, apply_targets: bool = False) -> dict[str, Any]:
         state[key] = _get_path_mtime(path)
 
     if not getattr(args, "dry_run", False):
-        with open(state_file_path, "w", encoding="utf-8") as f:
-            json.dump(state, f, indent=2)
+        _save_builder_state(state_file_path, state)
 
     _legacy_stdout("Apply complete" if apply_targets else "Generate complete")
     return {"host": current_host, "generated": True, "applied": apply_targets}

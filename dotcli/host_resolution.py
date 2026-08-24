@@ -4,39 +4,70 @@ import os
 import subprocess
 from typing import Any
 
+from .invariants import (
+    configured_host_names,
+    enabled_host_names,
+    host_match_key,
+    resolve_configured_host,
+    validate_host_id,
+)
 from .services.hosts import load_hosts_manifest
 
 
 def normalize_host_name(value: str | None) -> str:
+    """Compatibility normalization used for detection diagnostics only."""
     text = (value or "").strip()
     if not text:
         return "unknown"
-    return text.replace(".", "_").replace("-", "_")
+    try:
+        return host_match_key(text)
+    except ValueError:
+        return "unknown"
 
 
 def _hostname_command() -> str:
     try:
         result = subprocess.run(
-            ["hostname"],
-            check=True,
-            capture_output=True,
-            text=True,
+            ["hostname"], check=True, capture_output=True, text=True
         )
     except (OSError, subprocess.SubprocessError):
         return ""
     return result.stdout.strip()
 
 
-def _configured_host_names() -> set[str]:
+def _configured_hosts() -> dict[str, dict[str, Any]]:
     try:
         _, data = load_hosts_manifest()
     except Exception:
-        return set()
-    return set(data.keys())
+        return {}
+    return data
+
+
+def _resolve_detected(raw: str, hosts: dict[str, dict[str, Any]]) -> str | None:
+    if not raw.strip():
+        return None
+    try:
+        return resolve_configured_host(raw.strip(), hosts, enabled_only=True)
+    except ValueError:
+        return None
+
+
+def _resolve_explicit(raw: str, hosts: dict[str, dict[str, Any]]) -> str | None:
+    if not raw.strip():
+        return None
+    try:
+        requested = validate_host_id(raw.strip(), "DOTCLI_HOST")
+    except ValueError:
+        return None
+    if not hosts:
+        return requested
+    return resolve_configured_host(requested, hosts, enabled_only=False)
 
 
 def host_detection_details() -> dict[str, Any]:
-    configured_hosts = _configured_host_names()
+    hosts = _configured_hosts()
+    configured = configured_host_names(hosts) if hosts else []
+    enabled = enabled_host_names(hosts) if hosts else []
     env_override_raw = os.environ.get("DOTCLI_HOST", "").strip()
     hostname_env_raw = os.environ.get("HOSTNAME", "").strip()
     hostname_cmd_raw = _hostname_command()
@@ -46,25 +77,37 @@ def host_detection_details() -> dict[str, Any]:
     hostname_cmd = normalize_host_name(hostname_cmd_raw)
 
     resolved = "unknown"
-    reason = "no matching host detected"
+    reason = "no matching enabled host detected"
 
-    if env_override_raw:
-        resolved = env_override
+    explicit = _resolve_explicit(env_override_raw, hosts)
+    env_match = _resolve_detected(hostname_env_raw, hosts)
+    cmd_match = _resolve_detected(hostname_cmd_raw, hosts)
+    termux_match = (
+        _resolve_detected("termux", hosts)
+        if hosts
+        else ("termux" if os.environ.get("TERMUX_VERSION") else None)
+    )
+
+    if env_override_raw and explicit:
+        resolved = explicit
         reason = "DOTCLI_HOST"
-    elif hostname_env != "unknown" and hostname_env in configured_hosts:
-        resolved = hostname_env
+    elif env_match:
+        resolved = env_match
         reason = "HOSTNAME"
-    elif hostname_cmd != "unknown" and hostname_cmd in configured_hosts:
-        resolved = hostname_cmd
+    elif cmd_match:
+        resolved = cmd_match
         reason = "hostname command"
-    elif os.environ.get("TERMUX_VERSION"):
-        resolved = "termux"
+    elif os.environ.get("TERMUX_VERSION") and termux_match:
+        resolved = termux_match
         reason = "TERMUX_VERSION"
+    elif env_override_raw:
+        reason = "DOTCLI_HOST does not name a configured host"
 
     return {
         "resolved_host": resolved,
         "reason": reason,
-        "configured_hosts": sorted(configured_hosts),
+        "configured_hosts": sorted(configured),
+        "enabled_hosts": sorted(enabled),
         "env_override_raw": env_override_raw,
         "hostname_env_raw": hostname_env_raw,
         "hostname_cmd_raw": hostname_cmd_raw,

@@ -7,8 +7,11 @@ round-trip formatting. JSON remains for machine-managed state/tracking files.
 
 from __future__ import annotations
 
+import io
 import json
+import os
 import shutil
+import tempfile
 from pathlib import Path
 from typing import Any, MutableMapping
 
@@ -76,11 +79,71 @@ def load_yaml(path: Path) -> MappingLike:
     return _ensure_mapping(data, path)
 
 
+def _write_text_and_sync(handle: Any, text: str) -> None:
+    handle.write(text)
+    handle.flush()
+    os.fsync(handle.fileno())
+
+
+def _fsync_directory(path: Path) -> None:
+    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
+    try:
+        fd = os.open(path, flags)
+    except OSError:
+        return
+    try:
+        try:
+            os.fsync(fd)
+        except OSError:
+            # The file itself is already fsync'd. Directory fsync is best-effort
+            # on filesystems/platforms that do not support it.
+            pass
+    finally:
+        os.close(fd)
+
+
+def atomic_write_text(path: Path, text: str) -> None:
+    """Atomically publish text using a unique same-directory temporary file."""
+    destination = Path(path)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    previous_mode: int | None = None
+    try:
+        previous_mode = destination.stat().st_mode & 0o7777
+    except OSError:
+        pass
+
+    fd, temp_name = tempfile.mkstemp(
+        prefix=f".{destination.name}.", suffix=".tmp", dir=str(destination.parent)
+    )
+    temp_path = Path(temp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:
+            _write_text_and_sync(handle, text)
+        if previous_mode is not None:
+            os.chmod(temp_path, previous_mode)
+        os.replace(temp_path, destination)
+        _fsync_directory(destination.parent)
+    except BaseException:
+        try:
+            temp_path.unlink()
+        except FileNotFoundError:
+            pass
+        raise
+
+
 def dump_yaml(path: Path, data: MappingLike) -> None:
-    """Write a YAML mapping to disk."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8") as handle:
-        _yaml.dump(data, handle)
+    """Serialize YAML fully, then atomically replace the live file."""
+    stream = io.StringIO()
+    _yaml.dump(data, stream)
+    atomic_write_text(path, stream.getvalue())
+
+
+def dump_json(path: Path, data: MappingLike, *, indent: int = 2) -> None:
+    """Serialize JSON fully, then atomically replace the live file."""
+    text = json.dumps(data, indent=indent)
+    if not text.endswith("\n"):
+        text += "\n"
+    atomic_write_text(path, text)
 
 
 def dump_yaml_to_stream(data: MappingLike, stream: Any) -> None:
