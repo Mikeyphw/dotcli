@@ -226,7 +226,7 @@ def load_cli_diagnostics_state(host: str, context: str) -> dict[str, Any]:
 def set_cli_shell_asset_enabled(
     kind: str, key_or_name: str, enabled: bool, *, host: str, context: str
 ) -> dict[str, str]:
-    shell_assets_service.set_shell_asset_enabled(kind, key_or_name, enabled)
+    shell_assets_service.set_shell_asset_enabled(kind, key_or_name, enabled=enabled)
     state = "enabled" if enabled else "disabled"
     return {
         "action": f"{kind}.set-enabled",

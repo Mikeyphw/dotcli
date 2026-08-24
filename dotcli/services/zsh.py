@@ -147,7 +147,12 @@ def set_tool_enabled(
 ):
     resolved_host = host or legacy_zsh.get_host()
     return _map_legacy_errors(
-        legacy_zsh.set_tool_enabled, name, enabled, toggle, resolved_host, context
+        legacy_zsh.set_tool_enabled,
+        _require_text(name, "name"),
+        enabled,
+        toggle,
+        resolved_host,
+        context,
     )
 
 
@@ -246,7 +251,6 @@ def move_plugin(
 
 def set_plugin_enabled(
     plugin_name: str,
-    *,
     enabled: bool | None = None,
     toggle: bool = False,
     group: str | None = None,

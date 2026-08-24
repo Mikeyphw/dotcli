@@ -168,11 +168,35 @@ def update_shell_asset_content(kind: str, key_or_name: str, content: str):
     )
 
 
-def add_shell_asset(kind: str, name: str):
+def add_shell_asset(
+    kind: str,
+    name: str,
+    *,
+    value: str = "",
+    body: str = "",
+    scope: str = "common",
+    host: str | None = None,
+    description: str = "",
+    tags: list[str] | None = None,
+    contexts: list[str] | None = None,
+    export: bool = True,
+    secret: bool = False,
+    secret_ref: str | None = None,
+):
     return _map_legacy_errors(
         legacy_shell_assets.add_shell_asset,
         _require_kind(kind),
         _require_text(name, "name"),
+        value=value,
+        body=body,
+        scope=_require_scope(scope),
+        host=host,
+        description=description,
+        tags=tags,
+        contexts=contexts,
+        export=export,
+        secret=secret,
+        secret_ref=secret_ref,
     )
 
 
@@ -193,19 +217,35 @@ def rename_shell_asset(kind: str, key_or_name: str, new_name: str):
     )
 
 
-def move_shell_asset(kind: str, key_or_name: str):
+def move_shell_asset(
+    kind: str,
+    key_or_name: str,
+    *,
+    scope: str,
+    host: str | None = None,
+):
     return _map_legacy_errors(
         legacy_shell_assets.move_shell_asset,
         _require_kind(kind),
         _require_text(key_or_name, "key_or_name"),
+        scope=_require_scope(scope),
+        host=host,
     )
 
 
-def set_shell_asset_enabled(kind: str, key_or_name: str):
+def set_shell_asset_enabled(
+    kind: str,
+    key_or_name: str,
+    *,
+    enabled: bool | None = None,
+    toggle: bool = False,
+):
     return _map_legacy_errors(
         legacy_shell_assets.set_shell_asset_enabled,
         _require_kind(kind),
         _require_text(key_or_name, "key_or_name"),
+        enabled=enabled,
+        toggle=toggle,
     )
 
 

@@ -863,6 +863,7 @@ def validate_aliases_config(data: MappingLike, path: Path) -> MappingLike:
 def validate_env_config(data: MappingLike, path: Path) -> MappingLike:
     _reject_unknown_keys(data, ENV_TOP_LEVEL_KEYS, str(path))
     entries = _optional_mapping(data.get("env"), f"{path}:env")
+    secret_owners: dict[str, str] = {}
     for entry_name, entry_value in entries.items():
         entry = _mapping(entry_value, f"{path}:env.{entry_name}")
         _reject_unknown_keys(entry, ENV_ENTRY_KEYS, f"{path}:env.{entry_name}")
@@ -878,6 +879,15 @@ def validate_env_config(data: MappingLike, path: Path) -> MappingLike:
             raise ValueError(
                 f"{path}:env.{entry_name} must define exactly one of value or secret_ref"
             )
+        if has_secret_ref:
+            secret_ref = str(entry["secret_ref"]).strip()
+            previous = secret_owners.get(secret_ref)
+            if previous is not None and previous != str(entry_name):
+                raise ValueError(
+                    f"{path}:env secret_ref '{secret_ref}' is owned by both "
+                    f"'{previous}' and '{entry_name}'"
+                )
+            secret_owners[secret_ref] = str(entry_name)
         _optional_bool(entry.get("export"), f"{path}:env.{entry_name}.export")
     return data
 

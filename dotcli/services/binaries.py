@@ -61,8 +61,12 @@ def save_binaries_manifest(
     )
 
 
-def backup_binary(name: str):
-    return _map_legacy_errors(legacy_bins.backup_binary, _require_name(name))
+def backup_binary(name: str, *, include_git_safety: bool = False):
+    return _map_legacy_errors(
+        legacy_bins.backup_binary,
+        _require_name(name),
+        include_git_safety=include_git_safety,
+    )
 
 
 def restore_binary(name: str, backup_path: str | Path | None = None):
@@ -85,16 +89,74 @@ def show_binary(name: str):
     return _map_legacy_errors(legacy_bins.show_binary, _require_name(name))
 
 
-def add_binary(name: str):
-    return _map_legacy_errors(legacy_bins.add_binary, _require_name(name))
+def add_binary(
+    name: str,
+    *,
+    scope: str = "common",
+    host: str | None = None,
+    description: str = "",
+    kind: str = "script",
+    interpreter: str = "",
+    with_completion: bool = False,
+    completion_kind: str = "zsh",
+    generated_by: str = "",
+    tags: list[str] | None = None,
+):
+    return _map_legacy_errors(
+        legacy_bins.add_binary,
+        _require_name(name),
+        scope=scope,
+        host=host,
+        description=description,
+        kind=kind,
+        interpreter=interpreter,
+        with_completion=with_completion,
+        completion_kind=completion_kind,
+        generated_by=generated_by,
+        tags=tags,
+    )
 
 
-def add_completion_only(name: str):
-    return _map_legacy_errors(legacy_bins.add_completion_only, _require_name(name))
+def add_completion_only(
+    name: str,
+    *,
+    target_name: str,
+    completion_path: str,
+    scope: str = "common",
+    host: str | None = None,
+    aliases: list[str] | None = None,
+    description: str = "",
+    tags: list[str] | None = None,
+    completion_kind: str = "zsh",
+):
+    return _map_legacy_errors(
+        legacy_bins.add_completion_only,
+        _require_name(name),
+        target_name=_require_name(target_name, "target_name"),
+        completion_path=str(_require_path(completion_path, "completion_path")),
+        scope=scope,
+        host=host,
+        aliases=aliases,
+        description=description,
+        tags=tags,
+        completion_kind=completion_kind,
+    )
 
 
-def import_binary(path: str | Path):
-    return _map_legacy_errors(legacy_bins.import_binary, _require_path(path))
+def import_binary(
+    path: str | Path,
+    *,
+    name: str | None = None,
+    description: str = "",
+    tags: list[str] | None = None,
+):
+    return _map_legacy_errors(
+        legacy_bins.import_binary,
+        _require_path(path),
+        name=None if name is None else _require_name(name),
+        description=description,
+        tags=tags,
+    )
 
 
 def remove_binary(name: str):
@@ -109,18 +171,30 @@ def rename_binary(name: str, new_name: str):
     )
 
 
-def move_binary(name: str):
-    return _map_legacy_errors(legacy_bins.move_binary, _require_name(name))
+def move_binary(name: str, *, scope: str, host: str | None = None):
+    return _map_legacy_errors(
+        legacy_bins.move_binary,
+        _require_name(name),
+        scope=scope,
+        host=host,
+    )
 
 
 def set_binary_enabled(name: str, enabled: bool | None = None, toggle: bool = False):
     return _map_legacy_errors(
-        legacy_bins.set_binary_enabled, _require_name(name), enabled, toggle
+        legacy_bins.set_binary_enabled,
+        _require_name(name),
+        enabled,
+        toggle,
     )
 
 
-def sync_completion(name: str):
-    return _map_legacy_errors(legacy_bins.sync_completion, _require_name(name))
+def sync_completion(name: str, *, write_stub: bool = False):
+    return _map_legacy_errors(
+        legacy_bins.sync_completion,
+        _require_name(name),
+        write_stub=write_stub,
+    )
 
 
 def generate_completion(name: str):
@@ -133,8 +207,12 @@ def binary_doctor(name: str | None = None):
     return _map_legacy_errors(legacy_bins.binary_doctor, _require_name(name))
 
 
-def edit_binary_targets(name: str):
-    return _map_legacy_errors(legacy_bins.edit_binary_targets, _require_name(name))
+def edit_binary_targets(name: str, *, completion: bool = False):
+    return _map_legacy_errors(
+        legacy_bins.edit_binary_targets,
+        _require_name(name),
+        completion=completion,
+    )
 
 
 def binary_names():

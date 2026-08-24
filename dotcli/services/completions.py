@@ -77,15 +77,54 @@ def show_completion(name: str):
     return _map_legacy_errors(legacy_completions.show_completion, _require_name(name))
 
 
-def find_completion_for_binary(binary_name: str):
+def find_completion_for_binary(
+    binary_name: str,
+    *,
+    target_name: str,
+    scope: str,
+    host: str | None = None,
+    context: str | None = None,
+):
     return _map_legacy_errors(
         legacy_completions.find_completion_for_binary,
         _require_name(binary_name, "binary_name"),
+        target_name=_require_name(target_name, "target_name"),
+        scope=scope,
+        host=host,
+        context=context,
     )
 
 
-def add_completion(name: str):
-    return _map_legacy_errors(legacy_completions.add_completion, _require_name(name))
+def add_completion(
+    name: str,
+    *,
+    target_name: str,
+    scope: str = "common",
+    host: str | None = None,
+    kind: str = "zsh",
+    description: str = "",
+    tags: list[str] | None = None,
+    generated_by: str = "",
+    binary: str | None = None,
+    aliases: list[str] | None = None,
+    contexts: list[str] | None = None,
+    source_path: str | None = None,
+):
+    return _map_legacy_errors(
+        legacy_completions.add_completion,
+        _require_name(name),
+        target_name=_require_name(target_name, "target_name"),
+        scope=scope,
+        host=host,
+        kind=kind,
+        description=description,
+        tags=tags,
+        generated_by=generated_by,
+        binary=binary,
+        aliases=aliases,
+        contexts=contexts,
+        source_path=source_path,
+    )
 
 
 def remove_completion(name: str):
@@ -100,18 +139,45 @@ def rename_completion(name: str, new_name: str):
     )
 
 
-def move_completion(name: str):
-    return _map_legacy_errors(legacy_completions.move_completion, _require_name(name))
-
-
-def set_completion_enabled(name: str):
+def move_completion(name: str, *, scope: str, host: str | None = None):
     return _map_legacy_errors(
-        legacy_completions.set_completion_enabled, _require_name(name)
+        legacy_completions.move_completion,
+        _require_name(name),
+        scope=scope,
+        host=host,
     )
 
 
-def relink_completion(name: str):
-    return _map_legacy_errors(legacy_completions.relink_completion, _require_name(name))
+def set_completion_enabled(
+    name: str,
+    *,
+    enabled: bool | None = None,
+    toggle: bool = False,
+):
+    return _map_legacy_errors(
+        legacy_completions.set_completion_enabled,
+        _require_name(name),
+        enabled=enabled,
+        toggle=toggle,
+    )
+
+
+def relink_completion(
+    name: str,
+    *,
+    target_name: str | None = None,
+    binary: str | None = None,
+    scope: str | None = None,
+    host: str | None = None,
+):
+    return _map_legacy_errors(
+        legacy_completions.relink_completion,
+        _require_name(name),
+        target_name=target_name,
+        binary=binary,
+        scope=scope,
+        host=host,
+    )
 
 
 def generate_completion(name: str):
@@ -130,7 +196,16 @@ def completion_inventory():
     return _map_legacy_errors(legacy_completions.completion_inventory)
 
 
-def completion_doctor(name: str | None = None):
-    if name is None:
-        return _map_legacy_errors(legacy_completions.completion_doctor, None)
-    return _map_legacy_errors(legacy_completions.completion_doctor, _require_name(name))
+def completion_doctor(
+    name: str | None = None,
+    *,
+    host: str | None = None,
+    context: str | None = None,
+):
+    normalized = None if name is None else _require_name(name)
+    return _map_legacy_errors(
+        legacy_completions.completion_doctor,
+        normalized,
+        host=host,
+        context=context,
+    )

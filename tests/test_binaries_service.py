@@ -23,13 +23,16 @@ def test_import_binary_requires_path():
 def test_add_binary_delegates(monkeypatch):
     calls = {}
 
-    def fake(name):
+    def fake(name, **kwargs):
         calls["name"] = name
+        calls["kwargs"] = kwargs
         return {"ok": True}
 
     monkeypatch.setattr(binaries.legacy_bins, "add_binary", fake)
-    assert binaries.add_binary("fd") == {"ok": True}
+    assert binaries.add_binary("fd", scope="host", host="phone") == {"ok": True}
     assert calls["name"] == "fd"
+    assert calls["kwargs"]["scope"] == "host"
+    assert calls["kwargs"]["host"] == "phone"
 
 
 @pytest.mark.parametrize(

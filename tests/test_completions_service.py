@@ -16,12 +16,12 @@ from dotcli.services import completions
 
 def test_add_completion_requires_name():
     with pytest.raises(ValidationError):
-        completions.add_completion("")
+        completions.add_completion("", target_name="git")
 
 
 def test_find_completion_requires_binary_name():
     with pytest.raises(ValidationError):
-        completions.find_completion_for_binary("")
+        completions.find_completion_for_binary("", target_name="git", scope="common")
 
 
 def test_show_completion_delegates(monkeypatch):

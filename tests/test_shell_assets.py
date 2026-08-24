@@ -161,21 +161,25 @@ def test_secret_prompt_used_when_env_var_missing(tmp_path, monkeypatch):
     assert "export API_TOKEN=" in outputs["common-exports.sh"]
 
 
-def test_secret_fallback_is_silent_without_tty(tmp_path, monkeypatch, capsys):
+def test_secret_render_without_key_preserves_previous_output(tmp_path, monkeypatch):
     _patch_paths(monkeypatch, tmp_path)
     monkeypatch.setenv(shell_assets.SECRET_KEY_ENV, "test-passphrase")
     shell_assets.add_shell_asset("env", "API_TOKEN", value="super-secret", secret=True)
     shell_assets.add_shell_asset("env", "EDITOR", value="nvim")
+    shell_assets.render_shell_assets("host1", "user", write=True)
+    output_path = (
+        tmp_path / "generated-assets" / "host1" / "user" / "common-exports.sh"
+    )
+    before = output_path.read_bytes()
+
     monkeypatch.delenv(shell_assets.SECRET_KEY_ENV, raising=False)
     monkeypatch.setattr(shell_assets.sys.stdin, "isatty", lambda: False)
     monkeypatch.setattr(shell_assets.sys.stderr, "isatty", lambda: False)
 
-    outputs = shell_assets.render_shell_assets("host1", "user", write=True)
-    captured = capsys.readouterr()
+    with pytest.raises(ValueError, match="DOTCLI_SECRET_KEY is required to decrypt"):
+        shell_assets.render_shell_assets("host1", "user", write=True)
 
-    assert captured.err == ""
-    assert "export EDITOR=nvim" in outputs["common-exports.sh"]
-    assert "export API_TOKEN=" not in outputs["common-exports.sh"]
+    assert output_path.read_bytes() == before
 
 
 def test_secret_prompt_rejected_without_tty(tmp_path, monkeypatch):
