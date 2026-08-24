@@ -44,8 +44,15 @@ from dotcli.dotclirc_manager import (
     save_dotclirc_fragment,
     split_dotclirc,
 )
-from dotcli.paths import DOTFILES_DIR, config_file, legacy_config_files
+from dotcli.paths import (
+    DOTFILES_DIR,
+    config_file,
+    generated_shell_dir,
+    legacy_config_files,
+    zsh_plugins_file,
+)
 from dotcli.errors import NotFoundError
+from dotcli.asset_transactions import FilesystemTransaction
 from dotcli.results import OperationResult, operation_exit_code
 from dotcli.services.hosts import (
     load_hosts_manifest,
@@ -211,7 +218,14 @@ def handle_symlinks_command(
             force=bool(getattr(args, "force", False)),
         )
         if not bool(getattr(args, "quiet", False)):
-            render_cli_symlink_result(console, summary=summary, mutation=mutation)
+            if bool(getattr(args, "verbose", False)):
+                render_cli_symlink_result(
+                    console, summary=summary, mutation=mutation, verbose=True
+                )
+            else:
+                render_cli_symlink_result(
+                    console, summary=summary, mutation=mutation
+                )
         return 0 if bool(mutation.get("ok", mutation.get("errors", 0) == 0)) else 5
     parser.print_help()
     return 0
@@ -513,7 +527,10 @@ def handle_completion_command(
         return None
     if sub == "doctor":
         rows = managed_completion_doctor_fn(
-            getattr(args, "name", None), host=host_name, context=context_name
+            getattr(args, "name", None),
+            scope=getattr(args, "scope", None),
+            host=host_name,
+            context=context_name,
         )
         render_table(
             f"Completion Doctor ({host_name}:{context_name})",
@@ -1097,6 +1114,24 @@ def handle_tool_command(
     return None
 
 
+def set_zsh_mode_and_render(
+    mode: str,
+    *,
+    host_name: str,
+    context_name: str,
+    set_mode_fn,
+    render_zsh_fn,
+) -> dict[str, object]:
+    """Commit mode + generated runtime as one rollback-capable operation."""
+    with FilesystemTransaction(
+        [Path(zsh_plugins_file()), Path(generated_shell_dir())]
+    ) as transaction:
+        result = set_mode_fn(mode)
+        render_zsh_fn(host_name, dry_run=False, context=context_name)
+        transaction.commit()
+    return result
+
+
 def handle_zsh_command(
     args: argparse.Namespace,
     *,
@@ -1456,8 +1491,13 @@ def handle_zsh_command(
     elif getattr(args, "zsh_command", None) == "mode":
         sub = getattr(args, "zsh_mode_command", None) or "set"
         if sub == "set":
-            result = set_mode_fn(args.mode)
-            render_zsh_fn(get_host(), dry_run=False)
+            result = set_zsh_mode_and_render(
+                args.mode,
+                host_name=host_name,
+                context_name=context_name,
+                set_mode_fn=set_mode_fn,
+                render_zsh_fn=render_zsh_fn,
+            )
             render_action_result(console, "Set zsh plugin mode", name=result["mode"])
             return
     elif getattr(args, "zsh_command", None) == "hook":
@@ -1485,7 +1525,10 @@ def handle_zsh_command(
             return
         if sub == "candidates":
             for item in completion_candidates_fn(
-                args.context, getattr(args, "query", None)
+                args.context,
+                getattr(args, "query", None),
+                host=getattr(args, "host", None),
+                runtime_context=getattr(args, "runtime_context", None),
             ):
                 console.print(item)
             return

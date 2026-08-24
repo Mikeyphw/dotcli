@@ -2749,38 +2749,76 @@ def run_tool_lifecycle(name: str, action: str) -> dict[str, Any]:
     return {"name": name, "action": action}
 
 
+def _hook_blocks(content: str) -> dict[str, Any]:
+    lines = content.splitlines(keepends=True)
+    blocks: list[tuple[int, int]] = []
+    start: int | None = None
+    malformed = False
+    for index, line in enumerate(lines):
+        token = line.rstrip("\r\n")
+        if token == HOOK_START:
+            if start is not None:
+                malformed = True
+            else:
+                start = index
+        elif token == HOOK_END:
+            if start is None:
+                malformed = True
+            else:
+                blocks.append((start, index))
+                start = None
+    if start is not None:
+        malformed = True
+    return {"lines": lines, "blocks": blocks, "malformed": malformed}
+
+
+def _strip_valid_hook_blocks(content: str) -> str:
+    parsed = _hook_blocks(content)
+    if parsed["malformed"]:
+        raise ValueError(
+            "Malformed Dotcli Zsh hook markers; repair orphaned/misordered markers before mutation"
+        )
+    remove: set[int] = set()
+    for start, end in parsed["blocks"]:
+        remove.update(range(start, end + 1))
+    kept = [line for index, line in enumerate(parsed["lines"]) if index not in remove]
+    return "".join(kept).rstrip("\n")
+
 def hook_status(path: Path | None = None) -> dict[str, Any]:
     target = path or zshrc_file()
     if not target.exists():
         return {"status": "missing", "path": target, "installed": False}
     content = target.read_text(encoding="utf-8")
-    if HOOK_START not in content or HOOK_END not in content:
+    parsed = _hook_blocks(content)
+    if parsed["malformed"]:
+        return {"status": "malformed", "path": target, "installed": False}
+    blocks = parsed["blocks"]
+    if not blocks:
         return {"status": "missing", "path": target, "installed": False}
-    managed = _managed_hook_body()
-    installed = managed in content
-    return {
-        "status": "installed" if installed else "stale",
-        "path": target,
-        "installed": installed,
-    }
+    managed = _managed_hook_body().splitlines()
+    exact = 0
+    lines = content.splitlines()
+    for start, end in blocks:
+        if lines[start : end + 1] == managed:
+            exact += 1
+    if len(blocks) > 1:
+        status = "duplicate"
+    elif exact == 1:
+        status = "installed"
+    else:
+        status = "stale"
+    return {"status": status, "path": target, "installed": status == "installed"}
 
 
 def install_hook(path: Path | None = None) -> dict[str, Any]:
     target = path or zshrc_file()
+    content = target.read_text(encoding="utf-8") if target.exists() else ""
+    prefix = _strip_valid_hook_blocks(content)
     managed = _managed_hook_body()
-    if target.exists():
-        content = target.read_text(encoding="utf-8")
-    else:
-        content = ""
-    if HOOK_START in content and HOOK_END in content:
-        prefix = content.split(HOOK_START, 1)[0].rstrip()
-        suffix = content.split(HOOK_END, 1)[1].lstrip("\n")
-        new_content = "\n".join(part for part in [prefix, managed, suffix] if part)
-    else:
-        prefix = content.rstrip()
-        new_content = "\n".join(part for part in [prefix, managed] if part)
+    new_content = "\n".join(part for part in (prefix, managed) if part)
     if not new_content.endswith("\n"):
         new_content += "\n"
+    target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(new_content, encoding="utf-8")
     return hook_status(target)
 
@@ -2790,16 +2828,57 @@ def remove_hook(path: Path | None = None) -> dict[str, Any]:
     if not target.exists():
         return {"status": "missing", "path": target, "removed": False}
     content = target.read_text(encoding="utf-8")
-    if HOOK_START not in content or HOOK_END not in content:
+    parsed = _hook_blocks(content)
+    if parsed["malformed"]:
+        raise ValueError(
+            "Malformed Dotcli Zsh hook markers; refusing ambiguous removal"
+        )
+    if not parsed["blocks"]:
         return {"status": "missing", "path": target, "removed": False}
-    prefix = content.split(HOOK_START, 1)[0].rstrip()
-    suffix = content.split(HOOK_END, 1)[1].lstrip("\n")
-    new_content = "\n".join(part for part in [prefix, suffix] if part)
-    if new_content and not new_content.endswith("\n"):
+    new_content = _strip_valid_hook_blocks(content)
+    if new_content:
         new_content += "\n"
     target.write_text(new_content, encoding="utf-8")
     return {"status": "removed", "path": target, "removed": True}
 
+
+def _parser_subcommands(*path: str) -> list[str]:
+    import argparse
+    from .cli.parser import build_parser
+
+    parser = build_parser().parser
+    for segment in path:
+        action = next(
+            (
+                item
+                for item in parser._actions
+                if isinstance(item, argparse._SubParsersAction)
+            ),
+            None,
+        )
+        if action is None or segment not in action.choices:
+            return []
+        parser = action.choices[segment]
+    action = next(
+        (
+            item
+            for item in parser._actions
+            if isinstance(item, argparse._SubParsersAction)
+        ),
+        None,
+    )
+    if action is None:
+        return []
+    hidden = {
+        subaction.dest
+        for subaction in action._get_subactions()
+        if subaction.help is argparse.SUPPRESS
+    }
+    return sorted(name for name in action.choices if name not in hidden)
+
+
+def completion_install_path() -> Path:
+    return Path.home() / ".completions" / "common" / "_dotcli"
 
 def completion_script() -> str:
     return "\n".join(
@@ -2821,11 +2900,32 @@ def completion_script() -> str:
             "  esac",
             "  return 1",
             "}",
+            "_dotcli_selected_value() {",
+            "  emulate -L zsh",
+            '  local short="$1" long="$2" i',
+            "  for (( i = 2; i <= ${#words[@]}; ++i )); do",
+            '    if [[ "${words[i]}" == "$short" || "${words[i]}" == "$long" ]]; then',
+            '      print -r -- "${words[i+1]:-}"',
+            "      return",
+            "    fi",
+            '    if [[ "${words[i]}" == ${long}=* ]]; then',
+            '      print -r -- "${words[i]#*=}"',
+            "      return",
+            "    fi",
+            "  done",
+            "}",
             "_dotcli_fetch_candidates() {",
             "  emulate -L zsh",
             '  local context="${1:-}"',
             "  shift",
-            '  command dotcli zsh completion candidates "$context" "$@" 2>/dev/null',
+            "  local selected_host selected_context",
+            '  selected_host=$(_dotcli_selected_value -H --for-host)',
+            '  selected_context=$(_dotcli_selected_value -C --context)',
+            '  local -a cmd=(command dotcli zsh completion candidates "$context")',
+            '  [[ -n "$selected_host" ]] && cmd+=(--for-host "$selected_host")',
+            '  [[ -n "$selected_context" ]] && cmd+=(--runtime-context "$selected_context")',
+            '  cmd+=("$@")',
+            '  "${cmd[@]}" 2>/dev/null',
             "}",
             "_dotcli_complete_candidates() {",
             "  emulate -L zsh",
@@ -2865,6 +2965,10 @@ def completion_script() -> str:
             "      ;;",
             "    --phase)",
             "      _dotcli_complete_candidates phases",
+            "      return",
+            "      ;;",
+            "    --scope|--to)",
+            "      _dotcli_complete_candidates bin_scopes",
             "      return",
             "      ;;",
             "    --kind)",
@@ -3003,24 +3107,6 @@ def completion_script() -> str:
             "        return",
             "      fi",
             "      ;;",
-            "    bin:add)",
-            "      if (( CURRENT == 5 )); then",
-            "        _dotcli_complete_candidates bin_scopes",
-            "        return",
-            "      fi",
-            "      ;;",
-            "    completion:add)",
-            "      if (( CURRENT == 5 )); then",
-            "        _dotcli_complete_candidates bin_scopes",
-            "        return",
-            "      fi",
-            "      ;;",
-            "    bin:move)",
-            "      if (( CURRENT == 6 )); then",
-            "        _dotcli_complete_candidates bin_scopes",
-            "        return",
-            "      fi",
-            "      ;;",
             "  esac",
             "}",
             "compdef _dotcli dotcli",
@@ -3030,9 +3116,7 @@ def completion_script() -> str:
 
 
 def completion_install(path: Path | None = None) -> dict[str, Any]:
-    target = path or (
-        Path.home() / ".local" / "share" / "zsh" / "site-functions" / "_dotcli"
-    )
+    target = path or completion_install_path()
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(completion_script(), encoding="utf-8")
     return {"status": "installed", "path": target, "installed": True}
@@ -3045,178 +3129,37 @@ def _filter_completion_items(items: list[str], query: str | None = None) -> list
     return sorted(dict.fromkeys(item for item in items if lowered in item.lower()))
 
 
-def completion_candidates(context: str, query: str | None = None) -> list[str]:
+def completion_candidates(
+    context: str,
+    query: str | None = None,
+    *,
+    host: str | None = None,
+    runtime_context: str | None = None,
+) -> list[str]:
     context_name = (context or "").strip().lower()
-    commands = [
-        "host",
-        "host-info",
-        "generate",
-        "apply",
-        "symlinks",
-        "zsh",
-        "tool",
-        "bin",
-        "completion",
-        "alias",
-        "env",
-        "function",
-        "prune",
-        "rsync",
-        "git",
-    ]
+    parser_contexts = {
+        "commands": (),
+        "host_commands": ("host",),
+        "zsh_commands": ("zsh",),
+        "zsh_completion_commands": ("zsh", "completion"),
+        "zsh_plugin_commands": ("zsh", "plugins"),
+        "zsh_group_commands": ("zsh", "groups"),
+        "zsh_zinit_commands": ("zsh", "zinit"),
+        "zsh_startup_commands": ("zsh", "startup"),
+        "zsh_sources_commands": ("zsh", "sources"),
+        "zsh_mode_commands": ("zsh", "mode"),
+        "tool_commands": ("tool",),
+        "bin_commands": ("bin",),
+        "completion_commands": ("completion",),
+        "alias_commands": ("alias",),
+        "env_commands": ("env",),
+        "function_commands": ("function",),
+    }
+    if context_name in parser_contexts:
+        return _filter_completion_items(
+            _parser_subcommands(*parser_contexts[context_name]), query
+        )
     simple_contexts = {
-        "commands": commands,
-        "host_commands": ["list", "show", "add", "remove", "edit"],
-        "zsh_commands": [
-            "render",
-            "doctor",
-            "source-order",
-            "files",
-            "missing",
-            "unused",
-            "overrides",
-            "phases",
-            "why",
-            "trace",
-            "sources",
-            "hook",
-            "completion",
-            "plugins",
-            "groups",
-            "zinit",
-            "startup",
-            "mode",
-        ],
-        "zsh_completion_commands": ["script", "install", "doctor", "candidates"],
-        "zsh_plugin_commands": [
-            "list",
-            "enable",
-            "disable",
-            "toggle",
-            "add",
-            "checklist",
-            "remove",
-            "move",
-            "order",
-            "why",
-            "lucid",
-            "lazy",
-            "phase",
-        ],
-        "zsh_group_commands": [
-            "list",
-            "enable",
-            "disable",
-            "toggle",
-            "add",
-            "checklist",
-            "remove",
-            "rename",
-            "order",
-            "why",
-        ],
-        "zsh_zinit_commands": ["doctor", "order", "blocks", "why", "completions"],
-        "zsh_startup_commands": ["plan", "doctor", "trace", "why"],
-        "zsh_sources_commands": ["list", "why", "order", "move", "phase", "normalize"],
-        "zsh_mode_commands": ["set"],
-        "tool_commands": [
-            "list",
-            "show",
-            "add",
-            "edit",
-            "remove",
-            "enable",
-            "disable",
-            "toggle",
-            "install",
-            "uninstall",
-            "update",
-            "doctor",
-            "check",
-            "sync-init",
-            "checklist",
-        ],
-        "bin_commands": [
-            "list",
-            "show",
-            "add",
-            "import",
-            "edit",
-            "remove",
-            "move",
-            "rename",
-            "enable",
-            "disable",
-            "toggle",
-            "backup",
-            "restore",
-            "doctor",
-            "inventory",
-            "orphaned",
-            "checklist",
-            "shadow-map",
-        ],
-        "completion_commands": [
-            "list",
-            "show",
-            "add",
-            "edit",
-            "remove",
-            "move",
-            "rename",
-            "enable",
-            "disable",
-            "toggle",
-            "generate",
-            "doctor",
-            "inventory",
-            "checklist",
-        ],
-        "alias_commands": [
-            "list",
-            "show",
-            "add",
-            "edit",
-            "remove",
-            "move",
-            "rename",
-            "enable",
-            "disable",
-            "toggle",
-            "doctor",
-            "inventory",
-            "checklist",
-        ],
-        "env_commands": [
-            "list",
-            "show",
-            "add",
-            "edit",
-            "remove",
-            "move",
-            "rename",
-            "enable",
-            "disable",
-            "toggle",
-            "doctor",
-            "inventory",
-            "checklist",
-        ],
-        "function_commands": [
-            "list",
-            "show",
-            "add",
-            "edit",
-            "remove",
-            "move",
-            "rename",
-            "enable",
-            "disable",
-            "toggle",
-            "doctor",
-            "inventory",
-            "checklist",
-        ],
         "phases": list(PUBLIC_PHASES),
         "tool_init_modes": ["eval", "source_file", "export", "path", "function"],
         "bin_scopes": ["common", "host"],
@@ -3272,20 +3215,28 @@ def completion_candidates(context: str, query: str | None = None) -> list[str]:
     if context_name == "function_tags":
         return _filter_completion_items(shell_asset_tags("function"), query)
     if context_name == "source_names":
+        target_host = host or get_host()
+        target_context = runtime_context or "user"
         return _filter_completion_items(
-            [str(row["logical_name"]) for row in source_rows(get_host())], query
+            [
+                str(row["logical_name"])
+                for row in source_rows(target_host, target_context)
+            ],
+            query,
         )
     if context_name == "runtime_contexts":
         config = _load_dotclirc()
         manifest = load_zsh_plugins_manifest()
         return _filter_completion_items(
-            _discover_contexts(config, manifest, get_host()), query
+            _discover_contexts(config, manifest, host or get_host()), query
         )
     if context_name == "startup_targets":
+        target_host = host or get_host()
+        target_context = runtime_context or "user"
         return _filter_completion_items(
             [
                 str(item["logical_name"])
-                for item in source_order(get_host())
+                for item in source_order(target_host, target_context)
                 if item.get("logical_name")
             ],
             query,
@@ -3306,9 +3257,7 @@ def completion_doctor(host: str, context: str | None = None) -> list[str]:
             "~/.zshrc contains a stale dotcli hook; run `dotcli zsh hook install`"
         )
     generated = generated_shell_file("current.zsh")
-    completion_target = (
-        Path.home() / ".local" / "share" / "zsh" / "site-functions" / "_dotcli"
-    )
+    completion_target = completion_install_path()
     if not completion_target.exists():
         issues.append(
             f"dotcli completion file is missing at {completion_target}; run `dotcli zsh completion install`"

@@ -819,9 +819,13 @@ def completion_inventory(
 
 
 def completion_doctor(
-    name: str | None = None, *, host: str | None = None, context: str | None = None
+    name: str | None = None,
+    *,
+    scope: str | None = None,
+    host: str | None = None,
+    context: str | None = None,
 ) -> list[dict[str, Any]]:
-    rows = completion_rows(host=host, context=context)
+    rows = completion_rows(scope=scope, host=host, context=context)
     if name:
         rows = [row for row in rows if row["name"] == name]
         if not rows:

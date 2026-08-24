@@ -88,13 +88,40 @@ def apply_cli_symlink_plan(
 
 
 def render_cli_symlink_result(
-    console: Console, *, summary: dict[str, Any], mutation: dict[str, Any]
+    console: Console,
+    *,
+    summary: dict[str, Any],
+    mutation: dict[str, Any],
+    verbose: bool = False,
 ) -> None:
     """Render a deterministic symlink mutation summary for CLI callers."""
     detail = (
         f"{summary['summary']} | created={mutation['created']} "
-        f"skipped={mutation['skipped']} errors={mutation['errors']}"
+        f"skipped={mutation['skipped']} removed={mutation.get('removed', 0)} "
+        f"errors={mutation['errors']}"
     )
+    if verbose:
+        labels = (
+            ("created", "would-create" if mutation["dry_run"] else "created"),
+            ("skipped", "skipped"),
+            ("removed", "would-remove" if mutation["dry_run"] else "removed"),
+            ("backups", "backup"),
+            ("errors", "error"),
+        )
+        details = mutation.get("details", {})
+        for key, label in labels:
+            for item in details.get(key, []):
+                if not isinstance(item, dict):
+                    console.print(f"[cyan]{label}[/cyan] {item}")
+                    continue
+                source = str(item.get("source") or "")
+                target = str(item.get("target") or "")
+                suffix = str(item.get("error") or item.get("reason") or "")
+                path_text = f"{source} -> {target}" if source else target
+                console.print(
+                    f"[cyan]{label}[/cyan] {path_text}"
+                    + (f" ({suffix})" if suffix else "")
+                )
     if mutation["dry_run"]:
         print_success(console, f"Dry-run symlink plan ready {detail}")
         return

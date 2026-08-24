@@ -15,13 +15,17 @@ class RichArgumentParser(argparse.ArgumentParser):
     def _should_use_plain_help(self, file=None) -> bool:
         return bool(__import__("os").environ.get("TERMUX_VERSION"))
 
+    @staticmethod
+    def _visible(action) -> bool:
+        return action.help is not argparse.SUPPRESS
+
     def _iter_positionals(self):
         for action in self._actions:
             if isinstance(action, argparse._HelpAction):
                 continue
             if isinstance(action, argparse._SubParsersAction):
                 continue
-            if action.option_strings:
+            if action.option_strings or not self._visible(action):
                 continue
             yield action
 
@@ -31,46 +35,59 @@ class RichArgumentParser(argparse.ArgumentParser):
                 continue
             if isinstance(action, argparse._SubParsersAction):
                 continue
-            if not action.option_strings:
+            if not action.option_strings or not self._visible(action):
                 continue
             yield action
 
     def _iter_subcommands(self):
         for action in self._actions:
             if isinstance(action, argparse._SubParsersAction):
-                yield from action._get_subactions()
+                for subaction in action._get_subactions():
+                    if self._visible(subaction):
+                        yield subaction
+
+    def _action_invocation(self, action) -> str:
+        # Delegate metavar/choice formatting to argparse instead of
+        # maintaining a second CLI grammar in the Rich presenter.
+        formatter = self._get_formatter()
+        return formatter._format_action_invocation(action)
 
     def print_help(self, file=None):
         if self._should_use_plain_help(file=file):
             return super().print_help(file=file)
 
         stream = file or sys.stdout
-        lines = [f"Usage: {self.prog}"]
+        usage_parts = [self.prog]
+        for action in self._iter_options():
+            invocation = self._action_invocation(action)
+            usage_parts.append(invocation if action.required else f"[{invocation}]")
+        for action in self._iter_positionals():
+            usage_parts.append(self._action_invocation(action))
+        subcommands = list(self._iter_subcommands())
+        if subcommands:
+            usage_parts.append("{" + ",".join(action.dest for action in subcommands) + "} ...")
+        lines = ["Usage: " + " ".join(usage_parts)]
         if self.description:
             lines.extend(["", self.description])
 
         positionals = list(self._iter_positionals())
         if positionals:
-            lines.append("")
-            lines.append("Arguments")
+            lines.extend(["", "Arguments"])
             for action in positionals:
-                metavar = action.metavar or action.dest
-                lines.append(f"  {metavar:<18} {action.help or ''}".rstrip())
+                invocation = self._action_invocation(action)
+                lines.append(f"  {invocation:<28} {action.help or ''}".rstrip())
 
         options = list(self._iter_options())
         if options:
-            lines.append("")
-            lines.append("Options")
+            lines.extend(["", "Options"])
             for action in options:
-                flags = ", ".join(action.option_strings)
-                lines.append(f"  {flags:<18} {action.help or ''}".rstrip())
+                invocation = self._action_invocation(action)
+                lines.append(f"  {invocation:<28} {action.help or ''}".rstrip())
 
-        subcommands = list(self._iter_subcommands())
         if subcommands:
-            lines.append("")
-            lines.append("Subcommands")
+            lines.extend(["", "Subcommands"])
             for action in subcommands:
-                lines.append(f"  {action.dest:<18} {action.help or ''}".rstrip())
+                lines.append(f"  {action.dest:<28} {action.help or ''}".rstrip())
 
         stream.write("\n".join(lines) + "\n")
 
@@ -1053,7 +1070,7 @@ def build_parser() -> ParserBundle:
     zsh_completion_subparsers.add_parser("script", help="Print zsh completion script")
     zsh_completion_subparsers.add_parser(
         "install",
-        help="Install zsh completion file into the default site-functions directory",
+        help="Install zsh completion file into Dotcli's managed fpath directory",
     )
     zsh_completion_doctor = zsh_completion_subparsers.add_parser(
         "doctor", help="Diagnose why zsh completion is not working"
@@ -1072,6 +1089,12 @@ def build_parser() -> ParserBundle:
     )
     zsh_completion_candidates.add_argument("context", help=argparse.SUPPRESS)
     zsh_completion_candidates.add_argument("query", nargs="?", help=argparse.SUPPRESS)
+    zsh_completion_candidates.add_argument(
+        "-H", "--for-host", dest="host", help=argparse.SUPPRESS
+    )
+    zsh_completion_candidates.add_argument(
+        "-C", "--runtime-context", dest="runtime_context", help=argparse.SUPPRESS
+    )
 
     zsh_plugins_parser = zsh_subparsers.add_parser(
         "plugins", help="Manage zinit plugins"

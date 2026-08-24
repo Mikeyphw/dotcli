@@ -199,6 +199,7 @@ def completion_inventory():
 def completion_doctor(
     name: str | None = None,
     *,
+    scope: str | None = None,
     host: str | None = None,
     context: str | None = None,
 ):
@@ -206,6 +207,7 @@ def completion_doctor(
     return _map_legacy_errors(
         legacy_completions.completion_doctor,
         normalized,
+        scope=scope,
         host=host,
         context=context,
     )
