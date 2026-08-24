@@ -393,6 +393,7 @@ def test_sync_tool_init_excludes_fastfetch_block(tmp_path, monkeypatch):
     monkeypatch.setattr(zsh, "hosts_file", lambda: hosts)
     monkeypatch.setattr(zsh, "legacy_hosts_files", lambda: [])
     monkeypatch.setattr(zsh, "zsh_plugins_file", lambda: plugins)
+    monkeypatch.setattr(zsh, "_tool_detected", lambda tool, host=None: True)
 
     target = zsh.sync_tool_init(host="testhost", context="user")
     content = target.read_text(encoding="utf-8")

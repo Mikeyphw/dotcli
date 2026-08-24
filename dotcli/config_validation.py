@@ -414,7 +414,14 @@ def validate_zsh_plugins_config(data: MappingLike, path: Path) -> MappingLike:
     if not isinstance(default_group, str) or not default_group.strip():
         raise ValueError(f"{path}:default_group must be a non-empty string")
     groups = _optional_mapping(data.get("groups"), f"{path}:groups")
+    # Historical manifests commonly use the implicit fallback name ``misc``
+    # without materializing that group until the first add. Preserve that
+    # compatibility, but reject stale explicit default-group references.
+    if default_group not in groups and default_group != "misc":
+        raise ValueError(f"{path}:default_group must reference an existing group")
+    seen_plugins: dict[str, str] = {}
     for group_name, group_value in groups.items():
+        validate_name_component(group_name, f"{path}:groups key")
         group_mapping = _mapping(group_value, f"{path}:groups.{group_name}")
         _reject_unknown_keys(
             group_mapping, ZSH_GROUP_ALLOWED_KEYS, f"{path}:groups.{group_name}"
@@ -458,9 +465,15 @@ def validate_zsh_plugins_config(data: MappingLike, path: Path) -> MappingLike:
                 f"{path}:groups.{group_name}.plugins[{index}]",
             )
             plugin_name = plugin_mapping.get("plugin")
-            validate_plugin_id(
+            plugin_name = validate_plugin_id(
                 plugin_name, f"{path}:groups.{group_name}.plugins[{index}].plugin"
             )
+            if plugin_name in seen_plugins:
+                raise ValueError(
+                    f"{path}: duplicate plugin {plugin_name!r} in groups "
+                    f"{seen_plugins[plugin_name]!r} and {group_name!r}"
+                )
+            seen_plugins[plugin_name] = str(group_name)
             _optional_bool(
                 plugin_mapping.get("enabled"),
                 f"{path}:groups.{group_name}.plugins[{index}].enabled",

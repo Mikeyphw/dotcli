@@ -12,6 +12,7 @@ from pathlib import Path
 import re
 import shlex
 import subprocess
+import uuid
 from typing import Any
 
 from rich.console import Console
@@ -41,9 +42,12 @@ from .invariants import (
     resolve_configured_host,
     validate_context_id,
     validate_host_id,
+    validate_name_component,
+    validate_plugin_id,
 )
 from .config_io import dump_yaml, load_yaml, load_validated_yaml_with_legacy_migration
-from .dotclirc_manager import load_dotclirc, save_dotclirc_fragment
+from .asset_transactions import FilesystemTransaction
+from .dotclirc_manager import dotclirc_dir, load_dotclirc, save_dotclirc_fragment
 from .config_validation import (
     ZSH_PHASES,
     format_config_error,
@@ -402,6 +406,115 @@ def _phase_to_internal(value: str | None, default: str = "post_zinit") -> str:
     )
 
 
+def _strict_public_phase(value: str, field: str = "phase") -> str:
+    if not isinstance(value, str) or value not in PUBLIC_PHASES:
+        raise ValueError(f"{field} must be one of: {', '.join(PUBLIC_PHASES)}")
+    return value
+
+
+def _target_home(host: str | None = None) -> Path:
+    if host is None or _host_is_local(host):
+        return Path.home()
+    hosts = _load_hosts_config()
+    resolved = resolve_configured_host(host, hosts)
+    if resolved is None:
+        return Path.home()
+    entry = hosts.get(resolved, {})
+    if isinstance(entry, dict):
+        home = entry.get("home")
+        if isinstance(home, str) and home.strip():
+            return Path(home.strip())
+    return Path.home()
+
+
+def _expand_detect_path(value: str, host: str | None = None) -> Path:
+    if value == "~":
+        return _target_home(host)
+    if value.startswith("~/"):
+        return _target_home(host) / value[2:]
+    return Path(value).expanduser()
+
+
+def _scope_reason(entry: dict[str, Any], host: str, context: str, label: str) -> str:
+    if not bool(entry.get("enabled", True)):
+        return f"{label} disabled"
+    only_contexts = set(entry.get("contexts", []) or [])
+    excluded_contexts = set(entry.get("exclude_contexts", []) or [])
+    if only_contexts and context not in only_contexts:
+        return f"context '{context}' not in {label} contexts"
+    if context in excluded_contexts:
+        return f"context '{context}' excluded by {label}"
+    only_hosts = set(entry.get("only_hosts", []) or [])
+    excluded_hosts = set(entry.get("exclude_hosts", []) or [])
+    if only_hosts and host not in only_hosts:
+        return f"host '{host}' not in {label} only_hosts"
+    if host in excluded_hosts:
+        return f"host '{host}' excluded by {label}"
+    return ""
+
+
+def _plugin_effective_state(plugin: dict[str, Any], host: str, context: str) -> dict[str, Any]:
+    group_entry = {
+        "enabled": plugin.get("group_enabled", True),
+        "only_hosts": plugin.get("group_only_hosts", []),
+        "exclude_hosts": plugin.get("group_exclude_hosts", []),
+        "contexts": plugin.get("group_contexts", []),
+        "exclude_contexts": plugin.get("group_exclude_contexts", []),
+    }
+    group_reason = _scope_reason(group_entry, host, context, "group")
+    plugin_reason = _scope_reason(plugin, host, context, "plugin")
+    available = _plugin_detected(plugin, host) and _plugin_env_matches(plugin, host)
+    reason = group_reason or plugin_reason
+    if not reason and not available:
+        reason = "plugin detection failed"
+    return {
+        "active": not reason,
+        "available": available,
+        "reason": reason,
+    }
+
+
+def _set_scoped_enabled(
+    entry: dict[str, Any],
+    *,
+    enabled: bool | None,
+    toggle: bool,
+    host: str | None,
+    context: str | None,
+) -> None:
+    if host and context:
+        # Both filters participate; enabling must make both scopes inclusive.
+        pass
+    if host:
+        only = set(entry.get("only_hosts", []) or [])
+        excluded = set(entry.get("exclude_hosts", []) or [])
+        currently = (not only or host in only) and host not in excluded
+        target = (not currently) if toggle else bool(enabled)
+        if target:
+            excluded.discard(host)
+            if only:
+                only.add(host)
+        else:
+            excluded.add(host)
+        entry["only_hosts"] = sorted(only)
+        entry["exclude_hosts"] = sorted(excluded)
+    if context:
+        only = set(entry.get("contexts", []) or [])
+        excluded = set(entry.get("exclude_contexts", []) or [])
+        currently = (not only or context in only) and context not in excluded
+        target = (not currently) if toggle else bool(enabled)
+        if target:
+            excluded.discard(context)
+            if only:
+                only.add(context)
+        else:
+            excluded.add(context)
+        entry["contexts"] = sorted(only)
+        entry["exclude_contexts"] = sorted(excluded)
+    if not host and not context:
+        current = bool(entry.get("enabled", True))
+        entry["enabled"] = (not current) if toggle else bool(enabled)
+
 def _groups(data: dict[str, Any]) -> dict[str, Any]:
     groups = data.setdefault("groups", {})
     if not isinstance(groups, dict):
@@ -429,6 +542,7 @@ def _zinit_block(plugin: dict[str, Any]) -> dict[str, Any]:
 
 def _plugin_detected(plugin: dict[str, Any], host: str | None = None) -> bool:
     if host is not None and not _host_is_local(host):
+        # OV18: remote capability checks are deferred to the target runtime.
         return True
     detect = dict(plugin.get("detect", {}) or {})
     if not detect:
@@ -436,16 +550,16 @@ def _plugin_detected(plugin: dict[str, Any], host: str | None = None) -> bool:
     command = detect.get("command")
     if isinstance(command, str) and command.strip():
         from shutil import which
-
         if not which(command.strip()):
             return False
     files = detect.get("files", []) or []
-    if files:
-        if not any(
-            isinstance(file_name, str) and Path(file_name).exists()
-            for file_name in files
-        ):
-            return False
+    if files and not any(
+        isinstance(file_name, str)
+        and file_name.strip()
+        and _expand_detect_path(file_name.strip(), host).exists()
+        for file_name in files
+    ):
+        return False
     return True
 
 
@@ -536,15 +650,11 @@ def resolve_plugins(
     for group_name, group in groups.items():
         if not isinstance(group, dict):
             continue
-        if not _entry_matches(group, host, context):
-            continue
         group_phase_public = _normalize_public_phase(group.get("phase"), "init")
         group_phase_internal = _phase_to_internal(group_phase_public, "zinit_init")
         group_order = int(group.get("order", 0) or 0)
         for index, plugin in enumerate(group.get("plugins", []) or []):
             if not isinstance(plugin, dict):
-                continue
-            if not _entry_matches(plugin, host, context):
                 continue
             item = deepcopy(plugin)
             item["group"] = group_name
@@ -555,21 +665,24 @@ def resolve_plugins(
             item["phase_public"] = _normalize_public_phase(
                 item.get("phase") or group_phase_public, group_phase_public
             )
-            item["phase"] = _phase_to_internal(
-                item["phase_public"], group_phase_internal
-            )
+            item["phase"] = _phase_to_internal(item["phase_public"], group_phase_internal)
             item["group_order"] = group_order
             item["order"] = int(item.get("order", index) or 0)
             item["phase_order"] = item["order"] if mode == "individual" else group_order
             item["zinit"] = _zinit_block(item)
             item["_index"] = index
-            item["available"] = _plugin_detected(item, host)
-            if not item["available"]:
-                continue
-            resolved.append(item)
+            state_probe = dict(item)
+            state_probe["group_enabled"] = bool(group.get("enabled", True))
+            state_probe["group_only_hosts"] = list(group.get("only_hosts", []) or [])
+            state_probe["group_exclude_hosts"] = list(group.get("exclude_hosts", []) or [])
+            state_probe["group_contexts"] = list(group.get("contexts", []) or [])
+            state_probe["group_exclude_contexts"] = list(group.get("exclude_contexts", []) or [])
+            state = _plugin_effective_state(state_probe, host, context)
+            item["available"] = state["available"]
+            if state["active"]:
+                resolved.append(item)
     resolved.sort(key=lambda item: _plugin_sort_key(item, mode))
     return resolved
-
 
 def _render_plugin_line(plugin: dict[str, Any]) -> list[str]:
     zinit = _zinit_block(plugin)
@@ -1115,16 +1228,22 @@ def _tool_detected(tool: dict[str, Any], host: str | None = None) -> bool:
     if host is not None and not _host_is_local(host):
         return True
     detect = dict(tool.get("detect", {}) or {})
+    if not detect:
+        return True
     command = detect.get("command")
     if isinstance(command, str) and command.strip():
         from shutil import which
-
         if which(command.strip()):
             return True
-    for file_name in detect.get("files", []) or []:
-        if isinstance(file_name, str) and Path(file_name).exists():
-            return True
-    return False
+    files = detect.get("files", []) or []
+    if any(
+        isinstance(file_name, str)
+        and file_name.strip()
+        and _expand_detect_path(file_name.strip(), host).exists()
+        for file_name in files
+    ):
+        return True
+    return not bool(command or files)
 
 
 def resolve_tools(
@@ -1142,18 +1261,19 @@ def resolve_tools(
         tool["order"] = int(tool.get("order", 50) or 50)
         tool["host"] = host
         tool["context"] = context
-        tool["active_for_host"] = _tool_matches(tool, host, context) and bool(
-            tool.get("enabled", True)
-        )
-        tool["available"] = _tool_detected(tool, host)
+        available = _tool_detected(tool, host)
+        reason = _scope_reason(tool, host, context, "tool")
+        if not reason and not available:
+            reason = "tool detection failed"
+        tool["available"] = available
+        tool["active_for_host"] = not reason
+        tool["skip_reason"] = reason
         rows.append(tool)
-    rows.sort(
-        key=lambda item: (
-            PUBLIC_PHASES.index(item["phase"]),
-            int(item.get("order", 0) or 0),
-            item["name"],
-        )
-    )
+    rows.sort(key=lambda item: (
+        PUBLIC_PHASES.index(item["phase"]),
+        int(item.get("order", 0) or 0),
+        item["name"],
+    ))
     return rows
 
 
@@ -1704,38 +1824,7 @@ def zinit_why(
     for plugin in _all_plugins_raw():
         name = str(plugin.get("plugin", ""))
         if query == name or query == name.split("/")[-1]:
-            active = (
-                bool(plugin.get("enabled", True))
-                and _plugin_group_matches(plugin, host, context)
-                and _entry_matches(plugin, host, context)
-            )
-            skip_reason = ""
-            if not plugin.get("group_enabled", True):
-                skip_reason = f"group '{plugin['group']}' is disabled"
-            elif not _context_matches(
-                {
-                    "contexts": plugin.get("group_contexts", []),
-                    "exclude_contexts": plugin.get("group_exclude_contexts", []),
-                },
-                context,
-            ):
-                skip_reason = (
-                    f"group '{plugin['group']}' does not match context '{context}'"
-                )
-            elif not _host_matches(
-                {
-                    "only_hosts": plugin.get("group_only_hosts", []),
-                    "exclude_hosts": plugin.get("group_exclude_hosts", []),
-                },
-                host,
-            ):
-                skip_reason = f"group '{plugin['group']}' does not match host '{host}'"
-            elif not plugin.get("enabled", True):
-                skip_reason = f"plugin '{name}' is disabled"
-            elif not _context_matches(plugin, context):
-                skip_reason = f"context '{context}' is filtered out"
-            elif not _host_matches(plugin, host):
-                skip_reason = f"host '{host}' is filtered out"
+            state = _plugin_effective_state(plugin, host, context)
             return {
                 "plugin": name,
                 "group": plugin["group"],
@@ -1745,19 +1834,18 @@ def zinit_why(
                 "order": plugin["order"],
                 "group_order": plugin["group_order"],
                 "enabled": bool(plugin.get("enabled", True)),
-                "active_for_host": active,
+                "active_for_host": state["active"],
+                "available": state["available"],
                 "group_enabled": bool(plugin.get("group_enabled", True)),
                 "group_contexts": list(plugin.get("group_contexts", []) or []),
-                "group_exclude_contexts": list(
-                    plugin.get("group_exclude_contexts", []) or []
-                ),
+                "group_exclude_contexts": list(plugin.get("group_exclude_contexts", []) or []),
                 "exclude_hosts": list(plugin.get("exclude_hosts", []) or []),
                 "only_hosts": list(plugin.get("only_hosts", []) or []),
                 "contexts": list(plugin.get("contexts", []) or []),
                 "exclude_contexts": list(plugin.get("exclude_contexts", []) or []),
                 "zinit": plugin.get("zinit", {}),
                 "rendered": _rendered_zinit_command(plugin),
-                "skip_reason": skip_reason,
+                "skip_reason": state["reason"],
             }
     raise ValueError(f"Plugin '{plugin_name}' not found")
 
@@ -1781,82 +1869,23 @@ def zsh_unused(host: str, context: str = "user") -> list[dict[str, Any]]:
     for group in group_rows(host, context):
         if group["active_for_host"]:
             continue
-        reason = "group disabled"
-        if group.get("contexts"):
-            reason = f"context '{context}' not in group contexts"
-        elif context in set(group.get("exclude_contexts", []) or []):
-            reason = f"context '{context}' excluded by group"
-        elif group.get("only_hosts"):
-            reason = f"host '{host}' not in group only_hosts"
-        elif host in set(group.get("exclude_hosts", []) or []):
-            reason = f"host '{host}' excluded by group"
-        rows.append(
-            {
-                "kind": "group",
-                "name": group["group"],
-                "phase": group["phase"],
-                "group": group["group"],
-                "reason": reason,
-            }
-        )
+        entry = {
+            "enabled": group.get("enabled", True),
+            "contexts": group.get("contexts", []),
+            "exclude_contexts": group.get("exclude_contexts", []),
+            "only_hosts": group.get("only_hosts", []),
+            "exclude_hosts": group.get("exclude_hosts", []),
+        }
+        rows.append({"kind": "group", "name": group["group"], "phase": group["phase"], "group": group["group"], "reason": _scope_reason(entry, host, context, "group")})
     for plugin in plugin_rows(host, context):
         if plugin["active_for_host"]:
             continue
-        reason = "plugin disabled"
-        if plugin.get("contexts"):
-            reason = f"context '{context}' not in plugin contexts"
-        elif context in set(plugin.get("exclude_contexts", []) or []):
-            reason = f"context '{context}' excluded by plugin"
-        elif plugin.get("only_hosts"):
-            reason = f"host '{host}' not in plugin only_hosts"
-        elif host in set(plugin.get("exclude_hosts", []) or []):
-            reason = f"host '{host}' excluded by plugin"
-        elif not plugin.get("enabled", True):
-            reason = "plugin disabled"
-        else:
-            group_active = next(
-                (
-                    row
-                    for row in group_rows(host, context)
-                    if row["group"] == plugin["group"]
-                ),
-                None,
-            )
-            if group_active and not group_active["active_for_host"]:
-                reason = f"group '{plugin['group']}' inactive"
-        rows.append(
-            {
-                "kind": "plugin",
-                "name": str(plugin["plugin"]),
-                "phase": plugin["phase"],
-                "group": plugin["group"],
-                "reason": reason,
-            }
-        )
+        rows.append({"kind": "plugin", "name": str(plugin["plugin"]), "phase": plugin["phase"], "group": plugin["group"], "reason": plugin.get("skip_reason") or "plugin inactive"})
     for tool in tool_rows(host, context):
-        if tool["active_for_host"] and tool.get("enabled", True):
+        if tool["active_for_host"]:
             continue
-        reason = "tool disabled"
-        if tool.get("contexts"):
-            reason = f"context '{context}' not in tool contexts"
-        elif context in set(tool.get("exclude_contexts", []) or []):
-            reason = f"context '{context}' excluded by tool"
-        elif tool.get("only_hosts"):
-            reason = f"host '{host}' not in tool only_hosts"
-        elif host in set(tool.get("exclude_hosts", []) or []):
-            reason = f"host '{host}' excluded by tool"
-        rows.append(
-            {
-                "kind": "tool",
-                "name": tool["name"],
-                "phase": tool["phase"],
-                "group": "",
-                "reason": reason,
-            }
-        )
-    rows.sort(
-        key=lambda item: (item["kind"], item["phase"], item["group"], item["name"])
-    )
+        rows.append({"kind": "tool", "name": tool["name"], "phase": tool["phase"], "group": "", "reason": tool.get("skip_reason") or "tool inactive"})
+    rows.sort(key=lambda item: (item["kind"], item["phase"], item["group"], item["name"]))
     return rows
 
 
@@ -1925,13 +1954,10 @@ def startup_doctor(host: str, context: str = "user") -> list[str]:
             issues.append(
                 f"tool {tool['name']} eval init does not use smart_eval/smartcache"
             )
-    duplicates: dict[str, set[str]] = {}
+    duplicate_counts: dict[str, int] = {}
     for row in _all_plugins_raw():
-        duplicates.setdefault(str(row.get("plugin")), set()).add(str(row.get("group")))
-        if not row.get("group_enabled", True) and row.get("enabled", True):
-            issues.append(
-                f"plugin {row['plugin']} is enabled but group {row['group']} is disabled"
-            )
+        plugin_key = str(row.get("plugin"))
+        duplicate_counts[plugin_key] = duplicate_counts.get(plugin_key, 0) + 1
         if row.get("phase") not in PUBLIC_PHASES:
             issues.append(
                 f"plugin {row['plugin']} has invalid phase {row.get('phase')}"
@@ -1952,11 +1978,9 @@ def startup_doctor(host: str, context: str = "user") -> list[str]:
                 issues.append(
                     f"plugin {row['plugin']} has impossible host filters: {', '.join(overlap)}"
                 )
-    for plugin_name, plugin_groups in duplicates.items():
-        if len(plugin_groups) > 1:
-            issues.append(
-                f"plugin {plugin_name} is defined in multiple groups: {', '.join(sorted(plugin_groups))}"
-            )
+    for plugin_name, count in duplicate_counts.items():
+        if count > 1:
+            issues.append(f"plugin {plugin_name} is defined {count} times")
     hosts = _load_hosts_config()
     resolved_host = resolve_configured_host(host, hosts)
     if resolved_host is None:
@@ -2100,25 +2124,12 @@ def set_plugin_enabled(
     toggle: bool = False,
     group: str | None = None,
     host: str | None = None,
+    context: str | None = None,
 ) -> dict[str, Any]:
     data = load_zsh_plugins_manifest()
     groups = _groups(data)
     group_name, plugin, _ = _find_plugin(groups, plugin_name, group)
-    if host:
-        excluded = set(plugin.get("exclude_hosts", []) or [])
-        if toggle:
-            if host in excluded:
-                excluded.remove(host)
-            else:
-                excluded.add(host)
-        elif enabled:
-            excluded.discard(host)
-        else:
-            excluded.add(host)
-        plugin["exclude_hosts"] = sorted(excluded)
-    else:
-        current = bool(plugin.get("enabled", True))
-        plugin["enabled"] = (not current) if toggle else bool(enabled)
+    _set_scoped_enabled(plugin, enabled=enabled, toggle=toggle, host=host, context=context)
     save_zsh_plugins_manifest(data)
     return {"group": group_name, "plugin": plugin["plugin"]}
 
@@ -2129,15 +2140,14 @@ def set_plugins_enabled_by_pattern(
     enabled: bool | None = None,
     toggle: bool = False,
     host: str | None = None,
+    context: str | None = None,
     group: str | None = None,
 ) -> list[dict[str, Any]]:
     data = load_zsh_plugins_manifest()
     groups = _groups(data)
     updates: list[dict[str, Any]] = []
     for group_name, group_entry in groups.items():
-        if not isinstance(group_entry, dict):
-            continue
-        if group and group_name != group:
+        if not isinstance(group_entry, dict) or (group and group_name != group):
             continue
         for plugin in group_entry.get("plugins", []) or []:
             if not isinstance(plugin, dict):
@@ -2145,21 +2155,7 @@ def set_plugins_enabled_by_pattern(
             name = str(plugin.get("plugin", ""))
             if not _plugin_name_matches_pattern(name, pattern):
                 continue
-            if host:
-                excluded = set(plugin.get("exclude_hosts", []) or [])
-                if toggle:
-                    if host in excluded:
-                        excluded.remove(host)
-                    else:
-                        excluded.add(host)
-                elif enabled:
-                    excluded.discard(host)
-                else:
-                    excluded.add(host)
-                plugin["exclude_hosts"] = sorted(excluded)
-            else:
-                current = bool(plugin.get("enabled", True))
-                plugin["enabled"] = (not current) if toggle else bool(enabled)
+            _set_scoped_enabled(plugin, enabled=enabled, toggle=toggle, host=host, context=context)
             updates.append({"group": group_name, "plugin": name})
     if not updates:
         raise ValueError(f"No plugins matched pattern '{pattern}'")
@@ -2178,48 +2174,63 @@ def add_plugin(
 ) -> dict[str, Any]:
     if not isinstance(plugin_name, str) or not plugin_name.strip():
         raise ValueError("Plugin name is required unless prompted interactively")
-    data = load_zsh_plugins_manifest()
-    groups = _groups(data)
-    plugin_name = plugin_name.strip()
-    group = group or _default_group_name(data)
+    plugin_name = validate_plugin_id(plugin_name, "plugin")
     if before and after:
         raise ValueError("use only one of --before or --after")
-    default_phase = _normalize_public_phase(phase, "init")
-    group_entry = _ensure_group(
-        groups, group, phase=default_phase if group not in groups else None
-    )
+    if phase is not None:
+        phase = _strict_public_phase(phase)
+    data = load_zsh_plugins_manifest()
+    groups = _groups(data)
+    group = validate_name_component(group or _default_group_name(data), "group")
+    group_entry = _ensure_group(groups, group, phase=phase if group not in groups else None)
     plugins = group_entry.setdefault("plugins", [])
     if not isinstance(plugins, list):
         raise ValueError(f"Group '{group}' has invalid plugin list")
-    try:
-        _find_plugin(groups, plugin_name, group)
-    except ValueError:
-        pass
-    else:
+    if any(isinstance(item, dict) and item.get("plugin") == plugin_name for item in plugins):
         raise ValueError(f"Plugin '{plugin_name}' already exists in group '{group}'")
+    # Manifest validation rejects duplicate identities across all groups, but fail before mutation too.
+    for other_group, entry in groups.items():
+        if not isinstance(entry, dict):
+            continue
+        if any(isinstance(item, dict) and item.get("plugin") == plugin_name for item in entry.get("plugins", []) or []):
+            raise ValueError(f"Plugin '{plugin_name}' already exists in group '{other_group}'")
     if order is None:
-        sibling_orders = [
-            int(item.get("order", 0) or 0) for item in plugins if isinstance(item, dict)
-        ]
+        sibling_orders = [int(item.get("order", 0) or 0) for item in plugins if isinstance(item, dict)]
         order = (max(sibling_orders) + 10) if sibling_orders else 10
-    new_plugin: dict[str, Any] = {
-        "plugin": plugin_name,
-        "enabled": True,
-        "order": int(order),
-    }
-    if phase:
-        new_plugin["phase"] = _normalize_public_phase(phase)
+    new_plugin: dict[str, Any] = {"plugin": plugin_name, "enabled": True, "order": int(order)}
+    if phase is not None:
+        new_plugin["phase"] = phase
     if host:
-        new_plugin["only_hosts"] = [host]
-    plugins.append(new_plugin)
-    if before or after:
-        move_plugin(plugin_name, before=before, after=after, source_group=group)
-        return {"group": group, "plugin": plugin_name}
+        new_plugin["only_hosts"] = [validate_host_id(host)]
+    insert_index = len(plugins)
+    anchor = before or after
+    if anchor:
+        for idx, other in enumerate(plugins):
+            if not isinstance(other, dict):
+                continue
+            other_name = str(other.get("plugin", ""))
+            if other_name == anchor or other_name.split("/")[-1] == anchor:
+                insert_index = idx if before else idx + 1
+                break
+        else:
+            raise ValueError(f"Anchor plugin '{anchor}' not found in group '{group}'")
+    plugins.insert(insert_index, new_plugin)
+    for idx, item in enumerate(plugins, start=1):
+        if isinstance(item, dict):
+            item["order"] = idx * 10
     save_zsh_plugins_manifest(data)
     return {"group": group, "plugin": plugin_name}
 
 
-def remove_plugin(plugin_name: str, group: str | None = None) -> dict[str, Any]:
+def remove_plugin(
+    plugin_name: str,
+    group: str | None = None,
+    *,
+    host: str | None = None,
+    context: str | None = None,
+) -> dict[str, Any]:
+    if host or context:
+        raise ValueError("scoped plugin removal is not supported; disable it for that scope instead")
     data = load_zsh_plugins_manifest()
     groups = _groups(data)
     group_name, plugin, index = _find_plugin(groups, plugin_name, group)
@@ -2263,39 +2274,39 @@ def move_plugin(
     before: str | None = None,
     after: str | None = None,
 ) -> dict[str, Any]:
+    if before and after:
+        raise ValueError("use only one of --before or --after")
     data = load_zsh_plugins_manifest()
     groups = _groups(data)
     group_name, plugin, index = _find_plugin(groups, plugin_name, source_group)
-    groups[group_name]["plugins"].pop(index)
-    destination_group = destination_group or group_name
+    destination_group = validate_name_component(destination_group or group_name, "destination group")
     destination = _ensure_group(groups, destination_group)
     destination_plugins = destination.setdefault("plugins", [])
+    if destination_group != group_name and any(
+        isinstance(item, dict) and item.get("plugin") == plugin.get("plugin")
+        for item in destination_plugins
+    ):
+        raise ValueError(f"Plugin '{plugin.get('plugin')}' already exists in group '{destination_group}'")
+    # Do not remove from source until every destination/anchor check succeeds.
     insert_index = len(destination_plugins)
-    if before or after:
-        if before and after:
-            raise ValueError("use only one of --before or --after")
-        anchor_name = before or after
+    anchor_name = before or after
+    if anchor_name:
         for idx, other in enumerate(destination_plugins):
-            other_name = other.get("plugin")
-            if other_name == anchor_name or (
-                isinstance(other_name, str) and other_name.split("/")[-1] == anchor_name
-            ):
+            other_name = other.get("plugin") if isinstance(other, dict) else None
+            if other_name == anchor_name or (isinstance(other_name, str) and other_name.split("/")[-1] == anchor_name):
                 insert_index = idx if before else idx + 1
                 break
         else:
-            raise ValueError(
-                f"Anchor plugin '{anchor_name}' not found in group '{destination_group}'"
-            )
+            raise ValueError(f"Anchor plugin '{anchor_name}' not found in group '{destination_group}'")
+    groups[group_name]["plugins"].pop(index)
+    if destination_group == group_name and index < insert_index:
+        insert_index -= 1
     destination_plugins.insert(insert_index, plugin)
     for idx, item in enumerate(destination_plugins, start=1):
         if isinstance(item, dict):
             item["order"] = idx * 10
     save_zsh_plugins_manifest(data)
-    return {
-        "from_group": group_name,
-        "to_group": destination_group,
-        "plugin": plugin["plugin"],
-    }
+    return {"from_group": group_name, "to_group": destination_group, "plugin": plugin["plugin"]}
 
 
 def set_group_enabled(
@@ -2303,27 +2314,14 @@ def set_group_enabled(
     enabled: bool | None = None,
     toggle: bool = False,
     host: str | None = None,
+    context: str | None = None,
 ) -> dict[str, Any]:
     data = load_zsh_plugins_manifest()
     groups = _groups(data)
     if group_name not in groups:
         raise ValueError(f"Group '{group_name}' not found")
     group = groups[group_name]
-    if host:
-        excluded = set(group.get("exclude_hosts", []) or [])
-        if toggle:
-            if host in excluded:
-                excluded.remove(host)
-            else:
-                excluded.add(host)
-        elif enabled:
-            excluded.discard(host)
-        else:
-            excluded.add(host)
-        group["exclude_hosts"] = sorted(excluded)
-    else:
-        current = bool(group.get("enabled", True))
-        group["enabled"] = (not current) if toggle else bool(enabled)
+    _set_scoped_enabled(group, enabled=enabled, toggle=toggle, host=host, context=context)
     save_zsh_plugins_manifest(data)
     return {"group": group_name}
 
@@ -2336,54 +2334,62 @@ def add_group(
 ) -> dict[str, Any]:
     if not isinstance(group_name, str) or not group_name.strip():
         raise ValueError("Group name is required unless prompted interactively")
+    group_name = validate_name_component(group_name, "group")
+    if phase is not None:
+        phase = _strict_public_phase(phase)
     data = load_zsh_plugins_manifest()
     groups = _groups(data)
-    group_name = group_name.strip()
     if group_name in groups:
         raise ValueError(f"Group '{group_name}' already exists")
-    max_order = max(
-        (
-            int(group.get("order", 0) or 0)
-            for group in groups.values()
-            if isinstance(group, dict)
-        ),
-        default=0,
-    )
-    _ensure_group(
-        groups,
-        group_name,
-        phase=phase or "init",
-        order=order if order is not None else max_order + 10,
-        description=description,
-    )
+    max_order = max((int(group.get("order", 0) or 0) for group in groups.values() if isinstance(group, dict)), default=0)
+    _ensure_group(groups, group_name, phase=phase or "init", order=order if order is not None else max_order + 10, description=description)
     save_zsh_plugins_manifest(data)
     return {"group": group_name}
 
 
-def remove_group(group_name: str) -> dict[str, Any]:
+def remove_group(
+    group_name: str,
+    *,
+    replacement_default: str | None = None,
+    host: str | None = None,
+    context: str | None = None,
+) -> dict[str, Any]:
+    if host or context:
+        raise ValueError("scoped group removal is not supported; disable it for that scope instead")
     data = load_zsh_plugins_manifest()
     groups = _groups(data)
     if group_name not in groups:
         raise ValueError(f"Group '{group_name}' not found")
+    if _default_group_name(data) == group_name:
+        if replacement_default is None:
+            candidates = [name for name in groups if name != group_name]
+            if not candidates:
+                raise ValueError("cannot remove the default group without a replacement")
+            replacement_default = sorted(candidates)[0]
+        if replacement_default not in groups or replacement_default == group_name:
+            raise ValueError("replacement default group must name another existing group")
+        data["default_group"] = replacement_default
     groups.pop(group_name)
     save_zsh_plugins_manifest(data)
-    return {"group": group_name}
+    return {"group": group_name, "default_group": data.get("default_group")}
 
 
 def rename_group(group_name: str, new_name: str) -> dict[str, Any]:
+    new_name = validate_name_component(new_name, "new group")
     data = load_zsh_plugins_manifest()
     groups = _groups(data)
     if group_name not in groups:
         raise ValueError(f"Group '{group_name}' not found")
     if new_name in groups:
         raise ValueError(f"Group '{new_name}' already exists")
-    items = list(groups.items())
     rebuilt: dict[str, Any] = {}
-    for key, value in items:
+    for key, value in groups.items():
         rebuilt[new_name if key == group_name else key] = value
     data["groups"] = rebuilt
+    if _default_group_name(data) == group_name:
+        data["default_group"] = new_name
     save_zsh_plugins_manifest(data)
-    return {"group": group_name, "new_group": new_name}
+    return {"group": group_name, "new_group": new_name, "default_group": data.get("default_group")}
 
 
 def set_group_order(group_name: str, order: int) -> dict[str, Any]:
@@ -2410,12 +2416,13 @@ def set_plugin_order(
 def set_plugin_phase(
     plugin_name: str, phase: str, group: str | None = None
 ) -> dict[str, Any]:
+    phase = _strict_public_phase(phase)
     data = load_zsh_plugins_manifest()
     groups = _groups(data)
     group_name, plugin, _ = _find_plugin(groups, plugin_name, group)
-    plugin["phase"] = _normalize_public_phase(phase)
+    plugin["phase"] = phase
     save_zsh_plugins_manifest(data)
-    return {"group": group_name, "plugin": plugin["plugin"], "phase": plugin["phase"]}
+    return {"group": group_name, "plugin": plugin["plugin"], "phase": phase}
 
 
 def set_plugin_lucid(
@@ -2473,37 +2480,32 @@ def plugin_rows(host: str | None = None, context: str = "user") -> list[dict[str
     mode = _manifest_mode(manifest)
     rows: list[dict[str, Any]] = []
     for plugin in _all_plugins_raw():
-        active = host is None or (
-            bool(plugin.get("enabled", True))
-            and _plugin_group_matches(plugin, host, context)
-            and _entry_matches(plugin, host, context)
+        state = (
+            _plugin_effective_state(plugin, host, context)
+            if host is not None
+            else {"active": bool(plugin.get("enabled", True)), "available": True, "reason": ""}
         )
-        rows.append(
-            {
-                "group": plugin["group"],
-                "plugin": plugin.get("plugin"),
-                "host": host or "",
-                "context": context,
-                "enabled": bool(plugin.get("enabled", True)),
-                "phase": plugin["phase"],
-                "order": int(plugin.get("order", 0) or 0),
-                "group_order": int(plugin.get("group_order", 0) or 0),
-                "active_for_host": active,
-                "exclude_hosts": list(plugin.get("exclude_hosts", []) or []),
-                "only_hosts": list(plugin.get("only_hosts", []) or []),
-                "exclude_contexts": list(plugin.get("exclude_contexts", []) or []),
-                "contexts": list(plugin.get("contexts", []) or []),
-                "mode": mode,
-            }
-        )
-    rows.sort(
-        key=lambda item: (
-            PUBLIC_PHASES.index(item["phase"]),
-            item["group_order"],
-            item["order"],
-            str(item["plugin"]),
-        )
-    )
+        rows.append({
+            "group": plugin["group"],
+            "plugin": plugin.get("plugin"),
+            "host": host or "",
+            "context": context,
+            "enabled": bool(plugin.get("enabled", True)),
+            "phase": plugin["phase"],
+            "order": int(plugin.get("order", 0) or 0),
+            "group_order": int(plugin.get("group_order", 0) or 0),
+            "active_for_host": state["active"],
+            "available": state["available"],
+            "skip_reason": state["reason"],
+            "exclude_hosts": list(plugin.get("exclude_hosts", []) or []),
+            "only_hosts": list(plugin.get("only_hosts", []) or []),
+            "exclude_contexts": list(plugin.get("exclude_contexts", []) or []),
+            "contexts": list(plugin.get("contexts", []) or []),
+            "mode": mode,
+        })
+    rows.sort(key=lambda item: (
+        PUBLIC_PHASES.index(item["phase"]), item["group_order"], item["order"], str(item["plugin"])
+    ))
     return rows
 
 
@@ -2588,14 +2590,15 @@ def set_source_order(
 def set_source_phase(
     logical_name: str, phase: str, scope_host: str | None = None
 ) -> dict[str, Any]:
+    phase = _strict_public_phase(phase)
     config = _load_dotclirc()
     entry, name = _find_source_entry(config, logical_name, scope_host)
-    entry["phase"] = _normalize_public_phase(phase)
+    entry["phase"] = phase
     if scope_host:
         save_dotclirc_fragment(config, "host", scope_host, config_file())
     else:
         save_dotclirc_fragment(config, "common", path=config_file())
-    return {"logical_name": name, "phase": entry["phase"], "host": scope_host or ""}
+    return {"logical_name": name, "phase": phase, "host": scope_host or ""}
 
 
 def move_source(
@@ -2604,25 +2607,18 @@ def move_source(
     after: str | None = None,
     scope_host: str | None = None,
 ) -> dict[str, Any]:
-    if before and after:
-        raise ValueError("use only one of --before or --after")
+    if bool(before) == bool(after):
+        raise ValueError("exactly one of --before or --after is required")
     config = _load_dotclirc()
     entry, name = _find_source_entry(config, logical_name, scope_host)
     compare_entry, _ = _find_source_entry(config, before or after or "", scope_host)
-    base_order = int(
-        compare_entry.get("order", _infer_order(compare_entry, before or after or ""))
-        or 0
-    )
+    base_order = int(compare_entry.get("order", _infer_order(compare_entry, before or after or "")) or 0)
     entry["order"] = base_order - 5 if before else base_order + 5
     if scope_host:
         save_dotclirc_fragment(config, "host", scope_host, config_file())
     else:
         save_dotclirc_fragment(config, "common", path=config_file())
-    return {
-        "logical_name": name,
-        "order": int(entry["order"]),
-        "host": scope_host or "",
-    }
+    return {"logical_name": name, "order": int(entry["order"]), "host": scope_host or ""}
 
 
 def normalize_sources(write_filename_prefixes: bool = False) -> list[dict[str, Any]]:
@@ -2630,18 +2626,15 @@ def normalize_sources(write_filename_prefixes: bool = False) -> list[dict[str, A
     changes: list[dict[str, Any]] = []
     touched_common = False
     touched_hosts: set[str] = set()
-    scopes: list[tuple[str | None, dict[str, Any]]] = [
-        (None, config.get("common", {}) or {})
-    ]
+    scopes: list[tuple[str | None, dict[str, Any]]] = [(None, config.get("common", {}) or {})]
     for host_name, host_entry in (config.get("hosts", {}) or {}).items():
         if isinstance(host_entry, dict):
             scopes.append((host_name, host_entry.setdefault("files", {})))
+
+    rename_plans: list[tuple[str | None, dict[str, Any], str, str, Path, Path]] = []
+    transaction_roots: list[Path] = [config_file(), dotclirc_dir(config_file())]
     for host_name, mapping in scopes:
-        items = [
-            (name, entry)
-            for name, entry in mapping.items()
-            if isinstance(entry, dict) and entry.get("category") == "sourcing"
-        ]
+        items = [(name, entry) for name, entry in mapping.items() if isinstance(entry, dict) and entry.get("category") == "sourcing"]
         items.sort(key=lambda item: _infer_order(item[1], item[0]))
         for index, (name, entry) in enumerate(items, start=1):
             entry["order"] = index * 10
@@ -2649,22 +2642,50 @@ def normalize_sources(write_filename_prefixes: bool = False) -> list[dict[str, A
                 touched_hosts.add(host_name)
             else:
                 touched_common = True
-            changes.append(
-                {"logical_name": name, "host": host_name or "", "order": entry["order"]}
-            )
-            if write_filename_prefixes:
-                path = (
-                    DOTFILES_DIR / ("common" if host_name is None else host_name) / name
-                )
-                if path.exists():
-                    suffix = re.sub(r"^\d+[-_]", "", path.name)
-                    new_name = f"{index * 10:02d}-{suffix}"
-                    if path.name != new_name:
-                        path.rename(path.with_name(new_name))
-    if touched_common:
-        save_dotclirc_fragment(config, "common", path=config_file())
-    for host_name in sorted(touched_hosts):
-        save_dotclirc_fragment(config, "host", host_name, config_file())
+            change = {"logical_name": name, "host": host_name or "", "order": entry["order"]}
+            changes.append(change)
+            if not write_filename_prefixes:
+                continue
+            scope_root = DOTFILES_DIR / ("common" if host_name is None else host_name)
+            source = scope_root / name
+            if not source.exists() and not source.is_symlink():
+                continue
+            suffix = re.sub(r"^\d+[-_]", "", source.name)
+            new_name = f"{index * 10:02d}-{suffix}"
+            if source.name == new_name:
+                continue
+            destination = source.with_name(new_name)
+            new_key = Path(name).with_name(new_name).as_posix()
+            rename_plans.append((host_name, mapping, name, new_key, source, destination))
+            transaction_roots.append(scope_root)
+            change["new_logical_name"] = new_key
+
+    sources = {source.absolute() for *_, source, _ in rename_plans}
+    destinations: set[Path] = set()
+    for *_, source, destination in rename_plans:
+        absolute = destination.absolute()
+        if absolute in destinations:
+            raise ValueError(f"source normalization destination collision: {destination}")
+        destinations.add(absolute)
+        if (destination.exists() or destination.is_symlink()) and absolute not in sources:
+            raise ValueError(f"source normalization would overwrite existing file: {destination}")
+
+    with FilesystemTransaction(transaction_roots) as tx:
+        staged: list[tuple[Path, Path]] = []
+        for _, _, _, _, source, destination in rename_plans:
+            temp = source.with_name(f".{source.name}.dotcli-{uuid.uuid4().hex}.tmp")
+            source.rename(temp)
+            staged.append((temp, destination))
+        for temp, destination in staged:
+            temp.rename(destination)
+        for _, mapping, old_key, new_key, _, _ in rename_plans:
+            if old_key != new_key:
+                mapping[new_key] = mapping.pop(old_key)
+        if touched_common:
+            save_dotclirc_fragment(config, "common", path=config_file())
+        for host_name in sorted(touched_hosts):
+            save_dotclirc_fragment(config, "host", host_name, config_file())
+        tx.commit()
     return changes
 
 
@@ -2714,27 +2735,7 @@ def set_tool_enabled(
     tool = tools.get(name)
     if not isinstance(tool, dict):
         raise ValueError(f"Tool '{name}' not found")
-    if host:
-        excluded = set(tool.get("exclude_hosts", []) or [])
-        if toggle:
-            excluded.symmetric_difference_update({host})
-        elif enabled:
-            excluded.discard(host)
-        else:
-            excluded.add(host)
-        tool["exclude_hosts"] = sorted(excluded)
-    elif context:
-        excluded = set(tool.get("exclude_contexts", []) or [])
-        if toggle:
-            excluded.symmetric_difference_update({context})
-        elif enabled:
-            excluded.discard(context)
-        else:
-            excluded.add(context)
-        tool["exclude_contexts"] = sorted(excluded)
-    else:
-        current = bool(tool.get("enabled", True))
-        tool["enabled"] = (not current) if toggle else bool(enabled)
+    _set_scoped_enabled(tool, enabled=enabled, toggle=toggle, host=host, context=context)
     save_tools_manifest(data)
     return {"name": name}
 
@@ -3329,11 +3330,7 @@ def completion_doctor(host: str, context: str | None = None) -> list[str]:
             and "compinit" not in generated_post_content
         ):
             issues.append("~/.zshrc does not appear to run compinit")
-        if (
-            "zinit" not in content
-            and "ZINIT_HOME" not in generated_content
-            and not generated.exists()
-        ):
+        if "zinit" not in content and "ZINIT_HOME" not in generated_content:
             issues.append(
                 "zinit bootstrap was not detected in ~/.zshrc or generated files"
             )
@@ -3346,10 +3343,7 @@ def completion_doctor(host: str, context: str | None = None) -> list[str]:
             issues.append(
                 "generated pre_zinit shell file does not add dotcli completions to fpath"
             )
-    if context in {"termux-root", "sudo", "root-login"} or context.startswith(
-        "chroot-root:"
-    ):
-        issues.append(f"completion policy is minimal for context '{context}'")
+    # Minimal completion policy for admin/root contexts is intentional, not an issue.
     completion_plugins = [
         row for row in plugin_rows(host, context) if row["phase"] == "completion"
     ]

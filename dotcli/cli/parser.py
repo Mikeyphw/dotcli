@@ -937,22 +937,25 @@ def build_parser() -> ParserBundle:
             parser_item.add_argument(
                 "phase", choices=("pre_init", "init", "post_init", "completion")
             )
-        parser_item.add_argument(
+        source_scope = parser_item.add_mutually_exclusive_group()
+        source_scope.add_argument(
             "--common", action="store_true", help="Operate on common scope"
         )
-        parser_item.add_argument(
+        source_scope.add_argument(
             "--for-host", dest="scope_host", help="Operate on host scope"
         )
     zsh_sources_move = zsh_sources_subparsers.add_parser(
         "move", help="Move a source before or after another"
     )
     zsh_sources_move.add_argument("item", help="Logical source name")
-    zsh_sources_move.add_argument("--before", help="Move before another source")
-    zsh_sources_move.add_argument("--after", help="Move after another source")
-    zsh_sources_move.add_argument(
+    source_position = zsh_sources_move.add_mutually_exclusive_group(required=True)
+    source_position.add_argument("--before", help="Move before another source")
+    source_position.add_argument("--after", help="Move after another source")
+    source_scope = zsh_sources_move.add_mutually_exclusive_group()
+    source_scope.add_argument(
         "--common", action="store_true", help="Operate on common scope"
     )
-    zsh_sources_move.add_argument(
+    source_scope.add_argument(
         "--for-host", dest="scope_host", help="Operate on host scope"
     )
     zsh_sources_normalize = zsh_sources_subparsers.add_parser(

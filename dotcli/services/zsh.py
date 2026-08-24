@@ -145,14 +145,13 @@ def set_tool_enabled(
     host: str | None = None,
     context: str | None = None,
 ):
-    resolved_host = host or legacy_zsh.get_host()
     return _map_legacy_errors(
         legacy_zsh.set_tool_enabled,
         _require_text(name, "name"),
-        enabled,
-        toggle,
-        resolved_host,
-        context,
+        enabled=enabled,
+        toggle=toggle,
+        host=host,
+        context=context,
     )
 
 
@@ -225,9 +224,22 @@ def add_plugin(
     )
 
 
-def remove_plugin(plugin_name: str, *, group: str | None = None) -> dict[str, Any]:
+def remove_plugin(
+    plugin_name: str,
+    *,
+    group: str | None = None,
+    host: str | None = None,
+    context: str | None = None,
+) -> dict[str, Any]:
     plugin_name = _require_text(plugin_name, "plugin_name")
-    return _map_legacy_errors(legacy_zsh.remove_plugin, plugin_name, group=group)
+    kwargs: dict[str, Any] = {}
+    if group is not None:
+        kwargs["group"] = group
+    if host is not None:
+        kwargs["host"] = host
+    if context is not None:
+        kwargs["context"] = context
+    return _map_legacy_errors(legacy_zsh.remove_plugin, plugin_name, **kwargs)
 
 
 def move_plugin(
@@ -255,6 +267,7 @@ def set_plugin_enabled(
     toggle: bool = False,
     group: str | None = None,
     host: str | None = None,
+    context: str | None = None,
 ) -> dict[str, Any]:
     plugin_name = _require_text(plugin_name, "plugin_name")
     return _map_legacy_errors(
@@ -264,6 +277,7 @@ def set_plugin_enabled(
         toggle=toggle,
         group=group,
         host=host,
+        context=context,
     )
 
 
@@ -310,6 +324,7 @@ def set_plugins_enabled_by_pattern(
     enabled: bool | None = None,
     toggle: bool = False,
     host: str | None = None,
+    context: str | None = None,
     group: str | None = None,
 ) -> list[dict[str, Any]]:
     pattern = _require_text(pattern, "pattern")
@@ -319,6 +334,7 @@ def set_plugins_enabled_by_pattern(
         enabled=enabled,
         toggle=toggle,
         host=host,
+        context=context,
         group=group,
     )
 
@@ -355,9 +371,22 @@ def rename_group(group_name: str, new_name: str) -> dict[str, Any]:
     return _map_legacy_errors(legacy_zsh.rename_group, group_name, new_name)
 
 
-def remove_group(group_name: str) -> dict[str, Any]:
+def remove_group(
+    group_name: str,
+    *,
+    replacement_default: str | None = None,
+    host: str | None = None,
+    context: str | None = None,
+) -> dict[str, Any]:
     group_name = _require_text(group_name, "group_name")
-    return _map_legacy_errors(legacy_zsh.remove_group, group_name)
+    kwargs: dict[str, Any] = {}
+    if replacement_default is not None:
+        kwargs["replacement_default"] = replacement_default
+    if host is not None:
+        kwargs["host"] = host
+    if context is not None:
+        kwargs["context"] = context
+    return _map_legacy_errors(legacy_zsh.remove_group, group_name, **kwargs)
 
 
 def set_group_enabled(
@@ -366,6 +395,7 @@ def set_group_enabled(
     enabled: bool | None = None,
     toggle: bool = False,
     host: str | None = None,
+    context: str | None = None,
 ) -> dict[str, Any]:
     group_name = _require_text(group_name, "group_name")
     return _map_legacy_errors(
@@ -374,6 +404,7 @@ def set_group_enabled(
         enabled=enabled,
         toggle=toggle,
         host=host,
+        context=context,
     )
 
 

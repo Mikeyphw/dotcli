@@ -947,9 +947,9 @@ def handle_tool_command(
     run_fzf_multi,
     run_fzf,
 ) -> int | None:
-    runtime = resolve_runtime(
-        getattr(args, "host", None), getattr(args, "context", None)
-    )
+    requested_host = getattr(args, "host", None)
+    requested_context = getattr(args, "context", None)
+    runtime = resolve_runtime(requested_host, requested_context)
     host_name = runtime["host"]
     context_name = runtime["context"]
     sub = getattr(args, "tool_command", None) or "list"
@@ -999,13 +999,15 @@ def handle_tool_command(
         render_kv_table(f"Tool: {args.name}", list(info.items()))
         return None
     if sub == "add":
-        name = pick_or_prompt_name(
-            args.name, prompt_label="tool name", input_prompt="Enter tool name: "
-        )
-        if not name:
-            console.print("[yellow]Tool add cancelled[/yellow]")
-            return None
-        result = guarded(add_tool_fn, name)
+        name = args.name
+        if getattr(args, "interactive", False):
+            name = pick_or_prompt_name(
+                name, prompt_label="tool name", input_prompt="Enter tool name: "
+            )
+            if not name:
+                console.print("[yellow]Tool add cancelled[/yellow]")
+                return None
+        result = guarded(add_tool_fn, name, interactive=bool(getattr(args, "interactive", False)))
         console.print(f"[green]Added tool[/green] {result['name']}")
         return None
     if sub == "edit":
@@ -1039,8 +1041,8 @@ def handle_tool_command(
             args.name,
             enabled=(sub == "enable") if sub != "toggle" else None,
             toggle=(sub == "toggle"),
-            host=host_name,
-            context=context_name,
+            host=requested_host,
+            context=requested_context,
         )
         guarded(sync_tool_init_fn)
         console.print(f"[green]Updated tool[/green] {result['name']}")
@@ -1087,7 +1089,7 @@ def handle_tool_command(
                 if item in mapping
             ]
         for name in names:
-            set_tool_enabled_fn(name, toggle=True, host=host_name, context=context_name)
+            set_tool_enabled_fn(name, toggle=True, host=requested_host, context=requested_context)
         sync_tool_init_fn()
         console.print(f"[green]Toggled tools[/green] count={len(names)}")
         return None
@@ -1169,9 +1171,9 @@ def handle_zsh_command(
     load_zsh_plugins_manifest_fn,
     load_tools_manifest_fn,
 ) -> int | None:
-    runtime = resolve_runtime(
-        getattr(args, "host", None), getattr(args, "context", None)
-    )
+    requested_host = getattr(args, "host", None)
+    requested_context = getattr(args, "context", None)
+    runtime = resolve_runtime(requested_host, requested_context)
     host_name = runtime["host"]
     context_name = runtime["context"]
     if getattr(args, "zsh_command", None) == "render":
@@ -1581,21 +1583,24 @@ def handle_zsh_command(
                         pattern,
                         toggle=True,
                         group=getattr(args, "group", None),
-                        host=host_name,
+                        host=requested_host,
+                        context=requested_context,
                     )
                 elif sub == "enable":
                     results = set_plugins_enabled_by_pattern_fn(
                         pattern,
                         enabled=True,
                         group=getattr(args, "group", None),
-                        host=host_name,
+                        host=requested_host,
+                        context=requested_context,
                     )
                 else:
                     results = set_plugins_enabled_by_pattern_fn(
                         pattern,
                         enabled=False,
                         group=getattr(args, "group", None),
-                        host=host_name,
+                        host=requested_host,
+                        context=requested_context,
                     )
                 render_zsh_fn(host_name, dry_run=False, context=context_name)
                 render_action_result(
@@ -1609,21 +1614,24 @@ def handle_zsh_command(
                     args.plugin,
                     toggle=True,
                     group=getattr(args, "group", None),
-                    host=host_name,
+                    host=requested_host,
+                    context=requested_context,
                 )
             elif sub == "enable":
                 result = set_plugin_enabled_fn(
                     args.plugin,
                     enabled=True,
                     group=getattr(args, "group", None),
-                    host=host_name,
+                    host=requested_host,
+                    context=requested_context,
                 )
             else:
                 result = set_plugin_enabled_fn(
                     args.plugin,
                     enabled=False,
                     group=getattr(args, "group", None),
-                    host=host_name,
+                    host=requested_host,
+                    context=requested_context,
                 )
             render_zsh_fn(host_name, dry_run=False, context=context_name)
             render_action_result(
@@ -1634,7 +1642,7 @@ def handle_zsh_command(
             )
             return
         elif sub == "add":
-            if getattr(args, "interactive", False) or not getattr(args, "plugin", None):
+            if getattr(args, "interactive", False):
                 if not getattr(args, "group", None):
                     selected_group = run_fzf(
                         [row["group"] for row in group_rows_fn()],
@@ -1654,7 +1662,7 @@ def handle_zsh_command(
                 args.plugin,
                 group=args.group,
                 phase=getattr(args, "phase", None),
-                host=host_name,
+                host=requested_host,
                 order=getattr(args, "order", None),
                 before=getattr(args, "before", None),
                 after=getattr(args, "after", None),
@@ -1681,7 +1689,7 @@ def handle_zsh_command(
                 ]
             updated = []
             for name in names:
-                updated.append(set_plugin_enabled_fn(name, toggle=True, host=host_name))
+                updated.append(set_plugin_enabled_fn(name, toggle=True, host=requested_host, context=requested_context))
             if updated:
                 render_zsh_fn(host_name, dry_run=False, context=context_name)
                 render_action_result(
@@ -1703,7 +1711,12 @@ def handle_zsh_command(
                     detail=f"pattern={pattern} count={len(removed)}",
                 )
                 return
-            result = remove_plugin_fn(args.plugin, group=getattr(args, "group", None))
+            result = remove_plugin_fn(
+                args.plugin,
+                group=getattr(args, "group", None),
+                host=requested_host,
+                context=requested_context,
+            )
             render_zsh_fn(host_name, dry_run=False, context=context_name)
             render_action_result(
                 console,
@@ -1820,23 +1833,24 @@ def handle_zsh_command(
             return
         elif sub in {"enable", "disable", "toggle"}:
             if sub == "toggle":
-                result = set_group_enabled_fn(args.group, toggle=True, host=host_name)
+                result = set_group_enabled_fn(args.group, toggle=True, host=requested_host, context=requested_context)
             elif sub == "enable":
-                result = set_group_enabled_fn(args.group, enabled=True, host=host_name)
+                result = set_group_enabled_fn(args.group, enabled=True, host=requested_host, context=requested_context)
             else:
-                result = set_group_enabled_fn(args.group, enabled=False, host=host_name)
+                result = set_group_enabled_fn(args.group, enabled=False, host=requested_host, context=requested_context)
             render_zsh_fn(host_name, dry_run=False, context=context_name)
             render_action_result(console, "Updated group", name=result["group"])
             return
         elif sub == "add":
-            args.group = pick_or_prompt_name(
-                args.group,
-                prompt_label="group name",
-                input_prompt="Enter new group name: ",
-            )
-            if not args.group:
-                console.print("[yellow]Group add cancelled[/yellow]")
-                return
+            if getattr(args, "interactive", False):
+                args.group = pick_or_prompt_name(
+                    args.group,
+                    prompt_label="group name",
+                    input_prompt="Enter new group name: ",
+                )
+                if not args.group:
+                    console.print("[yellow]Group add cancelled[/yellow]")
+                    return
             result = add_group_fn(
                 args.group,
                 phase=getattr(args, "phase", None),
@@ -1860,7 +1874,7 @@ def handle_zsh_command(
                 ]
             updated = []
             for name in names:
-                updated.append(set_group_enabled_fn(name, toggle=True, host=host_name))
+                updated.append(set_group_enabled_fn(name, toggle=True, host=requested_host, context=requested_context))
             if updated:
                 render_zsh_fn(host_name, dry_run=False, context=context_name)
                 render_action_result(
@@ -1870,7 +1884,7 @@ def handle_zsh_command(
                 console.print("[yellow]No groups selected[/yellow]")
             return
         elif sub == "remove":
-            result = remove_group_fn(args.group)
+            result = remove_group_fn(args.group, host=requested_host, context=requested_context)
             render_zsh_fn(host_name, dry_run=False, context=context_name)
             render_action_result(console, "Removed group", name=result["group"])
             return
