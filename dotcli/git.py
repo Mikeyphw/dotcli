@@ -37,46 +37,80 @@ def git_push(
     commit_message = (
         str(message or DEFAULT_PUSH_MESSAGE).strip() or DEFAULT_PUSH_MESSAGE
     )
-    commands = [
-        ["git", "add", "-A"],
-        ["git", "commit", "-m", commit_message],
-        ["git", "push"],
-    ]
+    add_cmd = ["git", "add", "-A"]
+    diff_cmd = ["git", "diff", "--cached", "--quiet", "--exit-code"]
+    commit_cmd = ["git", "commit", "-m", commit_message]
+    push_cmd = ["git", "push"]
     if verbose:
-        commands[-1].append("--verbose")
+        push_cmd.append("--verbose")
 
     if dry_run:
-        for cmd in commands:
-            console.print(f"Would run: cd {repo_dir} && {' '.join(cmd)}")
+        console.print(f"Would run: cd {repo_dir} && {' '.join(add_cmd)}")
+        console.print(
+            "Would commit staged changes only if the index differs from HEAD: "
+            f"{' '.join(commit_cmd)}"
+        )
+        console.print(f"Would run: cd {repo_dir} && {' '.join(push_cmd)}")
         return True
 
-    for cmd in commands:
-        try:
-            subprocess.run(cmd, cwd=repo_dir, check=True, capture_output=not verbose)
-            if verbose and cmd[:2] == ["git", "add"]:
-                console.print("[blue]Added all files to staging area[/blue]")
-            if verbose and cmd[:2] == ["git", "commit"]:
-                console.print(f"[blue]Committed changes: {commit_message}[/blue]")
-        except subprocess.CalledProcessError as e:
-            console.print(f"[red]Error running {' '.join(cmd)}: {e}[/red]")
-            error_details = " ".join(
-                str(part)
-                for part in (
-                    e.stderr,
-                    e.stdout,
-                    e.output,
-                    str(e),
-                )
-                if part
+    try:
+        subprocess.run(
+            add_cmd,
+            cwd=repo_dir,
+            check=True,
+            capture_output=not verbose,
+        )
+        if verbose:
+            console.print("[blue]Added all files to staging area[/blue]")
+
+        diff_result = subprocess.run(
+            diff_cmd,
+            cwd=repo_dir,
+            check=False,
+            capture_output=not verbose,
+        )
+        if diff_result.returncode == 1:
+            subprocess.run(
+                commit_cmd,
+                cwd=repo_dir,
+                check=True,
+                capture_output=not verbose,
             )
-            if cmd[:2] == ["git", "push"] and (
-                "non-fast-forward" in error_details
-                or "Updates were rejected" in error_details
-            ):
-                console.print(
-                    "[yellow]Push failed due to conflicts. You may need to pull first.[/yellow]"
-                )
+            if verbose:
+                console.print(f"[blue]Committed changes: {commit_message}[/blue]")
+        elif diff_result.returncode != 0:
+            console.print(
+                "[red]Error determining whether staged changes require a commit[/red]"
+            )
             return False
+
+        subprocess.run(
+            push_cmd,
+            cwd=repo_dir,
+            check=True,
+            capture_output=not verbose,
+        )
+    except subprocess.CalledProcessError as e:
+        command = [str(part) for part in (e.cmd or [])]
+        console.print(f"[red]Error running {' '.join(command)}: {e}[/red]")
+        error_details = " ".join(
+            str(part)
+            for part in (
+                e.stderr,
+                e.stdout,
+                e.output,
+                str(e),
+            )
+            if part
+        )
+        if command[:2] == ["git", "push"] and (
+            "non-fast-forward" in error_details
+            or "Updates were rejected" in error_details
+        ):
+            console.print(
+                "[yellow]Push failed due to conflicts. You may need to pull first.[/yellow]"
+            )
+        return False
 
     console.print("[green]Pushed changes to remote repository[/green]")
     return True
@@ -244,6 +278,7 @@ def git_status_main(args):
     return OperationResult.failure("Git status failed", failures=("local",))
 
 
+
 def resolve_conflicts(dry_run=False, verbose=False):
     """Resolve merge conflicts by accepting incoming changes."""
     console = Console()
@@ -262,10 +297,11 @@ def resolve_conflicts(dry_run=False, verbose=False):
             text=True,
             check=True,
         )
+        unmerged_statuses = {"DD", "AU", "UD", "UA", "DU", "AA", "UU"}
         conflicted_files = [
             line[3:]
             for line in status_result.stdout.splitlines()
-            if line.startswith("UU ")
+            if len(line) >= 4 and line[:2] in unmerged_statuses
         ]
     except subprocess.CalledProcessError as e:
         console.print(f"[red]Error checking git status: {e}[/red]")

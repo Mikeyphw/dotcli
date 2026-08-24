@@ -23,7 +23,12 @@ def test_rsync_exec_requires_command():
 
 def test_rsync_exec_delegates(monkeypatch):
     monkeypatch.setattr(rsync.legacy_rsync, "rsync_exec", lambda host, command, dry_run=False, verbose=False: (host, command, dry_run, verbose))
-    assert rsync.rsync_exec("host1", ["uname"], dry_run=True, verbose=True) == ("host1", ["uname"], True, True)
+    assert rsync.rsync_exec("host1", ["uname"], dry_run=True, verbose=True) == (
+        "host1",
+        "uname",
+        True,
+        True,
+    )
 
 
 @pytest.mark.parametrize(

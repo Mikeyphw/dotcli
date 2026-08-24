@@ -1,0 +1,216 @@
+from __future__ import annotations
+
+import shlex
+import subprocess
+from unittest.mock import MagicMock, call, patch
+
+import pytest
+
+from dotcli import git, rsync
+from dotcli.errors import ValidationError
+from dotcli.services import rsync as rsync_service
+
+
+@patch("dotcli.git.Console")
+@patch("dotcli.git.subprocess.run")
+def test_clean_tree_still_pushes_existing_commits(mock_run, mock_console):
+    mock_run.side_effect = [
+        MagicMock(returncode=0),
+        MagicMock(returncode=0),
+        MagicMock(returncode=0),
+    ]
+
+    assert git.git_push() is True
+    assert mock_run.call_args_list == [
+        call(
+            ["git", "add", "-A"],
+            cwd=git.DOTCLI_DIR,
+            check=True,
+            capture_output=True,
+        ),
+        call(
+            ["git", "diff", "--cached", "--quiet", "--exit-code"],
+            cwd=git.DOTCLI_DIR,
+            check=False,
+            capture_output=True,
+        ),
+        call(
+            ["git", "push"],
+            cwd=git.DOTCLI_DIR,
+            check=True,
+            capture_output=True,
+        ),
+    ]
+
+
+@patch("dotcli.git.Console")
+@patch("dotcli.git.subprocess.run")
+def test_git_push_stops_when_staged_diff_probe_fails(mock_run, mock_console):
+    mock_run.side_effect = [
+        MagicMock(returncode=0),
+        MagicMock(returncode=2),
+    ]
+
+    assert git.git_push() is False
+    assert mock_run.call_count == 2
+
+
+@pytest.mark.parametrize("status", ["DD", "AU", "UD", "UA", "DU", "AA", "UU"])
+@patch("dotcli.git.Console")
+def test_resolve_conflicts_recognizes_every_unmerged_porcelain_state(
+    mock_console,
+    status,
+):
+    status_result = MagicMock(stdout=f"{status} conflict.txt\n M ordinary.txt\n")
+    with patch("dotcli.git.subprocess.run", return_value=status_result) as mock_run:
+        assert git.resolve_conflicts(dry_run=True) is True
+
+    mock_run.assert_called_once()
+    rendered = " ".join(
+        str(args[0]) for args, _ in mock_console.return_value.print.call_args_list
+    )
+    assert "conflict.txt" in rendered
+    assert "ordinary.txt" not in rendered
+
+
+@pytest.mark.parametrize("status", [" M", "M ", "??", "A "])
+@patch("dotcli.git.Console")
+def test_resolve_conflicts_ignores_non_unmerged_states(mock_console, status):
+    status_result = MagicMock(stdout=f"{status} ordinary.txt\n")
+    with patch("dotcli.git.subprocess.run", return_value=status_result):
+        assert git.resolve_conflicts(dry_run=True) is True
+
+    rendered = " ".join(
+        str(args[0]) for args, _ in mock_console.return_value.print.call_args_list
+    )
+    assert "No merge conflicts found" in rendered
+
+
+def test_ssh_host_and_explicit_port_are_used_for_execution_and_probe():
+    metadata = {
+        "ssh_host": "termux-alias",
+        "port": 8022,
+    }
+    assert rsync._ssh_command_for(metadata, "id") == [
+        "ssh",
+        "-p",
+        "8022",
+        "termux-alias",
+        "id",
+    ]
+    assert rsync._ssh_test_cmd(metadata) == [
+        "ssh",
+        "-o",
+        "ConnectTimeout=2",
+        "-o",
+        "BatchMode=yes",
+        "-p",
+        "8022",
+        "termux-alias",
+        "date",
+    ]
+
+
+@patch("dotcli.rsync.subprocess.run")
+@patch("dotcli.rsync._load_hosts_config")
+def test_rsync_sync_honors_port_with_ssh_host(mock_hosts, mock_run):
+    mock_hosts.return_value = {
+        "remote": {
+            "enabled": True,
+            "ssh_host": "remote-alias",
+            "port": 8022,
+        }
+    }
+
+    assert rsync.rsync_sync("remote", dry_run=True) is True
+    cmd = mock_run.call_args.args[0]
+    transport = cmd[cmd.index("-e") + 1]
+    assert transport == "ssh -p 8022"
+    assert cmd[-1] == "remote-alias:~/.dotfiles"
+
+
+@patch("dotcli.rsync.time.sleep")
+@patch("dotcli.rsync.subprocess.run")
+def test_wake_wait_retries_timeout_then_succeeds(mock_run, mock_sleep):
+    mock_run.side_effect = [
+        subprocess.TimeoutExpired(["ssh"], timeout=5),
+        MagicMock(returncode=0),
+    ]
+    metadata = {"ssh_host": "remote", "port": 8022}
+
+    assert rsync._wait_for_ssh("remote", metadata, False, "wake") is True
+    assert mock_run.call_count == 2
+
+
+@patch("dotcli.rsync.time.sleep")
+@patch("dotcli.rsync.subprocess.run")
+def test_wake_wait_exhausts_repeated_timeouts(mock_run, mock_sleep):
+    mock_run.side_effect = subprocess.TimeoutExpired(["ssh"], timeout=5)
+    metadata = {"ssh_host": "remote", "port": 8022}
+
+    assert rsync._wait_for_ssh("remote", metadata, False, "wake") is False
+    assert mock_run.call_count == 30
+
+
+@patch("dotcli.rsync.time.sleep")
+@patch("dotcli.rsync.subprocess.run")
+def test_wake_wait_retries_command_error_then_succeeds(mock_run, mock_sleep):
+    mock_run.side_effect = [
+        subprocess.CalledProcessError(255, ["ssh"]),
+        MagicMock(returncode=0),
+    ]
+    metadata = {"ssh_host": "remote", "port": 8022}
+
+    assert rsync._wait_for_ssh("remote", metadata, False, "wake") is True
+    assert mock_run.call_count == 2
+
+
+def test_rsync_service_quotes_argv_before_legacy_executor(monkeypatch):
+    seen = {}
+
+    def fake_exec(host, command, dry_run=False, verbose=False):
+        seen["call"] = (host, command, dry_run, verbose)
+        return True
+
+    monkeypatch.setattr(rsync_service.legacy_rsync, "rsync_exec", fake_exec)
+
+    assert rsync_service.rsync_exec(
+        "remote",
+        ["printf", "%s\n", "hello world", "it's quoted"],
+        dry_run=True,
+        verbose=True,
+    ) is True
+    argv = ["printf", "%s\n", "hello world", "it's quoted"]
+    assert seen["call"] == (
+        "remote",
+        shlex.join(argv),
+        True,
+        True,
+    )
+
+
+@pytest.mark.parametrize("command", [["echo", ""], ["echo", 7]])
+def test_rsync_service_rejects_invalid_argv_elements(command):
+    with pytest.raises(ValidationError):
+        rsync_service.rsync_exec("remote", command)
+
+
+@patch("dotcli.rsync.subprocess.run")
+@patch("dotcli.rsync._load_hosts_config")
+def test_chroot_rsync_targets_configured_chroot_filesystem(mock_hosts, mock_run):
+    mock_hosts.return_value = {
+        "chroot": {
+            "enabled": True,
+            "kind": "chroot",
+            "ssh_host": "android",
+            "port": 8022,
+            "chroot_path": "/data/local/tmp/chrootubuntu/home/mike",
+        }
+    }
+
+    assert rsync.rsync_sync("chroot", dry_run=True) is True
+    cmd = mock_run.call_args.args[0]
+    assert cmd[-1] == (
+        "android:/data/local/tmp/chrootubuntu/home/mike/.dotfiles"
+    )
+    assert cmd[cmd.index("-e") + 1] == "ssh -p 8022"

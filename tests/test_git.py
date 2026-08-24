@@ -1,6 +1,6 @@
 from argparse import Namespace
 import subprocess
-from unittest.mock import call, patch
+from unittest.mock import MagicMock, call, patch
 
 import pytest
 
@@ -12,9 +12,7 @@ from dotcli import git
 def test_git_push_dry_run_prints_publish_commands(mock_run, mock_console):
     assert git.git_push(dry_run=True, verbose=False) is True
     mock_run.assert_not_called()
-    printed = [
-        str(args[0]) for args, _ in mock_console.return_value.print.call_args_list
-    ]
+    printed = [str(args[0]) for args, _ in mock_console.return_value.print.call_args_list]
     assert any("git add -A" in line for line in printed)
     assert any("git commit -m dotcli update" in line for line in printed)
     assert any("git push" in line for line in printed)
@@ -23,16 +21,38 @@ def test_git_push_dry_run_prints_publish_commands(mock_run, mock_console):
 @patch("dotcli.git.Console")
 @patch("dotcli.git.subprocess.run")
 def test_git_push_runs_add_commit_then_push(mock_run, mock_console):
+    mock_run.side_effect = [
+        MagicMock(returncode=0),
+        MagicMock(returncode=1),
+        MagicMock(returncode=0),
+        MagicMock(returncode=0),
+    ]
     assert git.git_push(dry_run=False, verbose=False) is True
     assert mock_run.call_args_list == [
-        call(["git", "add", "-A"], cwd=git.DOTCLI_DIR, check=True, capture_output=True),
+        call(
+            ["git", "add", "-A"],
+            cwd=git.DOTCLI_DIR,
+            check=True,
+            capture_output=True,
+        ),
+        call(
+            ["git", "diff", "--cached", "--quiet", "--exit-code"],
+            cwd=git.DOTCLI_DIR,
+            check=False,
+            capture_output=True,
+        ),
         call(
             ["git", "commit", "-m", "dotcli update"],
             cwd=git.DOTCLI_DIR,
             check=True,
             capture_output=True,
         ),
-        call(["git", "push"], cwd=git.DOTCLI_DIR, check=True, capture_output=True),
+        call(
+            ["git", "push"],
+            cwd=git.DOTCLI_DIR,
+            check=True,
+            capture_output=True,
+        ),
     ]
     assert mock_console.return_value.print.called
 
@@ -40,8 +60,14 @@ def test_git_push_runs_add_commit_then_push(mock_run, mock_console):
 @patch("dotcli.git.Console")
 @patch("dotcli.git.subprocess.run")
 def test_git_push_uses_custom_commit_message(mock_run, mock_console):
+    mock_run.side_effect = [
+        MagicMock(returncode=0),
+        MagicMock(returncode=1),
+        MagicMock(returncode=0),
+        MagicMock(returncode=0),
+    ]
     assert git.git_push(dry_run=False, verbose=False, message="ship it") is True
-    assert mock_run.call_args_list[1] == call(
+    assert mock_run.call_args_list[2] == call(
         ["git", "commit", "-m", "ship it"],
         cwd=git.DOTCLI_DIR,
         check=True,
@@ -53,18 +79,19 @@ def test_git_push_uses_custom_commit_message(mock_run, mock_console):
 @patch(
     "dotcli.git.subprocess.run",
     side_effect=[
-        None,
-        None,
+        MagicMock(returncode=0),
+        MagicMock(returncode=1),
+        MagicMock(returncode=0),
         subprocess.CalledProcessError(
-            1, ["git", "push"], stderr="Updates were rejected"
+            1,
+            ["git", "push"],
+            stderr="Updates were rejected",
         ),
     ],
 )
 def test_git_push_reports_conflict_hint(mock_run, mock_console):
     assert git.git_push(dry_run=False, verbose=False, auto_add=False) is False
-    printed = " ".join(
-        str(args[0]) for args, _ in mock_console.return_value.print.call_args_list
-    )
+    printed = " ".join(str(args[0]) for args, _ in mock_console.return_value.print.call_args_list)
     assert "pull first" in printed
 
 
@@ -93,9 +120,7 @@ def test_resolve_conflicts_dry_run_lists_conflicted_files(mock_run, mock_console
         text=True,
         check=True,
     )
-    printed = " ".join(
-        str(args[0]) for args, _ in mock_console.return_value.print.call_args_list
-    )
+    printed = " ".join(str(args[0]) for args, _ in mock_console.return_value.print.call_args_list)
     assert "a.py, c.py" in printed
 
 
@@ -104,79 +129,31 @@ def test_resolve_conflicts_dry_run_lists_conflicted_files(mock_run, mock_console
 @patch("dotcli.git.get_hosts", return_value=["current", "remote1", "chroot"])
 @patch("dotcli.git.get_host", return_value="current")
 @patch("dotcli.git.git_push", return_value=True)
-def test_git_push_main_propagates_to_other_hosts(
-    mock_push, mock_get_host, mock_get_hosts, mock_is_chroot, mock_rsync_exec
-):
-    git.git_push_main(
-        Namespace(
-            dry_run=False,
-            verbose=False,
-            auto_add=False,
-            all=True,
-            hosts=[],
-            message="dotcli update",
-        )
-    )
-    mock_rsync_exec.assert_called_once_with(
-        "remote1",
-        "zsh -lc '~/.local/bin/dotcli git pull'",
-        dry_run=False,
-        verbose=False,
-    )
+def test_git_push_main_propagates_to_other_hosts(mock_push, mock_get_host, mock_get_hosts, mock_is_chroot, mock_rsync_exec):
+    git.git_push_main(Namespace(dry_run=False, verbose=False, auto_add=False, all=True, hosts=[], message="dotcli update"))
+    mock_rsync_exec.assert_called_once_with("remote1", "zsh -lc '~/.local/bin/dotcli git pull'", dry_run=False, verbose=False)
 
 
 @patch("dotcli.git.rsync_exec", side_effect=[False, True])
 @patch("dotcli.git.get_hosts", return_value=["current", "termux", "newhost"])
 @patch("dotcli.git.git_push", return_value=True)
-def test_git_push_main_explicit_hosts_continue_after_remote_failure(
-    mock_push, mock_get_hosts, mock_rsync_exec
-):
-    result = git.git_push_main(
-        Namespace(
-            dry_run=False,
-            verbose=False,
-            auto_add=False,
-            all=False,
-            hosts=["termux", "newhost"],
-            message="sync",
-        )
-    )
+def test_git_push_main_explicit_hosts_continue_after_remote_failure(mock_push, mock_get_hosts, mock_rsync_exec):
+    result = git.git_push_main(Namespace(dry_run=False, verbose=False, auto_add=False, all=False, hosts=["termux", "newhost"], message="sync"))
     assert result.ok is False
     assert result.failures == ("termux",)
     assert mock_rsync_exec.call_args_list == [
-        call(
-            "termux",
-            "zsh -lc '~/.local/bin/dotcli git pull'",
-            dry_run=False,
-            verbose=False,
-        ),
-        call(
-            "newhost",
-            "zsh -lc '~/.local/bin/dotcli git pull'",
-            dry_run=False,
-            verbose=False,
-        ),
+        call("termux", "zsh -lc '~/.local/bin/dotcli git pull'", dry_run=False, verbose=False),
+        call("newhost", "zsh -lc '~/.local/bin/dotcli git pull'", dry_run=False, verbose=False),
     ]
 
 
 @patch("dotcli.git.git_push")
 @patch("dotcli.git.get_hosts", return_value=["current", "termux"])
-def test_git_push_main_rejects_unknown_explicit_host_before_local_push(
-    mock_get_hosts, mock_push
-):
+def test_git_push_main_rejects_unknown_explicit_host_before_local_push(mock_get_hosts, mock_push):
     from dotcli.errors import ValidationError
 
     with pytest.raises(ValidationError):
-        git.git_push_main(
-            Namespace(
-                dry_run=False,
-                verbose=False,
-                auto_add=False,
-                all=False,
-                hosts=["missing"],
-                message="sync",
-            )
-        )
+        git.git_push_main(Namespace(dry_run=False, verbose=False, auto_add=False, all=False, hosts=["missing"], message="sync"))
     mock_push.assert_not_called()
 
 

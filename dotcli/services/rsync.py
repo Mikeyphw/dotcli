@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import builtins
+import shlex
 import subprocess
 from typing import Any, Callable, TypeVar
 
@@ -43,7 +44,7 @@ def _require_host(host: str | None) -> str:
     return text
 
 
-def _require_command(command: list[str] | tuple[str, ...] | str | None):
+def _require_command(command: list[str] | tuple[str, ...] | str | None) -> str:
     if command is None:
         raise ValidationError("command is required")
     if isinstance(command, str):
@@ -53,7 +54,9 @@ def _require_command(command: list[str] | tuple[str, ...] | str | None):
         return text
     if not command:
         raise ValidationError("command is required")
-    return command
+    if not all(isinstance(part, str) and part for part in command):
+        raise ValidationError("command argv must contain only non-empty strings")
+    return shlex.join(list(command))
 
 
 def is_termux_host(host_or_metadata):

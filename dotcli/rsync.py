@@ -103,9 +103,6 @@ def _ssh_host_for(metadata: dict[str, str]) -> str | None:
 
 
 def _ssh_command_for(metadata: dict[str, str], remote_command: str) -> list[str] | None:
-    ssh_host = metadata.get("ssh_host")
-    if isinstance(ssh_host, str) and ssh_host:
-        return ["ssh", ssh_host, remote_command]
     ssh_target = _ssh_host_for(metadata)
     if not ssh_target:
         return None
@@ -118,27 +115,14 @@ def _ssh_command_for(metadata: dict[str, str], remote_command: str) -> list[str]
 
 
 def _ssh_test_cmd(metadata: dict[str, str]) -> list[str] | None:
-    ssh_host = metadata.get("ssh_host")
-    if isinstance(ssh_host, str) and ssh_host:
-        return [
-            "ssh",
-            "-o",
-            "ConnectTimeout=2",
-            "-o",
-            "BatchMode=yes",
-            ssh_host,
-            "date",
-        ]
-    ip = metadata.get("ip")
-    if not isinstance(ip, str) or not ip:
+    ssh_target = _ssh_host_for(metadata)
+    if not ssh_target:
         return None
     cmd = ["ssh", "-o", "ConnectTimeout=2", "-o", "BatchMode=yes"]
     port = metadata.get("port")
     if isinstance(port, int):
         cmd.extend(["-p", str(port)])
-    user = metadata.get("user")
-    host_part = f"{user}@{ip}" if isinstance(user, str) and user else ip
-    cmd.extend([host_part, "date"])
+    cmd.extend([ssh_target, "date"])
     return cmd
 
 
@@ -160,7 +144,7 @@ def _wait_for_ssh(host: str, metadata: dict, verbose: bool, wake_label: str) -> 
             if verbose:
                 console.print(f"[green]SSH connection to {host} restored[/green]")
             return True
-        except subprocess.CalledProcessError:
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
             continue
     if verbose:
         console.print(
@@ -286,11 +270,19 @@ def rsync_sync(host, dry_run=False, verbose=False):
         return False
 
     dotfiles_dir = DOTFILES_DIR
-    remote_path = f"{ssh_target}:~/.dotfiles"
+    if is_chroot_host(metadata):
+        chroot_path = str(
+            metadata.get("chroot_path")
+            or "/data/local/tmp/chrootubuntu/home/mike"
+        ).rstrip("/")
+        remote_dotfiles = f"{chroot_path}/.dotfiles"
+    else:
+        remote_dotfiles = "~/.dotfiles"
+    remote_path = f"{ssh_target}:{remote_dotfiles}"
 
     ssh_parts = ["ssh"]
     port = metadata.get("port")
-    if not ssh_host and isinstance(port, int):
+    if isinstance(port, int):
         ssh_parts.extend(["-p", str(port)])
     cmd = ["rsync", "-avz", "--delete", "-e", " ".join(ssh_parts)]
     if is_termux_host(host):
@@ -486,7 +478,9 @@ def rsync_exec_main(args):
         ):
             failures.append(f"{host}: offline")
             continue
-        if rsync_exec(host, remote_command, dry_run=args.dry_run, verbose=args.verbose):
+        if rsync_exec(
+            host, remote_command, dry_run=args.dry_run, verbose=args.verbose
+        ):
             successes.append(host)
         else:
             failures.append(host)
@@ -497,3 +491,4 @@ def rsync_exec_main(args):
             failures=failures,
         )
     return OperationResult.success("Rsync exec completed", successes=successes)
+
