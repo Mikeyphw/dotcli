@@ -89,6 +89,7 @@ _yz_select() {
   local rc=0
 
   chooser_file="$(mktemp "${TMPDIR:-/tmp}/yz.chooser.XXXXXXXX")" || return 1
+  trap 'rm -f -- "$chooser_file"' EXIT INT TERM HUP
   YZ_SELECTED_PATHS=()
 
   if [[ -n "$cwd" ]]; then
@@ -119,6 +120,8 @@ _yz_select() {
   fi
 
   rm -f -- "$chooser_file"
+  trap - EXIT INT TERM HUP
+  (( rc == 0 )) || return "$rc"
   _yz_filter_selection "$mode" "${YZ_SELECTED_PATHS[@]}" || return 1
   return "$rc"
 }

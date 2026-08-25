@@ -1,4 +1,4 @@
-#!/usr/bin/python3
+#!/usr/bin/env python3
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any, Optional, Tuple
 from urllib.parse import unquote, urlparse
@@ -289,8 +290,15 @@ def load_state() -> dict[str, Any]:
 
 def save_state(state: dict[str, Any]) -> None:
     ensure_state_dir()
-    with STATE_FILE.open("w", encoding="utf-8") as handle:
-        json.dump(state, handle, indent=2)
+    fd, name = tempfile.mkstemp(prefix=STATE_FILE.name + ".", suffix=".tmp", dir=STATE_DIR)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(state, handle, indent=2)
+            handle.flush(); os.fsync(handle.fileno())
+        os.replace(name, STATE_FILE)
+    finally:
+        try: os.unlink(name)
+        except FileNotFoundError: pass
 
 
 def set_wallpaper_via_portal(image_path: Path, set_on: str) -> None:
@@ -349,7 +357,7 @@ def set_wallpaper_via_portal(image_path: Path, set_on: str) -> None:
             GLib.Variant("(sha{sv})", ("", fd_index, options)),
             GLib.VariantType.new("(o)"),
             Gio.DBusCallFlags.NONE,
-            -1,
+            30000,
             fd_list,
             None,
         )
@@ -367,7 +375,15 @@ def set_wallpaper_via_portal(image_path: Path, set_on: str) -> None:
         )
 
         loop = GLib.MainLoop()
+        def on_timeout() -> bool:
+            if loop is not None:
+                loop.quit()
+            return False
+        timeout_id = GLib.timeout_add_seconds(30, on_timeout)
         loop.run()
+        GLib.source_remove(timeout_id)
+        if response_code is None:
+            fail("wallpaper portal request timed out")
 
         if response_code != 0:
             fail(f"wallpaper portal request was rejected (response={response_code}, details={response_details})")
@@ -425,7 +441,7 @@ def toggle_panic(panic_wallpaper: Path, notify_enabled: bool) -> None:
     current_uri = get_current_picture_uri()
     panic_uri = path_to_file_uri(panic_wallpaper)
 
-    panic_active = current_uri == panic_uri or bool(state.get("panic_active"))
+    panic_active = current_uri == panic_uri
 
     if panic_active:
         restore_uri = state.get("restore_uri")
@@ -466,7 +482,7 @@ def panic_status(panic_wallpaper: Path) -> int:
     current_uri = get_current_picture_uri()
     panic_uri = path_to_file_uri(panic_wallpaper)
 
-    active = current_uri == panic_uri or bool(state.get("panic_active"))
+    active = current_uri == panic_uri
 
     print(f"active: {'yes' if active else 'no'}")
     print(f"panic_wallpaper: {panic_wallpaper.resolve()}")

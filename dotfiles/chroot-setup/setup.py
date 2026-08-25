@@ -8,6 +8,8 @@ import subprocess
 import shutil
 import json
 import tempfile
+import atexit
+import shlex
 from pathlib import Path
 
 CONFIG_FILE = Path(__file__).parent / "config.json"
@@ -15,6 +17,27 @@ CONFIG_FILE = Path(__file__).parent / "config.json"
 def run(cmd, check=True):
     print(f"[+] {cmd}")
     subprocess.run(cmd, shell=True, check=check)
+
+
+def root_run(cmd: str, check: bool = True):
+    """Run a privileged command without assuming raw mount permission in Termux."""
+    if os.geteuid() == 0:
+        argv = ["sh", "-c", cmd]
+    elif is_termux():
+        su = shutil.which("su")
+        if not su:
+            raise RuntimeError("root access is required for chroot mounts under Termux")
+        argv = [su, "-c", cmd]
+    else:
+        sudo = shutil.which("sudo")
+        if not sudo:
+            raise RuntimeError("sudo is required for chroot mounts")
+        argv = [sudo, "sh", "-c", cmd]
+    print(f"[root] {cmd}")
+    return subprocess.run(argv, check=check)
+
+def is_mounted(path: Path) -> bool:
+    return subprocess.run(["mountpoint", "-q", str(path)]).returncode == 0
 
 def is_termux():
     """Detect if running in Termux (Android)."""
@@ -169,12 +192,28 @@ def main():
     if not is_termux():
         qemu_path = setup_qemu(chroot_dir)
 
-    # Prepare mounts
-    run(f"mkdir -p {chroot_dir}/sdcard {chroot_dir}/dev/shm")
-    run(f"mount -o bind /dev {chroot_dir}/dev")
-    run(f"mount -t proc /proc {chroot_dir}/proc")
-    run(f"mount -t sysfs /sys {chroot_dir}/sys")
-    run(f"mount -t devpts devpts {chroot_dir}/dev/pts")
+    # Prepare mounts. Preserve every pre-existing mount and clean only mounts created here.
+    (chroot_dir / "sdcard").mkdir(parents=True, exist_ok=True)
+    (chroot_dir / "dev/shm").mkdir(parents=True, exist_ok=True)
+    owned_mounts: list[Path] = []
+
+    def mount_owned(target: Path, command: str) -> None:
+        if is_mounted(target):
+            return
+        root_run(command)
+        owned_mounts.append(target)
+
+    def cleanup_owned_mounts() -> None:
+        for target in reversed(owned_mounts):
+            if is_mounted(target):
+                root_run(f"umount -lf {shlex.quote(str(target))}", check=False)
+        owned_mounts.clear()
+
+    atexit.register(cleanup_owned_mounts)
+    mount_owned(chroot_dir / "dev", f"mount -o bind /dev {shlex.quote(str(chroot_dir / 'dev'))}")
+    mount_owned(chroot_dir / "proc", f"mount -t proc /proc {shlex.quote(str(chroot_dir / 'proc'))}")
+    mount_owned(chroot_dir / "sys", f"mount -t sysfs /sys {shlex.quote(str(chroot_dir / 'sys'))}")
+    mount_owned(chroot_dir / "dev/pts", f"mount -t devpts devpts {shlex.quote(str(chroot_dir / 'dev/pts'))}")
 
     # Pick desktop package
     desktop_pkg = ""
@@ -234,10 +273,9 @@ echo "[✓] Chroot setup complete."
     print("\n[+] Starting chroot configuration...")
     run(chroot_cmd)
 
-    # Cleanup
-    print("[+] Unmounting chroot...")
-    for m in ["dev/pts", "dev", "proc", "sys"]:
-        run(f"umount -lf {chroot_dir}/{m}", check=False)
+    # Cleanup only mounts created by this invocation. The atexit handler also covers failures.
+    print("[+] Unmounting invocation-owned chroot mounts...")
+    cleanup_owned_mounts()
 
     print(f"[✓] Ubuntu chroot setup completed successfully ({desktop or 'no desktop'}) on {env_type} ({arch}).")
 

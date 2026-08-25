@@ -18,47 +18,16 @@ zlong_ignore_cmds="${zlong_ignore_cmds:-vim ssh pacman yay svtool ls yazi}"
 ZSH_AUTOSUGGEST_STRATEGY="${ZSH_AUTOSUGGEST_STRATEGY:-match_prev_cmd}"
 ZSH_AUTOSUGGEST_USE_ASYNC="${ZSH_AUTOSUGGEST_USE_ASYNC:-true}"
 
-path_add() { [[ -d "$1" ]] && path=("$1" "${path[@]}"); }
-fpath_prepend() { [[ -d "$1" ]] && fpath=("$1" "${fpath[@]}"); }
+path_add() {
+  [[ -d "$1" ]] || return 0
+  path=("${(@)path:#$1}")
+  path=("$1" "${path[@]}")
+}
 
-path_add "$GEM_HOME/bin"
-path_add "$HOME/.local/bin"
-path_add "$HOME/.local/bin/common"
-path_add "$HOME/.local/bin/specific"
-path_add "$HOME/.cargo/bin"
-path_add "$HOME/.dotnet"
-path_add "$HOME/.dotnet/tools"
-path_add "$HOME/.rbenv/bin"
-path_add "${PYTHONUSERBASE:-$HOME/.local}/bin"
-path_add "$HOME/.local/share/mise/shims"
-[[ -d "$HOME/.rvm/bin" ]] && path+=("$HOME/.rvm/bin")
-
-fpath_prepend "$HOME/.completions/common"
-fpath_prepend "$HOME/.completions/specific"
-
-export_modules() {
-  emulate -L zsh
-  setopt localoptions nullglob
-
-  local base_dir="$HOME/.python_scripts/modules"
-  local small_dir="$base_dir/small-modules"
-  local dir bn var_name
-
-  [[ -d "$base_dir" ]] || return 0
-
-  for dir in "$base_dir"/*/; do
-    bn="${dir:t}"
-    [[ "$bn" == "small-modules" ]] && continue
-    var_name="${${bn//-/_}:u}"
-    export "MODULE_${var_name}=$dir"
-  done
-
-  [[ -d "$small_dir" ]] || return 0
-  for dir in "$small_dir"/*/; do
-    bn="${dir:t}"
-    var_name="${${bn//-/_}:u}"
-    export "MODULE_${var_name}=$dir"
-  done
+fpath_prepend() {
+  [[ -d "$1" ]] || return 0
+  fpath=("${(@)fpath:#$1}")
+  fpath=("$1" "${fpath[@]}")
 }
 
 smart_eval() {

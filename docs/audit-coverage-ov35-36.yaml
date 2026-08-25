@@ -1,0 +1,20 @@
+overlay_pair: OV35+OV36
+baseline_revision: b450dbd
+OV35:
+  primary: [SCF-020, SCF-021]
+  raw: [SBH-069, SBH-070, SBH-075, SBH-078, SBH-100, SBH-101, SBH-102, SBH-104, SBH-105, SBH-108, SBH-109, SBH-111, SBH-115, SBH-119, SBH-120, SBH-178, SBH-179, SBH-222, SBH-236, SBH-240, SBH-289, SBH-290]
+  contracts:
+    - pre-existing mounts, processes, sessions, devices, SELinux and ADB state are not treated as invocation-owned
+    - cleanup traps restore only state changed by the current invocation
+    - wake locks, markers, chooser files, agents and temporary handoffs are bounded by invocation lifetime
+    - attach-to-existing sessions performs no mount or NBD cleanup
+    - rclone unmount requires persisted Dotcli ownership state
+OV36:
+  primary: [SCF-022]
+  raw: [SBH-072, SBH-164, SBH-166, SBH-172, SBH-173, SBH-174, SBH-175, SBH-176, SBH-177, SBH-180, SBH-181, SBH-183, SBH-184, SBH-185, SBH-292, SBH-296]
+  contracts:
+    - active host bootstraps source generated/zsh/current.zsh with explicit host identity
+    - retired generated/zsh/zshrc and .common-env bootstrap paths are removed from active startup
+    - PATH and fpath helpers are idempotent when sourced repeatedly
+    - optional fzf, zoxide and rust utility integrations are capability guarded
+    - theme, Yazi and dotsync compatibility tools delegate to Dotcli-managed state instead of editing .zshrc or retired assets

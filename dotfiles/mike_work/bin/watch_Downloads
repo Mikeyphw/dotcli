@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 set -euo pipefail
-DOWNLOADS_DIR="${DOWNLOADS_DIR:-$HOME/Downloads}"
-command -v inotifywait >/dev/null || { echo "inotifywait is required" >&2; exit 127; }
-command -v sortDownloads.sh >/dev/null || { echo "managed sortDownloads.sh not found in PATH" >&2; exit 127; }
-inotifywait -m -r -e create,modify,delete -- "$DOWNLOADS_DIR" | while read -r _; do sortDownloads.sh; done
+DOWNLOADS_DIR="${DOWNLOADS_DIR:-$HOME/Downloads}"; command -v inotifywait >/dev/null || exit 127; command -v sortDownloads.sh >/dev/null || exit 127; [[ -d "$DOWNLOADS_DIR" ]] || exit 2
+lock="${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/dotcli-watch-downloads.$$.lock"; trap 'rm -f -- "$lock"' EXIT INT TERM
+inotifywait -m -e close_write,moved_to --format '%w%f' -- "$DOWNLOADS_DIR" | while IFS= read -r changed; do [[ "$(dirname "$changed")" == "$DOWNLOADS_DIR" ]] || continue; [[ -e "$lock" ]] && continue; : > "$lock"; sortDownloads.sh; rm -f -- "$lock"; done

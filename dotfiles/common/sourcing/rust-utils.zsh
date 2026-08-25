@@ -4,7 +4,7 @@
 ###############################################
 
 RUST_DIR="$HOME/.cargo/bin/cargoutils"
-GNU_DIR="/usr/bin"
+GNU_DIR="${PREFIX:-/usr}/bin"
 
 # Commands that must NOT use aliases
 NO_ALIAS=("ls" "grep" "printf")
@@ -74,17 +74,13 @@ coreutils-recache() {
 }
 
 #####################################################
-# Clear any pollution
-#####################################################
-for t in "${TOOLS[@]}"; do
-    unalias "$t" 2>/dev/null
-    unset -f "$t" 2>/dev/null
-done
-
-#####################################################
-# Build wrappers
+# Build wrappers only when an external implementation exists.
+# Missing optional tools must never replace a working shell builtin/function.
 #####################################################
 for tool in "${TOOLS[@]}"; do
+    [[ -x "$RUST_DIR/$tool" || -x "$GNU_DIR/$tool" ]] || continue
+    unalias "$tool" 2>/dev/null
+    unset -f "$tool" 2>/dev/null
 
 # Special printf wrapper (supports -v)
 if [[ "$tool" == "printf" ]]; then

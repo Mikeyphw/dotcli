@@ -1743,7 +1743,7 @@ binaries:
     target_name: sdmount.sh
     description: 'Host (termux) bash script for sdmount.sh'
     kind: script
-    interpreter: /data/data/com.termux/files/usr/bin/sh
+    interpreter: /data/data/com.termux/files/usr/bin/bash
     backup: {}
     tags:
       - host

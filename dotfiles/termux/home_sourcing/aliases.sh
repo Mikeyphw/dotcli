@@ -18,8 +18,8 @@ unset _dotcli_shell_assets_root
 # ─── Termux / Android integrations (lazy) ─────────────────────────
 alias_if_have copy termux-clipboard-set
 alias_if_have xcv termux-clipboard-get
-alias_if_have termuxx11 ~/.local/bin/launch-termux-x11.sh
-alias_if_file dotsync "$DOTFILES/bin/dotsync"
+alias_if_file termuxx11 "$HOME/.local/bin/launch-termux-x11.sh"
+alias_if_have dotsync dotcli rsync sync --all-hosts
 
 
 # ─── Privilege helpers (only if they exist) ───────────────────────
@@ -41,8 +41,7 @@ alias_cd dl /sdcard/Download
 alias_cd ds /sdcard/Documents
 
 # ─── Ubuntu shortcuts (lazy) ──────────────────────────────────────
-if have start-ubuntu; then
-fi
+# start-ubuntu is exposed directly by the managed binary; no startup mutation is required.
 
 # ─── System info helpers (functions; args-safe) ───────────────────
 alias_if_have neo neofetch
@@ -59,8 +58,7 @@ alias_if_have pkgi 'pkg i'
 alias_if_have pacupg 'pkg upgrade'
 alias_if_have pacupd 'pkg update'
 
-if have nala; then
-fi
+# nala is discovered through PATH by the managed package helpers.
 
 # ─── Toys & visuals (only if scripts exist) ───────────────────────
 alias_if_file 256colors2 ~/.scripts/toys/256colors2.pl

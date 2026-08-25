@@ -7,7 +7,7 @@ set -euo pipefail
 THEMES_DIR="${OMP_THEMES_DIR:-$HOME/.config/oh-my-posh/themes}"
 DOTFILES_ROOT="${DOTFILES:-$HOME/.local/share/dotcli/dotfiles}"
 HOST_NAME="${HOSTNAME:-mike_550XDA}"
-EXPORTS_FILE="$DOTFILES_ROOT/$HOST_NAME/home_sourcing/exports.sh"
+OMP_THEME_BIN="${OMP_THEME_BIN:-$(command -v omp-theme || true)}"
 
 mkdir -p "$THEMES_DIR"
 
@@ -107,18 +107,9 @@ if [[ -n "$selected_theme" ]]; then
             echo ""
         fi
 
-        if [[ ! -f "$EXPORTS_FILE" ]]; then
-            echo "Host exports file not found: $EXPORTS_FILE" >&2
-            exit 1
-        fi
-
-        if grep -q '^export OMP_THEME=' "$EXPORTS_FILE"; then
-            sed -i "s|^export OMP_THEME=.*$|export OMP_THEME=\"${selected_theme}.omp.${local_path:e}\"|" "$EXPORTS_FILE"
-        else
-            print -r -- "export OMP_THEME=\"${selected_theme}.omp.${local_path:e}\"" >> "$EXPORTS_FILE"
-        fi
-        echo "Updated $EXPORTS_FILE."
-        echo "Run 'exec zsh' to apply the new theme."
+        [[ -n "$OMP_THEME_BIN" ]] || { echo "managed omp-theme not found" >&2; exit 127; }
+        "$OMP_THEME_BIN" --set "${selected_theme}.omp.${local_path:e}"
+        echo "Run 'exec zsh' after Dotcli re-renders startup if needed."
     else
         echo "Failed to prepare $selected_theme."
     fi

@@ -13,11 +13,10 @@ Requirements:
 Environment:
 - OMP_THEMES_DIR: themes directory (default ~/.config/oh-my-posh/themes)
 - OMP_PREVIEW_PWD_LINK: pretty symlink path for preview (default /tmp/project)
-- DOTFILES / HOSTNAME: used to resolve the repo-managed host exports file
+- DOTFILES / DOTCLI_CURRENT_HOST: used to resolve the managed env.yaml manifest
 
 Behavior:
-- edits the repo-managed `export OMP_THEME=...` line in host `home_sourcing/exports.sh`
-- adds that line if missing
+- edits the host-scoped OMP_THEME entry in `dotfiles/bin/env.yaml`
 - does NOT source/reload the shell
 """
 
@@ -69,10 +68,12 @@ def themes_dir() -> Path:
     return Path(os.environ.get("OMP_THEMES_DIR", str(Path.home() / ".config/oh-my-posh/themes"))).expanduser()
 
 
-def host_exports_path() -> Path:
+def env_manifest_path() -> Path:
     dotfiles = Path(os.environ.get("DOTFILES", str(Path.home() / ".local/share/dotcli/dotfiles"))).expanduser()
-    host = os.environ.get("HOSTNAME", Path.home().name)
-    return dotfiles / host / "home_sourcing" / "exports.sh"
+    return dotfiles / "bin" / "env.yaml"
+
+def current_host() -> str:
+    return os.environ.get("DOTCLI_CURRENT_HOST") or os.environ.get("HOSTNAME") or "unknown"
 
 
 def preview_link_path() -> Path:
@@ -301,47 +302,35 @@ def preview(theme_basename: str) -> None:
     print(f"theme not found: {cfg}")
 
 
-def edit_exports(selected_theme: str) -> None:
-    exports_path = host_exports_path()
-    if not exports_path.is_file():
-        die(f"host exports file not found: {exports_path}")
-
-    original = exports_path.read_text(encoding="utf-8", errors="ignore").splitlines()
-
-    export_pat = re.compile(r"^(\s*)export\s+OMP_THEME\s*=(.*)$")
-
-    changed_export = False
-
-    new_lines: list[str] = []
-    for line in original:
-        if (not changed_export) and export_pat.match(line):
-            m = export_pat.match(line)
-            assert m
-            indent = m.group(1)
-
-            comment = ""
-            if "#" in line:
-                _, after = line.split("#", 1)
-                comment = " #" + after
-
-            new_lines.append(f'{indent}export OMP_THEME="{selected_theme}"{comment}')
-            changed_export = True
-            continue
-
-        new_lines.append(line)
-
-    if not changed_export:
-        new_lines.append(f'export OMP_THEME="{selected_theme}"')
-
-    tmp_fd, tmp_path = tempfile.mkstemp(prefix=exports_path.name + ".", suffix=".tmp", dir=str(exports_path.parent))
-    os.close(tmp_fd)
-    tmp = Path(tmp_path)
-    tmp.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
-    tmp.replace(exports_path)
-
+def edit_env_manifest(selected_theme: str) -> None:
+    path = env_manifest_path()
+    if not path.is_file():
+        die(f"managed env manifest not found: {path}")
+    host = current_host()
+    key = f"  {host}__OMP_THEME:"
+    lines = path.read_text(encoding="utf-8").splitlines()
+    try:
+        idx = lines.index(key)
+    except ValueError:
+        die(f"host {host!r} has no managed OMP_THEME entry in {path}")
+    end = next((i for i in range(idx + 1, len(lines)) if lines[i].startswith("  ") and not lines[i].startswith("    ")), len(lines))
+    value_idx = next((i for i in range(idx + 1, end) if lines[i].lstrip().startswith("value:")), None)
+    if value_idx is None:
+        die(f"OMP_THEME entry for {host!r} has no value field")
+    safe = selected_theme.replace("'", "''")
+    lines[value_idx] = "    value: '\"${OMP_THEME:-" + safe + "}\"'"
+    fd, name = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=path.parent)
+    try:
+        os.fchmod(fd, path.stat().st_mode & 0o7777)
+        with os.fdopen(fd, "w", encoding="utf-8") as h:
+            h.write("\n".join(lines) + "\n"); h.flush(); os.fsync(h.fileno())
+        os.replace(name, path)
+    finally:
+        try: os.unlink(name)
+        except FileNotFoundError: pass
     print(f"OMP_THEME set to: {selected_theme}")
-    print(f"Updated: {exports_path}")
-    print('Next: run `exec zsh` or `dotcli zsh render -H "$HOSTNAME"` if needed')
+    print(f"Updated: {path} ({host})")
+
 
 
 def pick() -> None:
@@ -403,14 +392,16 @@ def pick() -> None:
     if not selected:
         return
 
-    edit_exports(selected)
+    edit_env_manifest(selected)
 
 
 def main(argv: list[str]) -> None:
     if len(argv) >= 2 and argv[1] == "--preview":
-        if len(argv) >= 3:
-            preview(argv[2])
+        if len(argv) >= 3: preview(argv[2])
         return
+    if len(argv) >= 2 and argv[1] == "--set":
+        if len(argv) != 3: die("--set requires exactly one theme filename", 2)
+        edit_env_manifest(argv[2]); return
     pick()
 
 
