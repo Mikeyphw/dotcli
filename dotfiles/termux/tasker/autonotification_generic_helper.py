@@ -329,8 +329,14 @@ def build_autonotification_fields(
     fields = coerce_fields(raw_fields)
 
     if extra_fields:
+        protected = {normalize_field_identifier(name, prefix="") for name in fields}
         for name, value in extra_fields:
-            fields[str(name)] = str(value)
+            normalized = normalize_field_identifier(str(name), prefix="")
+            if normalized in protected:
+                raise ValueError(f"extra field {name!r} collides with validated field")
+            if normalized in {normalize_field_identifier(existing, prefix="") for existing in fields}:
+                raise ValueError(f"extra field {name!r} collides after normalization")
+            fields[normalized] = str(value)
 
     return fields
 
@@ -346,6 +352,17 @@ def ordered_field_names(
     return ordered
 
 
+
+def normalize_field_identifier(name: str, *, prefix: str = "an_") -> str:
+    clean = str(name or "").strip().lstrip("%").lower()
+    clean = __import__("re").sub(r"[^a-z0-9_]+", "_", clean)
+    clean = __import__("re").sub(r"_+", "_", clean).strip("_")
+    if not clean:
+        raise ValueError("field name must not normalize to empty")
+    if clean.startswith(prefix):
+        return clean
+    return f"{prefix}{clean}"
+
 def tasker_name_for_field(
     field_name: str,
     *,
@@ -353,11 +370,7 @@ def tasker_name_for_field(
     tasker_name_map: Mapping[str, str] | None = None,
 ) -> str:
     mapped = (tasker_name_map or {}).get(field_name, field_name)
-    if mapped.startswith("%"):
-        mapped = mapped[1:]
-    if mapped.startswith(prefix):
-        return mapped
-    return f"{prefix}{mapped}"
+    return normalize_field_identifier(mapped, prefix=prefix)
 
 
 def prefix_tasker_fields(
@@ -371,11 +384,17 @@ def prefix_tasker_fields(
     order = ordered_field_names(fields, field_order=field_order)
     prefixed: Dict[str, str] = {}
 
+    owners: Dict[str, str] = {}
     for field_name in order:
         value = fields.get(field_name, "")
         if compact and value == "":
             continue
-        prefixed[tasker_name_for_field(field_name, prefix=prefix, tasker_name_map=tasker_name_map)] = value
+        tasker_name = tasker_name_for_field(field_name, prefix=prefix, tasker_name_map=tasker_name_map)
+        previous = owners.get(tasker_name)
+        if previous is not None and previous != field_name:
+            raise ValueError(f"Tasker field collision: {previous!r} and {field_name!r} -> {tasker_name!r}")
+        owners[tasker_name] = field_name
+        prefixed[tasker_name] = value
 
     return prefixed
 
@@ -1004,10 +1023,14 @@ def write_javascriptlet_library(
     overwrite: bool = True,
 ) -> Path:
     """Write the embedded callable Tasker JavaScriptlet library to the selected output directory."""
-    target_dir = Path(output_dir).expanduser() if output_dir else default_tasker_output_dir()
+    target_dir = (Path(output_dir).expanduser() if output_dir else default_tasker_output_dir()).resolve()
     target_dir.mkdir(parents=True, exist_ok=True)
-
-    output_path = target_dir / filename
+    requested = Path(filename)
+    if requested.is_absolute() or requested.name != filename or filename in {"", ".", ".."}:
+        raise ValueError("filename must be one basename inside output_dir")
+    output_path = (target_dir / filename).resolve()
+    if output_path.parent != target_dir:
+        raise ValueError("filename escapes output_dir")
     if output_path.exists() and not overwrite:
         raise FileExistsError(f"Refusing to overwrite existing file: {output_path}")
 

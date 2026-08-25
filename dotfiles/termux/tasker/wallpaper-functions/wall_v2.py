@@ -91,13 +91,18 @@ def _write_text_atomic(p: Path, content: str) -> None:
 
 def _read_json_list(p: Path) -> list[Any]:
     try:
-        raw = p.read_text(encoding="utf-8", errors="ignore").strip()
-        if not raw:
-            return []
-        data = json.loads(raw)
-        return data if isinstance(data, list) else []
-    except (FileNotFoundError, json.JSONDecodeError):
+        raw = p.read_text(encoding="utf-8").strip()
+    except FileNotFoundError:
         return []
+    if not raw:
+        raise ValueError(f"empty persistent JSON state: {p}")
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"malformed persistent JSON state {p}: {exc}") from exc
+    if not isinstance(data, list):
+        raise ValueError(f"persistent JSON state must be a list: {p}")
+    return data
 
 
 def _write_json_atomic(p: Path, obj: Any) -> None:
@@ -333,6 +338,13 @@ def cmd_fetch(args: argparse.Namespace) -> None:
         except Exception as e:
             warnings.append(f"r/{sub}: {e}")
 
+    # A database assembled from only some requested sources is not authoritative.
+    # Preserve the previous DB/bag and fail so the caller can retry.
+    if warnings:
+        for msg in warnings:
+            print(f"WARN|fetch|{msg}", file=sys.stderr)
+        _die(f"fetch incomplete: {len(warnings)} source(s) failed")
+
     now = int(time.time())
     fresh: dict[str, dict[str, Any]] = {}
     for it in collected:
@@ -363,9 +375,7 @@ def cmd_fetch(args: argparse.Namespace) -> None:
     bag = [u for u in _read_json_list(BAG_JSON) if isinstance(u, str) and u in db_urls and u not in excluded_urls]
     _write_json_atomic(BAG_JSON, bag)
 
-    print(f"OK|fetch|count={len(merged)}|warnings={len(warnings)}")
-    for msg in warnings:
-        print(f"WARN|fetch|{msg}", file=sys.stderr)
+    print(f"OK|fetch|count={len(merged)}|warnings=0")
 
 def _download_file(url: str, dest: Path, timeout_s: int = 35) -> None:
     dest.parent.mkdir(parents=True, exist_ok=True)

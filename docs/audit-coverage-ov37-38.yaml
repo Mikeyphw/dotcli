@@ -1,0 +1,21 @@
+overlay_pair: OV37+OV38
+baseline_revision: c3f530d
+OV37:
+  primary: [SCF-024]
+  raw: [SBH-074, SBH-168, SBH-169, SBH-170, SBH-171, SBH-206, SBH-239]
+  contracts:
+    - success timestamps, hashes and completion markers are committed only after successful work
+    - failed and pending attempts remain distinguishable and immediately retryable
+    - legacy dotsync status semantics no longer infer updates/success from arbitrary nonzero exits
+    - chroot user provisioning is idempotent when the configured user already exists
+OV38:
+  primary: [SCF-025]
+  raw: [SBH-149, SBH-150, SBH-151, SBH-152, SBH-153, SBH-155, SBH-156, SBH-157, SBH-158, SBH-159, SBH-160, SBH-161, SBH-286, SBH-287]
+  contracts:
+    - AutoNotification validated fields cannot be overridden or collapsed by extra fields and JS output stays confined
+    - malformed wallpaper config, database, bag and history fail closed outside explicit repair
+    - partial Reddit fetches never replace authoritative database or bag state
+    - current, chosen and history roles remain distinct; repair never promotes chosen state
+    - explicit reddit.append=false remains authoritative regardless of staleness
+    - Bing and desktop wallpaper bytes are validated as images before atomic publication
+    - concurrent state/image publication uses unique same-directory temporary files with rollback where multi-file roles must move together

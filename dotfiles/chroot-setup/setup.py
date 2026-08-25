@@ -249,9 +249,13 @@ ln -sf /usr/share/zoneinfo/{config['timezone']} /etc/localtime
 
 groupadd storage || true
 groupadd wheel || true
-useradd -m -g users -G wheel,audio,video,storage,aid_inet -s /bin/bash {config['username']}
+if id -u {config['username']} >/dev/null 2>&1; then
+  usermod -g users -G wheel,audio,video,storage,aid_inet -a {config['username']}
+else
+  useradd -m -g users -G wheel,audio,video,storage,aid_inet -s /bin/bash {config['username']}
+fi
 echo "{config['username']}:{config['password']}" | chpasswd
-echo "{config['username']} ALL=(ALL:ALL) ALL" >> /etc/sudoers
+grep -Fqx "{config['username']} ALL=(ALL:ALL) ALL" /etc/sudoers || echo "{config['username']} ALL=(ALL:ALL) ALL" >> /etc/sudoers
 
 locale-gen en_US.UTF-8
 apt-get autopurge -y snapd || true

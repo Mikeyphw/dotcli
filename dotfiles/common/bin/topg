@@ -1,31 +1,41 @@
 #!/usr/bin/env bash
+set -uo pipefail
 
-# 📁 File to store the last run timestamp
-LAST_RUN_FILE="$HOME/.topgrade_last_run"
-
-# ⏱️ Current timestamp
-CURRENT_TIME=$(date +%s)
-
-# 🏁 Flags
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/dotcli"
+LAST_SUCCESS_FILE="$STATE_DIR/topgrade-last-success"
+ATTEMPT_FILE="$STATE_DIR/topgrade-attempt.json"
+LEGACY_LAST_RUN_FILE="$HOME/.topgrade_last_run"
 FORCE_RUN=false
 QUIET_MODE=false
 
-# 🧠 Parse flags
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --force) FORCE_RUN=true ;;
         --quiet) QUIET_MODE=true ;;
         --help|-h)
             echo "Usage: $(basename "$0") [--force] [--quiet]"
-            echo "Runs topgrade only once per day unless --force is used."
+            echo "Runs topgrade only once per day after the last successful run unless --force is used."
             exit 0
             ;;
-        *) echo "❌ Unknown option: $1"; exit 1 ;;
+        *) echo "❌ Unknown option: $1" >&2; exit 2 ;;
     esac
     shift
 done
 
-# 📅 Format timestamp to readable date (cross-platform)
+mkdir -p "$STATE_DIR"
+
+atomic_write() {
+    local dest="$1" content="$2" tmp
+    tmp=$(mktemp "${dest}.XXXXXX") || return 1
+    printf '%s\n' "$content" >"$tmp" || { rm -f -- "$tmp"; return 1; }
+    mv -f -- "$tmp" "$dest"
+}
+
+write_attempt_state() {
+    local status="$1" started="$2" finished="${3:-}" rc="${4:-}"
+    atomic_write "$ATTEMPT_FILE" "{\"status\":\"$status\",\"started_at\":$started,\"finished_at\":${finished:-null},\"returncode\":${rc:-null}}"
+}
+
 format_date() {
     if date -d "@$1" &>/dev/null; then
         date -d "@$1" "+%Y-%m-%d %H:%M:%S"
@@ -34,34 +44,54 @@ format_date() {
     fi
 }
 
-# 🧮 Check last run
-if [[ -f "$LAST_RUN_FILE" ]]; then
-    LAST_RUN_TIME=$(cat "$LAST_RUN_FILE")
-
-    # Get date strings for comparison
-    if date -d "@$LAST_RUN_TIME" &>/dev/null; then
-        LAST_RUN_DATE=$(date -d "@$LAST_RUN_TIME" "+%Y-%m-%d")
+date_for_timestamp() {
+    if date -d "@$1" &>/dev/null; then
+        date -d "@$1" "+%Y-%m-%d"
     else
-        LAST_RUN_DATE=$(date -u -r "$LAST_RUN_TIME" "+%Y-%m-%d")
+        date -u -r "$1" "+%Y-%m-%d"
     fi
-    CURRENT_DATE=$(date "+%Y-%m-%d")
+}
 
-    if [[ "$LAST_RUN_DATE" == "$CURRENT_DATE" && "$FORCE_RUN" == false ]]; then
-        if [[ "$QUIET_MODE" == false ]]; then
-            echo "⏳ Topgrade was last run on: $(format_date "$LAST_RUN_TIME")"
-            echo "🛑 Already run today. Use --force to override."
-        fi
-        exit 0
-    fi
-else
-    [[ "$QUIET_MODE" == false ]] && echo "📁 No previous run record found. Proceeding with topgrade..."
+# One-time migration: the legacy file represented successful runs before the
+# state path was namespaced. Never migrate it over a newer canonical marker.
+if [[ ! -f "$LAST_SUCCESS_FILE" && -f "$LEGACY_LAST_RUN_FILE" ]]; then
+    legacy=$(cat "$LEGACY_LAST_RUN_FILE" 2>/dev/null || true)
+    [[ "$legacy" =~ ^[0-9]+$ ]] && atomic_write "$LAST_SUCCESS_FILE" "$legacy"
 fi
 
-# 🚀 Run topgrade
-echo "🔧 Running topgrade..."
-topgrade
+if [[ -f "$LAST_SUCCESS_FILE" ]]; then
+    LAST_SUCCESS=$(cat "$LAST_SUCCESS_FILE" 2>/dev/null || true)
+    if [[ "$LAST_SUCCESS" =~ ^[0-9]+$ ]]; then
+        if [[ "$(date_for_timestamp "$LAST_SUCCESS")" == "$(date '+%Y-%m-%d')" && "$FORCE_RUN" == false ]]; then
+            [[ "$QUIET_MODE" == true ]] || {
+                echo "⏳ Topgrade last succeeded on: $(format_date "$LAST_SUCCESS")"
+                echo "🛑 Already completed successfully today. Use --force to override."
+            }
+            exit 0
+        fi
+    fi
+fi
 
-# 📝 Save timestamp
-echo "$CURRENT_TIME" > "$LAST_RUN_FILE"
-echo "✅ Topgrade completed at: $(format_date "$CURRENT_TIME")"
+started=$(date +%s)
+write_attempt_state pending "$started" || { echo "Failed to record Topgrade attempt" >&2; exit 1; }
+[[ "$QUIET_MODE" == true ]] || echo "🔧 Running topgrade..."
 
+if topgrade; then
+    finished=$(date +%s)
+    # Success marker is the final commit. A failed Topgrade invocation never
+    # consumes today's throttle window and can be retried immediately.
+    atomic_write "$LAST_SUCCESS_FILE" "$finished" || {
+        write_attempt_state failed "$started" "$finished" 74 || true
+        echo "Topgrade succeeded but success state could not be persisted" >&2
+        exit 74
+    }
+    write_attempt_state success "$started" "$finished" 0 || true
+    [[ "$QUIET_MODE" == true ]] || echo "✅ Topgrade completed at: $(format_date "$finished")"
+    exit 0
+else
+    rc=$?
+    finished=$(date +%s)
+    write_attempt_state failed "$started" "$finished" "$rc" || true
+    [[ "$QUIET_MODE" == true ]] || echo "❌ Topgrade failed; retry remains available." >&2
+    exit "$rc"
+fi
