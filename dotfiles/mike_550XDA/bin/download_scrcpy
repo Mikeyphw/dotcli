@@ -1,36 +1,39 @@
-#!/bin/bash
+#!/usr/bin/env bash
+set -euo pipefail
 
-# Set the GitHub repository URL
-REPO="https://api.github.com/repos/Genymobile/scrcpy/releases/latest"
+API_URL="https://api.github.com/repos/Genymobile/scrcpy/releases/latest"
+INSTALL_DIR="${SCRCPY_INSTALL_DIR:-$HOME/.local/share/scrcpy}"
+parent="$(dirname "$INSTALL_DIR")"
+mkdir -p "$parent"
+work="$(mktemp -d "$parent/.scrcpy-update.XXXXXX")"
+trap 'rm -rf "$work"' EXIT INT TERM
 
-# Fetch the latest release information
-LATEST_RELEASE=$(curl -s $REPO)
+release_json="$work/release.json"
+curl --fail --silent --show-error --location --connect-timeout 15 --max-time 60 "$API_URL" -o "$release_json"
+DOWNLOAD_URL="$(jq -er '.assets[] | select(.name | test("scrcpy-linux-x86_64.*\\.tar\\.gz$")) | .browser_download_url' "$release_json" | head -n1)" || {
+    echo "No valid Linux x86_64 scrcpy download URL in GitHub response" >&2; exit 1;
+}
+[[ "$DOWNLOAD_URL" == https://* ]] || { echo "Invalid scrcpy download URL: $DOWNLOAD_URL" >&2; exit 1; }
+archive="$work/scrcpy.tar.gz"
+curl --fail --show-error --location --connect-timeout 15 --max-time 300 "$DOWNLOAD_URL" -o "$archive"
+tar -tzf "$archive" >/dev/null
+stage="$work/stage"
+mkdir "$stage"
+tar -xzf "$archive" -C "$stage" --strip-components=1
+[[ -f "$stage/scrcpy" ]] || { echo "Archive does not contain scrcpy" >&2; exit 1; }
+chmod 0755 "$stage/scrcpy"
+"$stage/scrcpy" --version >/dev/null
 
-# Extract the download URL for the Linux x86_64 asset
-DOWNLOAD_URL=$(echo $LATEST_RELEASE | jq -r '.assets[] | select(.name | test("scrcpy-linux-x86_64")) | .browser_download_url')
-
-# Print the captured download URL
-echo "Captured download URL: $DOWNLOAD_URL"
-
-# Download the latest release
-if [ -n "$DOWNLOAD_URL" ]; then
-    echo "Downloading latest release for Linux x86_64 from: $DOWNLOAD_URL"
-    curl -L -o scrcpy_latest_release.tar.gz "$DOWNLOAD_URL"
-    echo "Download completed."
-
-    # Create the target directory if it doesn't exist
-    mkdir -p ~/.local/share/scrcpy
-
-    # Extract the downloaded tar.gz file to ~/.local/share/scrcpy
-    echo "Extracting to ~/.local/share/scrcpy..."
-    tar -xzf scrcpy_latest_release.tar.gz -C ~/.local/share/scrcpy --strip-components=1
-    echo "Extraction completed."
-
-    # Make the scrcpy executable
-    chmod +x ~/.local/share/scrcpy/scrcpy
-
-    # Optionally, remove the downloaded tar.gz file
-    rm scrcpy_latest_release.tar.gz
-else
-    echo "Failed to find the latest release download URL for scrcpy-linux-x86_64."
+backup=""
+if [[ -e "$INSTALL_DIR" ]]; then
+    backup="$parent/.scrcpy.previous.$$.$RANDOM"
+    mv -- "$INSTALL_DIR" "$backup"
 fi
+if ! mv -- "$stage" "$INSTALL_DIR"; then
+    [[ -n "$backup" && -e "$backup" ]] && mv -- "$backup" "$INSTALL_DIR"
+    exit 1
+fi
+rm -rf -- "$backup"
+trap - EXIT INT TERM
+rm -rf "$work"
+echo "scrcpy updated successfully: $INSTALL_DIR"

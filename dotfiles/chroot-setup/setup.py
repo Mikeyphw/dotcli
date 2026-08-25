@@ -7,6 +7,7 @@ import platform
 import subprocess
 import shutil
 import json
+import tempfile
 from pathlib import Path
 
 CONFIG_FILE = Path(__file__).parent / "config.json"
@@ -104,18 +105,64 @@ def main():
             desktop = "none"
 
     chroot_dir = Path(config["chroot_dir"])
-    rootfs_tar = chroot_dir / "ubuntu.tar.gz"
+    parent_dir = chroot_dir.parent
+    parent_dir.mkdir(parents=True, exist_ok=True)
+    rootfs_tar = parent_dir / f".{chroot_dir.name}.ubuntu-rootfs.tar.gz"
 
-    chroot_dir.mkdir(parents=True, exist_ok=True)
-    os.chdir(chroot_dir)
+    def valid_rootfs(path: Path) -> bool:
+        return (path / "bin/sh").is_file() and (path / "etc").is_dir() and (path / "usr").is_dir()
 
-    # Download Ubuntu rootfs
+    def valid_archive(path: Path) -> bool:
+        if not path.is_file() or path.stat().st_size <= 0:
+            return False
+        return subprocess.run(["tar", "-tzf", str(path)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+
+    # Download into a unique partial file, validate, then publish the archive cache.
+    corrupt_cache = None
+    if rootfs_tar.exists() and not valid_archive(rootfs_tar):
+        corrupt_cache = parent_dir / f".{chroot_dir.name}.rootfs-corrupt-{os.getpid()}"
+        os.replace(rootfs_tar, corrupt_cache)
     if not rootfs_tar.exists():
-        run(f"curl -L '{config['rootfs_url']}' -o '{rootfs_tar}'")
+        fd, partial_name = tempfile.mkstemp(prefix=f".{chroot_dir.name}.rootfs-", suffix=".part", dir=parent_dir)
+        os.close(fd)
+        partial = Path(partial_name)
+        try:
+            run(f"curl --fail --location --connect-timeout 15 --max-time 1800 '{config['rootfs_url']}' -o '{partial}'")
+            if not valid_archive(partial):
+                raise RuntimeError("downloaded rootfs archive failed integrity validation")
+            os.replace(partial, rootfs_tar)
+            if corrupt_cache is not None:
+                corrupt_cache.unlink(missing_ok=True)
+        except Exception:
+            if corrupt_cache is not None and corrupt_cache.exists() and not rootfs_tar.exists():
+                os.replace(corrupt_cache, rootfs_tar)
+            raise
+        finally:
+            partial.unlink(missing_ok=True)
 
-    # Extract rootfs
-    if not (chroot_dir / "bin").exists():
-        run(f"tar xpvf '{rootfs_tar}' --numeric-owner")
+    # Extract into staging and replace only an invalid/partial live rootfs after validation.
+    if not valid_rootfs(chroot_dir):
+        stage = Path(tempfile.mkdtemp(prefix=f".{chroot_dir.name}.extract-", dir=parent_dir))
+        previous = None
+        try:
+            run(f"tar xpvf '{rootfs_tar}' -C '{stage}' --numeric-owner")
+            if not valid_rootfs(stage):
+                raise RuntimeError("rootfs extraction did not produce a complete filesystem")
+            if chroot_dir.exists():
+                previous = parent_dir / f".{chroot_dir.name}.partial-{os.getpid()}"
+                os.replace(chroot_dir, previous)
+            os.replace(stage, chroot_dir)
+            if previous is not None:
+                shutil.rmtree(previous, ignore_errors=True)
+        except Exception:
+            if previous is not None and previous.exists() and not chroot_dir.exists():
+                os.replace(previous, chroot_dir)
+            raise
+        finally:
+            if stage.exists():
+                shutil.rmtree(stage, ignore_errors=True)
+
+    os.chdir(chroot_dir)
 
     # Setup QEMU if needed
     qemu_path = None

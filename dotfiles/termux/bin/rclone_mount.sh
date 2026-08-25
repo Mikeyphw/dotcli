@@ -26,15 +26,19 @@ su_mount() {
 
 # Function to check if remote exists in config using sudo
 check_remote_exists() {
-return 0
     echo "Checking if remote '$REMOTE' exists in rclone config..."
-    if sudo grep -q "^\$$REMOTE\$" "$RCLONE_CONF"; then
-        echo "Remote '$REMOTE' found in config"
-        return 0
-    else
-        echo "Error: Remote '$REMOTE' not found in rclone config"
-        echo "Available remotes:"
-        sudo grep '^\$' "$RCLONE_CONF" | tr -d '[]' || echo "Could not read config file"
+    local remotes
+    if ! remotes="$(timeout 10 "$RCLONE_BIN" listremotes --config "$RCLONE_CONF")"; then
+        echo "Error: could not read rclone remotes" >&2
+        exit 1
+    fi
+    if ! grep -Fxq "$REMOTE:" <<<"$remotes"; then
+        echo "Error: Remote '$REMOTE' not found in rclone config" >&2
+        printf '%s\n' "$remotes" >&2
+        exit 1
+    fi
+    if ! timeout 20 "$RCLONE_BIN" lsd "$REMOTE:" --max-depth 1 --config "$RCLONE_CONF" >/dev/null; then
+        echo "Error: Remote '$REMOTE' is configured but unavailable" >&2
         exit 1
     fi
 }

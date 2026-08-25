@@ -1,0 +1,19 @@
+overlay_pair: OV33+OV34
+baseline_revision: 9ec397b
+OV33:
+  primary: [SCF-018]
+  raw: [SBH-071, SBH-097, SBH-098, SBH-213, SBH-237, SBH-238, SBH-250]
+  contracts:
+    - downloads use unique partial files and are validated before publication
+    - builds and extractions occur outside live installations
+    - old working installs remain intact until verified replacement is ready
+    - poisoned partial/cache/version state cannot block retry
+OV34:
+  primary: [SCF-019]
+  raw: [SBH-021, SBH-027, SBH-055, SBH-077, SBH-141, SBH-214, SBH-215]
+  contracts:
+    - transport/network waits are bounded
+    - unavailable or failed remotes are not reported as valid empty results
+    - remote identity is explicit/configured rather than colon-only
+    - invalid API/download metadata is rejected before mutation
+    - service-name generation is path-safe

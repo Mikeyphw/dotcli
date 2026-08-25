@@ -22,7 +22,19 @@ args = parser.parse_args()
 
 # --- Configuration ---
 def is_remote(path):
-    return ":" in path and not Path(path).exists()
+    override = os.environ.get("REMOTE_IS_RCLONE")
+    if override is not None:
+        return override.strip().lower() in {"1", "true", "yes", "on"}
+    if Path(path).exists() or path.startswith(("/", "./", "../")):
+        return False
+    match = re.match(r"^([A-Za-z0-9_.-]+):(.*)$", path)
+    if not match or shutil.which("rclone") is None:
+        return False
+    try:
+        result = subprocess.run(["rclone", "listremotes"], capture_output=True, text=True, check=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return f"{match.group(1)}:" in result.stdout.splitlines()
 
 remote_dir_raw = os.environ.get("REMOTE_DIR", "./local_videos")
 remote_is_remote = is_remote(remote_dir_raw)
@@ -109,7 +121,7 @@ def escape_glob_chars(name):
 # --- Preprocess: Rename files ---
 log(f"🧹 Cleaning filenames in {remote_dir_raw}...")
 if remote_is_remote:
-    result = subprocess.run(["rclone", "lsf", remote_dir], capture_output=True, text=True)
+    result = subprocess.run(["rclone", "lsf", remote_dir], capture_output=True, text=True, check=True, timeout=30)
     files = result.stdout.strip().split('\n')
 else:
     files = [f.name for f in Path(remote_dir).glob("*.mp4")]
@@ -136,7 +148,7 @@ for filename in files:
 # --- Get list of files ---
 log(f"\n🔍 Listing files from {remote_dir_raw}...")
 if remote_is_remote:
-    result = subprocess.run(["rcw", "lsf", remote_dir], capture_output=True, text=True, check=True)
+    result = subprocess.run(["rcw", "lsf", remote_dir], capture_output=True, text=True, check=True, timeout=30)
     remote_files = result.stdout.splitlines()
 else:
     remote_files = [f.name for f in Path(remote_dir).glob("*.mp4")]
@@ -172,7 +184,7 @@ for date in dates_to_process:
 
     merged_name = f"{date}_merged.mp4"
     if remote_is_remote:
-        check = subprocess.run(["rcw", "lsf", remote_dir], capture_output=True, text=True)
+        check = subprocess.run(["rcw", "lsf", remote_dir], capture_output=True, text=True, check=True, timeout=30)
         if merged_name in check.stdout and not args.overwrite:
             log(f"⏩ Skipping {date}, merged file already exists and overwrite not set")
             summary.append([date, len(files), "⏩ Skipped"])

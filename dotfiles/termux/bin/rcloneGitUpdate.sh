@@ -1,37 +1,27 @@
 #!/data/data/com.termux/files/usr/bin/bash
+set -euo pipefail
 
-# Script: update-and-install-rclone.sh
-T_HOME="/data/data/com.termux/files/home"
-REPO_DIR="$T_HOME/rclone"
-TARGET_BIN="$T_HOME/.local/bin/rclone"
-URL="https://github.com/x1arch/rclone.git"
-
-sudo rm -rf $T_HOME/go
-sudo rm -rf $T_HOME/rclone
-cd $T_HOME && git clone --branch "backend/terabox" $URL && cd $REPO_DIR
-
-# Build rclone
-echo "Building rclone..."
-if ! make; then
-    echo "Build failed" >&2
-    exit 1
-fi
-
-# Ensure target directory exists
+T_HOME="${HOME:-/data/data/com.termux/files/home}"
+TARGET_BIN="${RCLONE_TARGET:-$T_HOME/.local/bin/rclone}"
+URL="${RCLONE_GIT_URL:-https://github.com/x1arch/rclone.git}"
+BRANCH="${RCLONE_GIT_BRANCH:-backend/terabox}"
 mkdir -p "$(dirname "$TARGET_BIN")"
+work="$(mktemp -d "${TMPDIR:-$T_HOME}/rclone-build.XXXXXX")"
+trap 'rm -rf "$work"' EXIT INT TERM
 
-# Install binary
-echo "Installing rclone to $TARGET_BIN..."
-if ! mv -f rclone "$TARGET_BIN"; then
-    echo "Failed to install binary" >&2
-    exit 1
-fi
+echo "Cloning rclone into staging..."
+git clone --depth 1 --branch "$BRANCH" "$URL" "$work/rclone"
 
-# Verify installation
-if [ -x "$TARGET_BIN" ]; then
-    echo "Successfully installed rclone"
-    "$TARGET_BIN" --version
-else
-    echo "Installation verification failed" >&2
-    exit 1
-fi
+echo "Building rclone..."
+make -C "$work/rclone"
+[[ -x "$work/rclone/rclone" ]] || { echo "Build did not produce executable rclone" >&2; exit 1; }
+"$work/rclone/rclone" --version >/dev/null
+
+stage="$(mktemp "$(dirname "$TARGET_BIN")/.rclone.XXXXXX")"
+cp "$work/rclone/rclone" "$stage"
+chmod 0755 "$stage"
+"$stage" --version >/dev/null
+mv -f -- "$stage" "$TARGET_BIN"
+
+echo "Successfully installed rclone"
+"$TARGET_BIN" --version

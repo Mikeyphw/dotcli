@@ -1,102 +1,40 @@
 #!/usr/bin/env bash
-
-# Defaults
+set -o pipefail
 RECURSIVE=false
 VERBOSE=false
 USE_RCLONE=false
 
 show_help() {
-    echo "Usage: $(basename "$0") <directory|remote> <pattern> [options]"
-    echo "Count files matching a pattern in local directory or rclone remote"
-    echo ""
-    echo "Arguments:"
-    echo "  directory    Local directory or rclone remote (e.g., 'remote:path')"
-    echo "  pattern      File pattern to match (e.g., \"*.txt\")"
-    echo ""
-    echo "Options:"
-    echo "  -r, --recursive      Search recursively in subdirectories"
-    echo "  -v, --verbose        Show matching files (default: only show count)"
-    echo "  -h, --help           Show this help message"
-    echo ""
-    echo "Examples:"
-    echo "  Local directory: ./countfiles.sh /path/to/files \"*.txt\" -v"
-    echo "  Rclone remote:   ./countfiles.sh gdrive:backups \"*.zip\" -r"
-    exit 0
+    cat <<EOF
+Usage: $(basename "$0") <directory|remote> <pattern> [options]
+Options: -r/--recursive, -v/--verbose, -h/--help
+EOF
 }
 
-# Check if path is an rclone remote
-is_remote() {
-    [[ "$1" =~ ^[^:]+:.+ ]]
-}
-
-# Parse arguments
-if [[ $# -lt 2 ]]; then
-    show_help
-fi
-
-LOCATION="$1"
-PATTERN="$2"
-shift 2
-
-# Detect rclone usage
-if is_remote "$LOCATION"; then
-    USE_RCLONE=true
-fi
-
-# Parse options
-while [[ $# -gt 0 ]]; do
-    case "$1" in
-        -r|--recursive) RECURSIVE=true ;;
-        -v|--verbose) VERBOSE=true ;;
-        -h|--help) show_help ;;
-        -*)
-            echo "❌ Error: Unknown option '$1'"
-            show_help
-            ;;
-        *)
-            echo "❌ Error: Unexpected argument '$1'"
-            show_help
-            ;;
-    esac
-    shift
+is_remote() { [[ "$1" =~ ^[A-Za-z0-9_.-]+:.*$ ]]; }
+[[ $# -ge 2 ]] || { show_help >&2; exit 2; }
+LOCATION="$1"; PATTERN="$2"; shift 2
+is_remote "$LOCATION" && USE_RCLONE=true
+while (($#)); do
+ case "$1" in
+  -r|--recursive) RECURSIVE=true;; -v|--verbose) VERBOSE=true;; -h|--help) show_help; exit 0;;
+  *) echo "Unknown option: $1" >&2; exit 2;;
+ esac; shift
 done
 
-# Validate local directory
-if [[ "$USE_RCLONE" == false && ! -d "$LOCATION" ]]; then
-    echo "❌ Error: Local directory '$LOCATION' does not exist"
-    exit 1
-fi
-
-# Search logic
 if [[ "$USE_RCLONE" == true ]]; then
-    # Rclone remote
-    RCLONE_BIN="${RCLONE_BIN:-rclone}"  # fallback to system rclone
-    CMD=("$RCLONE_BIN" ls "$LOCATION")
-
-    [[ "$RECURSIVE" == false ]] && CMD+=("--max-depth" "1")
-    CMD+=("--include" "$PATTERN")
-
-    if [[ "$VERBOSE" == true ]]; then
-        echo "📁 Matching files in remote '$LOCATION':"
-        "${CMD[@]}"
-        echo -e "\n📊 Total files:"
-    fi
-
-    COUNT=$("${CMD[@]}" | wc -l)
+    RCLONE_BIN="${RCLONE_BIN:-rclone}"
+    command -v "$RCLONE_BIN" >/dev/null 2>&1 || { echo "rclone is required" >&2; exit 127; }
+    CMD=("$RCLONE_BIN" lsf --files-only "$LOCATION" --include "$PATTERN")
+    [[ "$RECURSIVE" == false ]] && CMD+=(--max-depth 1)
 else
-    # Local filesystem
+    [[ -d "$LOCATION" ]] || { echo "Local directory does not exist: $LOCATION" >&2; exit 1; }
     CMD=(find "$LOCATION")
-    [[ "$RECURSIVE" == false ]] && CMD+=("-maxdepth" "1")
-    CMD+=("-type" "f" -name "$PATTERN")
-
-    if [[ "$VERBOSE" == true ]]; then
-        echo "📁 Matching files in '$LOCATION':"
-        "${CMD[@]}"
-        echo -e "\n📊 Total files:"
-    fi
-
-    COUNT=$("${CMD[@]}" | wc -l)
+    [[ "$RECURSIVE" == false ]] && CMD+=(-maxdepth 1)
+    CMD+=(-type f -name "$PATTERN" -printf '%P\n')
 fi
 
-echo "$COUNT"
-exit 0
+output="$("${CMD[@]}")" || { status=$?; echo "query failed" >&2; exit "$status"; }
+if [[ -z "$output" ]]; then count=0; else count=$(printf '%s\n' "$output" | wc -l); fi
+if [[ "$VERBOSE" == true && -n "$output" ]]; then printf '%s\n' "$output"; fi
+printf '%s\n' "$count"

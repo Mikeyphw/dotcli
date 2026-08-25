@@ -1,42 +1,35 @@
 #!/data/data/com.termux/files/usr/bin/bash
+set -euo pipefail
 
-# Privilege Check & Installation Path
-TARGET_PATH="/usr/bin/yt-dlp"
+PREFIX_BIN="${PREFIX:-/data/data/com.termux/files/usr}/bin"
+TARGET_PATH="${YT_DLP_TARGET:-$PREFIX_BIN/yt-dlp}"
 LOCAL_FALLBACK_PATH="$HOME/.local/bin/yt-dlp"
+API_URL="https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest"
+DOWNLOAD_URL="https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp"
 
-# Verify sudo privileges early (fails gracefully)
-if [ ! -w "/usr/bin" ] && [ ! -w "$TARGET_PATH" ]; then
-    echo "Error: Insufficient permissions to modify $TARGET_PATH"
-    echo "=> Falling back to user-local installation at $LOCAL_FALLBACK_PATH"
+if ! mkdir -p "$(dirname "$TARGET_PATH")" 2>/dev/null || [[ ! -w "$(dirname "$TARGET_PATH")" ]]; then
     TARGET_PATH="$LOCAL_FALLBACK_PATH"
+    mkdir -p "$(dirname "$TARGET_PATH")"
 fi
 
-# Ensure target directory exists
-mkdir -p "$(dirname "$TARGET_PATH")"
+LATEST_VERSION="$(curl --fail --silent --show-error --location --connect-timeout 15 --max-time 60 "$API_URL" | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)"
+[[ -n "$LATEST_VERSION" ]] || { echo "Could not determine latest yt-dlp version" >&2; exit 1; }
+CURRENT_VERSION="$($TARGET_PATH --version 2>/dev/null || yt-dlp --version 2>/dev/null || printf '0.0.0')"
+LATEST_NORMALIZED="${LATEST_VERSION#v}"
 
-# Version Comparison
-LATEST_VERSION=$(curl -fsSL "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest" | grep -Po '"tag_name": "\K[^"]+')
-CURRENT_VERSION=$(yt-dlp --version 2>/dev/null || echo "0.0.0")
-
-if [ "$LATEST_VERSION" != "$CURRENT_VERSION" ]; then
-    echo "Updating yt-dlp from $CURRENT_VERSION to $LISTEST_VERSION..."
-    
-    # Download with atomic write pattern
-    TEMP_FILE="$(mktemp)"
-    curl -fsSL "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp" -o "$TEMP_FILE" || {
-        echo "Download failed!"
-        exit 1
-    }
-
-    # Install with appropriate privileges
-    if [ "$TARGET_PATH" = "/usr/bin/yt-dlp" ]; then
-        sudo install -m755 "$TEMP_FILE" "$TARGET_PATH"
-    else
-        install -m755 "$TEMP_FILE" "$TARGET_PATH"
-    fi
-    
-    rm "$TEMP_FILE"
-    echo "Successfully updated to $LATEST_VERSION at $TARGET_PATH"
-else
+if [[ "$LATEST_NORMALIZED" == "$CURRENT_VERSION" ]]; then
     echo "Already using latest version ($CURRENT_VERSION)"
+    exit 0
 fi
+
+echo "Updating yt-dlp from $CURRENT_VERSION to $LATEST_NORMALIZED..."
+target_dir="$(dirname "$TARGET_PATH")"
+stage="$(mktemp "$target_dir/.yt-dlp.XXXXXX")"
+trap 'rm -f "$stage"' EXIT INT TERM
+curl --fail --silent --show-error --location --connect-timeout 15 --max-time 300 "$DOWNLOAD_URL" -o "$stage"
+chmod 0755 "$stage"
+staged_version="$($stage --version 2>/dev/null)" || { echo "Downloaded yt-dlp is not executable" >&2; exit 1; }
+[[ "$staged_version" == "$LATEST_NORMALIZED" ]] || { echo "Downloaded version $staged_version does not match $LATEST_NORMALIZED" >&2; exit 1; }
+mv -f -- "$stage" "$TARGET_PATH"
+trap - EXIT INT TERM
+echo "Successfully updated to $LATEST_NORMALIZED at $TARGET_PATH"

@@ -571,13 +571,32 @@ def build_target_args(
     return [], "", ""
 
 
+def validate_release_payload(release: object) -> dict[str, Any]:
+    if not isinstance(release, dict):
+        raise ValueError("GitHub release response must be an object")
+    tag = release.get("tag_name")
+    assets = release.get("assets")
+    if not isinstance(tag, str) or not tag.strip():
+        raise ValueError("GitHub release response is missing tag_name")
+    if not isinstance(assets, list) or not assets:
+        raise ValueError("GitHub release response is missing assets")
+    for asset in assets:
+        if not isinstance(asset, dict):
+            raise ValueError("GitHub release asset must be an object")
+        if not isinstance(asset.get("name"), str) or not isinstance(asset.get("browser_download_url"), str):
+            raise ValueError("GitHub release asset is incomplete")
+        if not asset["browser_download_url"].startswith("https://"):
+            raise ValueError("GitHub release asset URL must be HTTPS")
+    return release
+
+
 def latest_release_from_github() -> dict[str, Any]:
     req = urllib.request.Request(
         GITHUB_API_LATEST,
         headers={"Accept": "application/vnd.github+json", "User-Agent": APP_NAME},
     )
     with urllib.request.urlopen(req, timeout=30) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+        return validate_release_payload(json.loads(resp.read().decode("utf-8")))
 
 
 def cached_latest_release(config: dict[str, Any], *, force: bool = False) -> dict[str, Any]:
@@ -588,7 +607,7 @@ def cached_latest_release(config: dict[str, Any], *, force: bool = False) -> dic
             cached = json.loads(store.release_cache_path.read_text(encoding="utf-8"))
             fetched_at = datetime.fromisoformat(cached["fetched_at"])
             if now_utc() - fetched_at < timedelta(hours=hours):
-                return cached["release"]
+                return validate_release_payload(cached["release"])
         except Exception:
             pass
 
@@ -660,37 +679,79 @@ def download_to(url: str, dest: Path) -> None:
 
 
 def extract_archive(archive_path: Path, dest_dir: Path) -> None:
+    root = dest_dir.resolve()
+
+    def validate_member(name: str) -> None:
+        candidate = (root / name).resolve()
+        try:
+            candidate.relative_to(root)
+        except ValueError as exc:
+            raise ValueError(f"archive member escapes destination: {name}") from exc
+
     if archive_path.suffix == ".zip":
         with zipfile.ZipFile(archive_path) as zf:
+            for info in zf.infolist():
+                validate_member(info.filename)
             zf.extractall(dest_dir)
         return
     name = archive_path.name.lower()
     if name.endswith(".tar.gz") or name.endswith(".tgz"):
         with tarfile.open(archive_path, "r:gz") as tf:
-            tf.extractall(dest_dir)
+            for member in tf.getmembers():
+                validate_member(member.name)
+            tf.extractall(dest_dir, filter="data")
         return
-    shutil.unpack_archive(str(archive_path), str(dest_dir))
+    raise ValueError(f"Unsupported scrcpy archive format: {archive_path.name}")
 
 
 def install_latest_release(config: dict[str, Any], *, force_refresh: bool = True):
-    release = cached_latest_release(config, force=force_refresh)
+    release = validate_release_payload(cached_latest_release(config, force=force_refresh))
     asset = select_release_asset(release)
     latest_version = str(release.get("tag_name", "")).lstrip("v")
     install_root = Path(config["install_dir"]).expanduser()
+    install_root.mkdir(parents=True, exist_ok=True)
     version_dir = install_root / latest_version
-    version_dir.mkdir(parents=True, exist_ok=True)
 
-    if not any(version_dir.iterdir()):
-        with tempfile.TemporaryDirectory(prefix="scrcpyw-") as tmp:
-            tmpdir = Path(tmp)
-            archive_path = tmpdir / asset["name"]
-            ui.info("Download", f"Downloading {asset['name']}")
-            download_to(asset["browser_download_url"], archive_path)
-            extract_archive(archive_path, version_dir)
+    def usable_version(path: Path) -> Path | None:
+        if not path.is_dir():
+            return None
+        try:
+            candidate = find_scrcpy_binary(path)
+            if os.name != "nt":
+                candidate.chmod(candidate.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+            subprocess.run([str(candidate), "--version"], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15)
+            return candidate
+        except (SystemExit, OSError, subprocess.SubprocessError):
+            return None
 
-    binary = find_scrcpy_binary(version_dir)
-    if os.name != "nt":
-        binary.chmod(binary.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+    binary = usable_version(version_dir)
+    previous_dir: Path | None = None
+    published_new = False
+    if binary is None:
+        stage_dir = Path(tempfile.mkdtemp(prefix=f".{latest_version}.stage-", dir=install_root))
+        try:
+            with tempfile.TemporaryDirectory(prefix="scrcpyw-download-") as tmp:
+                archive_path = Path(tmp) / asset["name"]
+                ui.info("Download", f"Downloading {asset['name']}")
+                download_to(asset["browser_download_url"], archive_path)
+                if archive_path.stat().st_size <= 0:
+                    raise RuntimeError("Downloaded scrcpy archive is empty")
+                extract_archive(archive_path, stage_dir)
+            staged_binary = usable_version(stage_dir)
+            if staged_binary is None:
+                raise RuntimeError("Staged scrcpy installation is not executable")
+            binary_rel = staged_binary.relative_to(stage_dir)
+            if version_dir.exists():
+                previous_dir = install_root / f".{latest_version}.previous-{os.getpid()}-{next(tempfile._get_candidate_names())}"
+                os.replace(version_dir, previous_dir)
+            os.replace(stage_dir, version_dir)
+            published_new = True
+            binary = version_dir / binary_rel
+        except Exception:
+            shutil.rmtree(stage_dir, ignore_errors=True)
+            if previous_dir is not None and previous_dir.exists() and not version_dir.exists():
+                os.replace(previous_dir, version_dir)
+            raise
 
     state = store.load_state()
     state.update(
@@ -703,7 +764,16 @@ def install_latest_release(config: dict[str, Any], *, force_refresh: bool = True
             "updated_at": now_utc().isoformat(),
         }
     )
-    store.save_state(state)
+    try:
+        store.save_state(state)
+    except Exception:
+        if published_new:
+            shutil.rmtree(version_dir, ignore_errors=True)
+            if previous_dir is not None and previous_dir.exists():
+                os.replace(previous_dir, version_dir)
+        raise
+    if previous_dir is not None:
+        shutil.rmtree(previous_dir, ignore_errors=True)
 
     return UpdateInfo(
         current_version=state.get("installed_version"),

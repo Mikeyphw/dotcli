@@ -27,11 +27,19 @@ fi
 local_count=$(ls "$THEMES_DIR"/*.omp.(json|yaml)(N) | wc -l)
 if [[ "$local_count" -eq 0 ]]; then
     echo "Local themes directory is empty. Downloading all themes..."
-    curl -sL "https://github.com/JanDeDobbeleer/oh-my-posh/releases/latest/download/themes.zip" | gunzip -c | tar -tf - | grep '\.omp\.\(json\|yaml\)$' | while read -r file; do
-        theme_name="${file:t:r}"
-        ext="${file##*.}"
-        curl -sL "https://raw.githubusercontent.com/JanDeDobbeleer/oh-my-posh/main/themes/${theme_name}.omp.$ext" -o "$THEMES_DIR/${theme_name}.omp.$ext"
+    tmp_zip="$(mktemp "${TMPDIR:-/tmp}/omp-themes.XXXXXX.zip")"
+    tmp_dir="$(mktemp -d "${TMPDIR:-/tmp}/omp-themes.XXXXXX")"
+    trap 'rm -f "$tmp_zip"; rm -rf "$tmp_dir"' EXIT INT TERM
+    curl --fail --location --silent --show-error --connect-timeout 15 --max-time 300 \
+        "https://github.com/JanDeDobbeleer/oh-my-posh/releases/latest/download/themes.zip" -o "$tmp_zip"
+    unzip -tq "$tmp_zip" >/dev/null
+    unzip -jq "$tmp_zip" '*.omp.json' '*.omp.yaml' -d "$tmp_dir"
+    staged=("$tmp_dir"/*.omp.(json|yaml)(N))
+    (( ${#staged[@]} > 0 )) || { echo "Theme archive contains no themes" >&2; exit 1; }
+    for file in "${staged[@]}"; do
+        install -m 0644 "$file" "$THEMES_DIR/${file:t}"
     done
+    rm -f "$tmp_zip"; rm -rf "$tmp_dir"; trap - EXIT INT TERM
     echo "All themes downloaded to $THEMES_DIR."
 fi
 

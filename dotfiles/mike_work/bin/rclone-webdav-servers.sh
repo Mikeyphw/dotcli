@@ -17,7 +17,10 @@ while IFS= read -r LINE; do
         continue
     fi
 
-    SERVICE_NAME="rclone-webdav-${REMOTEPATH//[:.]/-}-$PORT"  # Replace :/. with - for valid service names
+    [[ "$PORT" =~ ^[0-9]+$ ]] && (( PORT >= 1 && PORT <= 65535 )) || { echo "Invalid port: $PORT" >&2; continue; }
+    SAFE_REMOTE="$(printf '%s' "$REMOTEPATH" | tr -c 'A-Za-z0-9_.-' '-' | sed 's/^-*//; s/-*$//')"
+    [ -n "$SAFE_REMOTE" ] || { echo "Invalid remote path: $REMOTEPATH" >&2; continue; }
+    SERVICE_NAME="rclone-webdav-${SAFE_REMOTE}-$PORT"
     SYSTEMD_SERVICE_FILE="/etc/systemd/system/$SERVICE_NAME.service"
 
     echo "[Unit]
