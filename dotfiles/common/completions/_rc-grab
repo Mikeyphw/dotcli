@@ -30,7 +30,7 @@ _rc_grab() {
 
 _rc_grab_remotes() {
   local remote
-  remote=$(rclone listremotes 2>/dev/null | fzf --height=10 --reverse --prompt="🌐 Select remote: ")
+  remote=$(rclone listremotes | sed 's/:$//'  2>/dev/null | fzf --height=10 --reverse --prompt="🌐 Select remote: ")
   [[ -n $remote ]] && compadd -- "$remote"
 }
 

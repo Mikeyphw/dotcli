@@ -1,32 +1,49 @@
-import os
+#!/usr/bin/env python3
+import argparse
 import json
+import os
+import tempfile
+from pathlib import Path
 
-# Define the directory containing the JSON files
-directory = '/storage/emulated/0/Pictures/.tmp'
+DEFAULT_DIR = Path("/storage/emulated/0/Pictures/.tmp")
 
-# Initialize an empty dictionary to hold the merged data
-merged_data = {}
+def atomic_dump(path: Path, data: object) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(data, handle, indent=4, ensure_ascii=False)
+            handle.write("\n")
+            handle.flush(); os.fsync(handle.fileno())
+        os.replace(tmp_name, path)
+    except Exception:
+        try: os.unlink(tmp_name)
+        except FileNotFoundError: pass
+        raise
 
-# Iterate over all files in the specified directory
-for filename in os.listdir(directory):
-    # Check if the file starts with 'url_info' and ends with '.json'
-    if filename.startswith('url_info') and filename.endswith('.json'):
-        file_path = os.path.join(directory, filename)
-        # Open and read the JSON file
-        with open(file_path, 'r') as json_file:
-            try:
-                # Load the JSON data
-                data = json.load(json_file)
-                # Merge the data into the merged_data dictionary
-                merged_data.update(data)
-            except json.JSONDecodeError as e:
-                print(f"Error decoding JSON from file {filename}: {e}")
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Merge url_info*.json files atomically")
+    parser.add_argument("--directory", type=Path, default=DEFAULT_DIR)
+    parser.add_argument("--output", default="merged_url_info.json")
+    args = parser.parse_args()
+    directory = args.directory.expanduser()
+    merged: dict = {}
+    for path in sorted(directory.glob("url_info*.json")):
+        if path.name == args.output:
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            print(f"Error decoding JSON from file {path.name}: {exc}")
+            return 1
+        if not isinstance(data, dict):
+            print(f"Error: {path.name} does not contain a JSON object")
+            return 1
+        merged.update(data)
+    output = directory / args.output
+    atomic_dump(output, merged)
+    print(f"Merged JSON data has been written to {output}")
+    return 0
 
-# Define the output file path
-output_file_path = os.path.join(directory, 'merged_url_info.json')
-
-# Write the merged data to a new JSON file
-with open(output_file_path, 'w') as output_file:
-    json.dump(merged_data, output_file, indent=4)
-
-print(f"Merged JSON data has been written to {output_file_path}")
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -3,6 +3,20 @@ import re
 import os
 import sys
 
+def atomic_dump(path, data):
+    import tempfile
+    directory = os.path.dirname(os.path.abspath(path)) or "."
+    fd, tmp = tempfile.mkstemp(prefix="." + os.path.basename(path) + ".", suffix=".tmp", dir=directory)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(data, handle, indent=4, ensure_ascii=False)
+            handle.write("\n"); handle.flush(); os.fsync(handle.fileno())
+        os.replace(tmp, path)
+    except Exception:
+        try: os.unlink(tmp)
+        except FileNotFoundError: pass
+        raise
+
 def str_to_bool(s: str) -> bool:
     """
     Convert string to boolean.
@@ -71,8 +85,7 @@ def main():
     filtered_data = filter_titles(data, ignored_flair, remove_fanart)
 
     try:
-        with open(output_file_path, 'w') as outfile:
-            json.dump(filtered_data, outfile, indent=4)
+        atomic_dump(output_file_path, filtered_data)
         print(f"Filtered JSON successfully saved to {output_file_path}")
     except Exception as e:
         print(f"Error writing output JSON file: {e}")

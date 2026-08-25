@@ -34,4 +34,4 @@ _startsh() {
   esac
 }
 
-compdef _startubuntu startubuntu.zsh ./startubuntu.zsh
+compdef _startsh startubuntu.zsh startubuntu

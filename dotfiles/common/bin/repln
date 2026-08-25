@@ -387,7 +387,9 @@ def generate_backup_path(src: Path) -> Path:
 
 
 def should_stage(dest: Path, dest_mode: str) -> bool:
-    return dest_mode in {"replace", "fail"} and not dest.exists()
+    # Always copy into an isolated sibling for merge/replace.  This prevents
+    # rsync from changing a live destination before verification/confirmation.
+    return dest_mode in {"merge", "replace"} or (dest_mode == "fail" and not dest.exists())
 
 
 def validate_job(job: Job, hard: bool, dest_mode: str) -> dict[str, Any]:
@@ -460,11 +462,17 @@ def copy_to_destination(
     publish_from_staging = False
     target = dest
 
-    if should_stage(dest, dest_mode) or (dest_mode == "replace" and dest.exists()):
+    if should_stage(dest, dest_mode):
         target = generate_staging_path(dest)
         publish_from_staging = True
         if target.exists():
             remove_path(target, report=report)
+        # Merge semantics begin from a private clone of the existing destination.
+        if dest_mode == "merge" and dest.exists():
+            if dest.is_dir():
+                shutil.copytree(dest, target, symlinks=True)
+            else:
+                shutil.copy2(dest, target, follow_symlinks=False)
 
     if dest_mode == "replace" and dest.exists():
         # Copy into staging, publish later.
@@ -479,11 +487,21 @@ def copy_to_destination(
 def publish_staged_destination(staged: Path, dest: Path, report: JobReport, dest_mode: str) -> None:
     if staged == dest:
         return
-    if dest.exists():
-        if dest_mode != "replace":
+    backup: Path | None = None
+    if dest.exists() or dest.is_symlink():
+        if dest_mode not in {"replace", "merge"}:
             raise UsageError(f"cannot publish staging over existing destination in mode={dest_mode}")
-        remove_path(dest, report=report)
-    move_path(staged, dest, report=report)
+        backup = generate_staging_path(dest.with_name(dest.name + ".previous"))
+        move_path(dest, backup, report=report)
+    try:
+        move_path(staged, dest, report=report)
+    except Exception:
+        if backup is not None and backup.exists() and not dest.exists():
+            move_path(backup, dest, report=report)
+        raise
+    else:
+        if backup is not None and backup.exists():
+            remove_path(backup, report=report)
 
 
 def confirm_replacement(src: Path, dest: Path, hard: bool, yes: bool) -> None:

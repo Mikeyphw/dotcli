@@ -1,37 +1,15 @@
 #!/usr/bin/env bash
-# zip_folder.sh
-# Usage: ./zip_folder.sh /path/to/folder
-
 set -euo pipefail
-
-if [[ $# -lt 1 ]]; then
-    echo "Usage: $0 <input_folder>"
-    exit 1
-fi
-
-input_folder="$1"
-
-# Ensure input folder exists
-if [[ ! -d "$input_folder" ]]; then
-    echo "Error: Input folder '$input_folder' does not exist."
-    exit 1
-fi
-
-# Derive zip name automatically from folder name
-folder_name=$(basename "$input_folder")
-output_zip="$HOME/Projects/${folder_name}.zip"
-
-# Ensure ~/Projects exists
+[[ $# -ge 1 ]] || { echo "Usage: $0 <input_folder>" >&2; exit 1; }
+input_folder=$(realpath -- "$1"); [[ -d "$input_folder" ]] || { echo "Input folder not found: $input_folder" >&2; exit 1; }
 mkdir -p "$HOME/Projects"
-
-# Create/update zip with relative paths
-(
-    cd "$(dirname "$input_folder")"
-    zip -ruq "$output_zip" "$folder_name" \
-        -x "*/.history/*" \
-           "*/.git/*"     \
-           "*/__pycache__/*" \
-           "*.pyc" "*.pyo" "*.pyd"
-)
-
-echo "Archive created/updated: $output_zip"
+folder_name=$(basename -- "$input_folder")
+identity=$(printf '%s' "$input_folder" | sha256sum | awk '{print substr($1,1,10)}')
+output_zip="$HOME/Projects/${folder_name}-${identity}.zip"
+[[ ! -e "$output_zip" ]] || { echo "Destination exists: $output_zip" >&2; exit 3; }
+staged=$(mktemp "$HOME/Projects/.${folder_name}-${identity}.XXXXXX.zip")
+trap 'rm -f -- "$staged"' EXIT
+( cd "$(dirname -- "$input_folder")"; zip -rq "$staged" "$folder_name" -x '*/.history/*' '*/.git/*' '*/__pycache__/*' '*.pyc' '*.pyo' '*.pyd' )
+unzip -tq "$staged" >/dev/null
+mv -- "$staged" "$output_zip"; trap - EXIT
+echo "Archive created: $output_zip"

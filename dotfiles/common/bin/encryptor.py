@@ -6,6 +6,8 @@ import base64
 import hashlib
 import fnmatch
 import argparse
+import tempfile
+import tempfile
 from cryptography.fernet import Fernet
 
 # 🎨 Color output
@@ -54,6 +56,40 @@ def retry(operation, *args, max_attempts=5, delay=1, dry_run=False):
     log_failure(f"All attempts failed for: {args}")
     return False
 
+
+def atomic_write_bytes(path, data):
+    directory = os.path.dirname(os.path.abspath(path)) or "."
+    fd, tmp = tempfile.mkstemp(prefix="." + os.path.basename(path) + ".", suffix=".tmp", dir=directory)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data); handle.flush(); os.fsync(handle.fileno())
+        os.replace(tmp, path)
+    except Exception:
+        try: os.unlink(tmp)
+        except FileNotFoundError: pass
+        raise
+
+def ensure_destination_free(source, destination):
+    if destination != source and (os.path.exists(destination) or os.path.islink(destination)):
+        raise FileExistsError(f"destination already exists: {destination}")
+
+
+def atomic_write_bytes(path, data):
+    directory = os.path.dirname(os.path.abspath(path)) or "."
+    fd, tmp = tempfile.mkstemp(prefix="." + os.path.basename(path) + ".", suffix=".tmp", dir=directory)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data); handle.flush(); os.fsync(handle.fileno())
+        os.replace(tmp, path)
+    except Exception:
+        try: os.unlink(tmp)
+        except FileNotFoundError: pass
+        raise
+
+def ensure_destination_free(source, destination):
+    if destination != source and (os.path.exists(destination) or os.path.islink(destination)):
+        raise FileExistsError(f"destination already exists: {destination}")
+
 # 📁 File processor
 def process_file(path, password, action, mode, dry_run=False):
     key = generate_key(password)
@@ -77,12 +113,14 @@ def process_file(path, password, action, mode, dry_run=False):
                 new_name = encrypt_filename(base_name, fernet)
                 new_path = os.path.join(dir_path, new_name)
 
+            if new_path != path and not dry_run:
+                ensure_destination_free(path, new_path)
             if encrypted_data:
-                retry(lambda p, d: open(p, 'wb').write(d), new_path, encrypted_data, dry_run=dry_run)
+                if not dry_run:
+                    atomic_write_bytes(new_path, encrypted_data)
                 if new_path != path and not dry_run and os.path.exists(path):
                     os.remove(path)
-
-            if mode in ['filename', 'both'] and os.path.exists(path):
+            elif mode in ['filename', 'both'] and os.path.exists(path):
                 retry(os.rename, path, new_path, dry_run=dry_run)
 
             log_success(f"Encrypted: {path} → {new_path}")
@@ -93,6 +131,7 @@ def process_file(path, password, action, mode, dry_run=False):
                     new_name = decrypt_filename(base_name, fernet)
                     new_path = os.path.join(dir_path, new_name)
                     if new_path != path and not dry_run and os.path.exists(path):
+                        ensure_destination_free(path, new_path)
                         retry(os.rename, path, new_path, dry_run=dry_run)
                     log_success(f"Decrypted filename: {base_name} → {new_name}")
                 except Exception as e:
@@ -103,7 +142,7 @@ def process_file(path, password, action, mode, dry_run=False):
                 try:
                     with open(new_path, 'rb') as f:
                         decrypted_data = fernet.decrypt(f.read())
-                    retry(lambda p, d: open(p, 'wb').write(d), new_path, decrypted_data, dry_run=dry_run)
+                    atomic_write_bytes(new_path, decrypted_data)
                     log_success(f"Decrypted content: {new_path}")
                 except Exception as e:
                     log_failure(f"Content decryption failed: {e}")

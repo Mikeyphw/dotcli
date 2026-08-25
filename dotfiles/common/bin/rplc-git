@@ -6,6 +6,8 @@ import zipfile
 import argparse
 import tarfile
 import datetime
+import tempfile
+import uuid
 
 def extract_zip(zip_path, temp_dir):
     with zipfile.ZipFile(zip_path, 'r') as zip_ref:
@@ -21,8 +23,8 @@ def find_repo_root(temp_dir):
     return temp_dir
 
 def backup_repo(repo_path, backup_dir):
-    timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-    backup_file = os.path.join(backup_dir, f"repo_backup_{timestamp}.tar.gz")
+    timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+    backup_file = os.path.join(backup_dir, f"repo_backup_{os.path.basename(os.path.realpath(repo_path))}_{timestamp}_{uuid.uuid4().hex[:8]}.tar.gz")
     with tarfile.open(backup_file, "w:gz") as tar:
         tar.add(repo_path, arcname=os.path.basename(repo_path))
     return backup_file
@@ -99,10 +101,9 @@ def main():
         restore_repo(args.repo_path, args.restore)
         sys.exit(0)
 
-    temp_dir = os.path.join(tmp_base, "rplc_git_temp")
-    if os.path.exists(temp_dir):
-        shutil.rmtree(temp_dir)
-    os.makedirs(temp_dir)
+    if not args.zip_path:
+        parser.error("zip_path is required unless --restore is used")
+    temp_dir = tempfile.mkdtemp(prefix="rplc-git-", dir=tmp_base)
 
     extract_zip(args.zip_path, temp_dir)
     new_content_path = find_repo_root(temp_dir)

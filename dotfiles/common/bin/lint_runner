@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Script to run ruff check --fix or pyright and organize errors by type and file
 # Usage: <command> <source>
 #   command: all, ruff, pyright
@@ -80,7 +80,10 @@ categorize_errors() {
 # Run ruff check --fix
 run_ruff() {
     echo "Running ruff check --fix on: $SOURCE"
-    ruff check --fix "$SOURCE" 2>&1 | tee "$TMP_DIR/ruff_output.txt" || true
+    set +e
+    ruff check --fix "$SOURCE" 2>&1 | tee "$TMP_DIR/ruff_output.txt"
+    RUFF_RC=${PIPESTATUS[0]}
+    set -e
     
     if [[ -s "$TMP_DIR/ruff_output.txt" ]]; then
         categorize_errors "$TMP_DIR/ruff_output.txt" "$TMP_DIR/ruff_errors_by_type.txt" "ruff"
@@ -94,7 +97,10 @@ run_ruff() {
 # Run pyright
 run_pyright() {
     echo "Running pyright on: $SOURCE"
-    pyright "$SOURCE" 2>&1 | tee "$TMP_DIR/pyright_output.txt" || true
+    set +e
+    pyright "$SOURCE" 2>&1 | tee "$TMP_DIR/pyright_output.txt"
+    PYRIGHT_RC=${PIPESTATUS[0]}
+    set -e
     
     if [[ -s "$TMP_DIR/pyright_output.txt" ]]; then
         # Filter only error lines (pyright outputs info and error lines)
@@ -170,3 +176,8 @@ echo "Pyright organized: $TMP_DIR/pyright_errors_by_type.txt"
 echo ""
 echo "Temp directory: $TMP_DIR"
 
+
+overall_rc=0
+[[ ${RUFF_RC:-0} -eq 0 ]] || overall_rc=${RUFF_RC}
+[[ ${PYRIGHT_RC:-0} -eq 0 ]] || overall_rc=${PYRIGHT_RC}
+exit "$overall_rc"

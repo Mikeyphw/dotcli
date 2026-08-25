@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 
 # Privilege Check & Installation Path
 TARGET_PATH="/usr/bin/yt-dlp"

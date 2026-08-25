@@ -104,6 +104,12 @@ if (( list_only )); then
 fi
 
 mkdir -p "${output_path:h}"
-rm -f "$output_path"
-zip -q "$output_path" -@ < "$tmp_list"
+stage_path="$(mktemp "${output_path:h}/.${output_path:t}.XXXXXX")"
+rm -f "$stage_path"
+cleanup_stage() { rm -f "$stage_path"; }
+trap 'cleanup_stage; cleanup' EXIT
+zip -q "$stage_path" -@ < "$tmp_list"
+unzip -tq "$stage_path" >/dev/null
+mv -f -- "$stage_path" "$output_path"
+trap cleanup EXIT
 print -r -- "Created ${output_path}"

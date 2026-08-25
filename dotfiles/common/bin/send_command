@@ -1,146 +1,27 @@
-#!/bin/bash
-
-# Default values
-DEVICE_IP="192.168.15.20"
-MAX_WAIT=6900
-METHOD=""
-MOUNT_POINT="/mnt/device_scripts"
-TARGET_DIR="/sdcard/Documents/Scripts"
-TMPDIR="${TMPDIR:-/tmp}"
-
-# Parse optional flags
-while [[ "$1" == --* ]]; do
-  case "$1" in
-    --ip)
-      DEVICE_IP="$2"
-      shift 2
-      ;;
-    --timeout)
-      MAX_WAIT="$2"
-      shift 2
-      ;;
-    --method)
-      METHOD="$2"
-      if [[ ! "$METHOD" =~ ^(ssh|gvs|adb)$ ]]; then
-        echo "❌ Invalid method: $METHOD. Must be one of ssh, gvs, adb."
-        exit 1
-      fi
-      shift 2
-      ;;
-    --mount)
-      MOUNT_POINT="$2"
-      shift 2
-      ;;
-    *)
-      echo "❌ Unknown option: $1"
-      exit 1
-      ;;
-  esac
+#!/usr/bin/env bash
+set -u
+DEVICE_IP="192.168.15.20"; MAX_WAIT=6900; METHOD=""; MOUNT_POINT="/mnt/device_scripts"; TARGET_DIR="/sdcard/Documents/Scripts"
+usage(){ echo "Usage: $(basename "$0") [--ip IP] [--timeout SEC] [--method ssh|gvs|adb] [--mount PATH] COMMAND_OR_SCRIPT" >&2; }
+need_value(){ [[ $# -ge 2 && -n "$2" && "$2" != --* ]] || { echo "missing value for $1" >&2; exit 2; }; }
+while (($#)); do
+ case "$1" in
+  --ip|--timeout|--method|--mount) need_value "$@"; key=$1; val=$2; shift 2; case "$key" in --ip) DEVICE_IP=$val;; --timeout) MAX_WAIT=$val;; --method) METHOD=$val;; --mount) MOUNT_POINT=$val;; esac;;
+  --) shift; break;; --*) echo "unknown option: $1" >&2; exit 2;; *) break;; esac
 done
-
-# Remaining argument: command or local script path
-CMD="$1"
-
-if [ -z "$CMD" ]; then
-  echo "⚠️ Usage: $0 [--ip <device_ip>] [--timeout <seconds>] [--method <ssh|gvs|adb>] [--mount <path>] '<command_or_script_path>'"
-  exit 1
-fi
-
-# Generate epoch timestamp in milliseconds
-EPOCH_MS=$(($(date +%s%N)/1000000))
-
-# Prepare .run file
-if [ -f "$CMD" ]; then
-  SCRIPT_BASENAME="$(basename "$CMD")"
-  SCRIPT_NAME="${SCRIPT_BASENAME%.*}"
-  RUN_FILE="${TMPDIR}/${EPOCH_MS}-${SCRIPT_NAME}.run"
-  cp "$CMD" "$RUN_FILE"
-else
-  CMD=$(echo "$CMD" | sed -E 's/^sudo[[:space:]]+//')
-  SCRIPT_NAME="$(echo "$CMD" | awk '{print $1}' | sed 's/[^a-zA-Z0-9._-]//g')"
-  RUN_FILE="${TMPDIR}/${EPOCH_MS}-${SCRIPT_NAME}.run"
-  echo "$CMD" > "$RUN_FILE"
-fi
-
-OUTPUT_FILE="${EPOCH_MS}-${SCRIPT_NAME}.json"
-LOCAL_OUTPUT="${TMPDIR}/output_${OUTPUT_FILE}"
-
-# Function: Try GVS
-try_gvs() {
-  cp "$RUN_FILE" "$MOUNT_POINT/scripts/" 2>/dev/null || return 1
-  echo "✅ Trigger sent via GVS"
-  for ((i=1; i<=MAX_WAIT; i++)); do
-    sleep 1
-    if [ -f "$MOUNT_POINT/scripts/outputs/$OUTPUT_FILE" ]; then
-      cp "$MOUNT_POINT/scripts/outputs/$OUTPUT_FILE" "$LOCAL_OUTPUT" 2>/dev/null || return 1
-      return 0
-    fi
-  done
-  return 1
-}
-
-# Function: Try SSH
-try_ssh() {
-  ssh -p 8022 "$DEVICE_IP" "mkdir -p $TARGET_DIR/outputs" >/dev/null 2>&1 || return 1
-  scp -P 8022 "$RUN_FILE" "$DEVICE_IP:$TARGET_DIR/" >/dev/null 2>&1 || return 1
-  echo "✅ Trigger sent via SSH"
-  for ((i=1; i<=MAX_WAIT; i++)); do
-    sleep 1
-    ssh -p 8022 "$DEVICE_IP" "ls $TARGET_DIR/outputs/$OUTPUT_FILE" >/dev/null 2>&1 && {
-      scp -P 8022 "$DEVICE_IP:$TARGET_DIR/outputs/$OUTPUT_FILE" "$LOCAL_OUTPUT" >/dev/null 2>&1 || return 1
-      return 0
-    }
-  done
-  return 1
-}
-
-# Function: Try ADB
-try_adb() {
-  adb connect "${DEVICE_IP}:5555" >/dev/null 2>&1 || return 1
-  adb -s "${DEVICE_IP}:5555" push "$RUN_FILE" "$TARGET_DIR/" >/dev/null 2>&1 || return 1
-  echo "✅ Trigger sent via ADB"
-  for ((i=1; i<=MAX_WAIT; i++)); do
-    sleep 1
-    adb -s "${DEVICE_IP}:5555" shell ls "$TARGET_DIR/outputs/$OUTPUT_FILE" >/dev/null 2>&1 && {
-      adb -s "${DEVICE_IP}:5555" pull "$TARGET_DIR/outputs/$OUTPUT_FILE" "$LOCAL_OUTPUT" >/dev/null 2>&1 || return 1
-      return 0
-    }
-  done
-  return 1
-}
-
-# Select method
-SUCCESS=1
-case "$METHOD" in
-  gvs) try_gvs && SUCCESS=0 ;;
-  ssh) try_ssh && SUCCESS=0 ;;
-  adb) try_adb && SUCCESS=0 ;;
-  "")
-    try_gvs && SUCCESS=0 || \
-    try_ssh && SUCCESS=0 || \
-    try_adb && SUCCESS=0
-    ;;
-esac
-
-# Handle result
-if [ "$SUCCESS" -eq 0 ]; then
-  if ! jq empty "$LOCAL_OUTPUT" 2>/dev/null; then
-    echo "❌ Output file is not valid JSON"
-    rm -f "$RUN_FILE" "$LOCAL_OUTPUT"
-    exit 1
-  fi
-
-  STDOUT=$(jq -r '.stdout // empty' "$LOCAL_OUTPUT")
-  STDERR=$(jq -r '.stderr // empty' "$LOCAL_OUTPUT")
-  EXIT_CODE=$(jq -r '.exit // 1' "$LOCAL_OUTPUT")
-
-  [ -n "$STDOUT" ] && echo "$STDOUT"
-  [ -n "$STDERR" ] && echo "$STDERR" >&2
-
-  rm -f "$RUN_FILE" "$LOCAL_OUTPUT"
-  exit "$EXIT_CODE"
-else
-  echo "⏱️ Timed out or failed using all methods"
-  rm -f "$RUN_FILE" "$LOCAL_OUTPUT"
-  exit 1
-fi
+[[ "$MAX_WAIT" =~ ^[1-9][0-9]*$ ]] || { echo "--timeout must be a positive integer" >&2; exit 2; }
+[[ -z "$METHOD" || "$METHOD" =~ ^(ssh|gvs|adb)$ ]] || { echo "invalid --method" >&2; exit 2; }
+(($#)) || { usage; exit 2; }
+CMD=$1
+work_dir=$(mktemp -d "${TMPDIR:-/tmp}/send-command.XXXXXX") || exit 1
+trap 'rm -rf "$work_dir"' EXIT INT TERM
+if [[ -f "$CMD" ]]; then script_name=$(basename "$CMD"); script_name=${script_name%.*}; run_file="$work_dir/$script_name.run"; cp -- "$CMD" "$run_file" || exit 1
+else script_name=$(printf '%s' "$CMD" | sed -E 's/^sudo[[:space:]]+//' | awk '{print $1}' | tr -cd '[:alnum:]_.-'); run_file="$work_dir/${script_name:-command}.run"; printf '%s\n' "$CMD" >"$run_file"; fi
+output_name="$(basename "$run_file" .run).json"; local_output="$work_dir/$output_name"
+try_gvs(){ cp -- "$run_file" "$MOUNT_POINT/scripts/" 2>/dev/null || return 1; for ((i=0;i<MAX_WAIT;i++)); do [[ -f "$MOUNT_POINT/scripts/outputs/$output_name" ]] && { cp -- "$MOUNT_POINT/scripts/outputs/$output_name" "$local_output"; return $?; }; sleep 1; done; return 1; }
+try_ssh(){ command -v ssh >/dev/null && command -v scp >/dev/null || return 1; ssh -p 8022 "$DEVICE_IP" "mkdir -p '$TARGET_DIR/outputs'" >/dev/null 2>&1 || return 1; scp -P 8022 -- "$run_file" "$DEVICE_IP:$TARGET_DIR/" >/dev/null 2>&1 || return 1; for ((i=0;i<MAX_WAIT;i++)); do ssh -p 8022 "$DEVICE_IP" "test -f '$TARGET_DIR/outputs/$output_name'" >/dev/null 2>&1 && { scp -P 8022 -- "$DEVICE_IP:$TARGET_DIR/outputs/$output_name" "$local_output" >/dev/null 2>&1; return $?; }; sleep 1; done; return 1; }
+try_adb(){ command -v adb >/dev/null || return 1; adb connect "$DEVICE_IP:5555" >/dev/null 2>&1 || return 1; adb -s "$DEVICE_IP:5555" push "$run_file" "$TARGET_DIR/" >/dev/null 2>&1 || return 1; for ((i=0;i<MAX_WAIT;i++)); do adb -s "$DEVICE_IP:5555" shell test -f "$TARGET_DIR/outputs/$output_name" >/dev/null 2>&1 && { adb -s "$DEVICE_IP:5555" pull "$TARGET_DIR/outputs/$output_name" "$local_output" >/dev/null 2>&1; return $?; }; sleep 1; done; return 1; }
+success=1
+case "$METHOD" in gvs) try_gvs && success=0;; ssh) try_ssh && success=0;; adb) try_adb && success=0;; '') try_gvs && success=0 || try_ssh && success=0 || try_adb && success=0;; esac
+((success==0)) || { echo "timed out or transport failed" >&2; exit 1; }
+command -v jq >/dev/null || { echo "jq is required" >&2; exit 1; }; jq empty "$local_output" >/dev/null 2>&1 || { echo "invalid JSON response" >&2; exit 1; }
+jq -r '.stdout // empty' "$local_output"; jq -r '.stderr // empty' "$local_output" >&2; exit "$(jq -r '.exit // 1' "$local_output")"

@@ -1,0 +1,308 @@
+schema_version: 1
+policy:
+  capability_failure: fail-before-mutation
+  unknown_platform: do-not-auto-activate
+python_packages:
+  PIL: Pillow
+  aiofiles: aiofiles
+  aiohttp: aiohttp
+  bs4: beautifulsoup4
+  charset_normalizer: charset-normalizer
+  cryptography: cryptography
+  dotenv: python-dotenv
+  flask: flask
+  inotify_simple: inotify-simple
+  moviepy: moviepy
+  numpy: numpy
+  playwright: playwright
+  rich: rich
+  rsa: rsa
+  tabulate: tabulate
+  tqdm: tqdm
+  yaml: PyYAML
+  filetype: filetype
+assets:
+  MergePagesUrls.py:
+    hosts:
+    - termux
+  analyze_videos.sh:
+    scope: common
+  aoe3_civ.py:
+    python_modules:
+    - rich
+    hosts:
+    - mike_550XDA
+  apply_diff:
+    python_modules:
+    - rich
+    scope: common
+  backup.py:
+    python_modules:
+    - rich
+    - tqdm
+    hosts:
+    - termux
+  bbit:
+    python_modules:
+    - rich
+    hosts:
+    - mike_550XDA
+  blackbox_clean_invalid:
+    python_modules:
+    - inotify_simple
+    hosts:
+    - mike_550XDA
+    commands:
+    - trash-put
+    platforms:
+    - desktop-linux
+  cam_cutter:
+    python_modules:
+    - moviepy
+    - rich
+    hosts:
+    - mike_550XDA
+  cb2f:
+    python_modules:
+    - rich
+    scope: common
+  cedt:
+    python_modules:
+    - rich
+    scope: common
+  chroot-send:
+    python_modules:
+    - rich
+    hosts:
+    - mike_550XDA
+  chthm:
+    python_modules:
+    - rich
+    hosts:
+    - termux
+  clearCache.py:
+    hosts:
+    - termux
+  clearSVmods:
+    python_modules:
+    - rich
+    hosts:
+    - mike_550XDA
+  code-cleanup:
+    python_modules:
+    - rich
+    scope: common
+  comics-dl:
+    python_modules:
+    - PIL
+    - aiofiles
+    - aiohttp
+    - bs4
+    - playwright
+    - rich
+    scope: common
+  cp2rc:
+    hosts:
+    - termux
+  cpcode:
+    python_modules:
+    - rich
+    scope: common
+  cut_tilesheet:
+    python_modules:
+    - PIL
+    scope: common
+  delCache.py:
+    hosts:
+    - mike_550XDA
+  dotenv:
+    python_modules:
+    - dotenv
+    hosts:
+    - mike_550XDA
+  encode.py:
+    python_modules:
+    - rich
+    scope: common
+  encode2.py:
+    python_modules:
+    - rich
+    scope: common
+  encryptor.py:
+    python_modules:
+    - cryptography
+    scope: common
+  extractPageUrls.py:
+    hosts:
+    - termux
+  f2py:
+    python_modules:
+    - numpy
+    hosts:
+    - mike_550XDA
+  filterUrlInfo.py:
+    hosts:
+    - termux
+  flask:
+    python_modules:
+    - flask
+    hosts:
+    - mike_550XDA
+  jsonManager.py:
+    hosts:
+    - termux
+  link_docs:
+    hosts:
+    - mike_550XDA
+  merge.py:
+    python_modules:
+    - tabulate
+    - tqdm
+    hosts:
+    - termux
+    commands:
+    - ffmpeg
+    platforms:
+    - termux
+  modSwitch.py:
+    python_modules:
+    - rich
+    hosts:
+    - mike_550XDA
+  normalizer:
+    python_modules:
+    - charset_normalizer
+    hosts:
+    - mike_550XDA
+  numpy-config:
+    python_modules:
+    - numpy
+    hosts:
+    - mike_550XDA
+  nvim:
+    hosts:
+    - termux
+  omp-theme:
+    scope: common
+  patch2git:
+    python_modules:
+    - rich
+    scope: common
+  pack_repo:
+    scope: common
+  rscp:
+    python_modules:
+    - rich
+    scope: common
+  move-to-symlink:
+    python_modules:
+    - rich
+    commands_by_mode:
+      rsync:
+      - rsync
+      tar:
+      - tar
+    scope: common
+    platforms:
+    - posix
+  pyrsa-decrypt:
+    python_modules:
+    - rsa
+    hosts:
+    - mike_550XDA
+  pyrsa-encrypt:
+    python_modules:
+    - rsa
+    hosts:
+    - mike_550XDA
+  pyrsa-keygen:
+    python_modules:
+    - rsa
+    hosts:
+    - mike_550XDA
+  pyrsa-priv2pub:
+    python_modules:
+    - rsa
+    hosts:
+    - mike_550XDA
+  pyrsa-sign:
+    python_modules:
+    - rsa
+    hosts:
+    - mike_550XDA
+  pyrsa-verify:
+    python_modules:
+    - rsa
+    hosts:
+    - mike_550XDA
+  rc-grab.py:
+    python_modules:
+    - tqdm
+    commands:
+    - rclone
+    scope: common
+  rc_fd:
+    python_modules:
+    - rich
+    scope: common
+  ren_style:
+    python_modules:
+    - rich
+    scope: common
+  rplc-git:
+    scope: common
+  sanitize_videos.sh:
+    hosts:
+    - mike_550XDA
+  scrcpyw:
+    python_modules:
+    - rich
+    hosts:
+    - mike_550XDA
+  sshhelper:
+    commands:
+    - ssh
+    - scp
+    optional_commands:
+    - fzf
+    - pv
+    scope: common
+  sv_watcher.py:
+    hosts:
+    - mike_550XDA
+  tabulate:
+    python_modules:
+    - tabulate
+    hosts:
+    - mike_550XDA
+  termux__encode.py:
+    python_modules:
+    - rich
+    hosts:
+    - termux
+  update_system.py:
+    python_modules:
+    - rich
+    hosts:
+    - mike_550XDA
+  zip_code:
+    scope: common
+  zrun:
+    python_modules:
+    - yaml
+    scope: common
+  awesome-zsh-server:
+    python_modules:
+    - yaml
+    scope: common
+  wall_v2.py:
+    python_modules:
+    - filetype
+    platforms:
+    - termux
+  mobile_ssh:
+    hosts:
+    - mike_550XDA
+    commands:
+    - kitty
+    - ssh

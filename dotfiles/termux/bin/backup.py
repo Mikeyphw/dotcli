@@ -5,6 +5,8 @@ import os
 import shutil
 import subprocess
 import tempfile
+import uuid
+import hashlib
 from datetime import datetime
 from pathlib import Path
 from rich.console import Console

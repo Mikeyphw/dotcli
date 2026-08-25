@@ -211,18 +211,20 @@ binaries:
     language: bash
   blackbox_clean_invalid:
     enabled: true
-    scope: common
+    scope: host
     source_path: common/bin/blackbox_clean_invalid
     target_name: blackbox_clean_invalid
     description: 'Common python script for blackbox_clean_invalid'
     kind: script
-    interpreter: /bin/env python3
+    interpreter: /usr/bin/env python3
     backup: {}
     tags:
-      - common
+      - host
+      - mike_550XDA
       - python
     asset_kind: binary
     language: python
+    host: mike_550XDA
   bleachbit.sh:
     enabled: true
     scope: host
@@ -319,7 +321,7 @@ binaries:
     asset_kind: binary
     language: python
   change_uuid:
-    enabled: true
+    enabled: false
     scope: host
     source_path: termux/bin/change_uuid
     target_name: change_uuid
@@ -334,6 +336,7 @@ binaries:
     host: termux
     asset_kind: binary
     language: bash
+    disabled_reason: 'incompatible with Termux execution model'
   check-in-use.sh:
     enabled: true
     scope: host
@@ -366,7 +369,7 @@ binaries:
     language: bash
   chroot-send:
     enabled: true
-    scope: common
+    scope: host
     source_path: common/bin/chroot-send
     target_name: chroot-send
     description: 'Common python script for chroot-send'
@@ -374,11 +377,13 @@ binaries:
     interpreter: /usr/bin/env python3
     backup: {}
     tags:
-      - common
+      - host
+      - mike_550XDA
       - python
       - termux
     asset_kind: binary
     language: python
+    host: mike_550XDA
   chroot_manjaro:
     enabled: true
     scope: host
@@ -432,7 +437,7 @@ binaries:
   clearCache.py:
     enabled: true
     scope: host
-    source_path: termux/bin/clearCache.py
+    source_path: termux/tasker/clearCache.py
     target_name: clearCache.py
     description: 'Host (termux) python script for clearCache.py'
     kind: script
@@ -651,7 +656,7 @@ binaries:
     target_name: dotsync_hook.sh
     description: 'Common zsh script for dotsync_hook.sh'
     kind: script
-    interpreter: /bin/zsh
+    interpreter: /usr/bin/env zsh
     backup: {}
     tags:
       - common
@@ -1016,7 +1021,7 @@ binaries:
     target_name: lint_runner
     description: 'Common bash script for lint_runner'
     kind: script
-    interpreter: /bin/bash
+    interpreter: /usr/bin/env bash
     backup: {}
     tags:
       - common
@@ -1266,7 +1271,7 @@ binaries:
     target_name: openapp
     description: 'Host (termux) bash script for openapp'
     kind: script
-    interpreter: /bin/bash
+    interpreter: /data/data/com.termux/files/usr/bin/env bash
     backup: {}
     tags:
       - host
@@ -1276,7 +1281,7 @@ binaries:
     asset_kind: binary
     language: bash
   p.patch:
-    enabled: true
+    enabled: false
     scope: common
     source_path: common/bin/p.patch
     target_name: p.patch
@@ -1290,6 +1295,7 @@ binaries:
       - git
     asset_kind: binary
     language: unknown
+    disabled_reason: 'unified diff is not an executable binary'
   patch2git:
     enabled: true
     scope: common
@@ -1377,7 +1383,7 @@ binaries:
     target_name: post-http
     description: 'Common zsh script for post-http'
     kind: script
-    interpreter: /bin/zsh
+    interpreter: /usr/bin/env zsh
     backup: {}
     tags:
       - common
@@ -1400,6 +1406,7 @@ binaries:
       - symlink
     asset_kind: binary
     language: python
+    requires_commands_by_mode: {rsync: [rsync], tar: [tar]}
   pyrsa-decrypt:
     enabled: true
     scope: host
@@ -1515,6 +1522,8 @@ binaries:
     aliases:
       - rc-grab
     completion_name: rc-grab.py
+    requires_python: [tqdm]
+    requires_commands: [rclone]
   rc_fd:
     enabled: true
     scope: common
@@ -1585,7 +1594,7 @@ binaries:
     asset_kind: binary
     language: bash
   rcw:
-    enabled: true
+    enabled: false
     scope: common
     source_path: common/bin/rcw
     target_name: rcw
@@ -1599,6 +1608,7 @@ binaries:
     asset_kind: binary
     language: bash
     completion_name: rcw
+    disabled_reason: 'source_path missing in audited snapshot'
   ren_style:
     enabled: true
     scope: common
@@ -1749,7 +1759,7 @@ binaries:
     target_name: send_command
     description: 'Common bash script for send_command'
     kind: script
-    interpreter: /bin/bash
+    interpreter: /usr/bin/env bash
     backup: {}
     tags:
       - common
@@ -1823,6 +1833,8 @@ binaries:
     aliases:
       - ssh_helper.py
     completion_name: sshhelper
+    requires_commands: [ssh, scp]
+    optional_commands: [fzf, pv]
   start-ubuntu:
     enabled: true
     scope: host
@@ -1893,7 +1905,7 @@ binaries:
     asset_kind: binary
     language: python
   telegram:
-    enabled: true
+    enabled: false
     scope: host
     source_path: mike_550XDA/bin/telegram
     target_name: telegram
@@ -1908,8 +1920,9 @@ binaries:
     host: mike_550XDA
     asset_kind: binary
     language: unknown
+    disabled_reason: 'source_path missing in audited snapshot'
   telegramUpdater:
-    enabled: true
+    enabled: false
     scope: host
     source_path: mike_550XDA/bin/telegramUpdater
     target_name: telegramUpdater
@@ -1924,6 +1937,7 @@ binaries:
     host: mike_550XDA
     asset_kind: binary
     language: unknown
+    disabled_reason: 'source_path missing in audited snapshot'
   termux-x11.sh:
     enabled: true
     scope: host
@@ -1962,7 +1976,7 @@ binaries:
     source_path: termux/bin/yt-dlp
     target_name: yt-dlp
     description: 'Host (termux) python script for yt-dlp'
-    kind: script
+    kind: binary
     interpreter: /data/data/com.termux/files/usr/bin/env python3
     backup: {}
     tags:
@@ -1972,7 +1986,7 @@ binaries:
       - media
     host: termux
     asset_kind: binary
-    language: python
+    language: zipapp
   topg:
     enabled: true
     scope: common
@@ -2073,7 +2087,7 @@ binaries:
     source_path: common/bin/yt-dlp
     target_name: yt-dlp
     description: 'Common python script for yt-dlp'
-    kind: script
+    kind: binary
     interpreter: /usr/bin/env python3
     backup: {}
     tags:
@@ -2081,7 +2095,7 @@ binaries:
       - python
       - media
     asset_kind: binary
-    language: python
+    language: zipapp
     completion_name: yt-dlp
   yt-dlp_updater:
     enabled: true
@@ -2107,7 +2121,7 @@ binaries:
     target_name: yt-dpl_updater
     description: 'Common bash script for yt-dpl_updater'
     kind: script
-    interpreter: /bin/bash
+    interpreter: /usr/bin/env bash
     backup: {}
     tags:
       - common
@@ -2187,7 +2201,7 @@ binaries:
   mobile_ssh:
     asset_kind: binary
     enabled: true
-    scope: common
+    scope: host
     source_path: common/bin/mobile_ssh
     target_name: mobile_ssh
     description: ''
@@ -2196,6 +2210,7 @@ binaries:
     interpreter: bash
     tags: []
     backup: {}
+    host: mike_550XDA
   wallblur:
     asset_kind: binary
     enabled: true

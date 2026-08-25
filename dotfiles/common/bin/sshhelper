@@ -2,13 +2,13 @@
 # File: ssh_helper.py
 
 import argparse
+import os
 import subprocess
 import sys
 import time
 import re
 from pathlib import Path
 from typing import Optional
-from paramiko.config import SSHConfig
 
 
 # ---------------- Helpers ---------------- #
@@ -46,21 +46,24 @@ def load_ssh_hosts() -> dict[str, dict[str, str]]:
     if not config_path.exists():
         print("[ERROR] ~/.ssh/config not found.")
         return {}
-    with open(config_path) as f:
-        cfg = SSHConfig()
-        cfg.parse(f)
-        hosts = {}
-        for host in cfg.get_hostnames():
-            if host == "*":
-                continue
-            data = cfg.lookup(host)
-            hosts[host] = {
-                "hostname": data.get("hostname", host),
-                "user": data.get("user", "root"),
-                "port": data.get("port", "22"),
-            }
-        return hosts
-
+    hosts: dict[str, dict[str, str]] = {}
+    current: list[str] = []
+    for raw in config_path.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        key, _, value = line.partition(" ")
+        key = key.lower(); value = value.strip()
+        if key == "host":
+            current = [x for x in value.split() if "*" not in x and "?" not in x]
+            for name in current:
+                hosts.setdefault(name, {"hostname": name, "user": os.environ.get("USER", "root"), "port": "22"})
+            continue
+        field = {"hostname":"hostname", "user":"user", "port":"port"}.get(key)
+        if field:
+            for name in current:
+                hosts[name][field] = value
+    return hosts
 
 def pick_remote(remote: Optional[str]) -> Optional[dict[str, str]]:
     hosts = load_ssh_hosts()

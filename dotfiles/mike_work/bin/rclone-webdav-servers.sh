@@ -1,8 +1,9 @@
 #!/bin/bash
 
-CONFIG_FILE="/home/mike/.config/rclone/servers.conf"
-RCLONE_BIN="/home/mike/.local/bin/rclone"
-RCLONE_CONFIG="/home/mike/.config/rclone/rclone.conf"
+CONFIG_FILE="${RCLONE_SERVERS_CONFIG:-$HOME/.config/rclone/servers.conf}"
+RCLONE_BIN="${RCLONE_BIN:-$(command -v rclone || true)}"
+[ -n "$RCLONE_BIN" ] || { echo "rclone not found in PATH" >&2; exit 127; }
+RCLONE_CONFIG="${RCLONE_CONFIG:-$HOME/.config/rclone/rclone.conf}"
 
 while IFS= read -r LINE; do
     # Extract REMOTEPATH (everything before the last :)

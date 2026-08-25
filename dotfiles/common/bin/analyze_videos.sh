@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # filepath: concat_videos.py
 
+import tempfile
 import argparse
 import subprocess
 import os
@@ -40,9 +41,10 @@ def concat_videos(input_file: str, output_file: str, output_dir: str, dry_run: b
         return
 
     mid_start = max(duration / 2 - 15, 0)
-    part1 = os.path.join(output_dir, "part1.mp4")
-    part2 = os.path.join(output_dir, "part2.mp4")
-    files_txt = os.path.join(output_dir, "files.txt")
+    work_dir = tempfile.mkdtemp(prefix="analyze-videos-", dir=output_dir)
+    part1 = os.path.join(work_dir, "part1.mp4")
+    part2 = os.path.join(work_dir, "part2.mp4")
+    files_txt = os.path.join(work_dir, "files.txt")
 
     # Extract parts
     if run_cmd(["ffmpeg", "-y", "-i", input_file, "-t", "60", "-ss", "0", "-c", "copy", part1], dry_run):
@@ -70,9 +72,7 @@ def concat_videos(input_file: str, output_file: str, output_dir: str, dry_run: b
         )
 
     # Clean up
-    for temp in (part1, part2, files_txt):
-        if os.path.exists(temp):
-            os.remove(temp)
+    shutil.rmtree(work_dir, ignore_errors=True)
     print(f"✅ Done: {output_file}")
 
 def delete_orphaned(output_dir: str, input_dir: str, dry_run: bool):

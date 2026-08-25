@@ -1,4 +1,21 @@
 import json
+
+def atomic_write_text(path, text):
+    import os, tempfile
+    path = os.path.abspath(os.fspath(path))
+    directory = os.path.dirname(path) or "."
+    os.makedirs(directory, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix="." + os.path.basename(path) + ".", suffix=".tmp", dir=directory)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp, path)
+    except Exception:
+        try: os.unlink(tmp)
+        except FileNotFoundError: pass
+        raise
 from typing import Any, List, Union
 
 
@@ -197,6 +214,12 @@ if __name__ == "__main__":
     parser.add_argument(
         "--max", type=int, default=None, help="Maximum number of values per key (except 'excluded')"
     )
+    parser.add_argument(
+        "--contains-output", help="Optional file for contains result; stdout is always emitted"
+    )
+    parser.add_argument(
+        "--contains-output", help="Optional file for contains result; stdout is always emitted"
+    )
     args = parser.parse_args()
 
     # Load JSON file
@@ -221,17 +244,13 @@ if __name__ == "__main__":
         sys.exit(1)
 
     if args.operation == "contains":
-        # Write lowercase 'true' or 'false' to contains.txt in same directory as json file
-        contains_txt_path = os.path.join(
-            os.path.dirname(os.path.abspath(args.jsonfile)), "contains.txt"
-        )
-        with open(contains_txt_path, "w", encoding="utf-8") as out_file:
-            out_file.write(str(result).lower())
+        rendered = str(result).lower()
+        print(rendered)
+        if args.contains_output:
+            atomic_write_text(args.contains_output, rendered + "\n")
     else:
-        # Overwrite the original JSON file with the updated data
         try:
-            with open(args.jsonfile, "w", encoding="utf-8") as f_out:
-                json.dump(data, f_out, indent=4)
+            atomic_write_text(args.jsonfile, json.dumps(data, indent=4) + "\n")
         except Exception as e:
             print(f"Error writing JSON file: {e}")
             sys.exit(1)

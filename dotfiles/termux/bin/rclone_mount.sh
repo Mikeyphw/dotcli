@@ -8,8 +8,9 @@ if [ -z "$1" ]; then
 fi
 
 REMOTE=$1
-RCLONE_CONF="/data/data/com.termux/files/home/.suroot/.config/rclone/rclone.conf"
-RCLONE_BIN="/data/data/com.termux/files/home/rclone-backend-terabox/rclone"
+RCLONE_CONF="${RCLONE_CONFIG:-$HOME/.config/rclone/rclone.conf}"
+RCLONE_BIN="${RCLONE_BIN:-$(command -v rclone || true)}"
+[ -n "$RCLONE_BIN" ] || { echo "rclone not found in PATH" >&2; exit 127; }
 CLOUD_DIR="/mnt/Cloud/$REMOTE"
 MOUNT_POINTS=(
     "/mnt/runtime/full/emulated/0/$REMOTE"

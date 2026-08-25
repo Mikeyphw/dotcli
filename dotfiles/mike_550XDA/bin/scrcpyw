@@ -232,7 +232,7 @@ class ConfigStore:
 
     def save_config(self, data: dict[str, Any]) -> None:
         self.ensure_dirs()
-        self.config_path.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        atomic_write_text(self.config_path, json.dumps(data, indent=2, sort_keys=True) + "\n")
 
     def load_state(self) -> dict[str, Any]:
         self.ensure_dirs()
@@ -245,7 +245,7 @@ class ConfigStore:
 
     def save_state(self, data: dict[str, Any]) -> None:
         self.ensure_dirs()
-        self.state_path.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        atomic_write_text(self.state_path, json.dumps(data, indent=2, sort_keys=True) + "\n")
 
     def default_config(self) -> dict[str, Any]:
         return {
@@ -262,6 +262,27 @@ class ConfigStore:
             "push_on_run": False,
             "push_text": "Connecting from {host} to {target}",
         }
+
+
+def atomic_write_text(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(text); handle.flush(); os.fsync(handle.fileno())
+        os.replace(tmp_name, path)
+    except Exception:
+        try: os.unlink(tmp_name)
+        except FileNotFoundError: pass
+        raise
+
+
+def require_executable(path: Path) -> Path:
+    if not path.is_file():
+        raise SystemExit(f"Binary is not a regular file: {path}")
+    if os.name != "nt" and not os.access(path, os.X_OK):
+        raise SystemExit(f"Binary is not executable: {path}")
+    return path
 
 
 store = ConfigStore()
@@ -456,9 +477,9 @@ def cached_latest_release(config: dict[str, Any], *, force: bool = False) -> dic
             pass
 
     release = latest_release_from_github()
-    store.release_cache_path.write_text(
+    atomic_write_text(
+        store.release_cache_path,
         json.dumps({"fetched_at": now_utc().isoformat(), "release": release}, indent=2) + "\n",
-        encoding="utf-8",
     )
     return release
 
@@ -583,18 +604,18 @@ def get_installed_binary(config: dict[str, Any], override: str | None = None) ->
         path = Path(override).expanduser()
         if not path.exists():
             raise SystemExit(f"Binary not found: {path}")
-        return path
+        return require_executable(path)
 
     if config.get("binary_path"):
         path = Path(str(config["binary_path"])).expanduser()
         if path.exists():
-            return path
+            return require_executable(path)
 
     state = store.load_state()
     if state.get("binary_path"):
         path = Path(str(state["binary_path"])).expanduser()
         if path.exists():
-            return path
+            return require_executable(path)
 
     raise SystemExit("No local scrcpy binary found. Run: scrcpyw self update")
 

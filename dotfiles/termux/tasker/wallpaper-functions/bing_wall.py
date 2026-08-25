@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import tempfile
 import sys
 import urllib.parse
 import urllib.request
@@ -34,9 +35,11 @@ def _download(url: str, dest: Path, timeout: int = 35) -> None:
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         data = resp.read()
     dest.parent.mkdir(parents=True, exist_ok=True)
-    tmp = dest.with_suffix(dest.suffix + ".tmp")
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{dest.name}.", suffix=".tmp", dir=dest.parent)
+    os.close(fd)
+    tmp = Path(tmp_name)
     tmp.write_bytes(data)
-    tmp.replace(dest)
+    os.replace(tmp, dest)
 
 
 def _pick_best_url(image: dict[str, Any]) -> str:

@@ -5,8 +5,16 @@ DOTSYNC_NOTIFY=true
 MAX_RUNS=2
 MIN_INTERVAL_MINUTES=30
 updated_flag="$MIKE_HOME/.dotfiles/.dotsync-updated"
-tmp_flag="/tmp/.dotsync-last-run"
-run_count_file="/tmp/.dotsync-run-count"
+state_base="${XDG_STATE_HOME:-$HOME/.local/state}/dotcli/dotsync"
+mkdir -p "$state_base"
+identity="${DOTCLI_REPO_ROOT:-$HOME/.local/share/dotcli}"
+if command -v sha256sum >/dev/null 2>&1; then
+  state_key=$(printf '%s' "$identity" | sha256sum | awk '{print substr($1,1,16)}')
+else
+  state_key=$(printf '%s' "$identity" | cksum | awk '{print $1}')
+fi
+tmp_flag="$state_base/${state_key}.last-run"
+run_count_file="$state_base/${state_key}.run-count"
 
 # ─── Time-Based Throttle ────────────────────────────────────────────
 now_epoch=$(date +%s)

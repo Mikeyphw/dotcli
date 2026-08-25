@@ -1,87 +1,12 @@
 #!/usr/bin/env bash
-
-# 🌐 Default values
-DEFAULT_LOCATION="$HOME/.dotfiles/${HOSTNAME:-local}/bin"
-DEFAULT_EDITOR="${EDITOR:-nano}"
-DEFAULT_EXTENSION=""
-
-# 📘 Help message
-show_help() {
-    echo "Usage: $(basename "$0") filename [-l location] [-e editor] [-s extension]"
-    echo
-    echo "Create a new script file and make it executable."
-    echo
-    echo "Parameters:"
-    echo "  filename        Name of the script file (without extension unless specified)"
-    echo
-    echo "Options:"
-    echo "  -l location     Target folder (default: $DEFAULT_LOCATION)"
-    echo "  -e editor       Text editor to use (default: $DEFAULT_EDITOR)"
-    echo "  -s extension    File extension (e.g. 'sh', 'py')"
-    echo "  --help          Show this help message"
-}
-
-# 🧭 Handle --help
-if [[ "$1" == "--help" || "$1" == "-h" ]]; then
-    show_help
-    exit 0
-fi
-
-# 🧱 Require filename
-if [[ $# -lt 1 ]]; then
-    echo "❌ Error: Filename is required."
-    show_help
-    exit 1
-fi
-
-# 📝 Get filename
-SCRIPT_NAME="$1"
-shift
-
-# 🧩 Parse options
-while getopts ":l:e:s:" opt; do
-    case "$opt" in
-        l) LOCATION="$OPTARG" ;;
-        e) EDITOR="$OPTARG" ;;
-        s) EXTENSION="$OPTARG" ;;
-        \?) echo "❌ Invalid option: -$OPTARG"; show_help; exit 1 ;;
-        :) echo "❌ Option -$OPTARG requires an argument."; show_help; exit 1 ;;
-    esac
-done
-
-# 🧮 Apply defaults
-LOCATION="${LOCATION:-$DEFAULT_LOCATION}"
-EDITOR="${EDITOR:-$DEFAULT_EDITOR}"
-EXTENSION="${EXTENSION:-$DEFAULT_EXTENSION}"
-
-# 📁 Ensure directory exists
-mkdir -p "$LOCATION"
-
-# 🧠 Handle extensions
-if [[ "$EXTENSION" == "py" ]]; then
-    SCRIPT_NAME="${SCRIPT_NAME}.py"
-    RUNNER_NAME="${SCRIPT_NAME%.py}.sh"
-    echo "#!/usr/bin/env bash" > "$LOCATION/$RUNNER_NAME"
-    echo "python3 \"$LOCATION/$SCRIPT_NAME\" \"\$@\"" >> "$LOCATION/$RUNNER_NAME"
-    chmod +x "$LOCATION/$RUNNER_NAME"
-elif [[ -n "$EXTENSION" ]]; then
-    SCRIPT_NAME="${SCRIPT_NAME}.${EXTENSION}"
-fi
-
-# 📄 Create script file
-SCRIPT_PATH="$LOCATION/$SCRIPT_NAME"
-touch "$SCRIPT_PATH"
-
-# 🐚 Add shebang for shell scripts
-if [[ "$EXTENSION" == "sh" || -z "$EXTENSION" ]]; then
-    echo "#!/usr/bin/env bash" >> "$SCRIPT_PATH"
-fi
-
-# 🔓 Make executable
-chmod +x "$SCRIPT_PATH"
-
-# ✍️ Open in editor
-"$EDITOR" "$SCRIPT_PATH"
-
-echo "✅ Script created at: $SCRIPT_PATH"
-
+set -euo pipefail
+DEFAULT_LOCATION="${DOTCLI_BIN_DIR:-$HOME/.local/bin}"; DEFAULT_EDITOR="${EDITOR:-${VISUAL:-vi}}"; LOCATION=$DEFAULT_LOCATION; EDITOR_CMD=$DEFAULT_EDITOR; EXTENSION=""
+usage(){ echo "Usage: $(basename "$0") filename [-l location] [-e editor] [-s extension]"; }
+(($#)) || { usage >&2; exit 2; }; [[ $1 != -h && $1 != --help ]] || { usage; exit 0; }; name=$1; shift
+while getopts ':l:e:s:' opt; do case "$opt" in l) LOCATION=$OPTARG;; e) EDITOR_CMD=$OPTARG;; s) EXTENSION=$OPTARG;; :) echo "-$OPTARG requires a value" >&2; exit 2;; *) exit 2;; esac; done
+mkdir -p -- "$LOCATION"
+script_name=$name; [[ -z $EXTENSION ]] || script_name="$name.$EXTENSION"; script_path="$LOCATION/$script_name"
+[[ ! -e $script_path ]] || { echo "refusing existing destination: $script_path" >&2; exit 1; }
+if [[ $EXTENSION == py ]]; then runner="$LOCATION/$name.sh"; [[ ! -e $runner ]] || { echo "refusing existing runner: $runner" >&2; exit 1; }; printf '#!/usr/bin/env bash\nexec python3 %q "$@"\n' "$script_path" >"$runner"; chmod +x "$runner"; printf '#!/usr/bin/env python3\n' >"$script_path";
+elif [[ $EXTENSION == sh || -z $EXTENSION ]]; then printf '#!/usr/bin/env bash\n' >"$script_path"; else : >"$script_path"; fi
+chmod +x "$script_path"; "$EDITOR_CMD" "$script_path"; printf 'Created: %s\n' "$script_path"

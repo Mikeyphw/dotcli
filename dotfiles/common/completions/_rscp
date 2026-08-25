@@ -30,6 +30,7 @@ _rscp() {
     '(-n --dry-run)'{-n,--dry-run}'[Preview changes without deleting anything]' \
     '--sudo[Run rsync with sudo]' \
     '--numeric-ids[Preserve numeric ownership]' \
+    '*--exclude=[Exclude pattern (repeatable)]:pattern:' \
     '--delete[Delete extraneous files in target]' \
     '--move[Remove source files/subtrees after successful copy]' \
     '--chown=[Set target ownership]' \

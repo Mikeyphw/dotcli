@@ -1,16 +1,17 @@
-#!/bin/bash
-
-# Prompt for user input
-read -p "Enter the name of the application: " APP_NAME
-read -p "Enter the path to the Wine executable (e.g., /path/to/your/app.exe): " APP_EXEC
-read -p "Enter the path to the application icon (e.g., /path/to/your/icon.png): " APP_ICON
-read -p "Enter the categories for the application (e.g., Wine;Game;): " APP_CATEGORIES
-
-# Define the desktop file path
-DESKTOP_FILE="$HOME/.local/share/applications/${APP_NAME// /_}.desktop"
-
-# Create the .desktop file
-cat <<EOL > "$DESKTOP_FILE"
+#!/usr/bin/env bash
+set -euo pipefail
+force=false
+[[ ${1:-} == --force ]] && { force=true; shift; }
+read -r -p "Enter the name of the application: " APP_NAME
+read -r -p "Enter the path to the Wine executable: " APP_EXEC
+read -r -p "Enter the path to the application icon: " APP_ICON
+read -r -p "Enter the categories (e.g. Wine;Game;): " APP_CATEGORIES
+appdir="$HOME/.local/share/applications"; mkdir -p "$appdir"
+DESKTOP_FILE="$appdir/${APP_NAME// /_}.desktop"
+if [[ -e "$DESKTOP_FILE" && "$force" != true ]]; then echo "Refusing existing desktop entry: $DESKTOP_FILE" >&2; exit 3; fi
+tmp=$(mktemp "$appdir/.${APP_NAME// /_}.desktop.XXXXXX")
+trap 'rm -f -- "$tmp"' EXIT
+cat >"$tmp" <<EOL
 [Desktop Entry]
 Version=1.0
 Name=$APP_NAME
@@ -20,8 +21,5 @@ Type=Application
 Categories=$APP_CATEGORIES
 StartupNotify=true
 EOL
-
-# Make the .desktop file executable
-chmod +x "$DESKTOP_FILE"
-
+chmod +x "$tmp"; mv -f -- "$tmp" "$DESKTOP_FILE"; trap - EXIT
 echo "Desktop entry created at $DESKTOP_FILE"

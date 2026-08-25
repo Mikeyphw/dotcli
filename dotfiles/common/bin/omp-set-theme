@@ -70,7 +70,7 @@ selected_theme="$(echo "$theme_names" | fzf \
         for ext in json yaml; do
             path="$THEMES_DIR/${theme}.omp.$ext"
             if [ -f "$path" ]; then
-                PREFIX="${PREFIX:-/home/mike/.local}"
+                PREFIX="${PREFIX:-$HOME/.local}"
                 $PREFIX/bin/oh-my-posh print primary --config "$path" 2>&1
                 exit 0
             fi

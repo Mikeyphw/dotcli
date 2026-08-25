@@ -5,6 +5,8 @@ import argparse
 import ctypes
 import errno
 import fcntl
+import hashlib
+import tempfile
 import json
 import os
 import re
@@ -49,8 +51,15 @@ DEFAULT_LOOP_SLEEP_SECONDS = 0.2
 DEFAULT_MAX_RETRIES = 30
 
 CACHE_FILE_NAME = ".sv_manifest_cache.json"
-LOCK_FILE_PATH = Path("/tmp/sv_watcher.lock")
 
+
+
+def lock_file_path(sv_dir: Path) -> Path:
+    identity = str(sv_dir.expanduser().resolve(strict=False))
+    key = hashlib.sha256(identity.encode()).hexdigest()[:20]
+    root = Path(os.environ.get("XDG_RUNTIME_DIR") or os.environ.get("TMPDIR") or "/tmp") / "dotcli-sv-watcher"
+    root.mkdir(parents=True, exist_ok=True)
+    return root / f"{key}.lock"
 
 @dataclass(frozen=True)
 class ManifestInfo:
@@ -518,7 +527,9 @@ def save_cache(sv_dir: Path, cache: dict[str, CachedArchive]) -> None:
         }
         for key, item in cache.items()
     }
-    tmp_path = path.with_suffix(path.suffix + ".tmp")
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
+    os.close(fd)
+    tmp_path = Path(tmp_name)
     tmp_path.write_text(
         json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True),
         encoding="utf-8",
@@ -909,7 +920,7 @@ def main() -> int:
     if not downloads_dir.is_dir():
         raise SystemExit(f"Downloads directory not found: {downloads_dir}")
 
-    _lock_handle = acquire_lock(LOCK_FILE_PATH)
+    _lock_handle = acquire_lock(lock_file_path(sv_dir))
     sv_cache = refresh_sv_cache(sv_dir, load_cache(sv_dir))
 
     if args.once:

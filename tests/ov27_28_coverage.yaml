@@ -1,0 +1,74 @@
+OV27:
+  SBH-004: atomic/collision/concurrency audit
+  SBH-006: atomic/collision/concurrency audit
+  SBH-008: atomic/collision/concurrency audit
+  SBH-010: atomic/collision/concurrency audit
+  SBH-015: atomic/collision/concurrency audit
+  SBH-035: atomic/collision/concurrency audit
+  SBH-047: atomic/collision/concurrency audit
+  SBH-048: atomic/collision/concurrency audit
+  SBH-056: atomic/collision/concurrency audit
+  SBH-065: atomic/collision/concurrency audit
+  SBH-083: atomic/collision/concurrency audit
+  SBH-088: atomic/collision/concurrency audit
+  SBH-114: atomic/collision/concurrency audit
+  SBH-127: atomic/collision/concurrency audit
+  SBH-128: atomic/collision/concurrency audit
+  SBH-131: atomic/collision/concurrency audit
+  SBH-136: atomic/collision/concurrency audit
+  SBH-137: atomic/collision/concurrency audit
+  SBH-140: atomic/collision/concurrency audit
+  SBH-146: atomic/collision/concurrency audit
+  SBH-154: atomic/collision/concurrency audit
+  SBH-167: atomic/collision/concurrency audit
+  SBH-189: atomic/collision/concurrency audit
+  SBH-192: atomic/collision/concurrency audit
+  SBH-193: atomic/collision/concurrency audit
+  SBH-195: atomic/collision/concurrency audit
+  SBH-212: atomic/collision/concurrency audit
+  SBH-219: atomic/collision/concurrency audit
+  SBH-231: atomic/collision/concurrency audit
+  SBH-234: atomic/collision/concurrency audit
+  SBH-242: atomic/collision/concurrency audit
+  SBH-248: atomic/collision/concurrency audit
+  SBH-257: atomic/collision/concurrency audit
+  SBH-281: atomic/collision/concurrency audit
+  SBH-297: atomic/collision/concurrency audit
+OV28:
+  SBH-011: deployment/capability/manifest parity audit
+  SBH-023: deployment/capability/manifest parity audit
+  SBH-028: deployment/capability/manifest parity audit
+  SBH-029: deployment/capability/manifest parity audit
+  SBH-033: deployment/capability/manifest parity audit
+  SBH-057: deployment/capability/manifest parity audit
+  SBH-058: deployment/capability/manifest parity audit
+  SBH-060: deployment/capability/manifest parity audit
+  SBH-073: deployment/capability/manifest parity audit
+  SBH-080: deployment/capability/manifest parity audit
+  SBH-082: deployment/capability/manifest parity audit
+  SBH-084: deployment/capability/manifest parity audit
+  SBH-091: deployment/capability/manifest parity audit
+  SBH-099: deployment/capability/manifest parity audit
+  SBH-110: deployment/capability/manifest parity audit
+  SBH-112: deployment/capability/manifest parity audit
+  SBH-122: deployment/capability/manifest parity audit
+  SBH-147: deployment/capability/manifest parity audit
+  SBH-148: deployment/capability/manifest parity audit
+  SBH-198: deployment/capability/manifest parity audit
+  SBH-199: deployment/capability/manifest parity audit
+  SBH-205: deployment/capability/manifest parity audit
+  SBH-221: deployment/capability/manifest parity audit
+  SBH-223: deployment/capability/manifest parity audit
+  SBH-224: deployment/capability/manifest parity audit
+  SBH-244: deployment/capability/manifest parity audit
+  SBH-254: deployment/capability/manifest parity audit
+  SBH-272: deployment/capability/manifest parity audit
+  SBH-273: deployment/capability/manifest parity audit
+  SBH-275: deployment/capability/manifest parity audit
+  SBH-276: deployment/capability/manifest parity audit
+  SBH-277: deployment/capability/manifest parity audit
+  SBH-284: deployment/capability/manifest parity audit
+  SBH-291: deployment/capability/manifest parity audit
+  SBH-293: deployment/capability/manifest parity audit
+  SBH-294: deployment/capability/manifest parity audit
+  SBH-295: deployment/capability/manifest parity audit

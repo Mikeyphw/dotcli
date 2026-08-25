@@ -1,151 +1,32 @@
-#!/data/data/com.termux/files/usr/bin/python
+#!/data/data/com.termux/files/usr/bin/env python3
+from __future__ import annotations
+import os, shlex, subprocess, sys, tempfile
+from pathlib import Path
+CHROOT_PATH=os.environ.get("DOTCLI_CHROOT_PATH","/data/local/tmp/chrootubuntu")
+CHROOT_USER=os.environ.get("DOTCLI_CHROOT_USER","mike")
+TERMUX_HOME=os.environ.get("HOME","/data/data/com.termux/files/home")
+CHROOT_HOME=os.environ.get("DOTCLI_CHROOT_HOME",f"/home/{CHROOT_USER}")
+START_SH=os.environ.get("DOTCLI_CHROOT_START","/data/local/tmp/start.sh")
 
-import os
-import shlex
-import subprocess
-import sys
-import tempfile
-import shlex
+def translate_path(value:str)->str:
+ p=os.path.abspath(value); return CHROOT_HOME+p[len(TERMUX_HOME):] if p.startswith(TERMUX_HOME+os.sep) or p==TERMUX_HOME else p
 
-CHROOT_PATH = "/data/local/tmp/chrootubuntu"
-CHROOT_USER = "mike"
-TERMUX_HOME = os.environ.get("HOME", "/data/data/com.termux/files/home")
-CHROOT_HOME = "/home/termux"
-START_SH = "/data/local/tmp/start.sh"
-BUSYBOX_CHROOT = "/data/adb/modules/busybox-ndk/system/xbin/busybox chroot"
-
-
-def translate_path(path: str) -> str:
-    abs_path = os.path.abspath(path)
-    if abs_path.startswith(TERMUX_HOME):
-        return abs_path.replace(TERMUX_HOME, CHROOT_HOME, 1)
-    return abs_path
-
-
-def extract_env_lines(zshrc_path: str) -> str:
-    """Extract path_add() function, lines starting with path_add, and smartcache eval line."""
-    if not os.path.exists(zshrc_path):
-        return ""
-
-    lines_to_copy = []
-    inside_path_add_func = False
-
-    with open(zshrc_path, "r") as f:
-        for line in f:
-            stripped = line.strip()
-            if stripped.startswith("path_add()"):
-                inside_path_add_func = True
-                lines_to_copy.append(line.rstrip())
-                continue
-            if inside_path_add_func:
-                lines_to_copy.append(line.rstrip())
-                if stripped == "}":
-                    inside_path_add_func = False
-                continue
-            if stripped.startswith("path_add "):
-                lines_to_copy.append(line.rstrip())
-                continue
-            if stripped == 'smartcache eval "$($(brew --prefix)/bin/brew shellenv)"':
-                lines_to_copy.append(line.rstrip())
-
-    return "\n".join(lines_to_copy) + "\n"
-
-
-def run_cmd(cmd, debug=False, shell=False):
-    """Run a subprocess with optional debug output."""
-    if debug:
-        print(f"[DEBUG] Running command: {cmd}")
-    result = subprocess.run(
-        cmd,
-        shell=shell,
-        capture_output=debug,
-        text=True,
-    )
-    if debug:
-        print(f"[DEBUG] Return code: {result.returncode}")
-        if result.stdout:
-            print(f"[DEBUG] STDOUT:\n{result.stdout}")
-        if result.stderr:
-            print(f"[DEBUG] STDERR:\n{result.stderr}")
-    return result
-
-
-def main():
-    debug = "--debug" in sys.argv
-    args = [a for a in sys.argv[1:] if a != "--debug"]
-
-    if len(args) < 1:
-        print("Usage: nvim_wrapper.py [--debug] <file1> [file2 ...]")
-        sys.exit(1)
-
-    translated_args = [translate_path(arg) for arg in args]
-    cmd = ["nvim"] + translated_args
-<<<<<<< HEAD
-
-    # Create a temp script with the command inside
-    script_content = "#!/bin/bash\nset -e\n" + " ".join(map(shlex.quote, cmd)) + "\n"
-
-    with tempfile.NamedTemporaryFile("w", delete=False, suffix=".sh") as tmp:
-        tmp.write(script_content)
-        tmp_path = tmp.name
-
-    # Copy script into chroot tmp
-    chroot_script_path = "/tmp/nvim_temp.sh"
-    subprocess.run(["sudo", "cp", tmp_path, os.path.join(CHROOT_PATH, chroot_script_path)], check=True)
-    subprocess.run(["sudo", "chmod", "+x", os.path.join(CHROOT_PATH, chroot_script_path)], check=True)
-
-    # Run inside chroot
-    full_cmd = [
-        "sudo",
-        "chroot",
-        CHROOT_PATH,
-        "/bin/su",
-        "-",
-        CHROOT_USER,
-        "-c",
-        chroot_script_path,
-    ]
-=======
-    quoted_cmd = " ".join(map(shlex.quote, cmd))
->>>>>>> e8ef2cc5a8ce192c9d4cbc67e1be20fc56b85b17
-
-    tmp_script_name = f"nvim_temp_{os.getpid()}.sh"
-    chroot_tmp_path = f"/tmp/{tmp_script_name}"
-    host_tmp_path = os.path.join(CHROOT_PATH, "tmp", tmp_script_name)
-    zshrc_path = os.path.join(CHROOT_PATH, "home", "mike", ".zshrc")
-
-    env_snippet = extract_env_lines(zshrc_path)
-    script_content = "#!/bin/bash\nset -e\n" + env_snippet + "\n" + quoted_cmd + "\n"
-
-    with open(host_tmp_path, "w") as f:
-        f.write(script_content)
-
-    run_cmd(["sudo", "chmod", "+x", host_tmp_path], debug=debug)
-
-    # Ensure BusyBox path exists
-    if not os.path.exists(BUSYBOX_CHROOT.split()[0]):
-        print(f"Error: BusyBox not found at {BUSYBOX_CHROOT}")
-        sys.exit(1)
-
-    # Run inside root shell so busybox path is accessible
-    busybox_cmd = (
-        f"{BUSYBOX_CHROOT} {shlex.quote(CHROOT_PATH)} "
-        f"chown {CHROOT_USER}:{CHROOT_USER} {shlex.quote(chroot_tmp_path)}"
-    )
-    run_cmd(["sudo", "-s", busybox_cmd], debug=debug)
-
-    # Build the quoted command for sudo -s
-    run_cmd_str = f"{START_SH} -c {shlex.quote(chroot_tmp_path)}"
-    full_cmd = ["sudo", "-s", shlex.quote(run_cmd_str)]
-
-    print(f"Running: {run_cmd_str}")
-    run_cmd(" ".join(full_cmd), debug=debug, shell=True)
-
-    run_cmd(["sudo", "rm", "-f", host_tmp_path], debug=debug)
-
-    # Cleanup temp files
-    os.remove(tmp_path)
-
-
-if __name__ == "__main__":
-    main()
+def main()->int:
+ debug=False; args=[]
+ for arg in sys.argv[1:]:
+  if arg=='--debug': debug=True
+  else: args.append(arg)
+ if not args: print('Usage: nvim [--debug] <file...>',file=sys.stderr); return 2
+ chroot_tmp=Path(CHROOT_PATH)/'tmp'; chroot_tmp.mkdir(parents=True,exist_ok=True)
+ fd, host_path=tempfile.mkstemp(prefix='dotcli-nvim-',suffix='.sh',dir=chroot_tmp); os.close(fd); hp=Path(host_path)
+ inside='/tmp/'+hp.name
+ try:
+  command=' '.join(shlex.quote(x) for x in ['nvim',*[translate_path(a) for a in args]])
+  hp.write_text('#!/usr/bin/env bash\\nset -e\\nexec '+command+'\\n',encoding='utf-8'); hp.chmod(0o755)
+  subprocess.run(['sudo','chown',f'{CHROOT_USER}:{CHROOT_USER}',str(hp)],check=True)
+  cmd=['sudo',START_SH,'-c',inside]
+  if debug: print('Running:',shlex.join(cmd))
+  return subprocess.run(cmd).returncode
+ finally:
+  subprocess.run(['sudo','rm','-f',str(hp)],check=False,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+if __name__=='__main__': raise SystemExit(main())

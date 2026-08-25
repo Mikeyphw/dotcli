@@ -91,7 +91,10 @@ def process_file(file_path, delete_flag, target_dir):
         else:
             console.print(f"[blue]No manifest.json found in {file_path}. Moving to {target_dir}[/blue]")
             target_dir.mkdir(parents=True, exist_ok=True)
-            shutil.move(str(file_path), str(target_dir / file_path.name))
+            destination = target_dir / file_path.name
+            if destination.exists() or destination.is_symlink():
+                raise FileExistsError(f"destination already exists: {destination}")
+            shutil.move(str(file_path), str(destination))
 
 def main():
     parser = argparse.ArgumentParser(description="Search for compressed files and handle based on manifest.json presence.",

@@ -76,6 +76,9 @@ Validation
 
 from __future__ import annotations
 
+import hashlib
+import uuid
+
 import argparse
 import concurrent.futures as cf
 import fnmatch
@@ -922,12 +925,18 @@ def _parse_validate_steps(raw: list[str] | None) -> set[ValidateStep]:
     return {t for t in tokens if t != "all"}  # type: ignore[return-value]
 
 
+def _repo_identity(repo_root: Path) -> str:
+    canonical = str(repo_root.expanduser().resolve())
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:16]
+
+
 def _repo_backup_root(repo_root: Path) -> Path:
-    return _tmpdir() / repo_root.name
+    return _tmpdir() / "apply_and_verify-backups" / f"{repo_root.name}-{_repo_identity(repo_root)}"
 
 
 def _now_stamp() -> str:
-    return time.strftime("%Y%m%d_%H%M%S", time.localtime())
+    micros = int((time.time() % 1) * 1_000_000)
+    return time.strftime("%Y%m%d_%H%M%S", time.localtime()) + f"_{micros:06d}_{uuid.uuid4().hex[:10]}"
 
 
 DEFAULT_BACKUP_EXCLUDE = [
@@ -1154,7 +1163,7 @@ def _restore_from_backup(repo_root: Path, backup_dir: Path) -> None:
 
 
 def _lock_path(repo_root: Path) -> Path:
-    return _tmpdir() / f"{repo_root.name}.apply_and_verify.lock"
+    return _tmpdir() / "apply_and_verify-locks" / f"{repo_root.name}-{_repo_identity(repo_root)}.lock"
 
 
 def _acquire_lock(repo_root: Path) -> None:

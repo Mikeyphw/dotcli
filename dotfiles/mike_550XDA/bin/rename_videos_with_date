@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 
 # Check if required arguments are provided
 if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
@@ -90,8 +90,12 @@ rename_files() {
             new_filename="${year}-${month_num}-${day} - ${clean_name}"
             new_file_path="$(dirname "$file")/$new_filename"
 
+            if [[ -e "$new_file_path" || -L "$new_file_path" ]]; then
+                log_message "Destination exists; skipping: $new_file_path"
+                continue
+            fi
             log_message "Renaming: $file to $new_file_path"
-            mv "$file" "$new_file_path"
+            mv -- "$file" "$new_file_path"
         fi
     done
 }

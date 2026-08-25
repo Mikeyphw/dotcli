@@ -1,8 +1,6 @@
-#!/bin/bash
-
-DOWNLOADS_DIR="$HOME/Downloads"
-
-# Use inotifywait to monitor the Downloads directory
-inotifywait -m -r -e create,modify,delete "$DOWNLOADS_DIR" | while read path action file; do
-    /bin/bash $HOME/.local/bin/myScripts/sortDownloads.sh
-done
+#!/usr/bin/env bash
+set -euo pipefail
+DOWNLOADS_DIR="${DOWNLOADS_DIR:-$HOME/Downloads}"
+command -v inotifywait >/dev/null || { echo "inotifywait is required" >&2; exit 127; }
+command -v sortDownloads.sh >/dev/null || { echo "managed sortDownloads.sh not found in PATH" >&2; exit 127; }
+inotifywait -m -r -e create,modify,delete -- "$DOWNLOADS_DIR" | while read -r _; do sortDownloads.sh; done

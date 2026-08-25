@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/data/data/com.termux/files/usr/bin/env bash
 
 # Default flag values
 screen_off="false"
@@ -22,10 +22,12 @@ shift
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --screen-off|-s)
+      [[ $# -ge 2 && -n "$2" ]] || { echo "Missing value for $1" >&2; exit 2; }
       screen_off=$(echo "$2" | awk '{print tolower($0)}')
       shift 2
       ;;
     --background|-b)
+      [[ $# -ge 2 && -n "$2" ]] || { echo "Missing value for $1" >&2; exit 2; }
       background=$(echo "$2" | awk '{print tolower($0)}')
       shift 2
       ;;

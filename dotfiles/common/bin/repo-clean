@@ -163,7 +163,7 @@ ensure_gitignore_patterns() {
       ' "$gitignore"
     fi
   } > "$tmp_gitignore"
-  /bin/mv "$tmp_gitignore" "$gitignore"
+  mv "$tmp_gitignore" "$gitignore"
   gitignore_updates=$((gitignore_updates + 1))
 }
 
@@ -206,7 +206,7 @@ is_cleanable_by_gitignore() {
 
 tmp_items=$(mktemp)
 tmp_filtered=$(mktemp)
-trap '/bin/rm -f "$tmp_items" "$tmp_filtered"' EXIT
+trap 'rm -f "$tmp_items" "$tmp_filtered"' EXIT
 
 for root in "${roots[@]}"; do
   if [[ ! -e "$root" ]]; then
@@ -292,7 +292,7 @@ while IFS= read -r item; do
   printf '%s\n' "$item" >> "$tmp_filtered"
   [[ -d "$item" ]] && kept_dirs+=("$item")
 done < "$tmp_items"
-/bin/mv "$tmp_filtered" "$tmp_items"
+mv "$tmp_filtered" "$tmp_items"
 
 if [[ ! -s "$tmp_items" ]]; then
   if ((skipped_by_negation)); then
@@ -315,7 +315,7 @@ while IFS= read -r item; do
   if ((dry_run)); then
     printf 'would remove %s\t%s\n' "$(human_size "$kib")" "$item"
   else
-    /bin/rm -rf -- "$item"
+    rm -rf -- "$item"
   fi
 done < "$tmp_items"
 

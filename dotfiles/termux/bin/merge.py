@@ -7,6 +7,8 @@ import subprocess
 import argparse
 import time
 import logging
+import tempfile
+import uuid
 from pathlib import Path
 from collections import defaultdict
 from tqdm import tqdm
@@ -27,7 +29,9 @@ remote_is_remote = is_remote(remote_dir_raw)
 remote_dir = Path(remote_dir_raw) if not remote_is_remote else remote_dir_raw
 
 output_dir = Path("./merged_videos")
-cache_dir = Path("/sdcard/.cache/video_merger")
+cache_root = Path(os.environ.get("VIDEO_MERGER_CACHE", "/sdcard/.cache/video_merger"))
+run_id = f"{os.getpid()}-{uuid.uuid4().hex[:12]}"
+cache_dir = cache_root / run_id
 log_file = Path("./video_merger.log")
 
 # --- Logging Setup ---
@@ -58,7 +62,7 @@ check_tool_installed("ffmpeg")
 
 # --- Create directories ---
 output_dir.mkdir(parents=True, exist_ok=True)
-cache_dir.mkdir(parents=True, exist_ok=True)
+cache_dir.mkdir(parents=True, exist_ok=False)
 
 # --- Helpers ---
 def extract_part_number(name):
@@ -122,6 +126,8 @@ for filename in files:
                 src = Path(remote_dir) / filename
                 dst = Path(remote_dir) / new_name
                 log(f"🔄 Renaming:\n  {filename}\n→ {new_name}")
+                if dst.exists():
+                    raise RuntimeError(f"refusing normalized-name collision: {dst}")
                 os.rename(src, dst)
                 time.sleep(1)
 
@@ -183,6 +189,8 @@ for date in dates_to_process:
         if remote_is_remote:
             subprocess.run(["rcw", "moveto", src, dst], check=True)
         else:
+            if dst.exists():
+                raise RuntimeError(f"refusing destination collision: {dst}")
             os.rename(src, dst)
         log(f"✅ Renamed single file for {date}")
         summary.append([date, 1, "✅ Renamed"])
@@ -215,7 +223,8 @@ for date in dates_to_process:
         summary.append([date, len(files), "⚠️ No files"])
         continue
 
-    output_file = output_dir / merged_name
+    final_output = output_dir / merged_name
+    output_file = output_dir / f".{merged_name}.{run_id}.part"
     log(f"🎬 Merging into {output_file}...")
     merge_cmd = [
         "ffmpeg", "-f", "concat", "-safe", "0", "-i", str(merge_list),
@@ -258,7 +267,6 @@ log("\n✅ All done!")
 
 # --- Final Cleanup ---
 shutil.rmtree(cache_dir, ignore_errors=True)
-log(f"🧹 Cache directory deleted: {cache_dir}")
-
-shutil.rmtree(output_dir, ignore_errors=True)
+log(f"🧹 Run cache deleted: {cache_dir}")
+# Keep output_dir: it may contain unrelated or concurrently published outputs.
 log(f"🗑 Merged video folder deleted: {output_dir}")

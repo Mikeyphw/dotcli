@@ -12,6 +12,8 @@ import argparse
 import datetime
 import re
 import subprocess
+import tempfile
+import uuid
 
 def should_exclude(path: str) -> bool:
     exclude_patterns = [
@@ -129,21 +131,29 @@ def main():
 
     if args.sufix_timestamp:
         now = datetime.datetime.now().astimezone()
-        timestamp = now.strftime("%Y-%m-%dT%H-%M-%S%z")
+        timestamp = now.strftime("%Y-%m-%dT%H-%M-%S-%f%z") + "-" + uuid.uuid4().hex[:8]
         folder_name = f"{folder_name}_{timestamp}"
 
     output_archive = os.path.join(base_dir, f"{folder_name}{ext}")
-
-    # Create archive
-    if args.type == "zip":
-        zip_folder(input_folder, output_archive)
-    elif args.type == "tar":
-        tar_folder(input_folder, output_archive, "w")
-    elif args.type == "gz":
-        tar_folder(input_folder, output_archive, "w:gz")
-    elif args.type == "xz":
-        tar_folder(input_folder, output_archive, "w:xz")
-
+    if os.path.exists(output_archive):
+        print(f"Error: destination archive already exists: {output_archive}", file=sys.stderr)
+        sys.exit(3)
+    fd, staged = tempfile.mkstemp(prefix=f".{folder_name}.", suffix=ext + ".tmp", dir=base_dir)
+    os.close(fd); os.unlink(staged)
+    try:
+        if args.type == "zip":
+            zip_folder(input_folder, staged)
+            with zipfile.ZipFile(staged, "r") as check:
+                bad = check.testzip()
+                if bad: raise RuntimeError(f"invalid staged zip member: {bad}")
+        elif args.type == "tar": tar_folder(input_folder, staged, "w")
+        elif args.type == "gz": tar_folder(input_folder, staged, "w:gz")
+        elif args.type == "xz": tar_folder(input_folder, staged, "w:xz")
+        if args.type != "zip":
+            with tarfile.open(staged, "r:*") as check: check.getmembers()
+        os.replace(staged, output_archive)
+    finally:
+        if os.path.exists(staged): os.remove(staged)
     print(f"Archive created: {output_archive}")
 
     # Cleanup old archives if timestamp was used

@@ -8,12 +8,13 @@ CMD_NAME="$(basename "$0")"
 APP_BIN="$(command -v app || true)"
 NALA_BIN="$(command -v nala || true)"
 
-# Determine backup original binaries
+# Original apt may be overridden explicitly; do not require an unprovisioned apt.real.
 if [[ "$CMD_NAME" == "apt-get" ]]; then
-    ORIG_BIN="/usr/bin/apt-get.real"
+    ORIG_BIN="${APT_GET_ORIGINAL:-/usr/bin/apt-get}"
 else
-    ORIG_BIN="/usr/bin/apt.real"
+    ORIG_BIN="${APT_ORIGINAL:-/usr/bin/apt}"
 fi
+[[ -x "$ORIG_BIN" ]] || { echo "original apt executable not found: $ORIG_BIN" >&2; exit 127; }
 
 map_cmd() {
     case "$1" in

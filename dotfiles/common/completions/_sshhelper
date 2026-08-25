@@ -1,4 +1,4 @@
-#compdef ssh_helper.py
+#compdef sshhelper
 
 # SSH Helper Zsh Completion
 # Features:
@@ -112,4 +112,4 @@ _ssh_helper() {
   esac
 }
 
-compdef _sshhelper sshhelper.py
+compdef _sshhelper sshhelper

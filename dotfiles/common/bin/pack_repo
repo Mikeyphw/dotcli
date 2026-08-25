@@ -67,12 +67,14 @@ def resolve_repo_root(repo_dir: Path) -> tuple[Path, Path]:
 
 
 def timestamp() -> str:
-    return datetime.now().strftime("%Y%m%d-%H%M%S")
+    return datetime.now().strftime("%Y%m%d-%H%M%S-%f")
 
 
-def remove_previous_archives(output_dir: Path, repo_name: str) -> int:
+def remove_previous_archives(output_dir: Path, repo_name: str, *, keep: Path | None = None) -> int:
     removed = 0
     for path in output_dir.glob(f"{glob.escape(repo_name)}-*.tar.gz"):
+        if keep is not None and path == keep:
+            continue
         if path.is_file():
             path.unlink()
             removed += 1
@@ -102,10 +104,6 @@ def add_repo_files(tar: tarfile.TarFile, repo_root: Path, members: list[Path]) -
 def build_archive(repo_root: Path, git_dir: Path, output_dir: Path, include_git: bool) -> Path:
     repo_name = repo_root.name
     output_dir.mkdir(parents=True, exist_ok=True)
-    removed = remove_previous_archives(output_dir, repo_name)
-    if removed:
-        print(f"removed {removed} older archive(s)")
-
     archive_name = f"{repo_name}-{timestamp()}.tar.gz"
     final_path = output_dir / archive_name
     members = archive_members(repo_root)
@@ -124,7 +122,14 @@ def build_archive(repo_root: Path, git_dir: Path, output_dir: Path, include_git:
             add_repo_files(tar, repo_root, members)
             if include_git:
                 tar.add(git_dir, arcname=".git", recursive=True)
+        # Re-open the staged archive before publication.  A failed build must
+        # never remove the previous known-good archive.
+        with tarfile.open(temp_path, mode="r:gz") as check:
+            check.getmembers()
         os.replace(temp_path, final_path)
+        removed = remove_previous_archives(output_dir, repo_name, keep=final_path)
+        if removed:
+            print(f"removed {removed} older archive(s)")
     except Exception:
         if temp_path.exists():
             temp_path.unlink()

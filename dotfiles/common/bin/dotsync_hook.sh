@@ -1,4 +1,4 @@
-#!/bin/zsh
+#!/usr/bin/env zsh
 
 # Legacy transition helper. The supported steady-state workflow is manual
 # `dotcli rsync` / `dotcli git`, not shell-exit syncing.

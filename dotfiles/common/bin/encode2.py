@@ -7,6 +7,7 @@ import time
 import shutil
 import subprocess
 import argparse
+import hashlib
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from rich.console import Console
 from rich.progress import Progress, BarColumn, TimeRemainingColumn, TextColumn, SpinnerColumn, TransferSpeedColumn
@@ -26,18 +27,18 @@ def run_in_tmux(console):
     if "TMUX" in os.environ:
         return
 
-    session_name = "encode"
+    identity = os.path.realpath(sys.argv[0]) + "\0" + os.getcwd()
+    session_name = "encode-" + hashlib.sha256(identity.encode()).hexdigest()[:12]
     python_cmd = shutil.which("python3") or "python3"
-    log_file = os.path.expanduser("~/encode_tmux_debug.log")
+    log_file = os.path.expanduser(f"~/encode_tmux_{session_name}.log")
 
     console.log(f"[green]Launching tmux session: {session_name}[/green]")
     console.log(f"[blue]Logging output to: {log_file}[/blue]")
 
-    tmux_cmd = (
-        f"tmux new-session -A -s {session_name} "
-        f"{python_cmd} {sys.argv[0]} {' '.join(sys.argv[1:])}"
+    subprocess.run(
+        ["tmux", "new-session", "-A", "-s", session_name, python_cmd, sys.argv[0], *sys.argv[1:]],
+        check=False,
     )
-    subprocess.run(tmux_cmd, shell=True)
     sys.exit(0)
 
 

@@ -29,6 +29,7 @@ import argparse
 import html as _html
 import json
 import os
+import tempfile
 import random
 import filetype
 import re
@@ -78,9 +79,14 @@ def _read_text(p: Path) -> str:
 
 def _write_text_atomic(p: Path, content: str) -> None:
     p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_suffix(p.suffix + ".tmp")
-    tmp.write_text(content, encoding="utf-8")
-    tmp.replace(p)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{p.name}.", suffix=".tmp", dir=p.parent)
+    os.close(fd)
+    tmp = Path(tmp_name)
+    try:
+        tmp.write_text(content, encoding="utf-8")
+        os.replace(tmp, p)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def _read_json_list(p: Path) -> list[Any]:
@@ -369,7 +375,9 @@ def _download_file(url: str, dest: Path, timeout_s: int = 35) -> None:
     if len(data) < 1024:
         raise ValueError("download too small")
 
-    tmp = dest.with_suffix(dest.suffix + ".tmp")
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{dest.name}.", suffix=".tmp", dir=dest.parent)
+    os.close(fd)
+    tmp = Path(tmp_name)
     tmp.write_bytes(data)
 
     ext = filetype.guess(tmp)
@@ -378,7 +386,7 @@ def _download_file(url: str, dest: Path, timeout_s: int = 35) -> None:
         if kind not in {"jpeg","jpg", "png", "webp"}:
             tmp.unlink(missing_ok=True)
             raise ValueError(f"downloaded file is not a supported image: {kind}")
-        tmp.replace(dest)
+        os.replace(tmp, dest)
     else:
         tmp.unlink(missing_ok=True)
         raise ValueError("could not determine file type")

@@ -27,6 +27,7 @@ echo "📦 Architecture: $ARCH | Format: $FORMAT | Install Dir: $INSTALL_DIR"
 
 # 🗂️ Temp setup
 TMP_DIR=$(mktemp -d)
+trap 'rm -rf -- "$TMP_DIR"' EXIT INT TERM
 EXTRACT_DIR="$TMP_DIR/extracted"
 mkdir -p "$EXTRACT_DIR"
 
@@ -72,5 +73,4 @@ for BIN in $BINARIES; do
 done
 
 # 🧹 Cleanup
-rm -rf "$TMP_DIR"
 echo "✅ Update complete for $REPO"

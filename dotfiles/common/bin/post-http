@@ -1,27 +1,7 @@
-#!/bin/zsh
-
-# Usage function
-usage() {
-  echo "Usage: $0 -i <IP> -p <PORT> -m <MESSAGE>"
-  exit 1
-}
-
-# Parse flags
-while getopts "i:p:m:" opt; do
-  case $opt in
-    i) ip=$OPTARG ;;
-    p) port=$OPTARG ;;
-    m) message=$OPTARG ;;
-    *) usage ;;
-  esac
-done
-
-# Check required args
-if [[ -z "$ip" || -z "$port" || -z "$message" ]]; then
-  usage
-fi
-
-# Send POST request
-curl -X POST "http://$ip:$port/" \
-     -H "Content-Type: text/plain" \
-     -d "$message"
+#!/usr/bin/env zsh
+usage(){ print -u2 "Usage: ${0:t} -i IP -p PORT -m MESSAGE"; return 2; }
+local ip='' port='' message=''
+while getopts ':i:p:m:' opt; do case $opt in i) ip=$OPTARG;; p) port=$OPTARG;; m) message=$OPTARG;; :) print -u2 "-$OPTARG requires a value"; return 2;; *) usage; return $?;; esac; done
+[[ -n $ip && $port == <1-65535> && -n $message ]] || { usage; return $?; }
+command -v curl >/dev/null || { print -u2 'curl is required'; return 127; }
+curl --fail-with-body -X POST "http://$ip:$port/" -H 'Content-Type: text/plain' --data-raw "$message"

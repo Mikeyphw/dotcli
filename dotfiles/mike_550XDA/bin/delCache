@@ -1,2 +1,4 @@
-#!/bin/bash
-python3 $MYSCRIPTS/delCache.py
+#!/usr/bin/env bash
+set -euo pipefail
+command -v delCache.py >/dev/null || { echo "managed delCache.py not found in PATH" >&2; exit 127; }
+exec python3 "$(command -v delCache.py)" "$@"

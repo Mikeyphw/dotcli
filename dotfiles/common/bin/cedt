@@ -28,6 +28,9 @@ import os
 import sys
 import subprocess
 import shutil
+import hashlib
+import tempfile
+import uuid
 import time
 import json
 from datetime import datetime
@@ -111,17 +114,22 @@ def resolve_editor(explicit=None):
 def ensure_backup_dir():
     BACKUP_DIR.mkdir(parents=True, exist_ok=True)
 
+def _backup_identity(file_path):
+    resolved = str(Path(file_path).expanduser().resolve(strict=False))
+    return hashlib.sha256(resolved.encode("utf-8")).hexdigest()[:12]
+
 def make_backup(file_path):
     ensure_backup_dir()
-    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-    backup = BACKUP_DIR / f"{Path(file_path).name}.bak_{ts}"
-    shutil.copy2(file_path, backup)
+    ts = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+    source = Path(file_path)
+    backup = BACKUP_DIR / f"{source.name}.{_backup_identity(source)}.bak_{ts}_{uuid.uuid4().hex[:8]}"
+    shutil.copy2(source, backup, follow_symlinks=False)
     info(f"Backup created: {backup}")
     return backup
 
 def list_backups(base_name=None):
     ensure_backup_dir()
-    pattern = f"{base_name}.bak_*" if base_name else "*.bak_*"
+    pattern = f"{base_name}.*.bak_*" if base_name else "*.bak_*"
     return sorted(BACKUP_DIR.glob(pattern), key=lambda p: p.stat().st_mtime, reverse=True)
 
 def rotate_backups(base_name, keep=DEFAULT_KEEP):
@@ -137,7 +145,16 @@ def rotate_backups(base_name, keep=DEFAULT_KEEP):
         info(f"Rotated backups: removed {removed} older backups")
 
 def restore_backup(backup_path, target_path):
-    shutil.copy2(backup_path, target_path)
+    target = Path(target_path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".restore", dir=target.parent)
+    os.close(fd)
+    tmp = Path(tmp_name)
+    try:
+        shutil.copy2(backup_path, tmp, follow_symlinks=False)
+        os.replace(tmp, target)
+    finally:
+        tmp.unlink(missing_ok=True)
     success(f"Restored {target_path} from {backup_path}")
 
 # ---- Language detection ----
@@ -289,8 +306,16 @@ def replace_in_file(file_path, old, new, dry_run=False):
             pass
         info("Dry run complete; original not modified.")
         return True
-    with open(file_path, "w", encoding="utf-8") as f:
-        f.write(updated)
+    target = Path(file_path)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".replace", dir=target.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(updated); f.flush(); os.fsync(f.fileno())
+        os.replace(tmp_name, target)
+    except Exception:
+        try: os.unlink(tmp_name)
+        except FileNotFoundError: pass
+        raise
     success("Replacement applied.")
     return True
 
