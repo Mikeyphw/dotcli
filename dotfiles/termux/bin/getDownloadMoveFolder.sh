@@ -1,6 +1,7 @@
 #!/data/data/com.termux/files/usr/bin/bash
 
-LOGFILE="/storage/emulated/0/.logs/moveDestinations.log"
+LOGFILE="${MOVE_DESTINATIONS_LOG:-/storage/emulated/0/.logs/moveDestinations.log}"
+mkdir -p -- "$(dirname "$LOGFILE")" 2>/dev/null || true
 
 log_debug() {
     echo "$(date "+%Y-%m-%d %H:%M:%S") - $1" >> "$LOGFILE"
@@ -89,7 +90,7 @@ getFileType() {
 hasSeasonEpisodePattern() {
     local filePath="$1"
     log_debug "hasSeasonEpisodePattern called with filePath='$filePath'"
-    if [[ "$filePath" =~ s[0-9]{1,2}e[0-9]{1,2} ]]; then
+    if [[ "${filePath,,}" =~ (^|[._[:space:]-])s[0-9]{1,2}e[0-9]{1,2}([^0-9]|$) ]]; then
         log_debug "Season/episode pattern matched."
         extractShowName "$filePath"
     else
@@ -102,9 +103,10 @@ extractShowName() {
     local filePath="$1"
     local fileName="${filePath##*/}"
     log_debug "extractShowName called with fileName='$fileName'"
-    if [[ "$fileName" =~ ^(.*?)(\.s[0-9]{1,2}e[0-9]{1,2}) ]]; then
+    if [[ "${fileName,,}" =~ ^(.+)[._[:space:]-]+s[0-9]{1,2}e[0-9]{1,2}([^0-9]|$) ]]; then
+        local prefix_len="${#BASH_REMATCH[1]}"
         local cleanedName
-        cleanedName=$(cleanShowName "${BASH_REMATCH[1]}")
+        cleanedName=$(cleanShowName "${fileName:0:prefix_len}")
         log_debug "Extracted show name='$cleanedName'"
         echo "Download/$(sanitizeFolderName "$cleanedName")"
     else
@@ -115,7 +117,9 @@ extractShowName() {
 
 cleanShowName() {
     local name="$1"
-    echo "$name" | sed -E 's/(\s*$\d{4}$|\s*$.*?$|\s*-\s*.*$)//g' | xargs
+    name="${name//./ }"
+    name="${name//_/ }"
+    printf '%s\n' "$name" | sed -E 's/[[:space:]]+[0-9]{4}$//; s/[[:space:]-]+$//' | xargs
 }
 
 sanitizeFolderName() {

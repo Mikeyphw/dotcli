@@ -9,7 +9,7 @@ if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
 fi
 
 SOURCE_DIR="$1"
-DEFAULT_YEAR="${2:-2023}"  # Default to 2023 if no year is provided
+DEFAULT_YEAR="${2:-}"  # If omitted, derive the year from each file mtime.
 LOG_FILE="$(dirname "$0")/video_renamer.log"
 SLEEP_INTERVAL=60  # Check every 60 seconds
 
@@ -64,7 +64,14 @@ rename_files() {
         if [[ "$filename" =~ ([0-9]{1,2})(th|st|nd|rd)?[[:space:]](January|February|March|April|May|June|July|August|September|October|November|December)[[:space:]]?([0-9]{4})? ]]; then
             day="${BASH_REMATCH[1]}"
             month="${BASH_REMATCH[3]}"
-            year="${BASH_REMATCH[4]:-$DEFAULT_YEAR}"  # Use $DEFAULT_YEAR if year is missing
+            year="${BASH_REMATCH[4]}"
+            if [[ -z "$year" ]]; then
+                if [[ -n "$DEFAULT_YEAR" ]]; then
+                    year="$DEFAULT_YEAR"
+                else
+                    year=$(date -r "$file" +%Y) || { log_message "Could not derive year from mtime: $file"; continue; }
+                fi
+            fi
 
             case "$month" in
                 January) month_num="01" ;;
@@ -103,7 +110,7 @@ rename_files() {
 # Main loop
 log_message "Starting video file renamer script"
 log_message "Source directory: $SOURCE_DIR"
-log_message "Default year: $DEFAULT_YEAR"
+log_message "Default year: ${DEFAULT_YEAR:-<file mtime>}"
 
 while true; do
     rename_files

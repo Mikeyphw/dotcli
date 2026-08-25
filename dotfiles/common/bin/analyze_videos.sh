@@ -38,50 +38,45 @@ def concat_videos(input_file: str, output_file: str, output_dir: str, dry_run: b
     duration = ffprobe_duration(input_file)
     if duration <= 0:
         print(f"⚠️  Skipping invalid duration: {base}")
-        return
+        return False
 
     mid_start = max(duration / 2 - 15, 0)
     work_dir = tempfile.mkdtemp(prefix="analyze-videos-", dir=output_dir)
-    part1 = os.path.join(work_dir, "part1.mp4")
-    part2 = os.path.join(work_dir, "part2.mp4")
-    files_txt = os.path.join(work_dir, "files.txt")
+    try:
+        part1 = os.path.join(work_dir, "part1.mp4")
+        part2 = os.path.join(work_dir, "part2.mp4")
+        files_txt = os.path.join(work_dir, "files.txt")
+        if run_cmd(["ffmpeg", "-y", "-i", input_file, "-t", "60", "-ss", "0", "-c", "copy", part1], dry_run):
+            return False
+        if run_cmd(["ffmpeg", "-y", "-i", input_file, "-t", "30", "-ss", str(mid_start), "-c", "copy", part2], dry_run):
+            return False
+        if dry_run:
+            print(f"[DRY RUN] Would concat {part1} + {part2} → {output_file}")
+            return True
 
-    # Extract parts
-    if run_cmd(["ffmpeg", "-y", "-i", input_file, "-t", "60", "-ss", "0", "-c", "copy", part1], dry_run):
-        return
-    if run_cmd(["ffmpeg", "-y", "-i", input_file, "-t", "30", "-ss", str(mid_start), "-c", "copy", part2], dry_run):
-        return
-
-    if dry_run:
-        print(f"[DRY RUN] Would concat {part1} + {part2} → {output_file}")
-        return
-
-    with open(files_txt, "w") as f:
-        f.write(f"file '{part1}'\nfile '{part2}'\n")
-
-    # Fast concat first
-    fast_concat = run_cmd(
-        ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", files_txt, "-c", "copy", output_file]
-    )
-
-    # Re-encode fallback
-    if fast_concat != 0:
-        print(f"Fast concat failed for {base}, re-encoding...")
-        run_cmd(
-            ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", files_txt, "-c:v", "libx264", "-c:a", "aac", output_file]
+        with open(files_txt, "w", encoding="utf-8") as handle:
+            handle.write(f"file '{part1}'\\nfile '{part2}'\\n")
+        fast_concat = run_cmd(
+            ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", files_txt, "-c", "copy", output_file]
         )
-
-    # Clean up
-    shutil.rmtree(work_dir, ignore_errors=True)
-    print(f"✅ Done: {output_file}")
+        if fast_concat != 0:
+            print(f"Fast concat failed for {base}, re-encoding...")
+            if run_cmd(
+                ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", files_txt, "-c:v", "libx264", "-c:a", "aac", output_file]
+            ):
+                return False
+        print(f"✅ Done: {output_file}")
+        return True
+    finally:
+        shutil.rmtree(work_dir, ignore_errors=True)
 
 def delete_orphaned(output_dir: str, input_dir: str, dry_run: bool):
     """Delete output files with no matching input."""
     print("🧹 Running in DELETE mode...")
     for file in os.listdir(output_dir):
-        if not file.endswith(".mp4"):
+        if not file.lower().endswith("_concat.mp4"):
             continue
-        original = file.replace("_concat", "")
+        original = file[: -len("_concat.mp4")] + ".mp4"
         original_path = os.path.join(input_dir, original)
         full_path = os.path.join(output_dir, file)
         if not os.path.exists(original_path):
@@ -113,8 +108,12 @@ def main():
         delete_orphaned(output_dir, input_dir, dry_run)
         return
 
-    for file in os.listdir(input_dir):
-        if not file.endswith(".mp4"):
+    for file in sorted(os.listdir(input_dir), key=str.casefold):
+        if not file.lower().endswith(".mp4"):
+            continue
+        if file.lower().endswith("_concat.mp4"):
+            # Output files are never eligible as new inputs, including when
+            # input and output directories are the same.
             continue
         input_path = os.path.join(input_dir, file)
         output_path = os.path.join(output_dir, f"{os.path.splitext(file)[0]}_concat.mp4")

@@ -9,12 +9,36 @@ from rich.panel import Panel
 
 console = Console()
 
+def validate_mods(data):
+    if not isinstance(data, list):
+        raise ValueError("mods.json root must be a list")
+    seen_names = set()
+    validated = []
+    for index, item in enumerate(data):
+        if not isinstance(item, dict):
+            raise ValueError(f"mods.json entry {index} must be an object")
+        name = item.get("mod")
+        folders = item.get("folders")
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError(f"mods.json entry {index} requires a non-empty string 'mod'")
+        if name.casefold() in seen_names:
+            raise ValueError(f"duplicate mod identity: {name}")
+        seen_names.add(name.casefold())
+        if not isinstance(folders, list) or any(not isinstance(folder, str) or not folder.strip() for folder in folders):
+            raise ValueError(f"mods.json entry {name!r} field 'folders' must be a list of non-empty strings")
+        bases = [Path(folder).name.lstrip(".") for folder in folders]
+        if len({base.casefold() for base in bases}) != len(bases):
+            raise ValueError(f"mods.json entry {name!r} contains duplicate folder identities")
+        validated.append({**item, "mod": name, "folders": folders})
+    return validated
+
+
 def load_json(path: Path):
     try:
         with path.open(encoding="utf-8") as f:
-            return json.load(f)
+            return validate_mods(json.load(f))
     except Exception as e:
-        console.print(f"[red]Error loading JSON file {path}: {e}[/red]")
+        console.print(f"[red]Error loading/validating JSON file {path}: {e}[/red]")
         sys.exit(1)
 
 def load_permanent_folders(path: Path):
@@ -204,6 +228,10 @@ def main():
                 console.print(f"[yellow]Hidden:[/yellow] {base}")
 
         console.print(Panel("[bold green]Mod folders have been updated accordingly.[/bold green]"))
+
+        # Folder paths may have been renamed above. Re-enumerate before presenting
+        # additional choices so prompts never operate on stale Path objects.
+        all_folders = [f for f in MODS_DIR_PATH.iterdir() if f.is_dir()]
 
         # Additional folder selection after mod selection
         additional_folders = [

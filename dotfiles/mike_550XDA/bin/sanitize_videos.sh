@@ -83,7 +83,7 @@ def clean_name(original, verbose=False):
 
     # 3. Fix duplicated/malformed extensions (e.g., ".mp4.mp4" -> ".mp4")
     old_name = name
-    name = re.sub(r'(\.mp4)+$', r'.mp4', name)
+    name = re.sub(r'(\.mp4)+$', r'.mp4', name, flags=re.IGNORECASE)
     if verbose and name != old_name:
         steps.append(f"Step 3 (extensions): {name}")
 
@@ -114,6 +114,8 @@ def clean_name(original, verbose=False):
     # Final strip of leading/trailing whitespace (more robust with \s)
     old_name = name
     name = re.sub(r'^\s+|\s+$', '', name)
+    if name.lower().endswith('.mp4'):
+        name = name[:-4] + '.mp4'
     if verbose and name != old_name:
         steps.append(f"Final cleaned: {name}")
 
@@ -140,9 +142,8 @@ def main():
         print(f"Error: '{input_folder}' is not a valid directory.", file=sys.stderr)
         return 1
 
-    # Glob all .mp4 files in the input folder
-    video_pattern = os.path.join(input_folder, '*.mp4')
-    files = glob.glob(video_pattern)
+    # Process the intended extension case-insensitively.
+    files = [str(path) for path in input_folder.iterdir() if path.is_file() and path.suffix.lower() == '.mp4']
     if not files:
         print(f"No .mp4 files found in '{input_folder}'.", file=sys.stderr)
         return 0
@@ -158,7 +159,7 @@ def main():
         file_name = os.path.basename(file_path)
 
         # Skip if not ending in .mp4 (safety, though glob ensures it)
-        if not file_name.endswith('.mp4'):
+        if not file_name.lower().endswith('.mp4'):
             print(f"Skipping non-.mp4 file: {file_name}", file=sys.stderr)
             continue
 
@@ -166,7 +167,7 @@ def main():
         new_name = clean_name(file_name, verbose=args.verbose)
 
         # Only act if changed and new_name is valid
-        if new_name != file_name and new_name and new_name.endswith('.mp4'):
+        if new_name != file_name and new_name and new_name.lower().endswith('.mp4'):
             new_path = os.path.join(input_folder, new_name)
 
             if args.dry_run:

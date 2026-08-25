@@ -54,11 +54,11 @@ def get_default_config_path() -> Path:
 
 
 def get_config_paths() -> list[Path]:
-    paths: list[Path] = []
+    # Merge low-precedence defaults first so an explicit ZRUN_CONFIG is authoritative.
+    paths: list[Path] = [get_default_config_path()]
     explicit = os.environ.get("ZRUN_CONFIG")
     if explicit:
         paths.append(Path(explicit).expanduser())
-    paths.append(get_default_config_path())
     return paths
 
 

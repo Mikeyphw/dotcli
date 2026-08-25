@@ -4,10 +4,26 @@ import sys
 import argparse
 import fnmatch
 import subprocess
+import shutil
 from rich.console import Console
 from rich.tree import Tree
 
 console = Console()
+
+
+def copy_to_clipboard(text: str) -> None:
+    candidates = [
+        (["termux-clipboard-set"], True),
+        (["wl-copy"], True),
+        (["pbcopy"], True),
+        (["xclip", "-selection", "clipboard"], True),
+        (["xsel", "--clipboard", "--input"], True),
+    ]
+    for command, _ in candidates:
+        if shutil.which(command[0]):
+            subprocess.run(command, input=text, text=True, check=True)
+            return
+    raise RuntimeError("no supported clipboard backend found (termux-clipboard-set/wl-copy/pbcopy/xclip/xsel)")
 
 IGNORE_DIRS = {
     "node_modules", "venv", ".venv", "env",
@@ -130,7 +146,10 @@ def main():
             render_tree(workdir, args.hidden, to_string=False)
             console.print("\n")
         text = concat_files(files, workdir, markdown=False)
-        console.print(text)
+        # Source content is literal data, not Rich markup.
+        sys.stdout.write(text)
+        if text and not text.endswith("\n"):
+            sys.stdout.write("\n")
     else:
         result_parts = []
         if args.tree:
@@ -148,7 +167,7 @@ def main():
                 f.write(full_text)
         elif args.mode == "clipboard":
             try:
-                subprocess.run(["xclip", "-selection", "clipboard"], input=full_text.encode("utf-8"), check=True)
+                copy_to_clipboard(full_text)
             except Exception as e:
                 console.print(f"[red]Error copying to clipboard: {e}[/red]", file=sys.stderr)
                 sys.exit(1)

@@ -390,12 +390,9 @@ def choose_from_list(items, title="Select an item"):
 def edit_file(file_path, editor=None):
     editor_cmd = resolve_editor(editor)
     info(f"Opening in editor: {editor_cmd}")
+    # Editors should not change the execution model of the target. Existing
+    # permissions are preserved naturally; JSON/YAML/data files stay non-executable.
     subprocess.run([editor_cmd, file_path])
-    try:
-        os.chmod(file_path, os.stat(file_path).st_mode | 0o111)
-        success("Ensured executable permissions.")
-    except Exception as e:
-        warn(f"Could not set executable permissions: {e}")
 
 # ---- Command resolution ----
 def resolve_command_locations(name):

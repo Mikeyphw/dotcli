@@ -5,7 +5,8 @@ cd "$DOWNLOADS_DIR" || exit 1
 mkdir -p Videos Compressed Programs Documents SimsFiles Images Others
 for file in *; do
   [[ -f "$file" && -s "$file" ]] || continue
-  base_name="${file%.*}"; [[ ! -f "${base_name}.part" ]] || continue
+  base_name="${file%.*}"
+  [[ ! -f "${file}.part" && ! -f "${base_name}.part" ]] || continue
   ext="${file##*.}"
   case "${ext,,}" in
     mp4|mkv|avi|mov|wmv|flv|m4v|webm|mpeg|mpg|3gp|vob|rm|rmvb|ts) dir=Videos;;

@@ -27,79 +27,70 @@ class JsonManager:
         :param json_data: JSON data as dict or list.
         :param max_values: Maximum number of values allowed per key (except "excluded").
         """
+        if not isinstance(json_data, (dict, list)):
+            raise TypeError("JSON root must be an object or array")
+        if max_values is not None and (isinstance(max_values, bool) or max_values <= 0):
+            raise ValueError("max_values must be a positive integer")
         self.data = json_data
         self.max_values = max_values
 
-    def _parse_path(self, path: str) -> List[Union[str, int]]:
+    def _parse_path(self, path: str) -> List[str]:
+        """Split a dotted path without guessing whether numeric text is a dict key.
+
+        Numeric segments are converted to indices only when traversing an actual list,
+        so a dictionary key such as "123" remains addressable.
         """
-        Parses a JSON path string into a list of keys and indices.
-        Example: "users.0.posts" -> ["users", 0, "posts"]
-        """
-        parts = path.split('.')
-        parsed = []
-        for part in parts:
-            if part.isdigit():
-                parsed.append(int(part))
-            else:
-                parsed.append(part)
-        return parsed
+        if not isinstance(path, str) or not path or any(part == "" for part in path.split(".")):
+            raise ValueError("JSON path must contain non-empty dot-separated segments")
+        return path.split(".")
 
     def _get_list_at_path(self, path: str) -> List[str]:
-        """
-        Retrieves the list at the given JSON path.
-        Raises KeyError or IndexError if path is invalid or not a list.
-        """
         keys = self._parse_path(path)
         current = self.data
-        for key in keys:
-            if isinstance(current, list) and isinstance(key, int):
-                current = current[key]
-            elif isinstance(current, dict) and isinstance(key, str):
-                current = current.get(key)
-                if current is None:
-                    raise KeyError(f"Key '{key}' not found in JSON data.")
+        for raw_key in keys:
+            if isinstance(current, dict):
+                if raw_key not in current:
+                    raise KeyError(f"Key {raw_key!r} not found in JSON data.")
+                current = current[raw_key]
+            elif isinstance(current, list):
+                if not raw_key.isdigit():
+                    raise KeyError(f"Expected integer list index, got {raw_key!r}.")
+                index = int(raw_key)
+                try:
+                    current = current[index]
+                except IndexError as exc:
+                    raise IndexError(f"List index out of range: {index}") from exc
             else:
-                raise KeyError(f"Invalid key/index '{key}' for current data type.")
+                raise KeyError(f"Invalid path segment {raw_key!r} for scalar value.")
         if not isinstance(current, list):
-            raise TypeError(f"Value at path '{path}' is not a list.")
+            raise TypeError(f"Value at path {path!r} is not a list.")
         return current
 
     def _ensure_list_at_path(self, path: str) -> List[str]:
-        """
-        Ensures a list exists at the given JSON path and returns it.
-        Creates nested dicts/lists if needed.
-        """
         keys = self._parse_path(path)
         current = self.data
-        for i, key in enumerate(keys):
-            is_last = (i == len(keys) - 1)
+        for i, raw_key in enumerate(keys):
+            is_last = i == len(keys) - 1
             if isinstance(current, dict):
-                if key not in current:
-                    # If last key, create empty list, else dict
+                if raw_key not in current:
                     if is_last:
-                        current[key] = []
+                        current[raw_key] = []
                     else:
-                        # Check next key if int -> list, else dict
                         next_key = keys[i + 1]
-                        current[key] = [] if isinstance(next_key, int) else {}
-                current = current[key]
+                        current[raw_key] = [] if next_key.isdigit() else {}
+                current = current[raw_key]
             elif isinstance(current, list):
-                if not isinstance(key, int):
-                    raise KeyError(
-                        f"Expected integer index in path at list level but got '{key}'."
-                    )
-                while len(current) <= key:
-                    # Extend list with empty dicts or lists as needed
-                    next_key = keys[i + 1] if i + 1 < len(keys) else None
-                    if is_last:
-                        current.append([])
-                    else:
-                        current.append([] if isinstance(next_key, int) else {})
-                current = current[key]
+                if not raw_key.isdigit():
+                    raise KeyError(f"Expected integer list index, got {raw_key!r}.")
+                index = int(raw_key)
+                while len(current) <= index:
+                    next_key = keys[i + 1] if not is_last else None
+                    current.append([] if is_last or (next_key and next_key.isdigit()) else {})
+                current = current[index]
             else:
-                raise KeyError(f"Invalid path at '{key}'.")
+                raise KeyError(f"Invalid path segment {raw_key!r} for scalar value.")
         if not isinstance(current, list):
-            raise TypeError(f"Value at path '{path}' is not a list.")
+            raise TypeError(f"Value at path {path!r} is not a list.")
         return current
 
     def add_value(self, path: str, value: str):
@@ -108,23 +99,20 @@ class JsonManager:
         Removes the first item if max_values is reached (except for "excluded").
         """
         target_list = self._ensure_list_at_path(path)
+        if value in target_list:
+            return
         last_key = path.split('.')[-1]
-        if last_key != "excluded" and self.max_values is not None:
-            if len(target_list) >= self.max_values:
-                target_list.pop(0)
-        if value not in target_list:
-            target_list.append(value)
+        if last_key != "excluded" and self.max_values is not None and len(target_list) >= self.max_values:
+            target_list.pop(0)
+        target_list.append(value)
 
     def remove_value(self, path: str, value: str):
         """
         Remove a string value from the list at the given path.
         """
-        try:
-            target_list = self._get_list_at_path(path)
-            if value in target_list:
-                target_list.remove(value)
-        except (KeyError, IndexError, TypeError):
-            pass
+        target_list = self._get_list_at_path(path)
+        if value in target_list:
+            target_list.remove(value)
 
     def contains_value(self, path: str, value: str) -> bool:
         """
@@ -140,11 +128,8 @@ class JsonManager:
         """
         Clear all values in the list at the given path.
         """
-        try:
-            target_list = self._get_list_at_path(path)
-            target_list.clear()
-        except (KeyError, IndexError, TypeError):
-            pass
+        target_list = self._get_list_at_path(path)
+        target_list.clear()
 
     def to_json(self) -> str:
         """
@@ -213,9 +198,6 @@ if __name__ == "__main__":
     parser.add_argument("--value", help="Value for add/remove/contains operations")
     parser.add_argument(
         "--max", type=int, default=None, help="Maximum number of values per key (except 'excluded')"
-    )
-    parser.add_argument(
-        "--contains-output", help="Optional file for contains result; stdout is always emitted"
     )
     parser.add_argument(
         "--contains-output", help="Optional file for contains result; stdout is always emitted"

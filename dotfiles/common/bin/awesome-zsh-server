@@ -52,32 +52,48 @@ def read_plugins() -> dict[str, dict[str, bool]]:
     if not PLUGINS_FILE.exists():
         return {}
 
-    data = yaml.safe_load(PLUGINS_FILE.read_text(encoding="utf-8")) or {}
+    try:
+        data = yaml.safe_load(PLUGINS_FILE.read_text(encoding="utf-8"))
+    except yaml.YAMLError as exc:
+        raise ValueError(f"Malformed plugin YAML: {exc}") from exc
+    if data is None:
+        data = {}
+    if not isinstance(data, dict):
+        raise ValueError("Plugin YAML root must be a mapping")
     groups = data.get("groups", {})
     if not isinstance(groups, dict):
-        return {}
+        raise ValueError("Plugin YAML 'groups' must be a mapping")
 
     plugins: dict[str, dict[str, bool]] = {}
+    owners: dict[str, str] = {}
 
-    for group in groups.values():
+    for group_name, group in groups.items():
+        if not isinstance(group_name, str) or not group_name.strip():
+            raise ValueError("Plugin group names must be non-empty strings")
         if not isinstance(group, dict):
-            continue
+            raise ValueError(f"Plugin group {group_name!r} must be a mapping")
+        entries = group.get("plugins", [])
+        if not isinstance(entries, list):
+            raise ValueError(f"Plugin group {group_name!r} field 'plugins' must be a list")
 
-        for plugin_entry in group.get("plugins", []):
+        for index, plugin_entry in enumerate(entries):
             if not isinstance(plugin_entry, dict):
-                continue
-
+                raise ValueError(f"Plugin entry {group_name}[{index}] must be a mapping")
             raw_plugin = plugin_entry.get("plugin")
-            if not isinstance(raw_plugin, str) or "/" not in raw_plugin:
-                continue
-
+            if not isinstance(raw_plugin, str):
+                raise ValueError(f"Plugin entry {group_name}[{index}] is missing a string plugin id")
             slug = normalize_slug(raw_plugin)
-            enabled = plugin_entry.get("enabled", True) is not False
-
-            plugins[slug] = {
-                "enabled": enabled,
-                "disabled": not enabled,
-            }
+            if not is_valid_plugin_slug(slug):
+                raise ValueError(f"Invalid plugin slug in {group_name}: {raw_plugin!r}")
+            if slug in plugins:
+                raise ValueError(
+                    f"Duplicate plugin identity {slug!r} in groups {owners[slug]!r} and {group_name!r}"
+                )
+            enabled_value = plugin_entry.get("enabled", True)
+            if not isinstance(enabled_value, bool):
+                raise ValueError(f"Plugin {slug!r} field 'enabled' must be boolean")
+            owners[slug] = group_name
+            plugins[slug] = {"enabled": enabled_value, "disabled": not enabled_value}
 
     return plugins
 
@@ -360,7 +376,11 @@ class Handler(BaseHTTPRequestHandler):
         parsed = urllib.parse.urlparse(self.path)
 
         if parsed.path == "/plugins":
-            plugins = read_plugins()
+            try:
+                plugins = read_plugins()
+            except ValueError as exc:
+                self._send_json(500, {"ok": False, "error": str(exc), "source": str(PLUGINS_FILE)})
+                return
             self._send_json(
                 200,
                 {

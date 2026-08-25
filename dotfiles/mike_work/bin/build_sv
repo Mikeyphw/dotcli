@@ -1,50 +1,67 @@
 #!/usr/bin/env zsh
 
-# Configurable list of project folders
-FOLDERS=("/home/mike/Documents/Projects/Mike_SVMods/NestCore" \
-         "/home/mike/Documents/Projects/Mike_SVMods/EggsInWild" \
-         "/home/mike/Documents/Projects/Mike_SVMods/LetMeHatch" \
-         "/home/mike/Documents/Projects/Mike_SVMods/RoosterControl")
-
-# File to store last known state
-STATE_FILE="/home/mike/.sv_build_state"
-
-# Ensure state file exists
+FOLDERS=(
+  "/home/mike/Documents/Projects/Mike_SVMods/NestCore"
+  "/home/mike/Documents/Projects/Mike_SVMods/EggsInWild"
+  "/home/mike/Documents/Projects/Mike_SVMods/LetMeHatch"
+  "/home/mike/Documents/Projects/Mike_SVMods/RoosterControl"
+)
+STATE_FILE="${SV_BUILD_STATE_FILE:-$HOME/.sv_build_state}"
+mkdir -p -- "${STATE_FILE:h}"
 touch "$STATE_FILE"
 
-# Function to get folder hash (based on file contents)
 get_folder_hash() {
     local folder="$1"
-    find "$folder" -type f -print0 | sort -z | xargs -0 sha1sum | sha1sum | awk '{print $1}'
+    # Build outputs and VCS/editor caches are derived state and must not make a
+    # clean source tree appear dirty after a successful build.
+    find "$folder" \
+      \( -type d \( -name .git -o -name bin -o -name obj -o -name .vs -o -name .idea \) -prune \) -o \
+      -type f -print0 \
+      | sort -z \
+      | xargs -0 -r sha256sum \
+      | sha256sum \
+      | awk '{print $1}'
 }
 
-# Load previous state into associative array
+update_state() {
+    local folder="$1" hash="$2" tmp
+    tmp=$(mktemp "${STATE_FILE}.XXXXXX") || return 1
+    awk -v prefix="$folder=" 'index($0, prefix) != 1 { print }' "$STATE_FILE" > "$tmp" || {
+        rm -f -- "$tmp"; return 1
+    }
+    print -r -- "$folder=$hash" >> "$tmp"
+    mv -- "$tmp" "$STATE_FILE"
+}
+
 typeset -A PREV_STATE
 while IFS="=" read -r folder hash; do
     [[ -n "$folder" && -n "$hash" ]] && PREV_STATE["$folder"]="$hash"
 done < "$STATE_FILE"
 
-# Iterate over folders
+status=0
 for folder in "${FOLDERS[@]}"; do
     if [[ ! -d "$folder" ]]; then
         print "Skipping $folder (not found)"
         continue
     fi
 
-    current_hash=$(get_folder_hash "$folder")
+    current_hash=$(get_folder_hash "$folder") || { print -u2 "Failed to hash $folder"; status=1; continue; }
     prev_hash="${PREV_STATE[$folder]}"
 
     if [[ "$current_hash" != "$prev_hash" ]]; then
         print "Changes detected in $folder. Running build..."
-        (cd "$folder" && dotnet build -c Dev)
-
-        # Escape slashes in folder path for sed
-        escaped_folder=$(printf '%s\n' "$folder" | sed 's/[\/&]/\\&/g')
-
-        # Remove old entry and append new one
-        sed -i "/^$escaped_folder=/d" "$STATE_FILE"
-        print "$folder=$current_hash" >> "$STATE_FILE"
+        if (cd "$folder" && dotnet build -c Dev); then
+            # The source fingerprint excludes build outputs, so this value is
+            # stable after the build. Persist only after successful completion.
+            update_state "$folder" "$current_hash" || status=1
+            PREV_STATE["$folder"]="$current_hash"
+        else
+            print -u2 "Build failed; successful-state marker left unchanged: $folder"
+            status=1
+        fi
     else
         print "No changes in $folder. Skipping build."
     fi
 done
+
+exit $status

@@ -74,6 +74,7 @@ class CachedArchive:
     path: str
     size: int
     mtime_ns: int
+    sha256: str
     manifest: ManifestInfo
 
 
@@ -158,25 +159,41 @@ def smart_title_case(text: str) -> str:
     return re.sub(r"[A-Za-zÀ-ÖØ-öø-ÿ]+(?:'[A-Za-zÀ-ÖØ-öø-ÿ]+)*", repl, text)
 
 
-def version_key(version: str) -> tuple[tuple[int, object], ...]:
+def _prerelease_key(text: str) -> tuple[tuple[int, object], ...]:
+    tokens = VERSION_TOKEN_RE.findall(text)
+    return tuple((0, int(token)) if token.isdigit() else (1, token.casefold()) for token in tokens)
+
+
+def _semantic_version(version: str) -> tuple[tuple[int, ...], int, tuple[tuple[int, object], ...]] | None:
     normalized = normalize_version_text(version)
-    parts = VERSION_TOKEN_RE.findall(normalized)
-    return tuple((0, int(part)) if part.isdigit() else (1, part.casefold()) for part in parts)
+    match = re.fullmatch(r"(\d+(?:\.\d+)*)(?:[-_.]?([A-Za-z][A-Za-z0-9._-]*))?(?:\+.*)?", normalized)
+    if not match:
+        return None
+    core = tuple(int(part) for part in match.group(1).split("."))
+    prerelease = match.group(2)
+    # Stable release sorts after any prerelease with the same numeric core.
+    return core, 1 if prerelease is None else 0, () if prerelease is None else _prerelease_key(prerelease)
 
 
 def compare_versions(left: str, right: str) -> int:
-    left_key = version_key(left)
-    right_key = version_key(right)
-    max_len = max(len(left_key), len(right_key))
+    left_sem = _semantic_version(left)
+    right_sem = _semantic_version(right)
+    if left_sem is not None and right_sem is not None:
+        max_core = max(len(left_sem[0]), len(right_sem[0]))
+        left_core = left_sem[0] + (0,) * (max_core - len(left_sem[0]))
+        right_core = right_sem[0] + (0,) * (max_core - len(right_sem[0]))
+        left_key = (left_core, left_sem[1], left_sem[2])
+        right_key = (right_core, right_sem[1], right_sem[2])
+        return (left_key > right_key) - (left_key < right_key)
 
-    for index in range(max_len):
-        left_part = left_key[index] if index < len(left_key) else (0, 0)
-        right_part = right_key[index] if index < len(right_key) else (0, 0)
-        if left_part == right_part:
-            continue
-        return 1 if left_part > right_part else -1
+    # Conservative deterministic fallback for non-semver historical versions.
+    def legacy_key(value: str) -> tuple[tuple[int, object], ...]:
+        parts = VERSION_TOKEN_RE.findall(normalize_version_text(value))
+        return tuple((0, int(part)) if part.isdigit() else (1, part.casefold()) for part in parts)
 
-    return 0
+    left_key = legacy_key(left)
+    right_key = legacy_key(right)
+    return (left_key > right_key) - (left_key < right_key)
 
 
 def split_archive_name(filename: str) -> tuple[str, str]:
@@ -366,24 +383,38 @@ def casefold_keys(value: object) -> object:
 
 def read_manifest_text_from_zip(path: Path) -> str | None:
     with zipfile.ZipFile(path) as zf:
-        for info in zf.infolist():
-            name = info.filename.replace("\\", "/").rstrip("/")
-            if name and name.split("/")[-1].lower() == "manifest.json":
-                with zf.open(info, "r") as handle:
-                    return handle.read().decode("utf-8-sig", errors="replace")
-    return None
+        candidates = [
+            info
+            for info in zf.infolist()
+            if (name := info.filename.replace("\\", "/").rstrip("/"))
+            and name.split("/")[-1].lower() == "manifest.json"
+        ]
+        if len(candidates) > 1:
+            names = ", ".join(sorted(info.filename for info in candidates))
+            raise ValueError(f"ambiguous archive identity; multiple manifest.json files: {names}")
+        if not candidates:
+            return None
+        with zf.open(candidates[0], "r") as handle:
+            return handle.read().decode("utf-8-sig", errors="replace")
 
 
 def read_manifest_text_from_tar(path: Path) -> str | None:
     with tarfile.open(path) as tf:
-        for member in tf.getmembers():
-            name = member.name.replace("\\", "/").rstrip("/")
-            if name and name.split("/")[-1].lower() == "manifest.json":
-                handle = tf.extractfile(member)
-                if handle is None:
-                    return None
-                return handle.read().decode("utf-8-sig", errors="replace")
-    return None
+        candidates = [
+            member
+            for member in tf.getmembers()
+            if (name := member.name.replace("\\", "/").rstrip("/"))
+            and name.split("/")[-1].lower() == "manifest.json"
+        ]
+        if len(candidates) > 1:
+            names = ", ".join(sorted(member.name for member in candidates))
+            raise ValueError(f"ambiguous archive identity; multiple manifest.json files: {names}")
+        if not candidates:
+            return None
+        handle = tf.extractfile(candidates[0])
+        if handle is None:
+            return None
+        return handle.read().decode("utf-8-sig", errors="replace")
 
 
 def read_manifest_text_from_7z(path: Path) -> str | None:
@@ -401,18 +432,23 @@ def read_manifest_text_from_7z(path: Path) -> str | None:
         if listing.returncode != 0:
             return None
 
-        manifest_path: str | None = None
+        manifest_paths: list[str] = []
         for line in listing.stdout.splitlines():
             if not line.startswith("Path = "):
                 continue
             candidate = line.removeprefix("Path = ").strip()
             normalized = candidate.replace("\\", "/").rstrip("/")
             if normalized and normalized.split("/")[-1].lower() == "manifest.json":
-                manifest_path = candidate
-                break
+                manifest_paths.append(candidate)
 
-        if not manifest_path:
+        if len(manifest_paths) > 1:
+            raise ValueError(
+                "ambiguous archive identity; multiple manifest.json files: "
+                + ", ".join(sorted(manifest_paths))
+            )
+        if not manifest_paths:
             return None
+        manifest_path = manifest_paths[0]
 
         extracted = subprocess.run(
             [tool, "e", "-so", str(path), manifest_path],
@@ -477,6 +513,14 @@ def manifest_from_archive(path: Path) -> ManifestInfo | None:
     )
 
 
+def file_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def cache_file_path(sv_dir: Path) -> Path:
     return sv_dir / CACHE_FILE_NAME
 
@@ -504,10 +548,14 @@ def load_cache(sv_dir: Path) -> dict[str, CachedArchive]:
                 unique_id=str(manifest_raw["unique_id"]),
                 unique_id_key=str(manifest_raw["unique_id_key"]),
             )
+            sha256 = item["sha256"]
+            if not isinstance(sha256, str) or not re.fullmatch(r"[0-9a-f]{64}", sha256):
+                raise ValueError("invalid cache sha256")
             cache[key] = CachedArchive(
                 path=str(item["path"]),
                 size=int(item["size"]),
                 mtime_ns=int(item["mtime_ns"]),
+                sha256=sha256,
                 manifest=manifest,
             )
         except Exception:
@@ -523,6 +571,7 @@ def save_cache(sv_dir: Path, cache: dict[str, CachedArchive]) -> None:
             "path": item.path,
             "size": item.size,
             "mtime_ns": item.mtime_ns,
+            "sha256": item.sha256,
             "manifest": asdict(item.manifest),
         }
         for key, item in cache.items()
@@ -553,8 +602,14 @@ def refresh_sv_cache(sv_dir: Path, cache: dict[str, CachedArchive]) -> dict[str,
         stat = path.stat()
         key = str(path.resolve())
         cached = cache.get(key)
+        digest = file_sha256(path)
 
-        if cached and cached.size == stat.st_size and cached.mtime_ns == stat.st_mtime_ns:
+        if (
+            cached
+            and cached.size == stat.st_size
+            and cached.mtime_ns == stat.st_mtime_ns
+            and cached.sha256 == digest
+        ):
             refreshed[key] = cached
             continue
 
@@ -566,6 +621,7 @@ def refresh_sv_cache(sv_dir: Path, cache: dict[str, CachedArchive]) -> dict[str,
             path=key,
             size=stat.st_size,
             mtime_ns=stat.st_mtime_ns,
+            sha256=digest,
             manifest=manifest,
         )
 
@@ -583,6 +639,7 @@ def add_to_cache(cache: dict[str, CachedArchive], path: Path, manifest: Manifest
         path=str(path.resolve()),
         size=stat.st_size,
         mtime_ns=stat.st_mtime_ns,
+        sha256=file_sha256(path),
         manifest=manifest,
     )
 
@@ -618,17 +675,56 @@ def move_or_replace_archive(
             )
             return ("skipped", f"{smart_title_case(manifest.name)}_{manifest.version}")
 
-    for item in existing:
-        existing_path = Path(item.path)
-        remove_file_if_exists(existing_path)
-        evict_from_cache(sv_cache, existing_path)
-        log(f"[replaced] removed {existing_path.name}")
-
     sv_dir.mkdir(parents=True, exist_ok=True)
     destination = unique_destination(sv_dir / build_destination_name(incoming_path, manifest))
-    shutil.move(str(incoming_path), str(destination))
-    add_to_cache(sv_cache, destination, manifest)
-    save_cache(sv_dir, sv_cache)
+    original_cache = dict(sv_cache)
+    quarantined: list[tuple[Path, Path]] = []
+    moved_incoming = False
+
+    try:
+        # Publish the validated incoming archive before touching the previous good files.
+        shutil.move(str(incoming_path), str(destination))
+        moved_incoming = True
+
+        # Rename previous versions aside rather than deleting them. These same-filesystem
+        # renames are reversible until the new cache state has been durably published.
+        for item in existing:
+            existing_path = Path(item.path)
+            if not existing_path.exists():
+                continue
+            fd, quarantine_name = tempfile.mkstemp(
+                prefix=f".{existing_path.name}.replaced.",
+                suffix=".bak",
+                dir=existing_path.parent,
+            )
+            os.close(fd)
+            quarantine_path = Path(quarantine_name)
+            quarantine_path.unlink()
+            os.replace(existing_path, quarantine_path)
+            quarantined.append((existing_path, quarantine_path))
+            evict_from_cache(sv_cache, existing_path)
+
+        add_to_cache(sv_cache, destination, manifest)
+        save_cache(sv_dir, sv_cache)
+    except Exception:
+        sv_cache.clear()
+        sv_cache.update(original_cache)
+        for original_path, quarantine_path in reversed(quarantined):
+            if quarantine_path.exists() and not original_path.exists():
+                os.replace(quarantine_path, original_path)
+        if moved_incoming and destination.exists() and not incoming_path.exists():
+            shutil.move(str(destination), str(incoming_path))
+        raise
+
+    # Cache publication is the commit point. Cleanup failures are non-destructive: leave
+    # a hidden recovery copy rather than risking loss of either the old or new archive.
+    for original_path, quarantine_path in quarantined:
+        try:
+            quarantine_path.unlink()
+            log(f"[replaced] removed {original_path.name}")
+        except OSError as exc:
+            log(f"[warning] retained recovery copy {quarantine_path.name}: {exc}")
+
     log(f"[moved] {incoming_path.name} -> {destination.name}")
     return ("moved", destination.name)
 

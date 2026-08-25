@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import ipaddress
 import json
 import os
 import platform
@@ -17,6 +18,7 @@ import sys
 import tarfile
 import tempfile
 import textwrap
+import string
 import urllib.error
 import urllib.request
 import zipfile
@@ -87,10 +89,40 @@ def parse_version_tag(tag: str) -> tuple[int, ...]:
 
 
 def looks_like_ip_target(value: str) -> bool:
+    value = value.strip()
     if not value:
         return False
-    host = value.rsplit(":", 1)[0] if ":" in value else value
-    return bool(re.fullmatch(r"[A-Za-z0-9.\-]+", host) and "." in host)
+
+    candidate = value
+    if candidate.startswith("["):
+        end = candidate.find("]")
+        if end <= 1:
+            return False
+        host = candidate[1:end]
+        remainder = candidate[end + 1 :]
+        if remainder and not (re.fullmatch(r":\d+", remainder) and 0 < int(remainder[1:]) <= 65535):
+            return False
+        try:
+            ipaddress.ip_address(host)
+            return True
+        except ValueError:
+            return False
+
+    try:
+        ipaddress.ip_address(candidate)
+        return True
+    except ValueError:
+        pass
+
+    if candidate.count(":") == 1:
+        host, port = candidate.rsplit(":", 1)
+        if port.isdigit() and 0 < int(port) <= 65535:
+            try:
+                ipaddress.ip_address(host)
+                return True
+            except ValueError:
+                return bool(re.fullmatch(r"[A-Za-z0-9.-]+", host) and "." in host)
+    return bool(re.fullmatch(r"[A-Za-z0-9.-]+", candidate) and "." in candidate)
 
 
 def safe_print(message: str = "") -> None:
@@ -192,6 +224,67 @@ class UpdateInfo:
     published_at: str | None
 
 
+_ALLOWED_PUSH_FIELDS = {"host", "target", "raw_target"}
+
+
+def validate_push_template(template: str) -> None:
+    if not isinstance(template, str):
+        raise ValueError("push_text must be a string")
+    try:
+        parsed = list(string.Formatter().parse(template))
+    except ValueError as exc:
+        raise ValueError(f"invalid push_text template: {exc}") from exc
+    for _literal, field_name, format_spec, conversion in parsed:
+        if field_name is None:
+            continue
+        if field_name not in _ALLOWED_PUSH_FIELDS or format_spec or conversion:
+            raise ValueError(
+                "push_text may only use the fields {host}, {target}, and {raw_target} without conversions/specifiers"
+            )
+
+
+def validate_config(data: object) -> dict[str, Any]:
+    if not isinstance(data, dict):
+        raise ValueError("config root must be a JSON object")
+    defaults = ConfigStore.default_config_static()
+    unknown = sorted(set(data) - set(defaults))
+    if unknown:
+        raise ValueError(f"unknown config key(s): {', '.join(unknown)}")
+    merged = {**defaults, **data}
+    aliases = merged["aliases"]
+    if not isinstance(aliases, dict):
+        raise ValueError("config aliases must be an object")
+    for name, value in aliases.items():
+        if not isinstance(name, str) or not name.strip() or not isinstance(value, dict):
+            raise ValueError("each alias must have a non-empty string name and object value")
+        target = value.get("target")
+        join_target = value.get("join_target", "")
+        if not isinstance(target, str) or not target.strip() or not isinstance(join_target, str):
+            raise ValueError(f"alias {name!r} requires string target/join_target values")
+    for key in ("binary_path", "default_alias", "join_cli_path", "install_dir", "push_text"):
+        if not isinstance(merged[key], str):
+            raise ValueError(f"config field {key!r} must be a string")
+    if not isinstance(merged["default_profile"], str) or merged["default_profile"] not in PROFILE_MAP:
+        raise ValueError("config default_profile must name a supported profile")
+    for key in ("notify_updates_with_join", "check_update_on_run", "auto_update_on_run", "push_on_run"):
+        if not isinstance(merged[key], bool):
+            raise ValueError(f"config field {key!r} must be boolean")
+    interval = merged["update_check_interval_hours"]
+    if isinstance(interval, bool) or not isinstance(interval, int) or interval <= 0:
+        raise ValueError("update_check_interval_hours must be a positive integer")
+    validate_push_template(merged["push_text"])
+    return merged
+
+
+def validate_state(data: object) -> dict[str, Any]:
+    if not isinstance(data, dict):
+        raise ValueError("state root must be a JSON object")
+    for key in ("installed_version", "binary_path", "updated_at"):
+        if key in data and data[key] is not None and not isinstance(data[key], str):
+            raise ValueError(f"state field {key!r} must be a string or null")
+    return dict(data)
+
+
 class ConfigStore:
     def __init__(self) -> None:
         self.config_dir = self._get_config_dir()
@@ -226,28 +319,40 @@ class ConfigStore:
         if not self.config_path.exists():
             return self.default_config()
         try:
-            return {**self.default_config(), **json.loads(self.config_path.read_text(encoding="utf-8"))}
-        except Exception:
-            return self.default_config()
+            raw = json.loads(self.config_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise RuntimeError(f"invalid config {self.config_path}; refusing to overwrite it: {exc}") from exc
+        try:
+            return validate_config(raw)
+        except ValueError as exc:
+            raise RuntimeError(f"invalid config {self.config_path}; refusing to continue: {exc}") from exc
 
     def save_config(self, data: dict[str, Any]) -> None:
         self.ensure_dirs()
-        atomic_write_text(self.config_path, json.dumps(data, indent=2, sort_keys=True) + "\n")
+        validated = validate_config(data)
+        atomic_write_text(self.config_path, json.dumps(validated, indent=2, sort_keys=True) + "\n")
 
     def load_state(self) -> dict[str, Any]:
         self.ensure_dirs()
         if not self.state_path.exists():
             return {}
         try:
-            return json.loads(self.state_path.read_text(encoding="utf-8"))
-        except Exception:
-            return {}
+            raw = json.loads(self.state_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise RuntimeError(f"invalid state {self.state_path}; refusing to overwrite it: {exc}") from exc
+        try:
+            return validate_state(raw)
+        except ValueError as exc:
+            raise RuntimeError(f"invalid state {self.state_path}; refusing to continue: {exc}") from exc
 
     def save_state(self, data: dict[str, Any]) -> None:
         self.ensure_dirs()
-        atomic_write_text(self.state_path, json.dumps(data, indent=2, sort_keys=True) + "\n")
+        validated = validate_state(data)
+        atomic_write_text(self.state_path, json.dumps(validated, indent=2, sort_keys=True) + "\n")
 
-    def default_config(self) -> dict[str, Any]:
+    @staticmethod
+    def default_config_static() -> dict[str, Any]:
+        data_dir = ConfigStore._get_data_dir()
         return {
             "aliases": {},
             "binary_path": "",
@@ -258,10 +363,13 @@ class ConfigStore:
             "check_update_on_run": True,
             "auto_update_on_run": False,
             "update_check_interval_hours": DEFAULT_CHECK_INTERVAL_HOURS,
-            "install_dir": str(self.data_dir / "versions"),
+            "install_dir": str(data_dir / "versions"),
             "push_on_run": False,
             "push_text": "Connecting from {host} to {target}",
         }
+
+    def default_config(self) -> dict[str, Any]:
+        return self.default_config_static()
 
 
 def atomic_write_text(path: Path, text: str) -> None:
@@ -394,8 +502,16 @@ def set_config_value(config: dict[str, Any], key: str, value: str) -> None:
         config[key] = to_bool(value)
         return
     if key == "update_check_interval_hours":
-        config[key] = int(value)
+        parsed = int(value)
+        if parsed <= 0:
+            raise SystemExit("update_check_interval_hours must be positive")
+        config[key] = parsed
         return
+    if key == "push_text":
+        try:
+            validate_push_template(value)
+        except ValueError as exc:
+            raise SystemExit(str(exc)) from exc
     config[key] = value
 
 
@@ -697,6 +813,7 @@ def print_update_status(info: UpdateInfo) -> None:
 
 
 def format_push_text(template: str, *, target_label: str, raw_target: str) -> str:
+    validate_push_template(template)
     return template.format(
         host=platform.node() or "localhost",
         target=target_label or raw_target or "device",

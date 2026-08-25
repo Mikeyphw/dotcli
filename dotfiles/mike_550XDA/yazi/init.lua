@@ -3,9 +3,9 @@ require("mime-ext"):setup {
     -- Expand the existing filename database (lowercase)
     with_files = {
         makefile = "text/makefile",
-        Dockerfile = "text/x-dockerfile",
-        README = "text/markdown",
-        LICENSE = "text/plain",
+        dockerfile = "text/x-dockerfile",
+        readme = "text/markdown",
+        license = "text/plain",
     },
 
     -- Expand the existing extension database (lowercase)

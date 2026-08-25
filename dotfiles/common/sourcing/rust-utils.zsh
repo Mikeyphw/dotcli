@@ -39,8 +39,9 @@ typeset -gA COREUTILS_ALIAS_ALLOWED
 coreutils-resolve-binary() {
     local tool="$1"
 
-    # Return cached value if present
-    [[ -n "${COREUTILS_BIN_CACHE[$tool]}" ]] && return 0
+    # Associative-array key presence is the cache signal. An empty value is a
+    # deliberately cached "missing" result and must not trigger another probe.
+    (( ${+COREUTILS_BIN_CACHE[$tool]} )) && return 0
 
     local rust="$RUST_DIR/$tool"
     local gnu="$GNU_DIR/$tool"

@@ -16,7 +16,7 @@ CIV_GROUPS: Dict[str, List[str]] = {
     "Americas": ["United_States", "Canadians", "Argentines", "Bolivians", "Brazilians", 
                 "Chileans", "Colombians", "Haitians", "Mexicans", "Paraguayans", 
                 "Peruvians", "Uruguayans"],
-    "Asian": ["Chinese", "Indians", "Japaneses", "Koreans"],
+    "Asian": ["Chinese", "Indians", "Japanese", "Koreans"],
     "European": ["Austro-Hungarians", "Belgians", "British", "Bulgarians", "Danes", 
                 "Dutch", "French", "Germans", "Greeks", "Italians", "Ottomans", 
                 "Portuguese", "Romanians", "Russians", "Serbians", "Spanish", "Swedes"],
