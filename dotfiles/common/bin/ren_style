@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import argparse
 import os
+from pathlib import Path
 import re
 import sys
 
@@ -138,10 +139,14 @@ def rename_file(path, style_func, dry_run=False, verbose=False, interactive=Fals
 
 
 def should_skip(path, excludes):
+    candidate = Path(path).resolve(strict=False)
     for ex in excludes:
-        if os.path.abspath(path).startswith(os.path.abspath(ex)):
-            return True
-        if os.path.basename(path) == ex:
+        ex_path = Path(ex).expanduser()
+        if ex_path.is_absolute() or len(ex_path.parts) > 1:
+            root = ex_path.resolve(strict=False)
+            if candidate == root or root in candidate.parents:
+                return True
+        elif candidate.name == ex:
             return True
     return False
 
@@ -218,7 +223,7 @@ Usage examples:
             for root, dirs, files in os.walk(target):
                 if args.non_recursive and root != target:
                     continue
-                dirs[:] = [d for d in dirs if not should_skip(os.path.join(root, d), args.exclude)]
+                dirs[:] = [d for d in dirs if not should_skip(os.path.join(root, d), args.exclude) and (args.include_hidden or not d.startswith("."))]
                 for f in files:
                     full_path = os.path.join(root, f)
                     if should_skip(full_path, args.exclude):

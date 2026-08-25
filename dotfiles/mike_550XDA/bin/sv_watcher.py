@@ -51,6 +51,7 @@ DEFAULT_LOOP_SLEEP_SECONDS = 0.2
 DEFAULT_MAX_RETRIES = 30
 
 CACHE_FILE_NAME = ".sv_manifest_cache.json"
+INVALID_ARCHIVE_FINGERPRINTS: dict[str, str] = {}
 
 
 
@@ -781,6 +782,15 @@ def enqueue_candidate(path: Path, sv_dir: Path, pending: dict[Path, PendingItem]
         return False
     if not is_archive(path):
         return False
+    try:
+        digest = file_sha256(path)
+    except OSError:
+        return False
+    key = str(path.resolve())
+    if INVALID_ARCHIVE_FINGERPRINTS.get(key) == digest:
+        return False
+    if key in INVALID_ARCHIVE_FINGERPRINTS:
+        INVALID_ARCHIVE_FINGERPRINTS.pop(key, None)
 
     now = time.time()
     item = pending.get(path)
@@ -853,6 +863,10 @@ def process_batch(
 
         manifest = manifest_from_archive(path)
         if manifest is None:
+            try:
+                INVALID_ARCHIVE_FINGERPRINTS[str(path.resolve())] = file_sha256(path)
+            except OSError:
+                pass
             pending.pop(path, None)
             continue
 
@@ -1010,11 +1024,12 @@ def main() -> int:
     args = parse_args()
 
     downloads_dir = Path(args.downloads_dir).expanduser().resolve()
-    sv_dir = Path(args.sv_dir).expanduser().resolve() if args.sv_dir else downloads_dir / "SV"
-    sv_dir.mkdir(parents=True, exist_ok=True)
-
     if not downloads_dir.is_dir():
         raise SystemExit(f"Downloads directory not found: {downloads_dir}")
+    sv_dir = Path(args.sv_dir).expanduser().resolve() if args.sv_dir else downloads_dir / "SV"
+    if sv_dir == downloads_dir:
+        raise SystemExit("--sv-dir must differ from --downloads-dir")
+    sv_dir.mkdir(parents=True, exist_ok=True)
 
     _lock_handle = acquire_lock(lock_file_path(sv_dir))
     sv_cache = refresh_sv_cache(sv_dir, load_cache(sv_dir))

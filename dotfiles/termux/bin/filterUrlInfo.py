@@ -59,6 +59,9 @@ def main():
         sys.exit(1)
     
     output_filename = sys.argv[1]
+    if os.path.basename(output_filename) != output_filename or output_filename in {"", ".", ".."}:
+        print("Error: output filename must be a single filename, not a path.")
+        sys.exit(1)
     try:
         ignored_flair = str_to_bool(sys.argv[2])
         remove_fanart = str_to_bool(sys.argv[3])

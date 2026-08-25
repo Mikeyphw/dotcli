@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import argparse
+import dataclasses
+import secrets
 import concurrent.futures
 import errno
 import os
@@ -210,6 +212,14 @@ def validate(args: argparse.Namespace, scan: Scan) -> Settings:
         fail(f"source is already a symlink: {source}")
     if not destination_parent.is_dir():
         fail(f"destination parent does not exist: {destination_parent}")
+    source_real = source.resolve()
+    destination_real = destination.resolve(strict=False)
+    try:
+        destination_real.relative_to(source_real)
+    except ValueError:
+        pass
+    else:
+        fail("destination must not be inside source")
     if destination.exists() or destination.is_symlink():
         if not args.force:
             fail(f"destination already exists: {destination}")
@@ -624,21 +634,47 @@ def main() -> int:
         default=False,
     ):
         fail("aborted", 2)
+    staging = settings.destination_parent / f".{settings.destination.name}.dotcli-stage-{os.getpid()}-{secrets.token_hex(4)}"
+    source_backup = settings.source.parent / f".{settings.source.name}.dotcli-source-{os.getpid()}-{secrets.token_hex(4)}"
+    destination_backup = settings.destination_parent / f".{settings.destination.name}.dotcli-old-{os.getpid()}-{secrets.token_hex(4)}"
+    staged_settings = dataclasses.replace(settings, destination=staging)
+    destination_quarantined = False
+    source_quarantined = False
     try:
-        if settings.destination.exists() or settings.destination.is_symlink():
-            remove_path(settings.destination)
         if settings.effective_mode == "tar":
-            run_tar(settings, scan)
+            run_tar(staged_settings, scan)
         else:
-            run_rsync(settings, scan)
-        verify_destination(settings, scan)
-        remove_path(settings.source)
+            run_rsync(staged_settings, scan)
+        verify_destination(staged_settings, scan)
+        if settings.destination.exists() or settings.destination.is_symlink():
+            os.replace(settings.destination, destination_backup)
+            destination_quarantined = True
+        os.replace(staging, settings.destination)
+        os.replace(settings.source, source_backup)
+        source_quarantined = True
         symlink_info = create_symlink(settings.source, settings.destination)
         render_symlink_info(symlink_info)
-    except Exception as exc:
-        if isinstance(exc, SystemExit):
-            raise
-        fail(str(exc))
+        remove_path(source_backup)
+        source_quarantined = False
+        if destination_quarantined:
+            remove_path(destination_backup)
+            destination_quarantined = False
+    except BaseException as exc:
+        try:
+            if settings.source.is_symlink():
+                settings.source.unlink()
+            if source_quarantined and source_backup.exists() and not settings.source.exists():
+                os.replace(source_backup, settings.source)
+            if settings.destination.exists() and destination_quarantined:
+                remove_path(settings.destination)
+            if destination_quarantined and destination_backup.exists() and not settings.destination.exists():
+                os.replace(destination_backup, settings.destination)
+            if staging.exists():
+                remove_path(staging)
+        finally:
+            if isinstance(exc, SystemExit):
+                raise
+            fail(str(exc))
     console.print(Panel.fit("Done.", border_style="green"))
     return 0
 

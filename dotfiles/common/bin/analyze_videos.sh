@@ -56,19 +56,28 @@ def concat_videos(input_file: str, output_file: str, output_dir: str, dry_run: b
 
         with open(files_txt, "w", encoding="utf-8") as handle:
             handle.write(f"file '{part1}'\\nfile '{part2}'\\n")
+        fd, staged_output = tempfile.mkstemp(prefix=f".{os.path.basename(output_file)}.", suffix=".part.mp4", dir=output_dir)
+        os.close(fd); os.unlink(staged_output)
         fast_concat = run_cmd(
-            ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", files_txt, "-c", "copy", output_file]
+            ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", files_txt, "-c", "copy", staged_output]
         )
         if fast_concat != 0:
             print(f"Fast concat failed for {base}, re-encoding...")
             if run_cmd(
-                ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", files_txt, "-c:v", "libx264", "-c:a", "aac", output_file]
+                ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", files_txt, "-c:v", "libx264", "-c:a", "aac", staged_output]
             ):
                 return False
+        if not os.path.isfile(staged_output) or os.path.getsize(staged_output) <= 0 or ffprobe_duration(staged_output) <= 0:
+            return False
+        os.replace(staged_output, output_file)
         print(f"✅ Done: {output_file}")
         return True
     finally:
-        shutil.rmtree(work_dir, ignore_errors=True)
+        try:
+            if 'staged_output' in locals() and os.path.exists(staged_output):
+                os.remove(staged_output)
+        finally:
+            shutil.rmtree(work_dir, ignore_errors=True)
 
 def delete_orphaned(output_dir: str, input_dir: str, dry_run: bool):
     """Delete output files with no matching input."""

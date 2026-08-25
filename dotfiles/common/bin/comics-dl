@@ -259,6 +259,7 @@ async def process_chapter(
 
     cbz_name = f"Issue_{issue_safe}.cbz"
     cbz_path = os.path.join(comic_dir, cbz_name)
+    cbz_stage = os.path.join(comic_dir, f".{cbz_name}.{os.getpid()}.{id(info)}.partial")
 
     # per-chapter task for progress
     chapter_task = progress.add_task(f"[cyan]{comic_name}[/cyan] [magenta]{issue_raw}[/magenta]", total=len(images))
@@ -284,12 +285,18 @@ async def process_chapter(
         if success > 0:
             await asyncio.to_thread(optimize_images, images_dir, quality=quality)
 
-        # create CBZ if any success
+        # Publish only a complete chapter produced by this attempt. Partial page
+        # sets remain for diagnostics/retry and never masquerade as a valid CBZ.
         cbz_created = False
-        if success > 0:
+        if images and success == len(images):
             try:
-                await asyncio.to_thread(make_cbz, images_dir, cbz_path)
-                if os.path.exists(cbz_path):
+                if os.path.exists(cbz_stage): os.remove(cbz_stage)
+                await asyncio.to_thread(make_cbz, images_dir, cbz_stage)
+                if os.path.exists(cbz_stage):
+                    with zipfile.ZipFile(cbz_stage, "r") as check:
+                        if check.testzip() is not None or len(check.namelist()) != len(images):
+                            raise RuntimeError("CBZ verification failed")
+                    os.replace(cbz_stage, cbz_path)
                     cbz_created = True
                 else:
                     console.log(f"[red]CBZ file not created for {cbz_path}[/red]")
@@ -470,6 +477,10 @@ Examples:
 
 def main():
     args = parse_args()
+    if args.concurrency < 1 or args.img_concurrency < 1:
+        raise SystemExit("--concurrency and --img-concurrency must be >= 1")
+    if not 1 <= args.quality <= 100:
+        raise SystemExit("--quality must be between 1 and 100")
     try:
         asyncio.run(
             main_async(

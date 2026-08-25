@@ -80,6 +80,7 @@ import hashlib
 import uuid
 
 import argparse
+import json
 import concurrent.futures as cf
 import fnmatch
 import os
@@ -930,6 +931,27 @@ def _repo_identity(repo_root: Path) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:16]
 
 
+BACKUP_META_NAME = ".apply-diff-backup-meta.json"
+
+def _write_backup_meta(dest: Path, exclude: list[str]) -> None:
+    (dest / BACKUP_META_NAME).write_text(
+        json.dumps({"exclude": list(exclude)}, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+
+def _load_backup_exclusions(backup_dir: Path) -> list[str]:
+    meta_path = backup_dir / BACKUP_META_NAME
+    if not meta_path.exists():
+        return []
+    try:
+        raw = json.loads(meta_path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        _die(f"Backup metadata is invalid; refusing restore: {exc}")
+    values = raw.get("exclude", []) if isinstance(raw, dict) else None
+    if not isinstance(values, list) or not all(isinstance(item, str) for item in values):
+        _die("Backup metadata has invalid exclude list; refusing restore")
+    return values
+
 def _repo_backup_root(repo_root: Path) -> Path:
     return _tmpdir() / "apply_and_verify-backups" / f"{repo_root.name}-{_repo_identity(repo_root)}"
 
@@ -976,6 +998,7 @@ def _make_backup(repo_root: Path, *, keep: int, exclude: list[str]) -> Path:
         if code != 0:
             console.print(Panel(tail, title="rsync backup failed; falling back to python copy", border_style="yellow"))
         else:
+            _write_backup_meta(dest, exclude)
             _prune_backups(repo_root, keep=keep)
             _p("[green]Backup done[/green]")
             return dest
@@ -1001,6 +1024,7 @@ def _make_backup(repo_root: Path, *, keep: int, exclude: list[str]) -> Path:
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(src, dst)
 
+    _write_backup_meta(dest, exclude)
     _prune_backups(repo_root, keep=keep)
     _p("[green]Backup done[/green]")
     return dest
@@ -1054,6 +1078,8 @@ def _collect_backup_paths(backup_dir: Path) -> tuple[set[str], dict[str, Path]]:
         if p.is_dir():
             continue
         rel = p.relative_to(backup_dir).as_posix()
+        if rel == BACKUP_META_NAME:
+            continue
         rels.add(rel)
         mapping[rel] = p
     return rels, mapping
@@ -1072,8 +1098,9 @@ def _show_restore_plan(repo_root: Path, backup_dir: Path) -> tuple[list[str], li
     backup_rels, _ = _collect_backup_paths(backup_dir)
     repo_rels = _collect_repo_paths(repo_root)
 
+    exclusions = _load_backup_exclusions(backup_dir)
     to_add = sorted(list(backup_rels - repo_rels))
-    to_delete = sorted(list(repo_rels - backup_rels))
+    to_delete = sorted(rel for rel in (repo_rels - backup_rels) if not _is_excluded(rel, exclusions))
     candidates = sorted(list(backup_rels & repo_rels))
 
     overwrites: list[str] = []
@@ -1139,9 +1166,13 @@ def _restore_from_backup(repo_root: Path, backup_dir: Path) -> None:
     backup_rels, backup_map = _collect_backup_paths(backup_dir)
     repo_rels = _collect_repo_paths(repo_root)
 
-    # Delete files not present in backup (excluding .git)
+    exclusions = _load_backup_exclusions(backup_dir)
+    # Delete only paths that were part of the backup domain. Explicitly excluded paths
+    # were never snapshotted, so they must survive restore.
     extra = sorted(list(repo_rels - backup_rels))
     for rel in extra:
+        if _is_excluded(rel, exclusions):
+            continue
         target = repo_root / rel
         _remove_path(target)
 

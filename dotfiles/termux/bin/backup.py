@@ -36,21 +36,33 @@ def build_tar_command(source, temp_path, excludes, compress):
     if compress:
         cmd += ["-I", "zstd"]
     cmd += ["-cf", str(temp_path)]
+    source_name = Path(source).name
     for excl in excludes:
-        cmd += ["--exclude", str(Path(source) / excl)]
+        rel = Path(excl)
+        if rel.is_absolute() or ".." in rel.parts:
+            raise ValueError(f"exclude must be relative to source: {excl}")
+        cmd += ["--exclude", f"{source_name}/{rel.as_posix()}"]
     cmd += ["-C", str(Path(source).parent), str(Path(source).name)]
     return cmd
 
-def move_file(temp_path, target):
+def move_file(temp_path, target, final_name):
     if ":" in target:
-        # Remote target via rclone
-        cmd = ["rclone", "copy", str(temp_path), target]
-        subprocess.run(cmd, check=True)
+        remote = target.rstrip("/") + "/" + final_name
+        subprocess.run(["rclone", "copyto", str(temp_path), remote], check=True)
     else:
-        # Local target
-        target_path = Path(target)
+        target_path = Path(target).expanduser()
         target_path.mkdir(parents=True, exist_ok=True)
-        shutil.move(str(temp_path), str(target_path / temp_path.name))
+        final_path = target_path / final_name
+        if final_path.exists():
+            raise FileExistsError(f"destination already exists: {final_path}")
+        fd, staged_name = tempfile.mkstemp(prefix=f".{final_name}.", suffix=".partial", dir=target_path)
+        os.close(fd); os.unlink(staged_name)
+        staged_path = Path(staged_name)
+        try:
+            shutil.copy2(temp_path, staged_path)
+            os.replace(staged_path, final_path)
+        finally:
+            staged_path.unlink(missing_ok=True)
 
 def main():
     args = parse_args()
@@ -60,10 +72,13 @@ def main():
         console.print(f"[red]Error:[/red] Source folder does not exist: {source}")
         return
 
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    base_name = source.name + "_backup_" + timestamp
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+    identity = hashlib.sha256(str(source).encode()).hexdigest()[:10]
+    base_name = source.name + "_backup_" + identity + "_" + timestamp + "_" + uuid.uuid4().hex[:8]
     suffix = ".tar.zst" if args.compress else ".tar"
-    temp_path = Path(tempfile.gettempdir()) / (base_name + suffix)
+    fd, temp_name = tempfile.mkstemp(prefix=f".{base_name}.", suffix=suffix + ".partial")
+    os.close(fd)
+    temp_path = Path(temp_name)
 
     console.print(f"[bold cyan]📁 Source:[/bold cyan] {source}")
     console.print(f"[bold yellow]🚫 Exclude:[/bold yellow] {args.exclude if args.exclude else 'None'}")
@@ -77,11 +92,17 @@ def main():
             cmd = build_tar_command(source, temp_path, args.exclude, args.compress)
             progress.start_task(task)
             subprocess.run(cmd, check=True)
-            progress.update(task, description="Archive created")
+            list_cmd = ["tar"] + (["-I", "zstd"] if args.compress else []) + ["-tf", str(temp_path)]
+            listed = subprocess.run(list_cmd, check=True, capture_output=True, text=True).stdout.splitlines()
+            for excl in args.exclude:
+                prefix = f"{source.name}/{Path(excl).as_posix()}".rstrip("/")
+                if any(member.rstrip("/") == prefix or member.startswith(prefix + "/") for member in listed):
+                    raise RuntimeError(f"excluded path leaked into archive: {excl}")
+            progress.update(task, description="Archive created and verified")
 
             task = progress.add_task("Moving archive...", start=False)
             progress.start_task(task)
-            move_file(temp_path, args.target)
+            move_file(temp_path, args.target, base_name + suffix)
             progress.update(task, description="Archive moved")
 
             temp_path.unlink(missing_ok=True)

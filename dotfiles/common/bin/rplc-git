@@ -4,6 +4,7 @@ import sys
 import shutil
 import zipfile
 import argparse
+import hashlib
 import tarfile
 import datetime
 import tempfile
@@ -24,35 +25,57 @@ def find_repo_root(temp_dir):
 
 def backup_repo(repo_path, backup_dir):
     timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S_%f")
-    backup_file = os.path.join(backup_dir, f"repo_backup_{os.path.basename(os.path.realpath(repo_path))}_{timestamp}_{uuid.uuid4().hex[:8]}.tar.gz")
+    identity = hashlib.sha256(os.path.realpath(repo_path).encode()).hexdigest()[:10]
+    backup_file = os.path.join(backup_dir, f"repo_backup_{os.path.basename(os.path.realpath(repo_path))}_{identity}_{timestamp}_{uuid.uuid4().hex[:8]}.tar.gz")
     with tarfile.open(backup_file, "w:gz") as tar:
-        tar.add(repo_path, arcname=os.path.basename(repo_path))
+        for item in sorted(os.listdir(repo_path)):
+            if item == ".git":
+                continue
+            tar.add(os.path.join(repo_path, item), arcname=item, recursive=True)
     return backup_file
 
-def restore_repo(repo_path, backup_file):
-    # Clear repo except .git/.gitignore
-    for item in os.listdir(repo_path):
-        if item in ['.git', '.gitignore']:
-            continue
-        item_path = os.path.join(repo_path, item)
-        if os.path.isdir(item_path):
-            shutil.rmtree(item_path)
-        else:
-            os.remove(item_path)
 
-    # Extract backup tarball into repo_path
+def _safe_extract_tar(backup_file, destination):
+    destination = os.path.realpath(destination)
     with tarfile.open(backup_file, "r:gz") as tar:
-        def is_within_directory(directory, target):
-            abs_directory = os.path.abspath(directory)
-            abs_target = os.path.abspath(target)
-            return os.path.commonpath([abs_directory]) == os.path.commonpath([abs_directory, abs_target])
+        members = tar.getmembers()
+        for member in members:
+            name = member.name.replace("\\", "/")
+            if name.startswith("/") or ".." in name.split("/"):
+                raise ValueError(f"unsafe archive member: {member.name}")
+            target = os.path.realpath(os.path.join(destination, name))
+            if os.path.commonpath([destination, target]) != destination:
+                raise ValueError(f"archive member escapes destination: {member.name}")
+        tar.extractall(path=destination, members=members, filter="data")
 
-        for member in tar.getmembers():
-            target_path = os.path.join(repo_path, member.name.split('/',1)[-1]) if '/' in member.name else os.path.join(repo_path, member.name)
-            if not is_within_directory(repo_path, target_path):
-                raise Exception("Attempted Path Traversal in Tar File")
-        tar.extractall(path=repo_path)
+
+def restore_repo(repo_path, backup_file):
+    repo_path = os.path.realpath(repo_path)
+    parent = os.path.dirname(repo_path)
+    stage = tempfile.mkdtemp(prefix=".rplc-git-restore-", dir=parent)
+    rollback = tempfile.mkdtemp(prefix=".rplc-git-rollback-", dir=parent)
+    try:
+        _safe_extract_tar(backup_file, stage)
+        for item in os.listdir(repo_path):
+            if item == ".git":
+                continue
+            shutil.move(os.path.join(repo_path, item), os.path.join(rollback, item))
+        try:
+            for item in os.listdir(stage):
+                shutil.move(os.path.join(stage, item), os.path.join(repo_path, item))
+        except Exception:
+            for item in os.listdir(repo_path):
+                if item != ".git":
+                    p=os.path.join(repo_path,item)
+                    shutil.rmtree(p) if os.path.isdir(p) and not os.path.islink(p) else os.remove(p)
+            for item in os.listdir(rollback):
+                shutil.move(os.path.join(rollback,item), os.path.join(repo_path,item))
+            raise
+    finally:
+        shutil.rmtree(stage, ignore_errors=True)
+        shutil.rmtree(rollback, ignore_errors=True)
     print(f"Repository restored from backup: {backup_file}")
+
 
 def replace_repo_content(repo_path, new_content_path):
     for item in os.listdir(repo_path):

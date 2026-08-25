@@ -39,24 +39,24 @@ def should_exclude(path: str) -> bool:
         return True
     return False
 
-def zip_folder(input_folder: str, output_zip: str):
+def zip_folder(input_folder: str, output_zip: str, excluded_paths=()):
     with zipfile.ZipFile(output_zip, "w", zipfile.ZIP_DEFLATED) as zf:
         for root, dirs, files in os.walk(input_folder):
             dirs[:] = [d for d in dirs if not should_exclude(os.path.join(root, d))]
             for file in files:
                 file_path = os.path.join(root, file)
-                if should_exclude(file_path):
+                if should_exclude(file_path) or os.path.abspath(file_path) in {os.path.abspath(p) for p in excluded_paths}:
                     continue
                 rel_path = os.path.relpath(file_path, os.path.dirname(input_folder))
                 zf.write(file_path, rel_path)
 
-def tar_folder(input_folder: str, output_tar: str, mode: str):
+def tar_folder(input_folder: str, output_tar: str, mode: str, excluded_paths=()):
     with tarfile.open(output_tar, mode) as tf:
         for root, dirs, files in os.walk(input_folder):
             dirs[:] = [d for d in dirs if not should_exclude(os.path.join(root, d))]
             for file in files:
                 file_path = os.path.join(root, file)
-                if should_exclude(file_path):
+                if should_exclude(file_path) or os.path.abspath(file_path) in {os.path.abspath(p) for p in excluded_paths}:
                     continue
                 rel_path = os.path.relpath(file_path, os.path.dirname(input_folder))
                 tf.add(file_path, arcname=rel_path)
@@ -142,13 +142,13 @@ def main():
     os.close(fd); os.unlink(staged)
     try:
         if args.type == "zip":
-            zip_folder(input_folder, staged)
+            zip_folder(input_folder, staged, (staged, output_archive))
             with zipfile.ZipFile(staged, "r") as check:
                 bad = check.testzip()
                 if bad: raise RuntimeError(f"invalid staged zip member: {bad}")
-        elif args.type == "tar": tar_folder(input_folder, staged, "w")
-        elif args.type == "gz": tar_folder(input_folder, staged, "w:gz")
-        elif args.type == "xz": tar_folder(input_folder, staged, "w:xz")
+        elif args.type == "tar": tar_folder(input_folder, staged, "w", (staged, output_archive))
+        elif args.type == "gz": tar_folder(input_folder, staged, "w:gz", (staged, output_archive))
+        elif args.type == "xz": tar_folder(input_folder, staged, "w:xz", (staged, output_archive))
         if args.type != "zip":
             with tarfile.open(staged, "r:*") as check: check.getmembers()
         os.replace(staged, output_archive)

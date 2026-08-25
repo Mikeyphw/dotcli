@@ -274,13 +274,12 @@ def handle_interrupt(signum: int, _frame) -> None:
 
 
 def remove_source_item(path: Path, logger: logging.Logger) -> None:
-    try:
-        if path.is_symlink() or path.is_file():
+    if path.is_symlink() or path.is_file():
+        try:
             path.unlink(missing_ok=True)
-        elif path.is_dir():
-            return
-    except Exception as exc:
-        logger.warning("source-remove-item-failed path=%s err=%s", path, exc)
+        except Exception as exc:
+            logger.error("source-remove-item-failed path=%s err=%s", path, exc)
+            raise
 
 
 def remove_source_tree(path: Path, logger: logging.Logger) -> None:
@@ -290,7 +289,8 @@ def remove_source_tree(path: Path, logger: logging.Logger) -> None:
         elif path.exists():
             shutil.rmtree(path)
     except Exception as exc:
-        logger.warning("source-remove-tree-failed path=%s err=%s", path, exc)
+        logger.error("source-remove-tree-failed path=%s err=%s", path, exc)
+        raise
 
 
 def cleanup_empty_dirs(root: Path, logger: logging.Logger) -> None:
@@ -441,6 +441,19 @@ def validate_args(args: argparse.Namespace) -> tuple[Path, Path]:
         raise SystemExit(1)
     if args.retries < 0:
         console.print("[red]--retries must be >= 0[/red]")
+        raise SystemExit(1)
+    if args.move and args.delete:
+        console.print("[red]--move and --delete cannot be combined: source deletion would invalidate the delete comparison[/red]")
+        raise SystemExit(1)
+    try:
+        target.relative_to(source)
+    except ValueError:
+        pass
+    else:
+        console.print(f"[red]Target must not be inside source: {target}[/red]")
+        raise SystemExit(1)
+    if source == target:
+        console.print("[red]Source and target must differ[/red]")
         raise SystemExit(1)
     return source, target
 

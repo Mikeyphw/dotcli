@@ -1,44 +1,58 @@
 #!/usr/bin/env python3
+import json
 import os
 import sys
+import tempfile
+from pathlib import Path
 from PIL import Image
 
+STATE_NAME = ".dotcli-cut-tilesheet-state.json"
+
+def _atomic_state(path: Path, payload: dict) -> None:
+    fd,tmp=tempfile.mkstemp(prefix=f".{path.name}.",suffix=".tmp",dir=path.parent)
+    try:
+        with os.fdopen(fd,"w",encoding="utf-8") as h:
+            json.dump(payload,h,indent=2,sort_keys=True); h.write("\n"); h.flush(); os.fsync(h.fileno())
+        os.replace(tmp,path)
+    except Exception:
+        try: os.unlink(tmp)
+        except FileNotFoundError: pass
+        raise
+
 def slice_spritesheet(input_image, output_folder, tile_width, tile_height, start_num=0):
-    # Load the source image
-    img = Image.open(input_image)
-    sheet_width, sheet_height = img.size
+    if tile_width <= 0 or tile_height <= 0:
+        raise ValueError("tile dimensions must be positive")
+    image=Image.open(input_image)
+    width,height=image.size
+    if width % tile_width or height % tile_height:
+        raise ValueError(f"image dimensions {width}x{height} are not divisible by tile {tile_width}x{tile_height}")
+    out=Path(output_folder); out.mkdir(parents=True,exist_ok=True)
+    state_path=out/STATE_NAME
+    previous=[]
+    if state_path.exists():
+        data=json.loads(state_path.read_text(encoding="utf-8"))
+        if isinstance(data,dict) and isinstance(data.get("outputs"),list): previous=[str(x) for x in data["outputs"]]
+    generated=[]; count=start_num
+    for y in range(0,height,tile_height):
+        for x in range(0,width,tile_width):
+            target=out/f"{count}.png"
+            fd,tmp_name=tempfile.mkstemp(prefix=f".{target.name}.",suffix=".tmp",dir=out); os.close(fd)
+            try:
+                image.crop((x,y,x+tile_width,y+tile_height)).save(tmp_name,format="PNG")
+                os.replace(tmp_name,target)
+            finally:
+                try: os.unlink(tmp_name)
+                except FileNotFoundError: pass
+            generated.append(target.name); count+=1
+    for name in previous:
+        if name not in generated:
+            stale=out/name
+            if stale.is_file(): stale.unlink()
+    _atomic_state(state_path,{"input":str(Path(input_image).resolve()),"outputs":generated})
+    print(f"Saved {len(generated)} tiles to {output_folder}, starting at {start_num}")
 
-    # Calculate number of columns and rows
-    cols = sheet_width // tile_width
-    rows = sheet_height // tile_height
-
-    # Ensure output folder exists
-    os.makedirs(output_folder, exist_ok=True)
-
-    count = start_num
-    for row in range(rows):
-        for col in range(cols):
-            left = col * tile_width
-            upper = row * tile_height
-            right = left + tile_width
-            lower = upper + tile_height
-
-            tile = img.crop((left, upper, right, lower))
-            tile.save(os.path.join(output_folder, f"{count}.png"))
-            count += 1
-
-    print(f"Saved {count - start_num} tiles to {output_folder}, starting at {start_num}")
-
-if __name__ == "__main__":
-    if len(sys.argv) < 5:
-        print("Usage: python slice.py <input_image> <output_folder> <tile_width> <tile_height> [start_num]")
-        print("Example: python slice.py springobjects.png output 16 32 100")
-        sys.exit(1)
-
-    input_image = sys.argv[1]
-    output_folder = sys.argv[2]
-    tile_width = int(sys.argv[3])
-    tile_height = int(sys.argv[4])
-    start_num = int(sys.argv[5]) if len(sys.argv) > 5 else 0
-
-    slice_spritesheet(input_image, output_folder, tile_width, tile_height, start_num)
+def main():
+    if len(sys.argv) not in {5,6}:
+        print("Usage: cut_tilesheet <input_image> <output_folder> <tile_width> <tile_height> [start_num]"); return 2
+    slice_spritesheet(sys.argv[1],sys.argv[2],int(sys.argv[3]),int(sys.argv[4]),int(sys.argv[5]) if len(sys.argv)==6 else 0); return 0
+if __name__ == "__main__": raise SystemExit(main())

@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
 # filepath: encode.py
 import os
+from pathlib import Path
 import sys
 import subprocess
 import shutil
 import concurrent.futures
 import argparse
 import time
+import tempfile
+import json
+import hashlib
 from rich.console import Console
 from rich.progress import Progress, BarColumn, TimeRemainingColumn, TextColumn, SpinnerColumn
 from rich.table import Table
@@ -146,34 +150,77 @@ def run_handbrake_cli(source_path, output_file, preset, console: Console,
 def format_size_mb(size_bytes):
     return size_bytes / (1024 * 1024)
 
-def handle_output_file(source_path, output_file, input_size, shared_stats, live_stats):
-    if os.path.isfile(output_file):
-        output_size = os.path.getsize(output_file)
-        in_mb, out_mb = format_size_mb(input_size), format_size_mb(output_size)
-        change = (1 - output_size / input_size) * 100 if output_size < input_size else -((output_size - input_size) / input_size * 100)
-        os.remove(source_path)
-        if live_stats:
-            shared_stats["saved_mb"] += max(0, in_mb - out_mb)
-        return True, in_mb, out_mb, change
-    return False, 0, 0, 0
+def _failure_marker(source_path: str) -> str:
+    source = Path(source_path)
+    marker_dir = source.parent / ".dotcli-encode-failed"
+    marker_dir.mkdir(exist_ok=True)
+    return str(marker_dir / (source.name + ".json"))
+
+
+def _mark_failure(source_path: str, reason: str) -> None:
+    st = os.stat(source_path)
+    marker = _failure_marker(source_path)
+    payload = {"size": st.st_size, "mtime_ns": st.st_mtime_ns, "reason": reason}
+    fd,tmp=tempfile.mkstemp(prefix=".encode-failed.",suffix=".tmp",dir=os.path.dirname(marker)); os.close(fd)
+    Path(tmp).write_text(json.dumps(payload),encoding="utf-8"); os.replace(tmp,marker)
+
+
+def _is_terminal_failure(source_path: str) -> bool:
+    marker = _failure_marker(source_path)
+    if not os.path.isfile(marker): return False
+    try:
+        data=json.loads(Path(marker).read_text(encoding="utf-8")); st=os.stat(source_path)
+        return data.get("size")==st.st_size and data.get("mtime_ns")==st.st_mtime_ns
+    except Exception:
+        return False
+
+
+def _valid_media(path: str) -> bool:
+    if not os.path.isfile(path) or os.path.getsize(path) <= 0:
+        return False
+    if shutil.which("ffprobe"):
+        probe=subprocess.run(["ffprobe","-v","error","-show_entries","format=duration","-of","default=nw=1:nk=1",path],capture_output=True,text=True)
+        if probe.returncode != 0:
+            return False
+        try: return float(probe.stdout.strip()) > 0
+        except ValueError: return False
+    return True
+
+def handle_output_file(source_path, staged_output, final_output, input_size, shared_stats, live_stats):
+    if not _valid_media(staged_output):
+        return False, 0, 0, 0
+    output_size = os.path.getsize(staged_output)
+    in_mb, out_mb = format_size_mb(input_size), format_size_mb(output_size)
+    if output_size >= input_size:
+        os.remove(staged_output)
+        _mark_failure(source_path, "encoded output was not smaller; original retained")
+        return False, in_mb, out_mb, -((output_size-input_size)/input_size*100) if input_size else 0
+    os.replace(staged_output, final_output)
+    os.remove(source_path)
+    try: os.remove(_failure_marker(source_path))
+    except FileNotFoundError: pass
+    if live_stats: shared_stats["saved_mb"] += max(0, in_mb-out_mb)
+    return True, in_mb, out_mb, (1-output_size/input_size)*100
 
 def encode_file(source_file, input_dir, target_dir, preset, console,
                 progress, overall_task, all_tasks, shared_stats,
                 live_stats=False, verbose=False, task_id=None):
     source_path = os.path.join(input_dir, source_file)
-    output_file = os.path.join(target_dir, f"{os.path.splitext(source_file)[0]}.mp4")
+    if _is_terminal_failure(source_path):
+        return False, 0, 0, 0, source_file
+    final_output = os.path.join(target_dir, f"{os.path.splitext(source_file)[0]}.mp4")
+    fd, staged_output = tempfile.mkstemp(prefix=f".{Path(final_output).name}.",suffix=".partial.mp4",dir=target_dir); os.close(fd); os.unlink(staged_output)
     input_size = os.path.getsize(source_path)
-
-    # resolve preset dynamically
     preset_resolved = resolve_preset(preset, source_path, console)
-
-    rc = run_handbrake_cli(source_path, output_file, preset_resolved, console,
-                           progress, task_id, overall_task, all_tasks, shared_stats,
-                           live_stats=live_stats, verbose=verbose)
-
-    if rc == 0 and os.path.isfile(output_file):
-        return handle_output_file(source_path, output_file, input_size, shared_stats, live_stats) + (source_file,)
-    return False, 0, 0, 0, source_file
+    try:
+        rc = run_handbrake_cli(source_path, staged_output, preset_resolved, console, progress, task_id, overall_task, all_tasks, shared_stats, live_stats=live_stats, verbose=verbose)
+        if rc != 0:
+            _mark_failure(source_path, f"HandBrake exited {rc}")
+            return False, 0, 0, 0, source_file
+        return handle_output_file(source_path, staged_output, final_output, input_size, shared_stats, live_stats) + (source_file,)
+    finally:
+        try: os.remove(staged_output)
+        except FileNotFoundError: pass
 
 def get_progress_columns(is_mobile=False):
     if is_mobile:
@@ -278,6 +325,12 @@ def main():
     parser.add_argument("--watchdog", action="store_true", help="Keep scanning for new files (watch mode)")
     parser.add_argument("--verbose", action="store_true", help="Stream HandBrake output lines")
     args = parser.parse_args()
+    input_real = Path(args.input_dir).expanduser().resolve()
+    target_real = Path(args.target_dir).expanduser().resolve()
+    if input_real == target_real:
+        parser.error("input_dir and target_dir must differ")
+    if args.workers < 1:
+        parser.error("--workers must be >= 1")
 
     # Limit console width to terminal width or max 80
     max_width = 80

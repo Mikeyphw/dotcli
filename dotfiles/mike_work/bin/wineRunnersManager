@@ -1,51 +1,69 @@
-#!/bin/bash
+#!/usr/bin/env bash
+set -euo pipefail
 
-# Define the directory containing the folders
-WINERUNNERS_DIR="$HOME/.local/share/winerunners"
-
-# Check if the directory exists
-if [ ! -d "$WINERUNNERS_DIR" ]; then
-    echo "Directory $WINERUNNERS_DIR does not exist."
-    exit 1
-fi
-
-# Use Zenity to prompt the user to select a folder
-FOLDER=$(zenity --file-selection --directory --title="Select a WINE Folder" --filename="$WINERUNNERS_DIR/")
-
-# Check if the user canceled the selection
-if [ -z "$FOLDER" ]; then
-    echo "No folder selected. Exiting."
-    exit 1
-fi
-
-# Define the path for the winerunners.sh file
+WINERUNNERS_DIR="${WINERUNNERS_DIR:-$HOME/.local/share/winerunners}"
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/dotcli"
+STATE_FILE="$STATE_DIR/winerunners-links.tsv"
+BIN_DIR="$HOME/.local/bin"
 WINERUNNERS_FILE="$HOME/winerunners.sh"
+mkdir -p "$STATE_DIR" "$BIN_DIR"
+[[ -d "$WINERUNNERS_DIR" ]] || { echo "Directory $WINERUNNERS_DIR does not exist." >&2; exit 1; }
 
-# Delete the old winerunners.sh file if it exists
-if [ -f "$WINERUNNERS_FILE" ]; then
-    rm "$WINERUNNERS_FILE"
+if [[ $# -gt 0 ]]; then
+  FOLDER=$(realpath -- "$1")
+else
+  command -v zenity >/dev/null || { echo "zenity unavailable; pass runner directory as argument" >&2; exit 2; }
+  FOLDER=$(zenity --file-selection --directory --title="Select a WINE Folder" --filename="$WINERUNNERS_DIR/") || exit 2
+fi
+[[ -n "$FOLDER" && -d "$FOLDER/bin" ]] || { echo "Invalid runner folder: $FOLDER" >&2; exit 1; }
+case "$FOLDER/" in "$WINERUNNERS_DIR"/*) ;; *) echo "Runner must be beneath $WINERUNNERS_DIR" >&2; exit 1;; esac
+
+declare -A OLD_TARGETS=()
+if [[ -f "$STATE_FILE" ]]; then
+  while IFS=$'\t' read -r link target; do [[ -n "$link" ]] && OLD_TARGETS["$link"]="$target"; done < "$STATE_FILE"
 fi
 
-# Create a new winerunners.sh file with the WINE variable and aliases
-{
-    echo "#!/bin/bash"
-    echo "export WINERUNNER=\"$FOLDER\""
-    echo "export WINE=\"$FOLDER/bin/wine\""
-} > "$WINERUNNERS_FILE"
+new_state=$(mktemp "$STATE_DIR/.winerunners-links.XXXXXX")
+new_env=$(mktemp "$HOME/.winerunners.sh.XXXXXX")
+trap 'rm -f -- "$new_state" "$new_env"' EXIT
+printf '#!/usr/bin/env bash\nexport WINERUNNER=%q\nexport WINE=%q\n' "$FOLDER" "$FOLDER/bin/wine" > "$new_env"
+chmod 0755 "$new_env"
 
-# Make the winerunners.sh file executable
-chmod +x "$WINERUNNERS_FILE"
-
-# Create symlinks for each file in the bin directory
+declare -A DESIRED=()
+shopt -s nullglob
 for file in "$FOLDER/bin/"*; do
-    if [ -f "$file" ]; then
-        filename=$(basename "$file")
-        ln -sf "$file" "$HOME/.local/bin/$filename"
-        chmod +x "$HOME/.local/bin/$filename"  # Make the symlink executable
+  [[ -f "$file" ]] || continue
+  filename=$(basename -- "$file")
+  link="$BIN_DIR/$filename"
+  target=$(realpath -- "$file")
+  DESIRED["$link"]="$target"
+  if [[ -e "$link" || -L "$link" ]]; then
+    if [[ -L "$link" ]]; then
+      current=$(realpath -m -- "$link")
+      old=${OLD_TARGETS["$link"]:-}
+      if [[ "$current" == "$target" ]]; then :
+      elif [[ -n "$old" && "$current" == "$old" ]]; then rm -- "$link"
+      else echo "Refusing to replace unmanaged symlink: $link -> $current" >&2; exit 3
+      fi
+    else
+      echo "Refusing to replace unrelated regular path: $link" >&2; exit 3
     fi
+  fi
+  [[ -L "$link" ]] || ln -s -- "$target" "$link"
+  printf '%s\t%s\n' "$link" "$target" >> "$new_state"
 done
 
-# Source the new winerunners.sh file to apply changes
+for link in "${!OLD_TARGETS[@]}"; do
+  [[ -n "${DESIRED[$link]:-}" ]] && continue
+  if [[ -L "$link" && "$(realpath -m -- "$link")" == "${OLD_TARGETS[$link]}" ]]; then
+    rm -- "$link"
+  fi
+done
+
+mv -- "$new_env" "$WINERUNNERS_FILE"
+mv -- "$new_state" "$STATE_FILE"
+trap - EXIT
+# shellcheck disable=SC1090
 source "$WINERUNNERS_FILE"
 echo "WINE environment variable set to: $WINE"
-echo "Symlinks created for all executables in the bin directory."
+echo "Managed runner links reconciled."

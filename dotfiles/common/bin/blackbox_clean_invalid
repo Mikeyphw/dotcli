@@ -167,7 +167,7 @@ def notify_desktop(title: str, message: str) -> None:
 def add_recursive_watches(inotify: INotify, base: str, wd_map: dict[int, str]) -> None:
     for root, dirs, _ in os.walk(base):
         dirs[:] = [d for d in dirs if not d.startswith(".")]
-        wd = inotify.add_watch(root, flags.CREATE)
+        wd = inotify.add_watch(root, flags.CREATE | flags.MOVED_TO)
         wd_map[wd] = root
 
 
@@ -214,7 +214,7 @@ def run_daemon() -> None:
                             break
 
                         if entry.is_dir(follow_symlinks=False):
-                            wd = inotify.add_watch(entry.path, flags.CREATE)
+                            wd = inotify.add_watch(entry.path, flags.CREATE | flags.MOVED_TO)
                             wd_map[wd] = entry.path
             except FileNotFoundError:
                 continue

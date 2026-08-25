@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import os
+from pathlib import Path
 import sys
 import argparse
 import fnmatch
@@ -48,28 +49,30 @@ IGNORE_FILES = [
 ]
 
 def should_ignore(path, fname):
-    for d in IGNORE_DIRS:
-        if os.path.normpath(path).endswith(d):
-            return True
-    for pattern in IGNORE_FILES:
-        if fnmatch.fnmatch(fname, pattern):
-            return True
-    return False
+    if Path(path).name in IGNORE_DIRS:
+        return True
+    return any(fnmatch.fnmatch(fname, pattern) for pattern in IGNORE_FILES)
 
-def collect_files(workdir, extensions, include_hidden):
+
+def collect_files(workdir, extensions, include_hidden, excluded_paths=None):
+    workdir_path = Path(workdir).resolve()
+    excluded = {Path(p).resolve() for p in (excluded_paths or [])}
     collected = []
-    for root, dirs, files in os.walk(workdir):
-        dirs[:] = sorted([d for d in dirs if d not in IGNORE_DIRS])
+    for root, dirs, files in os.walk(workdir_path, followlinks=False):
+        dirs[:] = sorted(
+            d for d in dirs
+            if d not in IGNORE_DIRS and (include_hidden or not d.startswith("."))
+            and not (Path(root) / d).is_symlink()
+        )
         for fname in sorted(files):
             if not include_hidden and fname.startswith("."):
                 continue
-            if should_ignore(root, fname):
+            candidate = (Path(root) / fname).resolve()
+            if candidate in excluded or should_ignore(root, fname):
                 continue
-            if extensions:
-                if any(fname.lower().endswith(f".{ext}") for ext in extensions):
-                    collected.append(os.path.join(root, fname))
-            else:
-                collected.append(os.path.join(root, fname))
+            if extensions and not any(fname.lower().endswith(f".{ext}") for ext in extensions):
+                continue
+            collected.append(str(Path(root) / fname))
     return collected
 
 def concat_files(files, workdir, markdown=False):
@@ -96,8 +99,8 @@ def concat_files(files, workdir, markdown=False):
 
 def render_tree(workdir, include_hidden, to_string=False):
     tree = Tree(os.path.basename(os.path.normpath(workdir)))
-    for root, dirs, files in os.walk(workdir):
-        dirs[:] = sorted([d for d in dirs if d not in IGNORE_DIRS])
+    for root, dirs, files in os.walk(workdir, followlinks=False):
+        dirs[:] = sorted([d for d in dirs if d not in IGNORE_DIRS and (include_hidden or not d.startswith(".")) and not (Path(root) / d).is_symlink()])
         relroot = os.path.relpath(root, workdir)
         parent = tree
         if relroot != ".":
@@ -137,7 +140,16 @@ def main():
         sys.exit(1)
 
     extensions = [ext.strip().lower() for ext in args.extensions.split(",") if ext.strip()]
-    files = collect_files(workdir, extensions, args.hidden)
+    excluded_outputs = []
+    if args.mode == "file" and args.output:
+        output_candidate = Path(args.output).expanduser().resolve()
+        try:
+            output_candidate.relative_to(Path(workdir).resolve())
+        except ValueError:
+            pass
+        else:
+            excluded_outputs.append(output_candidate)
+    files = collect_files(workdir, extensions, args.hidden, excluded_outputs)
 
     markdown = args.mode == "file" and args.output and args.output.lower().endswith(".md")
 

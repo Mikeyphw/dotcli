@@ -4,6 +4,7 @@
 import os
 import sys
 import time
+import tempfile
 import shutil
 import subprocess
 import argparse
@@ -160,48 +161,47 @@ def format_size_mb(size_bytes):
     return size_bytes / (1024 * 1024)
 
 
-def handle_output_file(source_path, output_file, input_size, console, target_dir):
-    try:
-        if os.path.isfile(output_file):
-            output_size = os.path.getsize(output_file)
-            if output_size < input_size:
-                os.remove(source_path)
-                return True, format_size_mb(input_size), format_size_mb(output_size)
-            else:
-                ext = os.path.splitext(source_path)[1].lower()
-                if ext == ".mp4":
-                    shutil.copy2(source_path, os.path.join(target_dir, os.path.basename(source_path)))
-                    os.remove(output_file)
-                    os.remove(source_path)
-                    return True, format_size_mb(input_size), format_size_mb(input_size)
-                else:
-                    os.remove(source_path)
-                    return True, format_size_mb(input_size), format_size_mb(output_size)
-        return False, 0, 0
-    except Exception:
-        return False, 0, 0
+def valid_media(path):
+    if not os.path.isfile(path) or os.path.getsize(path) <= 0:
+        return False
+    if shutil.which("ffprobe"):
+        probe = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", path], capture_output=True, text=True)
+        if probe.returncode != 0:
+            return False
+        try:
+            return float(probe.stdout.strip()) > 0
+        except ValueError:
+            return False
+    return True
 
+def handle_output_file(source_path, staged_output, final_output, input_size, console):
+    if not valid_media(staged_output):
+        return False, 0, 0
+    output_size=os.path.getsize(staged_output)
+    if output_size >= input_size:
+        os.remove(staged_output)
+        console.log(f"[yellow]Keeping original; encoded output was not smaller: {os.path.basename(source_path)}[/yellow]")
+        return False, format_size_mb(input_size), format_size_mb(output_size)
+    os.replace(staged_output, final_output)
+    os.remove(source_path)
+    return True, format_size_mb(input_size), format_size_mb(output_size)
 
 def encode_one(source_file, input_dir, target_dir, preset, console, verbose):
-    source_path = os.path.join(input_dir, source_file)
-    output_file = os.path.join(target_dir, f"{os.path.splitext(source_file)[0]}.mp4")
-
-    input_size = os.path.getsize(source_path)
-    chosen_preset = choose_preset(preset, source_path, console)
-
-    process = run_handbrake_cli(source_path, output_file, chosen_preset, console, verbose=verbose)
-    process.wait()
-
-    if not os.path.isfile(output_file):
-        console.log(f"[red]Encoding failed: {source_file}[/red]")
+    source_path=os.path.join(input_dir,source_file)
+    final_output=os.path.join(target_dir,f"{os.path.splitext(source_file)[0]}.mp4")
+    fd,staged=tempfile.mkstemp(prefix=f".{os.path.basename(final_output)}.",suffix=".partial.mp4",dir=target_dir); os.close(fd); os.unlink(staged)
+    input_size=os.path.getsize(source_path); chosen_preset=choose_preset(preset,source_path,console)
+    try:
+        process=run_handbrake_cli(source_path,staged,chosen_preset,console,verbose=verbose)
+        if process.returncode != 0:
+            console.log(f"[red]Encoding failed ({process.returncode}): {source_file}[/red]"); return None
+        success,in_mb,out_mb=handle_output_file(source_path,staged,final_output,input_size,console)
+        if success:
+            change=((in_mb-out_mb)/in_mb*100) if in_mb else 0; return (source_file,in_mb,out_mb,change)
         return None
-
-    success, in_mb, out_mb = handle_output_file(source_path, output_file, input_size, console, target_dir)
-    if success:
-        change = ((in_mb - out_mb) / in_mb * 100) if in_mb else 0
-        return (source_file, in_mb, out_mb, change)
-    return None
-
+    finally:
+        try: os.remove(staged)
+        except FileNotFoundError: pass
 
 def process_files(input_dir, target_dir, preset, sort_order, watchdog, verbose, workers):
     console = Console(force_terminal=True, log_path=os.path.expanduser("~/encode_tmux_debug.log"))

@@ -28,10 +28,19 @@ show_help() {
   echo "  $0 --help                         # Show this help"
 }
 
+
+validate_folder() {
+  local folder="$1"
+  case "$folder" in
+    ''|.|..|*/*|*\\*) echo -e "${RED}Error: folder must be exactly one path component.${NC}" >&2; exit 1;;
+  esac
+}
+
 # Mount function
 mount_paths() {
   local source="$1"
   local folder="$2"
+  validate_folder "$folder"
 
   if [ ! -d "$source" ]; then
     echo -e "${RED}Error: Source path '$source' does not exist.${NC}"
@@ -57,6 +66,7 @@ mount_paths() {
 # Unmount function
 umount_paths() {
   local folder="$1"
+  validate_folder "$folder"
 
   for base in "${BASE_PATHS[@]}"; do
     target="$base/$folder"

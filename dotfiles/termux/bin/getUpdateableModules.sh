@@ -5,6 +5,8 @@ MODULES_DIR="/data/adb/modules"
 OUTPUT_FILE="/data/local/tmp/moduleUpdates/updateableModules.txt"
 DEST_DIR="/data/local/tmp/moduleUpdates"
 
+mkdir -p -- "$DEST_DIR"
+
 # Initialize an empty array to hold eligible folder names
 updateable_modules=()
 
@@ -60,6 +62,17 @@ done
 
 # Join the array elements with commas
 output_string=$(IFS=, ; echo "${updateable_modules[*]}")
+
+# Reconcile stale per-module JSON files owned by this operation.
+for json_file in "$DEST_DIR"/*.json; do
+    [ -e "$json_file" ] || continue
+    name=$(basename "$json_file" .json)
+    keep=false
+    for module in "${updateable_modules[@]}"; do
+        [ "$module" = "$name" ] && { keep=true; break; }
+    done
+    $keep || rm -f -- "$json_file"
+done
 
 # Write the result to the output file
 echo "$output_string" > "$OUTPUT_FILE"

@@ -100,6 +100,8 @@ def run_with_progress(cmd, desc):
                     pbar.update(percent - last_percent)
                     last_percent = percent
         proc.wait()
+        if proc.returncode != 0:
+            raise subprocess.CalledProcessError(proc.returncode, cmd)
 
 def escape_glob_chars(name):
     return name.replace('[', '\\[').replace(']', '\\]')
@@ -243,7 +245,7 @@ for date in dates_to_process:
         ]
         run_with_progress(encode_cmd, "🎬 Encoding (slow)")
 
-    if not output_file.exists():
+    if not output_file.exists() or output_file.stat().st_size <= 0:
         log(f"❌ Failed to merge files for {date}", level="error")
         summary.append([date, len(files), "❌ Merge failed"])
         continue

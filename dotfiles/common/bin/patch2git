@@ -467,9 +467,12 @@ def _ensure_clean_repo(repo: Path, force: bool) -> None:
 
 
 def _revert_repo_to_head(repo: Path) -> None:
-    console.print("[yellow]Reverting changes:[/yellow] git reset --hard && git clean -fdx")
+    console.print(
+        "[yellow]Reverting tracked changes; pre-existing untracked/ignored files are preserved.[/yellow]"
+    )
+    # Rollback only tracked files. A blanket `git clean` cannot distinguish files
+    # created by this invocation from user data that existed before it began.
     _run_git(repo, ["reset", "--hard"], check=True)
-    _run_git(repo, ["clean", "-fdx"], check=True)
 
 
 def _git_has_upstream(repo: Path) -> bool:
