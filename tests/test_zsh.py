@@ -5,7 +5,7 @@ import subprocess
 
 import pytest
 
-from dotcli import zsh
+from dotcli import shell_assets, zsh
 
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -176,6 +176,11 @@ def test_render_zsh_and_source_order(tmp_path, monkeypatch):
     monkeypatch.setattr(zsh, "DOTFILES_DIR", dotfiles)
     monkeypatch.setattr(zsh, "DOTCLI_DIR", tmp_path / "repo_root")
     monkeypatch.setattr(zsh, "zshrc_file", lambda: tmp_path / ".zshrc")
+    monkeypatch.setattr(shell_assets, "env_secrets_file", lambda: tmp_path / "env.secrets.yaml.openssl")
+    monkeypatch.setattr(shell_assets, "env_file", lambda: tmp_path / "env.yaml")
+    monkeypatch.setattr(shell_assets, "aliases_file", lambda: tmp_path / "aliases.yaml")
+    monkeypatch.setattr(shell_assets, "functions_file", lambda: tmp_path / "functions.yaml")
+    monkeypatch.setattr(shutil, "which", lambda command: f"/usr/bin/{command}")
 
     outputs = zsh.render_zsh("testhost", dry_run=False)
     assert (generated / "zshrc").exists()
@@ -260,6 +265,10 @@ termux_root:
     monkeypatch.setattr(zsh, "DOTFILES_DIR", dotfiles)
     monkeypatch.setattr(zsh, "DOTCLI_DIR", tmp_path / "repo_root")
     monkeypatch.setattr(zsh, "zshrc_file", lambda: tmp_path / ".zshrc")
+    monkeypatch.setattr(shell_assets, "env_secrets_file", lambda: tmp_path / "env.secrets.yaml.openssl")
+    monkeypatch.setattr(shell_assets, "env_file", lambda: tmp_path / "env.yaml")
+    monkeypatch.setattr(shell_assets, "aliases_file", lambda: tmp_path / "aliases.yaml")
+    monkeypatch.setattr(shell_assets, "functions_file", lambda: tmp_path / "functions.yaml")
 
     outputs = zsh.render_zsh("termux_root", dry_run=False)
     assert "pc-common-functions.sh" not in outputs["user.zsh"]
@@ -403,6 +412,7 @@ def test_sync_tool_init_excludes_fastfetch_block(tmp_path, monkeypatch):
     assert "catppuccin_mocha.omp.json" not in content
 
 
+@pytest.mark.skipif(shutil.which("zsh") is None, reason="zsh executable required")
 def test_oh_my_posh_init_skips_missing_theme(tmp_path):
     theme_dir = tmp_path / "themes"
     theme_dir.mkdir()
@@ -432,6 +442,7 @@ def test_oh_my_posh_init_skips_missing_theme(tmp_path):
     assert result.stderr == ""
 
 
+@pytest.mark.skipif(shutil.which("zsh") is None, reason="zsh executable required")
 def test_oh_my_posh_init_uses_existing_theme(tmp_path):
     theme_dir = tmp_path / "themes"
     theme_dir.mkdir()
@@ -461,6 +472,7 @@ def test_oh_my_posh_init_uses_existing_theme(tmp_path):
     assert "catppuccin_mocha.omp.json" not in result.stdout
 
 
+@pytest.mark.skipif(shutil.which("zsh") is None, reason="zsh executable required")
 def test_oh_my_posh_init_uses_config_dir_default(tmp_path):
     theme_dir = tmp_path / ".config" / "oh-my-posh" / "themes"
     theme_dir.mkdir(parents=True)
@@ -562,7 +574,7 @@ def test_completion_doctor_reports_useful_issues(tmp_path, monkeypatch):
     monkeypatch.setattr(zsh, "zshrc_file", lambda: zshrc)
     monkeypatch.setattr(zsh, "generated_shell_file", lambda name: generated / name)
 
-    issues = zsh.completion_doctor("testhost")
+    issues = zsh.completion_doctor("testhost", "user")
     assert any("compinit" in issue for issue in issues)
     assert any("generated current.zsh is missing" in issue for issue in issues)
 
@@ -586,7 +598,7 @@ def test_completion_install_and_doctor(tmp_path, monkeypatch):
     assert status["installed"] is True
     assert status["path"].exists()
 
-    issues = zsh.completion_doctor("testhost")
+    issues = zsh.completion_doctor("testhost", "user")
     assert all("completion file is missing" not in issue for issue in issues)
 
 
@@ -724,6 +736,7 @@ def test_completion_doctor_passes_with_rendered_setup(tmp_path, monkeypatch):
     generated.mkdir()
     (generated / "current.zsh").write_text('DOTCLI_RUNTIME_HOST="${DOTCLI_PARENT_HOST:-testhost}"\n', encoding="utf-8")
     (generated / "user.zsh").write_text('fpath+=("$HOME/.completions/common")\nautoload -Uz compinit\ncompinit\n', encoding="utf-8")
+    (generated / "ctx-user.zsh").write_text('fpath+=("$HOME/.completions/common")\n', encoding="utf-8")
     sourcing_dir = tmp_path / ".config" / "dotcli" / "sourcing"
     sourcing_dir.mkdir(parents=True)
     for name in ["10-zsh-env.zsh", "exports.sh", "aliases.sh", "functions.sh", "fzf.zsh", "config.sh", "zoxide.zsh", "rust-utils.zsh"]:
@@ -733,8 +746,9 @@ def test_completion_doctor_passes_with_rendered_setup(tmp_path, monkeypatch):
     monkeypatch.setattr(zsh, "zshrc_file", lambda: zshrc)
     monkeypatch.setattr(zsh, "generated_shell_file", lambda name: generated / name)
     monkeypatch.setattr(zsh.Path, "home", classmethod(lambda cls: tmp_path))
+    monkeypatch.setattr(zsh, "startup_doctor", lambda host, context=None: [])
 
     zsh.install_hook(zshrc)
     zsh.completion_install()
-    issues = zsh.completion_doctor("testhost")
+    issues = zsh.completion_doctor("testhost", "user")
     assert issues == []

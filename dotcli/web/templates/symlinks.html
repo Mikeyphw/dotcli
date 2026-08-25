@@ -73,7 +73,7 @@
     <h2>Live apply safety</h2>
     <span>confirmation required</span>
   </div>
-  <p class="muted">Applying the plan writes symlinks immediately. Preview first, then confirm before making filesystem changes.</p>
+  <p class="muted">Applying the plan writes symlinks immediately. Apply is bound to the server-side preview token shown on this page; if configuration changes, Dotcli rejects the apply and requires a new preview.</p>
   <ul class="message-list">
     <li>Review the target list and selected hosts before applying.</li>
     <li>Use force only when you expect unmanaged files to be replaced.</li>
@@ -88,6 +88,10 @@
   </div>
   <form class="stack" method="post" action="/symlinks/apply">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {% if state.preview_id and state.plan_digest %}
+    <input type="hidden" name="preview_id" value="{{ state.preview_id }}">
+    <input type="hidden" name="plan_digest" value="{{ state.plan_digest }}">
+    {% endif %}
     {% if state.selected_hosts|length == 1 %}
     <input type="hidden" name="host" value="{{ state.selected_hosts[0] }}">
     {% endif %}
@@ -103,7 +107,7 @@
         <input type="checkbox" name="confirm_apply" value="1">
         <span>I understand this will modify files now</span>
       </label>
-      <button class="button button-danger" type="submit">Apply plan</button>
+      <button class="button button-danger" type="submit" {% if not state.preview_id %}disabled{% endif %}>Apply reviewed plan</button>
     </div>
   </form>
   {% if state.rows %}

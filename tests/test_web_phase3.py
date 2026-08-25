@@ -15,9 +15,21 @@ def test_phase3_state_loaders_return_rows():
     assert isinstance(load_completions_state().rows, list)
 
 
-def test_phase3_routes_render():
+def test_phase3_routes_render(monkeypatch):
     from fastapi.testclient import TestClient
+    from dotcli.web.state import ZshPageState
 
+    monkeypatch.setattr(
+        "dotcli.web.state.load_zsh_state",
+        lambda host=None, context=None: ZshPageState(
+            current_host=host or "test-host",
+            context=context or "default",
+            rendered_files=[("current.zsh", "# generated")],
+            source_rows=[],
+            tools=[],
+            diagnostics=[],
+        ),
+    )
     client = TestClient(create_app())
     for path, expected in [
         ("/zsh", "Startup plan"),

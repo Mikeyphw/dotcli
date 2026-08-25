@@ -2,9 +2,14 @@ from __future__ import annotations
 
 """Web-facing view-model loaders for the dotcli web UI."""
 
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
+import hashlib
+import json
 import math
 from pathlib import Path
+import shutil
+import threading
+import time
 from typing import Any, Callable
 
 from dotcli.errors import DotcliError
@@ -16,6 +21,7 @@ from dotcli.paths import (
     hosts_file,
     legacy_hosts_files,
     tracking_dir,
+    repository_root,
 )
 from dotcli.services import binaries as binaries_service
 from dotcli.services import completions as completions_service
@@ -79,6 +85,26 @@ class DiagnosticsState:
     @property
     def count(self) -> int:
         return len(self.messages)
+
+    @property
+    def actionable_count(self) -> int:
+        if self.findings:
+            return sum(
+                1 for finding in self.findings if finding.level in {"warning", "error"}
+            )
+        normalized = [
+            message.strip().lower() for message in self.messages if message.strip()
+        ]
+        neutral_messages = {
+            "no issues reported.",
+            "no diagnostics reported by shared services.",
+            "no binary issues reported.",
+            "no completion issues reported.",
+            "no tool issues reported.",
+            "no zsh startup issues reported.",
+            "operations are available through the shared git and rsync services.",
+        }
+        return sum(1 for message in normalized if message not in neutral_messages)
 
     @property
     def has_actionable_messages(self) -> bool:
@@ -284,6 +310,9 @@ class SymlinksPageState:
     summary: str
     error: str | None = None
     apply_summary: SymlinkApplySummary | None = None
+    preview_id: str | None = None
+    plan_digest: str | None = None
+    preview_expires_at: float | None = None
 
     @property
     def runtime(self) -> RuntimeState:
@@ -493,6 +522,9 @@ def load_hosts_state(
     _, hosts_data = load_hosts_manifest(
         path=hosts_file(), legacy_paths=list(legacy_hosts_files())
     )
+    canonical_hosts = sorted(
+        str(name) for name, metadata in hosts_data.items() if isinstance(metadata, dict)
+    )
     rows = [
         {
             "host": name,
@@ -517,7 +549,7 @@ def load_hosts_state(
     return HostsPageState(
         current_host=current_host,
         rows=rows,
-        known_hosts=[row["host"] for row in rows],
+        known_hosts=canonical_hosts,
         search=str(search or ""),
         sort=sort_key,
         pagination=pagination,
@@ -565,8 +597,14 @@ def load_dashboard_state(
         ),
         DashboardCard(
             title="Diagnostics",
-            value=str(len(diagnostics_state.messages)),
-            detail="Issues reported by shared services",
+            value=str(
+                getattr(
+                    getattr(diagnostics_state, "diagnostics_state", None),
+                    "actionable_count",
+                    len(getattr(diagnostics_state, "messages", [])),
+                )
+            ),
+            detail="Actionable issues reported by shared services",
         ),
     ]
     return DashboardPageState(
@@ -590,6 +628,74 @@ def _doctor_messages(source: str, items: Any) -> list[str]:
     return [finding.message for finding in _doctor_findings(source, items)]
 
 
+_SYMLINK_PREVIEW_TTL_SECONDS = 300.0
+_symlink_preview_lock = threading.Lock()
+_symlink_previews: dict[str, dict[str, Any]] = {}
+
+
+def _symlink_plan_digest(
+    selected_hosts: list[str], rows: list[SymlinkPlanRow]
+) -> str:
+    payload = {
+        "selected_hosts": list(selected_hosts),
+        "rows": [asdict(row) for row in rows],
+    }
+    rendered = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(rendered.encode("utf-8")).hexdigest()
+
+
+def _prune_symlink_previews(now: float | None = None) -> None:
+    current = time.time() if now is None else float(now)
+    expired = [
+        preview_id
+        for preview_id, record in _symlink_previews.items()
+        if float(record["expires_at"]) <= current
+    ]
+    for preview_id in expired:
+        _symlink_previews.pop(preview_id, None)
+
+
+def _store_symlink_preview(
+    *,
+    current_host: str,
+    selected_hosts: list[str],
+    rows: list[SymlinkPlanRow],
+    plan: dict[str, list[Any]],
+) -> tuple[str, str, float]:
+    import secrets
+
+    preview_id = secrets.token_urlsafe(24)
+    digest = _symlink_plan_digest(selected_hosts, rows)
+    expires_at = time.time() + _SYMLINK_PREVIEW_TTL_SECONDS
+    with _symlink_preview_lock:
+        _prune_symlink_previews()
+        _symlink_previews[preview_id] = {
+            "current_host": current_host,
+            "selected_hosts": list(selected_hosts),
+            "rows": list(rows),
+            "plan": plan,
+            "digest": digest,
+            "expires_at": expires_at,
+        }
+    return preview_id, digest, expires_at
+
+
+def _get_symlink_preview(preview_id: str) -> dict[str, Any]:
+    from dotcli.errors import ValidationError
+
+    rendered = str(preview_id or "").strip()
+    if not rendered:
+        raise ValidationError("Preview the symlink plan before applying it.")
+    with _symlink_preview_lock:
+        _prune_symlink_previews()
+        record = _symlink_previews.get(rendered)
+        if record is None:
+            raise ValidationError(
+                "The symlink preview is missing or expired. Preview the plan again before applying."
+            )
+        return dict(record)
+
+
 def _build_symlink_rows(plan: dict[str, list[Any]]) -> list[SymlinkPlanRow]:
     rows: list[SymlinkPlanRow] = []
     for host_name, specs in plan.items():
@@ -608,9 +714,9 @@ def _build_symlink_rows(plan: dict[str, list[Any]]) -> list[SymlinkPlanRow]:
     return rows
 
 
-def _load_symlink_plan_state(
+def _load_symlink_plan(
     host: str | None = None, all_hosts: bool = False
-) -> tuple[str, list[str], list[SymlinkPlanRow]]:
+) -> tuple[str, list[str], list[SymlinkPlanRow], dict[str, list[Any]]]:
     current_host, _ = resolve_runtime(host=host)
     config = load_symlink_config(Path(config_file()), legacy_config_files())
     selected_hosts = resolve_target_hosts(
@@ -626,7 +732,16 @@ def _load_symlink_plan_state(
         dotfiles_dir=DOTFILES_DIR,
         home_dir=Path.home(),
     )
-    return current_host, selected_hosts, _build_symlink_rows(plan)
+    return current_host, selected_hosts, _build_symlink_rows(plan), plan
+
+
+def _load_symlink_plan_state(
+    host: str | None = None, all_hosts: bool = False
+) -> tuple[str, list[str], list[SymlinkPlanRow]]:
+    current_host, selected_hosts, rows, _ = _load_symlink_plan(
+        host=host, all_hosts=all_hosts
+    )
+    return current_host, selected_hosts, rows
 
 
 def load_symlinks_state(
@@ -658,19 +773,101 @@ def load_symlinks_state(
         )
 
 
-def apply_symlinks_state(
-    host: str | None = None, all_hosts: bool = False, force: bool = False
+def preview_symlinks_state(
+    host: str | None = None, all_hosts: bool = False
 ) -> SymlinksPageState:
-    state = load_symlinks_state(host=host, all_hosts=all_hosts)
-    if state.error:
-        return state
-    config = load_symlink_config(Path(config_file()), legacy_config_files())
-    plan = plan_symlinks(
-        config,
-        target_hosts=state.selected_hosts,
-        dotfiles_dir=DOTFILES_DIR,
-        home_dir=Path.home(),
-    )
+    try:
+        current_host, selected_hosts, rows, plan = _load_symlink_plan(
+            host=host, all_hosts=all_hosts
+        )
+        preview_id, digest, expires_at = _store_symlink_preview(
+            current_host=current_host,
+            selected_hosts=selected_hosts,
+            rows=rows,
+            plan=plan,
+        )
+        total_links = len(rows)
+        return SymlinksPageState(
+            current_host=current_host,
+            available_hosts=_available_hosts(),
+            selected_hosts=selected_hosts,
+            rows=rows,
+            total_links=total_links,
+            summary=f"{total_links} links planned across {len(selected_hosts)} host(s)",
+            preview_id=preview_id,
+            plan_digest=digest,
+            preview_expires_at=expires_at,
+        )
+    except DotcliError as exc:
+        return SymlinksPageState(
+            current_host=host or get_host(),
+            available_hosts=_available_hosts(),
+            selected_hosts=[],
+            rows=[],
+            total_links=0,
+            summary="No plan available.",
+            error=str(exc),
+        )
+
+
+def apply_symlinks_state(
+    host: str | None = None,
+    all_hosts: bool = False,
+    force: bool = False,
+    *,
+    preview_id: str | None = None,
+    plan_digest: str | None = None,
+    require_preview: bool = False,
+) -> SymlinksPageState:
+    if require_preview or preview_id is not None or plan_digest is not None:
+        from dotcli.errors import ValidationError
+
+        record = _get_symlink_preview(str(preview_id or ""))
+        expected_digest = str(record["digest"])
+        if not plan_digest or str(plan_digest) != expected_digest:
+            raise ValidationError(
+                "The submitted symlink preview digest does not match the reviewed plan. Preview again."
+            )
+        current_host, selected_hosts, rows, current_plan = _load_symlink_plan(
+            host=host, all_hosts=all_hosts
+        )
+        current_digest = _symlink_plan_digest(selected_hosts, rows)
+        if current_digest != expected_digest:
+            raise ValidationError(
+                "The symlink configuration changed after preview. No changes were applied; preview the plan again."
+            )
+        if selected_hosts != list(record["selected_hosts"]):
+            raise ValidationError(
+                "The selected symlink hosts changed after preview. Preview the plan again."
+            )
+        state = SymlinksPageState(
+            current_host=current_host,
+            available_hosts=_available_hosts(),
+            selected_hosts=selected_hosts,
+            rows=list(record["rows"]),
+            total_links=len(record["rows"]),
+            summary=f"{len(record['rows'])} links planned across {len(selected_hosts)} host(s)",
+            preview_id=str(preview_id),
+            plan_digest=expected_digest,
+            preview_expires_at=float(record["expires_at"]),
+        )
+        plan = record["plan"]
+        # The current-plan digest check above binds this immutable stored plan to
+        # the configuration the user actually reviewed.
+        del current_plan
+    else:
+        # Backward-compatible internal API path. The Web route always requires a
+        # preview token; non-Web callers can still use the historical helper.
+        state = load_symlinks_state(host=host, all_hosts=all_hosts)
+        if state.error:
+            return state
+        config = load_symlink_config(Path(config_file()), legacy_config_files())
+        plan = plan_symlinks(
+            config,
+            target_hosts=state.selected_hosts,
+            dotfiles_dir=DOTFILES_DIR,
+            home_dir=Path.home(),
+        )
     result = apply_symlink_plan(
         plan,
         tracking_base=tracking_dir(),
@@ -695,6 +892,9 @@ def apply_symlinks_state(
         summary=state.summary,
         error=apply_error or state.error,
         apply_summary=summary,
+        preview_id=getattr(state, "preview_id", None),
+        plan_digest=getattr(state, "plan_digest", None),
+        preview_expires_at=getattr(state, "preview_expires_at", None),
     )
 
 
@@ -1083,10 +1283,30 @@ def load_tools_state(
 
 
 def _operation_hosts() -> list[str]:
+    return sorted(str(host) for host in rsync_service.get_hosts())
+
+
+def _operation_capabilities() -> tuple[bool, bool, list[str], list[str]]:
+    diagnostics: list[str] = []
+    git_available = shutil.which("git") is not None
+    if not git_available:
+        diagnostics.append("Git operations are unavailable: git executable is missing.")
+
     try:
-        return sorted(str(host) for host in rsync_service.get_hosts())
-    except DotcliError:
-        return []
+        hosts = _operation_hosts()
+        host_error = None
+    except DotcliError as exc:
+        hosts = []
+        host_error = str(exc)
+    rsync_executable = shutil.which("rsync") is not None
+    rsync_available = rsync_executable and host_error is None and bool(hosts)
+    if host_error:
+        diagnostics.append(f"Rsync host discovery failed: {host_error}")
+    elif not rsync_executable:
+        diagnostics.append("Rsync operations are unavailable: rsync executable is missing.")
+    elif not hosts:
+        diagnostics.append("Rsync operations are unavailable: no configured hosts were found.")
+    return git_available, rsync_available, hosts, diagnostics
 
 
 def load_operations_state(
@@ -1096,8 +1316,8 @@ def load_operations_state(
 ) -> OperationsPageState:
     current_host, _ = resolve_runtime(host=host)
     hosts = []
-    diagnostics: list[str] = []
-    for item in _operation_hosts():
+    git_available, rsync_available, operation_hosts, diagnostics = _operation_capabilities()
+    for item in operation_hosts:
         try:
             online = bool(rsync_service.is_host_online(item))
         except DotcliError as exc:
@@ -1116,8 +1336,8 @@ def load_operations_state(
     return OperationsPageState(
         current_host=current_host,
         hosts=hosts,
-        git_available=True,
-        rsync_available=True,
+        git_available=git_available,
+        rsync_available=rsync_available,
         selected_hosts=normalized_selected,
         diagnostics=diagnostics,
         error_state=None,

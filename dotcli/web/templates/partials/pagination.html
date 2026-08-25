@@ -6,11 +6,11 @@
     </div>
     <div class="actions toolbar-actions">
       {% if pagination.page > 1 %}
-      <a class="button" href="{{ pagination_base }}?search={{ state.search|urlencode }}&sort={{ state.sort|urlencode }}&page={{ pagination.page - 1 }}&page_size={{ pagination.page_size }}">Previous</a>
+      <a class="button" href="{{ pagination_base }}?search={{ state.search|urlencode }}&sort={{ state.sort|urlencode }}&page={{ pagination.page - 1 }}&page_size={{ pagination.page_size }}{% if pagination_host is defined and pagination_host %}&host={{ pagination_host|urlencode }}{% endif %}{% if pagination_context is defined and pagination_context %}&context={{ pagination_context|urlencode }}{% endif %}">Previous</a>
       {% endif %}
       <span class="muted">Page {{ pagination.page }} / {{ pagination.total_pages }}</span>
       {% if pagination.page < pagination.total_pages %}
-      <a class="button" href="{{ pagination_base }}?search={{ state.search|urlencode }}&sort={{ state.sort|urlencode }}&page={{ pagination.page + 1 }}&page_size={{ pagination.page_size }}">Next</a>
+      <a class="button" href="{{ pagination_base }}?search={{ state.search|urlencode }}&sort={{ state.sort|urlencode }}&page={{ pagination.page + 1 }}&page_size={{ pagination.page_size }}{% if pagination_host is defined and pagination_host %}&host={{ pagination_host|urlencode }}{% endif %}{% if pagination_context is defined and pagination_context %}&context={{ pagination_context|urlencode }}{% endif %}">Next</a>
       {% endif %}
     </div>
   </div>

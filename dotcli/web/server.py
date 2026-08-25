@@ -46,10 +46,18 @@ def run_web_server(
             "Web server dependencies are not installed. Install dotcli with the 'web' extra."
         ) from exc
 
-    from dotcli.web.app import create_app
+    if reload:
+        uvicorn.run(
+            "dotcli.web.app:create_app",
+            host=host,
+            port=port,
+            reload=True,
+            factory=True,
+        )
+    else:
+        from dotcli.web.app import create_app
 
-    app = create_app()
-    uvicorn.run(app, host=host, port=port, reload=reload)
+        uvicorn.run(create_app(), host=host, port=port, reload=False)
     return 0
 
 

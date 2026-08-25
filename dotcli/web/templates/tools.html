@@ -3,6 +3,8 @@
 
 <section class="panel panel-inline">
   <form class="toolbar" method="get" action="/tools">
+    <input type="hidden" name="host" value="{{ state.current_host }}">
+    <input type="hidden" name="context" value="{{ state.context }}">
     <label class="field field-grow">
       <span>Search</span>
       <input type="text" name="search" value="{{ state.search }}" placeholder="tool, phase, description">
@@ -26,7 +28,7 @@
     </label>
     <div class="actions toolbar-actions">
       <button class="button button-primary" type="submit">Apply filters</button>
-      <a class="button button-secondary" href="/tools">Reset</a>
+      <a class="button button-secondary" href="/tools?host={{ state.current_host|urlencode }}&context={{ state.context|urlencode }}">Reset</a>
     </div>
   </form>
 </section>
@@ -81,7 +83,7 @@
   {% else %}
   {% set empty_state_title = "No tools matched these filters" %}
   {% set empty_state_body = "Try a broader search or reset the current sort and pagination." %}
-  {% set empty_state_href = "/tools" %}
+  {% set empty_state_href = "/tools?host=" ~ (state.current_host|urlencode) ~ "&context=" ~ (state.context|urlencode) %}
   {% set empty_state_label = "Reset filters" %}
   {% include "partials/empty_state.html" %}
   {% endif %}
@@ -108,5 +110,7 @@
 </section>
 {% set pagination = state.pagination %}
 {% set pagination_base = "/tools" %}
+{% set pagination_host = state.current_host %}
+{% set pagination_context = state.context %}
 {% include "partials/pagination.html" %}
 {% endblock %}

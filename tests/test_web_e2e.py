@@ -52,7 +52,7 @@ def _operations_state(*, selected_hosts=None, result=None, error_state=None):
 
 def test_symlinks_preview_post_renders_plan(monkeypatch):
     monkeypatch.setattr(
-        "dotcli.web.state.load_symlinks_state",
+        "dotcli.web.state.preview_symlinks_state",
         lambda host=None, all_hosts=False: _symlink_state(),
     )
 
@@ -91,7 +91,7 @@ def test_symlinks_apply_with_confirmation_renders_result(monkeypatch):
     )
     monkeypatch.setattr(
         "dotcli.web.state.apply_symlinks_state",
-        lambda host=None, all_hosts=False, force=False: _symlink_state(
+        lambda host=None, all_hosts=False, force=False, **kwargs: _symlink_state(
             apply_summary=SymlinkApplySummary(
                 created=1,
                 skipped=0,
@@ -106,7 +106,13 @@ def test_symlinks_apply_with_confirmation_renders_result(monkeypatch):
     token = client.get("/symlinks").cookies.get("dotcli_csrf_token")
     response = client.post(
         "/symlinks/apply",
-        data={"host": "termux", "csrf_token": token, "confirm_apply": "1"},
+        data={
+            "host": "termux",
+            "csrf_token": token,
+            "confirm_apply": "1",
+            "preview_id": "preview-test",
+            "plan_digest": "digest-test",
+        },
     )
 
     assert response.status_code == 200

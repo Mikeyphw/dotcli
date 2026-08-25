@@ -80,6 +80,7 @@ def _operations_state(*, selected_hosts=None, result=None, diagnostics=None, rec
 
 def test_all_read_routes_render_with_expected_content(monkeypatch):
     monkeypatch.setattr("dotcli.web.state.load_symlinks_state", lambda host=None, all_hosts=False: _symlink_state())
+    monkeypatch.setattr("dotcli.web.state.preview_symlinks_state", lambda host=None, all_hosts=False: _symlink_state())
     monkeypatch.setattr(
         "dotcli.web.state.load_zsh_state",
         lambda host=None, context=None: ZshPageState(
@@ -174,9 +175,10 @@ def test_all_read_routes_render_with_expected_content(monkeypatch):
 
 def test_symlink_preview_and_apply_flow_with_csrf(monkeypatch):
     monkeypatch.setattr("dotcli.web.state.load_symlinks_state", lambda host=None, all_hosts=False: _symlink_state())
+    monkeypatch.setattr("dotcli.web.state.preview_symlinks_state", lambda host=None, all_hosts=False: _symlink_state())
     monkeypatch.setattr(
         "dotcli.web.state.apply_symlinks_state",
-        lambda host=None, all_hosts=False, force=False: _symlink_state(
+        lambda host=None, all_hosts=False, force=False, **kwargs: _symlink_state(
             apply_summary=SymlinkApplySummary(created=1, skipped=0, errors=0, backups=1, error_messages=[]),
         ),
     )
@@ -194,7 +196,14 @@ def test_symlink_preview_and_apply_flow_with_csrf(monkeypatch):
 
     apply_response = client.post(
         "/symlinks/apply",
-        data={"csrf_token": token, "host": "termux", "confirm_apply": "1", "force": "1"},
+        data={
+            "csrf_token": token,
+            "host": "termux",
+            "confirm_apply": "1",
+            "force": "1",
+            "preview_id": "preview-test",
+            "plan_digest": "digest-test",
+        },
     )
     assert apply_response.status_code == 200
     assert "Apply result" in apply_response.text

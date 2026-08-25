@@ -48,6 +48,7 @@ def create_app():
         load_operations_state,
         load_shell_assets_state,
         load_symlinks_state,
+        preview_symlinks_state,
         load_tools_state,
         load_zsh_state,
         run_operation_action,
@@ -181,7 +182,13 @@ def create_app():
     ):
         if getattr(state, "recent_jobs", None) is None:
             try:
-                state = replace(state, recent_jobs=stream_manager.recent_jobs(limit=10))
+                diagnostics = list(state.diagnostics or [])
+                diagnostics.extend(getattr(stream_manager, "history_diagnostics", []))
+                state = replace(
+                    state,
+                    diagnostics=diagnostics,
+                    recent_jobs=stream_manager.recent_jobs(limit=10),
+                )
             except Exception:
                 pass
         return render(
@@ -220,7 +227,7 @@ def create_app():
             stats=[
                 ("Cards", len(state.cards)),
                 ("Known hosts", len(state.known_hosts)),
-                ("Diagnostics", diagnostics.count),
+                ("Diagnostics", diagnostics.actionable_count),
             ],
         )
 
@@ -413,8 +420,8 @@ def create_app():
         )
 
     def _job_feedback(snapshot):
-        events = snapshot.get("events", [])
-        targets = snapshot.get("targets", [])
+        lines = snapshot.get("lines", [])
+        targets = snapshot.get("selected_hosts", [])
         return _banner(
             (
                 "warning"
@@ -423,7 +430,7 @@ def create_app():
             ),
             "Persisted job details",
             snapshot.get("summary") or "Operation job history entry.",
-            details=[event.get("message", "") for event in events[:3]],
+            details=[str(line) for line in lines[:3]],
             stats=[
                 ("Status", snapshot.get("status", "unknown")),
                 ("Targets", len(targets)),
@@ -488,7 +495,7 @@ def create_app():
         form = await request.form()
         host = str(form.get("host") or "") or None
         all_hosts = _is_truthy(form.get("all_hosts"))
-        state = load_symlinks_state(host=host, all_hosts=all_hosts)
+        state = preview_symlinks_state(host=host, all_hosts=all_hosts)
         error_state = (
             build_error_state(
                 RuntimeError(state.error), path="/symlinks/preview", detail=state.error
@@ -506,6 +513,8 @@ def create_app():
         all_hosts = _is_truthy(form.get("all_hosts"))
         force = _is_truthy(form.get("force"))
         confirm_apply = _is_truthy(form.get("confirm_apply"))
+        preview_id = str(form.get("preview_id") or "").strip() or None
+        plan_digest = str(form.get("plan_digest") or "").strip() or None
 
         if not confirm_apply:
             state = load_symlinks_state(host=host, all_hosts=all_hosts)
@@ -517,7 +526,21 @@ def create_app():
             )
             return _render_symlinks_page(request, state, error_state=error_state)
 
-        state = apply_symlinks_state(host=host, all_hosts=all_hosts, force=force)
+        try:
+            state = apply_symlinks_state(
+                host=host,
+                all_hosts=all_hosts,
+                force=force,
+                preview_id=preview_id,
+                plan_digest=plan_digest,
+                require_preview=True,
+            )
+        except ValidationError as exc:
+            state = load_symlinks_state(host=host, all_hosts=all_hosts)
+            error_state = build_error_state(exc, path="/symlinks/apply")
+            return _render_symlinks_page(
+                request, state, error_state=error_state
+            )
         error_state = (
             build_error_state(
                 RuntimeError(state.error), path="/symlinks/apply", detail=state.error
@@ -703,12 +726,20 @@ def create_app():
         return _render_operations_page(request, state, error_state=state.error_state)
 
     @app.get("/operations/jobs/{job_id}/events")
-    def operations_stream_events(job_id: str):
+    def operations_stream_events(request: FastAPIRequest, job_id: str):
         if stream_manager.get_job(job_id) is None:
             raise HTTPException(status_code=404, detail="Operation job not found")
-        return StreamingResponse(
-            stream_manager.event_stream(job_id), media_type="text/event-stream"
+        raw_cursor = str(request.headers.get("last-event-id") or "").strip()
+        try:
+            after_event_id = int(raw_cursor) if raw_cursor else None
+        except ValueError:
+            after_event_id = None
+        stream = (
+            stream_manager.event_stream(job_id, after_event_id=after_event_id)
+            if after_event_id is not None
+            else stream_manager.event_stream(job_id)
         )
+        return StreamingResponse(stream, media_type="text/event-stream")
 
     @app.get("/operations/jobs/{job_id}", response_class=HTMLResponse)
     def operations_job_detail(request: FastAPIRequest, job_id: str):
