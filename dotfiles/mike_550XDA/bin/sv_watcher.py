@@ -19,7 +19,7 @@ import zipfile
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-LIBC = ctypes.CDLL("libc.so.6", use_errno=True)
+LIBC = ctypes.CDLL(None, use_errno=True)
 
 IN_ATTRIB = 0x00000004
 IN_CLOSE_WRITE = 0x00000008

@@ -334,6 +334,11 @@ BINARIES_ENTRY_KEYS = {
     "tags",
     "aliases",
     "completion_name",
+    "disabled_reason",
+    "requires_commands",
+    "optional_commands",
+    "requires_python",
+    "requires_commands_by_mode",
 }
 BINARIES_ASSET_KIND_VALUES = {"binary", "completion_only"}
 BINARIES_SCOPE_VALUES = {"common", "host"}
@@ -680,6 +685,29 @@ def validate_binaries_config(data: MappingLike, path: Path) -> MappingLike:
                 f"{path}:binaries.{binary_name}.scope must be one of: {', '.join(sorted(BINARIES_SCOPE_VALUES))}"
             )
         _optional_string(binary.get("host"), f"{path}:binaries.{binary_name}.host")
+        _optional_string(
+            binary.get("disabled_reason"), f"{path}:binaries.{binary_name}.disabled_reason"
+        )
+        for capability_key in ("requires_commands", "optional_commands", "requires_python"):
+            if binary.get(capability_key) is not None:
+                _string_list(
+                    binary.get(capability_key),
+                    f"{path}:binaries.{binary_name}.{capability_key}",
+                )
+        by_mode = binary.get("requires_commands_by_mode")
+        if by_mode is not None:
+            mode_mapping = _mapping(
+                by_mode, f"{path}:binaries.{binary_name}.requires_commands_by_mode"
+            )
+            for mode_name, commands in mode_mapping.items():
+                validate_name_component(
+                    mode_name,
+                    f"{path}:binaries.{binary_name}.requires_commands_by_mode key",
+                )
+                _string_list(
+                    commands,
+                    f"{path}:binaries.{binary_name}.requires_commands_by_mode.{mode_name}",
+                )
         if scope == "host":
             validate_host_id(binary.get("host"), f"{path}:binaries.{binary_name}.host")
         if asset_kind == "binary":

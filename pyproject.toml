@@ -7,7 +7,7 @@ name = "dotcli"
 version = "0.1.0"
 description = "A command-line tool for managing dotfiles with host-specific configurations"
 authors = [{ name = "Mike" }]
-license = { text = "MIT" }
+license = "MIT"
 readme = "README.md"
 requires-python = ">=3.9"
 dependencies = [
@@ -19,7 +19,6 @@ dependencies = [
 classifiers = [
   "Development Status :: 3 - Alpha",
   "Intended Audience :: Developers",
-  "License :: OSI Approved :: MIT License",
   "Operating System :: OS Independent",
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3.9",
@@ -49,6 +48,32 @@ dev = [
   "isort>=5.13.0",
   "httpx>=0.27.0,<1.0",
   "build>=1.2.0",
+  "PyYAML>=6.0.2",
+  "tqdm>=4.66.0",
+]
+
+# Runtime dependencies used by managed/shipped Python utilities. This extra is
+# metadata-only for normal Dotcli/Devtool validation: .devtool.toml installs
+# only the dev and web extras. Keeping these dependencies declared allows the
+# Python source audit to verify import ownership without forcing desktop/media
+# packages such as PyGObject, Playwright, NumPy, or MoviePy into Termux.
+managed-scripts = [
+  "inotify-simple",
+  "Pillow",
+  "aiofiles",
+  "aiohttp",
+  "beautifulsoup4",
+  "playwright",
+  "cryptography",
+  "PyGObject",
+  "moviepy",
+  "python-dotenv",
+  "numpy",
+  "Flask",
+  "charset-normalizer",
+  "rsa",
+  "tabulate",
+  "filetype",
 ]
 
 [tool.setuptools.packages.find]

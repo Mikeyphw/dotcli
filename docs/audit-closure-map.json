@@ -1,0 +1,5672 @@
+{
+  "consolidated": {
+    "CF-001": {
+      "owner": "OV01",
+      "raw": [
+        "BH-01",
+        "BH-15",
+        "BH-18",
+        "BH-103"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov01_shared_invariants.py"
+      ],
+      "title": "Canonical host identifiers and path-safe host resolution"
+    },
+    "CF-002": {
+      "owner": "OV01",
+      "raw": [
+        "BH-14",
+        "BH-16"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov01_shared_invariants.py"
+      ],
+      "title": "Host metadata schema is incomplete and accepts invalid ports"
+    },
+    "CF-003": {
+      "owner": "OV01",
+      "raw": [
+        "BH-17",
+        "BH-29",
+        "BH-45",
+        "BH-133"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov01_shared_invariants.py"
+      ],
+      "title": "Enabled-host semantics are inconsistent across runtime, builder, symlinks, and completion"
+    },
+    "CF-004": {
+      "owner": "OV04",
+      "raw": [
+        "BH-02",
+        "BH-104"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov03_04_results_packaging.py"
+      ],
+      "title": "Package/repository-root assumptions make installed builds incomplete"
+    },
+    "CF-005": {
+      "owner": "OV04",
+      "raw": [
+        "BH-05",
+        "BH-06"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov03_04_results_packaging.py"
+      ],
+      "title": "Installer extra-selection semantics are incorrect"
+    },
+    "CF-006": {
+      "owner": "OV04",
+      "raw": [
+        "BH-07"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov03_04_results_packaging.py"
+      ],
+      "title": "Development and test dependency metadata is incomplete"
+    },
+    "CF-007": {
+      "owner": "OV02",
+      "raw": [
+        "BH-08"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov02_atomic_persistence.py"
+      ],
+      "title": "Builder state uses an unnamespaced global filename"
+    },
+    "CF-008": {
+      "owner": "OV02",
+      "raw": [
+        "BH-09"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov02_atomic_persistence.py"
+      ],
+      "title": "Configuration writes are not atomic"
+    },
+    "CF-009": {
+      "owner": "OV07",
+      "raw": [
+        "BH-10",
+        "BH-63"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov07_08_dotclirc_builder.py"
+      ],
+      "title": "Legacy config/completion migrations mutate before validation"
+    },
+    "CF-010": {
+      "owner": "OV07",
+      "raw": [
+        "BH-11",
+        "BH-12",
+        "BH-13"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov07_08_dotclirc_builder.py"
+      ],
+      "title": "Dotclirc split/monolith lifecycle is not safe or synchronized"
+    },
+    "CF-011": {
+      "owner": "OV08",
+      "raw": [
+        "BH-21",
+        "BH-26"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov07_08_dotclirc_builder.py"
+      ],
+      "title": "Builder exclusion/config errors fail open and allow destructive generation"
+    },
+    "CF-012": {
+      "owner": "OV05",
+      "raw": [
+        "BH-31"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov05_06_dry_run_host_transaction.py"
+      ],
+      "title": "Dry-run is not actually read-only"
+    },
+    "CF-013": {
+      "owner": "OV03",
+      "raw": [
+        "BH-04",
+        "BH-19",
+        "BH-73",
+        "BH-144"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov03_04_results_packaging.py"
+      ],
+      "title": "Error and exit-code handling is split across incompatible contracts"
+    },
+    "CF-014": {
+      "owner": "OV08",
+      "raw": [
+        "BH-22"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov07_08_dotclirc_builder.py"
+      ],
+      "title": "Sourcing ignore rules are parsed but not applied"
+    },
+    "CF-015": {
+      "owner": "OV08",
+      "raw": [
+        "BH-20"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov07_08_dotclirc_builder.py"
+      ],
+      "title": "Builder's explicit repository root is ignored"
+    },
+    "CF-016": {
+      "owner": "OV08",
+      "raw": [
+        "BH-23",
+        "BH-24"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov07_08_dotclirc_builder.py"
+      ],
+      "title": "Incremental rebuild state misses deletions and does not understand split config"
+    },
+    "CF-017": {
+      "owner": "OV08",
+      "raw": [
+        "BH-25"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov07_08_dotclirc_builder.py"
+      ],
+      "title": "Nested sourcing files can collide after target flattening"
+    },
+    "CF-018": {
+      "owner": "OV07",
+      "raw": [
+        "BH-27"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov07_08_dotclirc_builder.py"
+      ],
+      "title": "Legacy host normalization corrupts metadata by treating it as file mappings"
+    },
+    "CF-019": {
+      "owner": "OV07",
+      "raw": [
+        "BH-28"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov07_08_dotclirc_builder.py"
+      ],
+      "title": "Generated common mappings drop explicit-only user entries"
+    },
+    "CF-020": {
+      "owner": "OV03",
+      "raw": [
+        "BH-03"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov03_04_results_packaging.py"
+      ],
+      "title": "CLI dispatch cannot distinguish handled-success from not-handled"
+    },
+    "CF-021": {
+      "owner": "OV09",
+      "raw": [
+        "BH-32"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov09_10_git_transport.py"
+      ],
+      "title": "Clean working trees prevent Git push of existing commits"
+    },
+    "CF-022": {
+      "owner": "OV09",
+      "raw": [
+        "BH-33"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov09_10_git_transport.py"
+      ],
+      "title": "Git conflict detection recognizes only one unmerged status"
+    },
+    "CF-023": {
+      "owner": "OV03",
+      "raw": [
+        "BH-34"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov03_04_results_packaging.py"
+      ],
+      "title": "Remote Git propagation failures do not fail the requested multi-host operation"
+    },
+    "CF-024": {
+      "owner": "OV10",
+      "raw": [
+        "BH-35"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov09_10_git_transport.py"
+      ],
+      "title": "Configured SSH port is ignored when ssh_host is present"
+    },
+    "CF-025": {
+      "owner": "OV10",
+      "raw": [
+        "BH-36"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov09_10_git_transport.py"
+      ],
+      "title": "SSH wake retry does not handle timeouts"
+    },
+    "CF-026": {
+      "owner": "OV10",
+      "raw": [
+        "BH-37"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov09_10_git_transport.py"
+      ],
+      "title": "Rsync service accepts a command shape the legacy executor cannot execute"
+    },
+    "CF-027": {
+      "owner": "OV03",
+      "raw": [
+        "BH-38"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov03_04_results_packaging.py"
+      ],
+      "title": "Rsync failures do not have a reliable failed result/exit status"
+    },
+    "CF-028": {
+      "owner": "OV10",
+      "raw": [
+        "BH-39"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov09_10_git_transport.py"
+      ],
+      "title": "Chroot rsync targets the wrong filesystem"
+    },
+    "CF-029": {
+      "owner": "OV11",
+      "raw": [
+        "BH-30",
+        "BH-40",
+        "BH-41",
+        "BH-47",
+        "BH-48"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov11_12_symlink_binary_model.py"
+      ],
+      "title": "Symlink ownership/apply state has no single authoritative model"
+    },
+    "CF-030": {
+      "owner": "OV11",
+      "raw": [
+        "BH-42"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov11_12_symlink_binary_model.py"
+      ],
+      "title": "Removed mappings do not reconcile stale managed symlinks"
+    },
+    "CF-031": {
+      "owner": "OV11",
+      "raw": [
+        "BH-43"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov11_12_symlink_binary_model.py"
+      ],
+      "title": "Missing symlink sources are treated as successful"
+    },
+    "CF-032": {
+      "owner": "OV11",
+      "raw": [
+        "BH-44"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov11_12_symlink_binary_model.py"
+      ],
+      "title": "Tracking alone authorizes replacement of a changed user target"
+    },
+    "CF-033": {
+      "owner": "OV11",
+      "raw": [
+        "BH-46"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov11_12_symlink_binary_model.py"
+      ],
+      "title": "Host-specific symlink mappings ignore host filters"
+    },
+    "CF-034": {
+      "owner": "OV01",
+      "raw": [
+        "BH-49",
+        "BH-58",
+        "BH-65",
+        "BH-87"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov01_shared_invariants.py"
+      ],
+      "title": "Repository/output path confinement is missing across multiple asset types"
+    },
+    "CF-035": {
+      "owner": "OV12",
+      "raw": [
+        "BH-50",
+        "BH-51"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov11_12_symlink_binary_model.py"
+      ],
+      "title": "Binary shadowing inventory has the wrong provider model"
+    },
+    "CF-036": {
+      "owner": "OV12",
+      "raw": [
+        "BH-52"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov11_12_symlink_binary_model.py"
+      ],
+      "title": "Nested binary support is inconsistent between manifest and inventory"
+    },
+    "CF-037": {
+      "owner": "OV13",
+      "raw": [
+        "BH-53",
+        "BH-57"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov13_14_binary_completion_transactions.py"
+      ],
+      "title": "Backup identity is collision-prone and restore does not verify ownership"
+    },
+    "CF-038": {
+      "owner": "OV13",
+      "raw": [
+        "BH-56"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov13_14_binary_completion_transactions.py"
+      ],
+      "title": "Backup/restore does not preserve symlink binary type"
+    },
+    "CF-039": {
+      "owner": "OV13",
+      "raw": [
+        "BH-54",
+        "BH-55"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov13_14_binary_completion_transactions.py"
+      ],
+      "title": "Binary backups cannot consistently restore paired completion state"
+    },
+    "CF-040": {
+      "owner": "OV14",
+      "raw": [
+        "BH-59",
+        "BH-60",
+        "BH-61",
+        "BH-62"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov13_14_binary_completion_transactions.py"
+      ],
+      "title": "Binary mutations are non-transactional and can overwrite destinations/forget backups"
+    },
+    "CF-041": {
+      "owner": "OV14",
+      "raw": [
+        "BH-64",
+        "BH-66"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov13_14_binary_completion_transactions.py"
+      ],
+      "title": "Binary/completion referential integrity is not enforced"
+    },
+    "CF-042": {
+      "owner": "OV14",
+      "raw": [
+        "BH-67",
+        "BH-68"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov13_14_binary_completion_transactions.py"
+      ],
+      "title": "Completion mutations are non-transactional and overwrite existing destinations"
+    },
+    "CF-043": {
+      "owner": "OV15",
+      "raw": [
+        "BH-69",
+        "BH-70",
+        "BH-71",
+        "BH-89",
+        "BH-90",
+        "BH-135"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov15_16_service_secret_contracts.py"
+      ],
+      "title": "Shared service APIs have drifted from manager signatures"
+    },
+    "CF-044": {
+      "owner": "OV01",
+      "raw": [
+        "BH-72"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov01_shared_invariants.py"
+      ],
+      "title": "Empty service paths normalize to '.' instead of being rejected"
+    },
+    "CF-045": {
+      "owner": "OV16",
+      "raw": [
+        "BH-74",
+        "BH-75"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov15_16_service_secret_contracts.py"
+      ],
+      "title": "Secret references do not have safe ownership/lifecycle semantics"
+    },
+    "CF-046": {
+      "owner": "OV16",
+      "raw": [
+        "BH-76"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov15_16_service_secret_contracts.py"
+      ],
+      "title": "Secret store and manifest mutations are not transactional"
+    },
+    "CF-047": {
+      "owner": "OV01",
+      "raw": [
+        "BH-77",
+        "BH-78",
+        "BH-100",
+        "BH-125"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov01_shared_invariants.py"
+      ],
+      "title": "Shell/tool schemas permit identifiers that render invalid shell"
+    },
+    "CF-048": {
+      "owner": "OV17",
+      "raw": [
+        "BH-79"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov17_18_shell_zsh_contracts.py"
+      ],
+      "title": "Environment export:false is ignored"
+    },
+    "CF-049": {
+      "owner": "OV16",
+      "raw": [
+        "BH-80"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov15_16_service_secret_contracts.py"
+      ],
+      "title": "Missing secret key can destructively degrade generated runtime files"
+    },
+    "CF-050": {
+      "owner": "OV16",
+      "raw": [
+        "BH-81",
+        "BH-82"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov15_16_service_secret_contracts.py"
+      ],
+      "title": "Secret migration can delete source secrets or overwrite an undecryptable store"
+    },
+    "CF-051": {
+      "owner": "OV17",
+      "raw": [
+        "BH-83",
+        "BH-84"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov17_18_shell_zsh_contracts.py"
+      ],
+      "title": "Shell migration commits source rewrites before resolving manifest conflicts"
+    },
+    "CF-052": {
+      "owner": "OV17",
+      "raw": [
+        "BH-85"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov17_18_shell_zsh_contracts.py"
+      ],
+      "title": "Legacy function migration uses unsafe brace counting"
+    },
+    "CF-053": {
+      "owner": "OV17",
+      "raw": [
+        "BH-86",
+        "BH-91"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov17_18_shell_zsh_contracts.py"
+      ],
+      "title": "pc-common is a first-class scope but omitted from migration and inventory"
+    },
+    "CF-054": {
+      "owner": "OV17",
+      "raw": [
+        "BH-88"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov17_18_shell_zsh_contracts.py"
+      ],
+      "title": "Shell asset enable/disable reports success without persisting"
+    },
+    "CF-055": {
+      "owner": "OV18",
+      "raw": [
+        "BH-92",
+        "BH-102"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov17_18_shell_zsh_contracts.py"
+      ],
+      "title": "Zsh context filename identity and generated-file lifecycle are inconsistent"
+    },
+    "CF-056": {
+      "owner": "OV18",
+      "raw": [
+        "BH-93"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov17_18_shell_zsh_contracts.py"
+      ],
+      "title": "Context discovery ignores contexts declared by shell assets/tools"
+    },
+    "CF-057": {
+      "owner": "OV18",
+      "raw": [
+        "BH-94",
+        "BH-105"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov17_18_shell_zsh_contracts.py"
+      ],
+      "title": "Cross-host/unknown-host rendering can replace the local runtime"
+    },
+    "CF-058": {
+      "owner": "OV18",
+      "raw": [
+        "BH-99",
+        "BH-106",
+        "BH-107"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov17_18_shell_zsh_contracts.py"
+      ],
+      "title": "Remote Zsh inspection and capability detection use local machine state"
+    },
+    "CF-059": {
+      "owner": "OV19",
+      "raw": [
+        "BH-95",
+        "BH-96",
+        "BH-110",
+        "BH-115"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov19_20_zsh_effective_mutations.py"
+      ],
+      "title": "Plugin/group validation permits invalid and duplicate identities"
+    },
+    "CF-060": {
+      "owner": "OV19",
+      "raw": [
+        "BH-97",
+        "BH-123"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov19_20_zsh_effective_mutations.py"
+      ],
+      "title": "Plugin/tool availability is not part of one effective-active state"
+    },
+    "CF-061": {
+      "owner": "OV19",
+      "raw": [
+        "BH-98"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov19_20_zsh_effective_mutations.py"
+      ],
+      "title": "Plugin file detection does not expand home paths"
+    },
+    "CF-062": {
+      "owner": "OV19",
+      "raw": [
+        "BH-101"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov19_20_zsh_effective_mutations.py"
+      ],
+      "title": "Plugin identifiers are rendered as unvalidated raw shell tokens"
+    },
+    "CF-063": {
+      "owner": "OV19",
+      "raw": [
+        "BH-108",
+        "BH-109",
+        "BH-129",
+        "BH-130"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov19_20_zsh_effective_mutations.py"
+      ],
+      "title": "Zsh doctor/unused diagnostics contain false positives and false negatives"
+    },
+    "CF-064": {
+      "owner": "OV20",
+      "raw": [
+        "BH-111"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov19_20_zsh_effective_mutations.py"
+      ],
+      "title": "add_plugin before/after is broken because mutation reloads before save"
+    },
+    "CF-065": {
+      "owner": "OV20",
+      "raw": [
+        "BH-112",
+        "BH-121",
+        "BH-122",
+        "BH-137",
+        "BH-138"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov19_20_zsh_effective_mutations.py"
+      ],
+      "title": "Host/global/context mutation scope semantics are inconsistent"
+    },
+    "CF-066": {
+      "owner": "OV20",
+      "raw": [
+        "BH-113"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov19_20_zsh_effective_mutations.py"
+      ],
+      "title": "default_group reference is not maintained through group mutation"
+    },
+    "CF-067": {
+      "owner": "OV20",
+      "raw": [
+        "BH-114",
+        "BH-120"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov19_20_zsh_effective_mutations.py"
+      ],
+      "title": "Invalid mutation phases are silently coerced to post_init"
+    },
+    "CF-068": {
+      "owner": "OV20",
+      "raw": [
+        "BH-116",
+        "BH-117"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov19_20_zsh_effective_mutations.py"
+      ],
+      "title": "Source filename normalization is a non-transactional destructive rename"
+    },
+    "CF-069": {
+      "owner": "OV20",
+      "raw": [
+        "BH-118",
+        "BH-119"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov19_20_zsh_effective_mutations.py"
+      ],
+      "title": "Source move/scope arguments do not enforce their documented invariants"
+    },
+    "CF-070": {
+      "owner": "OV20",
+      "raw": [
+        "BH-124",
+        "BH-141"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov19_20_zsh_effective_mutations.py"
+      ],
+      "title": "Interactive flags are dead or inconsistent"
+    },
+    "CF-071": {
+      "owner": "OV21",
+      "raw": [
+        "BH-126",
+        "BH-127"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov21_22_zsh_cli_completion.py"
+      ],
+      "title": "Managed Zsh hook marker reconciliation is not idempotent"
+    },
+    "CF-072": {
+      "owner": "OV21",
+      "raw": [
+        "BH-128"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov21_22_zsh_cli_completion.py"
+      ],
+      "title": "Installed \\_dotcli completion is outside Dotcli's configured fpath"
+    },
+    "CF-073": {
+      "owner": "OV21",
+      "raw": [
+        "BH-131",
+        "BH-132",
+        "BH-134"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov21_22_zsh_cli_completion.py"
+      ],
+      "title": "Generated completion command model has drifted from the real CLI"
+    },
+    "CF-074": {
+      "owner": "OV22",
+      "raw": [
+        "BH-136"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov21_22_zsh_cli_completion.py"
+      ],
+      "title": "zsh mode set commits mode then crashes before render"
+    },
+    "CF-075": {
+      "owner": "OV06",
+      "raw": [
+        "BH-139"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov05_06_dry_run_host_transaction.py"
+      ],
+      "title": "Host add/remove is non-transactional across multiple persistent representations"
+    },
+    "CF-076": {
+      "owner": "OV21",
+      "raw": [
+        "BH-140"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov21_22_zsh_cli_completion.py"
+      ],
+      "title": "completion doctor --scope is parsed but ignored"
+    },
+    "CF-077": {
+      "owner": "OV22",
+      "raw": [
+        "BH-142"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov21_22_zsh_cli_completion.py"
+      ],
+      "title": "symlinks create --verbose is a dead flag"
+    },
+    "CF-078": {
+      "owner": "OV22",
+      "raw": [
+        "BH-143"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov21_22_zsh_cli_completion.py"
+      ],
+      "title": "Custom Rich help diverges from argparse semantics"
+    },
+    "CF-079": {
+      "owner": "OV03",
+      "raw": [
+        "BH-145",
+        "BH-146"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov03_04_results_packaging.py"
+      ],
+      "title": "Partial operation failures can still be reported as success"
+    },
+    "CF-080": {
+      "owner": "OV22",
+      "raw": [
+        "BH-147"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov21_22_zsh_cli_completion.py"
+      ],
+      "title": "host-info duplicates TERMUX_VERSION"
+    },
+    "CF-081": {
+      "owner": "OV15",
+      "raw": [
+        "BH-148"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov15_16_service_secret_contracts.py"
+      ],
+      "title": "A second shared CLI adapter architecture exists but production dispatch bypasses it"
+    },
+    "CF-082": {
+      "owner": "OV23",
+      "raw": [
+        "BH-149"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov23_24_web_state_streaming.py"
+      ],
+      "title": "Web canonical host inventory is accidentally limited by page size"
+    },
+    "CF-083": {
+      "owner": "OV23",
+      "raw": [
+        "BH-150"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov23_24_web_state_streaming.py"
+      ],
+      "title": "Dashboard counts a neutral diagnostics placeholder as an issue"
+    },
+    "CF-084": {
+      "owner": "OV03",
+      "raw": [
+        "BH-151",
+        "BH-162"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov03_04_results_packaging.py"
+      ],
+      "title": "Web HTTP error semantics are inconsistent across page and SSE routes"
+    },
+    "CF-085": {
+      "owner": "OV23",
+      "raw": [
+        "BH-152"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov23_24_web_state_streaming.py"
+      ],
+      "title": "Web symlink confirmation does not bind to the previewed plan"
+    },
+    "CF-086": {
+      "owner": "OV23",
+      "raw": [
+        "BH-153"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov23_24_web_state_streaming.py"
+      ],
+      "title": "Web operation availability indicators are hardcoded"
+    },
+    "CF-087": {
+      "owner": "OV24",
+      "raw": [
+        "BH-154"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov23_24_web_state_streaming.py"
+      ],
+      "title": "SSE reconnect/late-connect replays existing lines twice"
+    },
+    "CF-088": {
+      "owner": "OV24",
+      "raw": [
+        "BH-155",
+        "BH-156",
+        "BH-157"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov23_24_web_state_streaming.py"
+      ],
+      "title": "Operation history persistence cannot faithfully survive restart/corruption"
+    },
+    "CF-089": {
+      "owner": "OV23",
+      "raw": [
+        "BH-158",
+        "BH-159"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov23_24_web_state_streaming.py"
+      ],
+      "title": "Web job metadata/view-model keys are inconsistent"
+    },
+    "CF-090": {
+      "owner": "OV23",
+      "raw": [
+        "BH-160"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov23_24_web_state_streaming.py"
+      ],
+      "title": "Tools Web navigation drops selected host/context"
+    },
+    "CF-091": {
+      "owner": "OV24",
+      "raw": [
+        "BH-161"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov23_24_web_state_streaming.py"
+      ],
+      "title": "web --reload uses an invalid Uvicorn invocation"
+    },
+    "SCF-001": {
+      "owner": "OV25",
+      "raw": [
+        "SBH-002",
+        "SBH-014",
+        "SBH-022",
+        "SBH-042",
+        "SBH-054",
+        "SBH-064",
+        "SBH-079",
+        "SBH-086",
+        "SBH-095",
+        "SBH-103",
+        "SBH-116",
+        "SBH-117",
+        "SBH-118",
+        "SBH-129",
+        "SBH-134",
+        "SBH-163",
+        "SBH-165",
+        "SBH-188",
+        "SBH-191",
+        "SBH-204",
+        "SBH-209",
+        "SBH-210",
+        "SBH-211",
+        "SBH-216",
+        "SBH-245",
+        "SBH-252",
+        "SBH-262",
+        "SBH-267",
+        "SBH-271",
+        "SBH-278"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ],
+      "title": "Failure status, partial failure, and false-success reporting are not reliable"
+    },
+    "SCF-002": {
+      "owner": "OV26",
+      "raw": [
+        "SBH-003",
+        "SBH-034",
+        "SBH-059",
+        "SBH-089",
+        "SBH-194",
+        "SBH-225",
+        "SBH-249"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ],
+      "title": "Dry-run and preview modes are not consistently read-only"
+    },
+    "SCF-003": {
+      "owner": "OV27",
+      "raw": [
+        "SBH-010",
+        "SBH-035",
+        "SBH-127",
+        "SBH-131",
+        "SBH-136",
+        "SBH-248",
+        "SBH-297"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ],
+      "title": "Persistent writes and replacement operations lack atomic staging/rollback"
+    },
+    "SCF-004": {
+      "owner": "OV27",
+      "raw": [
+        "SBH-056",
+        "SBH-083",
+        "SBH-137",
+        "SBH-192",
+        "SBH-195",
+        "SBH-219",
+        "SBH-231",
+        "SBH-242",
+        "SBH-281"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ],
+      "title": "Destination collisions and destructive overwrites are frequently unguarded"
+    },
+    "SCF-005": {
+      "owner": "OV27",
+      "raw": [
+        "SBH-004",
+        "SBH-006",
+        "SBH-008",
+        "SBH-015",
+        "SBH-047",
+        "SBH-048",
+        "SBH-065",
+        "SBH-088",
+        "SBH-114",
+        "SBH-128",
+        "SBH-140",
+        "SBH-146",
+        "SBH-154",
+        "SBH-167",
+        "SBH-189",
+        "SBH-193",
+        "SBH-212",
+        "SBH-234",
+        "SBH-257"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ],
+      "title": "Temporary files, backups, locks, caches, and sessions use collision-prone global identities"
+    },
+    "SCF-006": {
+      "owner": "OV28",
+      "raw": [
+        "SBH-011",
+        "SBH-028",
+        "SBH-057",
+        "SBH-058",
+        "SBH-073",
+        "SBH-080",
+        "SBH-082",
+        "SBH-084",
+        "SBH-110",
+        "SBH-122",
+        "SBH-221",
+        "SBH-223",
+        "SBH-244",
+        "SBH-275",
+        "SBH-284"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ],
+      "title": "Hardcoded paths, obsolete layouts, and platform-specific interpreters break deployment portability"
+    },
+    "SCF-007": {
+      "owner": "OV26",
+      "raw": [
+        "SBH-009",
+        "SBH-020",
+        "SBH-024",
+        "SBH-026",
+        "SBH-053",
+        "SBH-061",
+        "SBH-062",
+        "SBH-066",
+        "SBH-081",
+        "SBH-092",
+        "SBH-106",
+        "SBH-107",
+        "SBH-123",
+        "SBH-126",
+        "SBH-142",
+        "SBH-162",
+        "SBH-208",
+        "SBH-243",
+        "SBH-251",
+        "SBH-258",
+        "SBH-266",
+        "SBH-288",
+        "SBH-298"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ],
+      "title": "CLI argument parsing, range validation, and advertised flag semantics drift from implementation"
+    },
+    "SCF-008": {
+      "owner": "OV26",
+      "raw": [
+        "SBH-016",
+        "SBH-025",
+        "SBH-045",
+        "SBH-197",
+        "SBH-232",
+        "SBH-241",
+        "SBH-299"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ],
+      "title": "Shell command construction loses argv boundaries and pathname correctness"
+    },
+    "SCF-009": {
+      "owner": "OV28",
+      "raw": [
+        "SBH-023",
+        "SBH-033",
+        "SBH-148",
+        "SBH-198",
+        "SBH-254"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ],
+      "title": "Runtime dependencies and capabilities are undeclared or checked too late"
+    },
+    "SCF-010": {
+      "owner": "OV28",
+      "raw": [
+        "SBH-029",
+        "SBH-060",
+        "SBH-091",
+        "SBH-112",
+        "SBH-224",
+        "SBH-272",
+        "SBH-273",
+        "SBH-276",
+        "SBH-277",
+        "SBH-291",
+        "SBH-293",
+        "SBH-294",
+        "SBH-295"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ],
+      "title": "Completions, wrappers, and binary manifest contracts drift from the real command implementations"
+    },
+    "SCF-011": {
+      "owner": "OV29",
+      "raw": [
+        "SBH-068",
+        "SBH-133",
+        "SBH-203",
+        "SBH-246",
+        "SBH-247",
+        "SBH-255",
+        "SBH-269"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov29_30_script_schema_identity.py"
+      ],
+      "title": "Configuration/state parsing fails open and lacks structural schema validation"
+    },
+    "SCF-012": {
+      "owner": "OV29",
+      "raw": [
+        "SBH-182",
+        "SBH-207",
+        "SBH-235",
+        "SBH-265",
+        "SBH-268"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov29_30_script_schema_identity.py"
+      ],
+      "title": "Caches and incremental state use weak fingerprints or stale data after mutations"
+    },
+    "SCF-013": {
+      "owner": "OV31",
+      "raw": [
+        "SBH-043",
+        "SBH-067",
+        "SBH-217",
+        "SBH-218",
+        "SBH-279",
+        "SBH-280"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov31_32_filesystem_media_contracts.py"
+      ],
+      "title": "Managed symlink/link ownership and reconciliation are incomplete"
+    },
+    "SCF-014": {
+      "owner": "OV31",
+      "raw": [
+        "SBH-017",
+        "SBH-030",
+        "SBH-037",
+        "SBH-038",
+        "SBH-039",
+        "SBH-041",
+        "SBH-044",
+        "SBH-046",
+        "SBH-076",
+        "SBH-135",
+        "SBH-145",
+        "SBH-256",
+        "SBH-263"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov31_32_filesystem_media_contracts.py"
+      ],
+      "title": "File discovery, ignore, and path-topology rules are incomplete or inconsistent"
+    },
+    "SCF-015": {
+      "owner": "OV31",
+      "raw": [
+        "SBH-005",
+        "SBH-007",
+        "SBH-087",
+        "SBH-093",
+        "SBH-094",
+        "SBH-233"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov31_32_filesystem_media_contracts.py"
+      ],
+      "title": "Archive/backup operations do not consistently produce faithful snapshots"
+    },
+    "SCF-016": {
+      "owner": "OV32",
+      "raw": [
+        "SBH-049",
+        "SBH-063",
+        "SBH-138",
+        "SBH-143",
+        "SBH-144",
+        "SBH-187",
+        "SBH-228"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov31_32_filesystem_media_contracts.py"
+      ],
+      "title": "Media/transcoding pipelines trust output existence instead of the process that created it"
+    },
+    "SCF-017": {
+      "owner": "OV32",
+      "raw": [
+        "SBH-001",
+        "SBH-018",
+        "SBH-019",
+        "SBH-031",
+        "SBH-032",
+        "SBH-139",
+        "SBH-186",
+        "SBH-190",
+        "SBH-226",
+        "SBH-261"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov31_32_filesystem_media_contracts.py"
+      ],
+      "title": "Source data can be deleted or moved before replacement/output is durably verified"
+    },
+    "SCF-018": {
+      "owner": "OV33",
+      "raw": [
+        "SBH-071",
+        "SBH-097",
+        "SBH-098",
+        "SBH-213",
+        "SBH-237",
+        "SBH-238",
+        "SBH-250"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov33_34_updater_network_contracts.py"
+      ],
+      "title": "Updater/install workflows mutate live installations before validating replacements"
+    },
+    "SCF-019": {
+      "owner": "OV34",
+      "raw": [
+        "SBH-021",
+        "SBH-027",
+        "SBH-055",
+        "SBH-077",
+        "SBH-141",
+        "SBH-214",
+        "SBH-215"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov33_34_updater_network_contracts.py"
+      ],
+      "title": "Remote/network operations conflate unavailable, partial, or failed results with success"
+    },
+    "SCF-020": {
+      "owner": "OV35",
+      "raw": [
+        "SBH-075",
+        "SBH-078",
+        "SBH-100",
+        "SBH-102",
+        "SBH-104",
+        "SBH-105",
+        "SBH-111",
+        "SBH-120",
+        "SBH-236",
+        "SBH-240",
+        "SBH-289",
+        "SBH-290"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov35_36_lifecycle_startup_contracts.py"
+      ],
+      "title": "Mount, privilege, and global system-state changes lack ownership and restoration"
+    },
+    "SCF-021": {
+      "owner": "OV35",
+      "raw": [
+        "SBH-069",
+        "SBH-070",
+        "SBH-101",
+        "SBH-108",
+        "SBH-109",
+        "SBH-115",
+        "SBH-119",
+        "SBH-178",
+        "SBH-179",
+        "SBH-222"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov35_36_lifecycle_startup_contracts.py"
+      ],
+      "title": "Background processes, watchers, wake locks, markers, and sessions have incomplete lifecycle cleanup"
+    },
+    "SCF-022": {
+      "owner": "OV36",
+      "raw": [
+        "SBH-072",
+        "SBH-164",
+        "SBH-166",
+        "SBH-172",
+        "SBH-173",
+        "SBH-174",
+        "SBH-175",
+        "SBH-176",
+        "SBH-177",
+        "SBH-180",
+        "SBH-181",
+        "SBH-183",
+        "SBH-184",
+        "SBH-185",
+        "SBH-292",
+        "SBH-296"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov35_36_lifecycle_startup_contracts.py"
+      ],
+      "title": "Shell startup and generated runtime artifacts still contain obsolete or host-leaking contracts"
+    },
+    "SCF-023": {
+      "owner": "OV28",
+      "raw": [
+        "SBH-099",
+        "SBH-147",
+        "SBH-199",
+        "SBH-205"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ],
+      "title": "Common assets are installed on hosts where their execution model cannot work"
+    },
+    "SCF-024": {
+      "owner": "OV37",
+      "raw": [
+        "SBH-074",
+        "SBH-168",
+        "SBH-169",
+        "SBH-170",
+        "SBH-171",
+        "SBH-206",
+        "SBH-239"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov37_38_retry_wallpaper_state.py"
+      ],
+      "title": "Retry, throttle, success-marker, and progress state is committed before successful completion"
+    },
+    "SCF-025": {
+      "owner": "OV38",
+      "raw": [
+        "SBH-149",
+        "SBH-150",
+        "SBH-151",
+        "SBH-152",
+        "SBH-153",
+        "SBH-155",
+        "SBH-156",
+        "SBH-157",
+        "SBH-158",
+        "SBH-159",
+        "SBH-160",
+        "SBH-161",
+        "SBH-286",
+        "SBH-287"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov37_38_retry_wallpaper_state.py"
+      ],
+      "title": "Tasker/wallpaper state uses weak atomicity and inconsistent current/chosen/history semantics"
+    },
+    "SCF-026": {
+      "owner": "OV30",
+      "raw": [
+        "SBH-050",
+        "SBH-130",
+        "SBH-202",
+        "SBH-253",
+        "SBH-259",
+        "SBH-260",
+        "SBH-270"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov29_30_script_schema_identity.py"
+      ],
+      "title": "Version, identity, and normalization logic can select or replace the wrong object"
+    },
+    "SCF-027": {
+      "owner": "OV39",
+      "raw": [
+        "SBH-052",
+        "SBH-090",
+        "SBH-113",
+        "SBH-201",
+        "SBH-229",
+        "SBH-230",
+        "SBH-282",
+        "SBH-285"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov39_cleanup_selection_accounting.py"
+      ],
+      "title": "Destructive cleanup utilities use overly broad selection rules or misleading accounting"
+    },
+    "SCF-028": {
+      "owner": "OV31",
+      "raw": [
+        "SBH-012",
+        "SBH-051",
+        "SBH-096",
+        "SBH-200",
+        "SBH-227",
+        "SBH-264"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov31_32_filesystem_media_contracts.py"
+      ],
+      "title": "Generated or derived outputs are not reconciled against the current desired set"
+    },
+    "SCF-029": {
+      "owner": "OV30",
+      "raw": [
+        "SBH-040",
+        "SBH-121",
+        "SBH-124",
+        "SBH-125",
+        "SBH-132",
+        "SBH-196",
+        "SBH-220",
+        "SBH-274",
+        "SBH-283",
+        "SBH-300"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov29_30_script_schema_identity.py"
+      ],
+      "title": "Data encoding, text transformation, and type semantics contain correctness defects"
+    },
+    "SCF-030": {
+      "owner": "OV25",
+      "raw": [
+        "SBH-013",
+        "SBH-036",
+        "SBH-085"
+      ],
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ],
+      "title": "User-facing reporting and help can contradict actual behavior even when no destructive mutation occurs"
+    }
+  },
+  "generated_for": "OV40",
+  "overlays": {
+    "OV01": {
+      "raw_count": 19,
+      "tests": [
+        "tests/test_ov01_shared_invariants.py"
+      ],
+      "title": "Shared identifiers, host semantics, and path confinement"
+    },
+    "OV02": {
+      "raw_count": 2,
+      "tests": [
+        "tests/test_ov02_atomic_persistence.py"
+      ],
+      "title": "Atomic persistence primitives and namespaced state paths"
+    },
+    "OV03": {
+      "raw_count": 11,
+      "tests": [
+        "tests/test_ov03_04_results_packaging.py"
+      ],
+      "title": "Typed operation results, dispatch sentinel, and exit-code contract"
+    },
+    "OV04": {
+      "raw_count": 5,
+      "tests": [
+        "tests/test_ov03_04_results_packaging.py"
+      ],
+      "title": "Packaging, installer extras, and dependency completeness"
+    },
+    "OV05": {
+      "raw_count": 1,
+      "tests": [
+        "tests/test_ov05_06_dry_run_host_transaction.py"
+      ],
+      "title": "Application-wide dry-run planning contract"
+    },
+    "OV06": {
+      "raw_count": 1,
+      "tests": [
+        "tests/test_ov05_06_dry_run_host_transaction.py"
+      ],
+      "title": "Transactional host add/remove lifecycle"
+    },
+    "OV07": {
+      "raw_count": 7,
+      "tests": [
+        "tests/test_ov07_08_dotclirc_builder.py"
+      ],
+      "title": "Dotclirc migration, split/monolith reconciliation, and metadata preservation"
+    },
+    "OV08": {
+      "raw_count": 7,
+      "tests": [
+        "tests/test_ov07_08_dotclirc_builder.py"
+      ],
+      "title": "Builder discovery, ignore semantics, explicit repo roots, and incremental state"
+    },
+    "OV09": {
+      "raw_count": 2,
+      "tests": [
+        "tests/test_ov09_10_git_transport.py"
+      ],
+      "title": "Git clean-tree push and complete conflict-state handling"
+    },
+    "OV10": {
+      "raw_count": 4,
+      "tests": [
+        "tests/test_ov09_10_git_transport.py"
+      ],
+      "title": "SSH/Rsync/chroot transport semantics"
+    },
+    "OV11": {
+      "raw_count": 9,
+      "tests": [
+        "tests/test_ov11_12_symlink_binary_model.py"
+      ],
+      "title": "Authoritative symlink ownership, reconciliation, and apply results"
+    },
+    "OV12": {
+      "raw_count": 3,
+      "tests": [
+        "tests/test_ov11_12_symlink_binary_model.py"
+      ],
+      "title": "Binary inventory, provider/shadow semantics, and nested discovery"
+    },
+    "OV13": {
+      "raw_count": 5,
+      "tests": [
+        "tests/test_ov13_14_binary_completion_transactions.py"
+      ],
+      "title": "Binary backup identity, type preservation, and paired completion restore"
+    },
+    "OV14": {
+      "raw_count": 8,
+      "tests": [
+        "tests/test_ov13_14_binary_completion_transactions.py"
+      ],
+      "title": "Transactional binary/completion mutations and referential integrity"
+    },
+    "OV15": {
+      "raw_count": 7,
+      "tests": [
+        "tests/test_ov15_16_service_secret_contracts.py"
+      ],
+      "title": "Service/manager signature parity and one production CLI boundary"
+    },
+    "OV16": {
+      "raw_count": 6,
+      "tests": [
+        "tests/test_ov15_16_service_secret_contracts.py"
+      ],
+      "title": "Secret ownership, atomic persistence, and migration safety"
+    },
+    "OV17": {
+      "raw_count": 7,
+      "tests": [
+        "tests/test_ov17_18_shell_zsh_contracts.py"
+      ],
+      "title": "Shell migration, schema, rendering, pc-common coverage, and persistence"
+    },
+    "OV18": {
+      "raw_count": 8,
+      "tests": [
+        "tests/test_ov17_18_shell_zsh_contracts.py"
+      ],
+      "title": "Zsh context identity, discovery, cross-host rendering, and remote inspection"
+    },
+    "OV19": {
+      "raw_count": 12,
+      "tests": [
+        "tests/test_ov19_20_zsh_effective_mutations.py"
+      ],
+      "title": "Plugin/group schema and one effective-active model"
+    },
+    "OV20": {
+      "raw_count": 15,
+      "tests": [
+        "tests/test_ov19_20_zsh_effective_mutations.py"
+      ],
+      "title": "Zsh plugin/group/tool/source mutation correctness"
+    },
+    "OV21": {
+      "raw_count": 7,
+      "tests": [
+        "tests/test_ov21_22_zsh_cli_completion.py"
+      ],
+      "title": "Managed hook reconciliation and completion-engine correctness"
+    },
+    "OV22": {
+      "raw_count": 4,
+      "tests": [
+        "tests/test_ov21_22_zsh_cli_completion.py"
+      ],
+      "title": "CLI Zsh dispatch, dead flags, help rendering, and presentation cleanup"
+    },
+    "OV23": {
+      "raw_count": 7,
+      "tests": [
+        "tests/test_ov23_24_web_state_streaming.py"
+      ],
+      "title": "Web canonical state, preview/apply identity, and host/context-preserving UX"
+    },
+    "OV24": {
+      "raw_count": 5,
+      "tests": [
+        "tests/test_ov23_24_web_state_streaming.py"
+      ],
+      "title": "SSE cursoring, durable operation history, and reload/server contract"
+    },
+    "OV25": {
+      "raw_count": 33,
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ],
+      "title": "Scripts: exit status, partial-failure aggregation, and truthful reporting"
+    },
+    "OV26": {
+      "raw_count": 37,
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ],
+      "title": "Scripts: read-only dry-run, parser validation, and argv-safe execution"
+    },
+    "OV27": {
+      "raw_count": 35,
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ],
+      "title": "Scripts: atomic publication, destination collision policy, and unique work identities"
+    },
+    "OV28": {
+      "raw_count": 37,
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ],
+      "title": "Scripts: portability, dependencies, capabilities, manifests, wrappers, and completions"
+    },
+    "OV29": {
+      "raw_count": 12,
+      "tests": [
+        "tests/test_ov29_30_script_schema_identity.py"
+      ],
+      "title": "Scripts: configuration schema, corrupted-state handling, and cache validity"
+    },
+    "OV30": {
+      "raw_count": 17,
+      "tests": [
+        "tests/test_ov29_30_script_schema_identity.py"
+      ],
+      "title": "Scripts: version, normalization, encoding, and text/type semantics"
+    },
+    "OV31": {
+      "raw_count": 31,
+      "tests": [
+        "tests/test_ov31_32_filesystem_media_contracts.py"
+      ],
+      "title": "Scripts: managed links, discovery topology, faithful archives, and output reconciliation"
+    },
+    "OV32": {
+      "raw_count": 17,
+      "tests": [
+        "tests/test_ov31_32_filesystem_media_contracts.py"
+      ],
+      "title": "Scripts: media/transcoding verification and source-retention safety"
+    },
+    "OV33": {
+      "raw_count": 7,
+      "tests": [
+        "tests/test_ov33_34_updater_network_contracts.py"
+      ],
+      "title": "Scripts: updater/install transaction and rollback"
+    },
+    "OV34": {
+      "raw_count": 7,
+      "tests": [
+        "tests/test_ov33_34_updater_network_contracts.py"
+      ],
+      "title": "Scripts: remote/network completeness, timeout, and fallback semantics"
+    },
+    "OV35": {
+      "raw_count": 22,
+      "tests": [
+        "tests/test_ov35_36_lifecycle_startup_contracts.py"
+      ],
+      "title": "Scripts: mount, privilege, process, wake-lock, marker, and session ownership"
+    },
+    "OV36": {
+      "raw_count": 16,
+      "tests": [
+        "tests/test_ov35_36_lifecycle_startup_contracts.py"
+      ],
+      "title": "Scripts: shell startup and generated runtime contract convergence"
+    },
+    "OV37": {
+      "raw_count": 7,
+      "tests": [
+        "tests/test_ov37_38_retry_wallpaper_state.py"
+      ],
+      "title": "Scripts: retry/throttle/progress state commits only after success"
+    },
+    "OV38": {
+      "raw_count": 14,
+      "tests": [
+        "tests/test_ov37_38_retry_wallpaper_state.py"
+      ],
+      "title": "Scripts: Tasker/wallpaper atomic state and current/chosen/history semantics"
+    },
+    "OV39": {
+      "raw_count": 8,
+      "tests": [
+        "tests/test_ov39_cleanup_selection_accounting.py"
+      ],
+      "title": "Scripts: destructive cleanup allowlists and truthful accounting"
+    }
+  },
+  "raw": {
+    "BH-01": {
+      "consolidated": "CF-001",
+      "owner": "OV01",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov01_shared_invariants.py"
+      ]
+    },
+    "BH-02": {
+      "consolidated": "CF-004",
+      "owner": "OV04",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov03_04_results_packaging.py"
+      ]
+    },
+    "BH-03": {
+      "consolidated": "CF-020",
+      "owner": "OV03",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov03_04_results_packaging.py"
+      ]
+    },
+    "BH-04": {
+      "consolidated": "CF-013",
+      "owner": "OV03",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov03_04_results_packaging.py"
+      ]
+    },
+    "BH-05": {
+      "consolidated": "CF-005",
+      "owner": "OV04",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov03_04_results_packaging.py"
+      ]
+    },
+    "BH-06": {
+      "consolidated": "CF-005",
+      "owner": "OV04",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov03_04_results_packaging.py"
+      ]
+    },
+    "BH-07": {
+      "consolidated": "CF-006",
+      "owner": "OV04",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov03_04_results_packaging.py"
+      ]
+    },
+    "BH-08": {
+      "consolidated": "CF-007",
+      "owner": "OV02",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov02_atomic_persistence.py"
+      ]
+    },
+    "BH-09": {
+      "consolidated": "CF-008",
+      "owner": "OV02",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov02_atomic_persistence.py"
+      ]
+    },
+    "BH-10": {
+      "consolidated": "CF-009",
+      "owner": "OV07",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov07_08_dotclirc_builder.py"
+      ]
+    },
+    "BH-100": {
+      "consolidated": "CF-047",
+      "owner": "OV01",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov01_shared_invariants.py"
+      ]
+    },
+    "BH-101": {
+      "consolidated": "CF-062",
+      "owner": "OV19",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov19_20_zsh_effective_mutations.py"
+      ]
+    },
+    "BH-102": {
+      "consolidated": "CF-055",
+      "owner": "OV18",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov17_18_shell_zsh_contracts.py"
+      ]
+    },
+    "BH-103": {
+      "consolidated": "CF-001",
+      "owner": "OV01",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov01_shared_invariants.py"
+      ]
+    },
+    "BH-104": {
+      "consolidated": "CF-004",
+      "owner": "OV04",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov03_04_results_packaging.py"
+      ]
+    },
+    "BH-105": {
+      "consolidated": "CF-057",
+      "owner": "OV18",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov17_18_shell_zsh_contracts.py"
+      ]
+    },
+    "BH-106": {
+      "consolidated": "CF-058",
+      "owner": "OV18",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov17_18_shell_zsh_contracts.py"
+      ]
+    },
+    "BH-107": {
+      "consolidated": "CF-058",
+      "owner": "OV18",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov17_18_shell_zsh_contracts.py"
+      ]
+    },
+    "BH-108": {
+      "consolidated": "CF-063",
+      "owner": "OV19",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov19_20_zsh_effective_mutations.py"
+      ]
+    },
+    "BH-109": {
+      "consolidated": "CF-063",
+      "owner": "OV19",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov19_20_zsh_effective_mutations.py"
+      ]
+    },
+    "BH-11": {
+      "consolidated": "CF-010",
+      "owner": "OV07",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov07_08_dotclirc_builder.py"
+      ]
+    },
+    "BH-110": {
+      "consolidated": "CF-059",
+      "owner": "OV19",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov19_20_zsh_effective_mutations.py"
+      ]
+    },
+    "BH-111": {
+      "consolidated": "CF-064",
+      "owner": "OV20",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov19_20_zsh_effective_mutations.py"
+      ]
+    },
+    "BH-112": {
+      "consolidated": "CF-065",
+      "owner": "OV20",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov19_20_zsh_effective_mutations.py"
+      ]
+    },
+    "BH-113": {
+      "consolidated": "CF-066",
+      "owner": "OV20",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov19_20_zsh_effective_mutations.py"
+      ]
+    },
+    "BH-114": {
+      "consolidated": "CF-067",
+      "owner": "OV20",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov19_20_zsh_effective_mutations.py"
+      ]
+    },
+    "BH-115": {
+      "consolidated": "CF-059",
+      "owner": "OV19",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov19_20_zsh_effective_mutations.py"
+      ]
+    },
+    "BH-116": {
+      "consolidated": "CF-068",
+      "owner": "OV20",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov19_20_zsh_effective_mutations.py"
+      ]
+    },
+    "BH-117": {
+      "consolidated": "CF-068",
+      "owner": "OV20",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov19_20_zsh_effective_mutations.py"
+      ]
+    },
+    "BH-118": {
+      "consolidated": "CF-069",
+      "owner": "OV20",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov19_20_zsh_effective_mutations.py"
+      ]
+    },
+    "BH-119": {
+      "consolidated": "CF-069",
+      "owner": "OV20",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov19_20_zsh_effective_mutations.py"
+      ]
+    },
+    "BH-12": {
+      "consolidated": "CF-010",
+      "owner": "OV07",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov07_08_dotclirc_builder.py"
+      ]
+    },
+    "BH-120": {
+      "consolidated": "CF-067",
+      "owner": "OV20",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov19_20_zsh_effective_mutations.py"
+      ]
+    },
+    "BH-121": {
+      "consolidated": "CF-065",
+      "owner": "OV20",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov19_20_zsh_effective_mutations.py"
+      ]
+    },
+    "BH-122": {
+      "consolidated": "CF-065",
+      "owner": "OV20",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov19_20_zsh_effective_mutations.py"
+      ]
+    },
+    "BH-123": {
+      "consolidated": "CF-060",
+      "owner": "OV19",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov19_20_zsh_effective_mutations.py"
+      ]
+    },
+    "BH-124": {
+      "consolidated": "CF-070",
+      "owner": "OV20",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov19_20_zsh_effective_mutations.py"
+      ]
+    },
+    "BH-125": {
+      "consolidated": "CF-047",
+      "owner": "OV01",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov01_shared_invariants.py"
+      ]
+    },
+    "BH-126": {
+      "consolidated": "CF-071",
+      "owner": "OV21",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov21_22_zsh_cli_completion.py"
+      ]
+    },
+    "BH-127": {
+      "consolidated": "CF-071",
+      "owner": "OV21",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov21_22_zsh_cli_completion.py"
+      ]
+    },
+    "BH-128": {
+      "consolidated": "CF-072",
+      "owner": "OV21",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov21_22_zsh_cli_completion.py"
+      ]
+    },
+    "BH-129": {
+      "consolidated": "CF-063",
+      "owner": "OV19",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov19_20_zsh_effective_mutations.py"
+      ]
+    },
+    "BH-13": {
+      "consolidated": "CF-010",
+      "owner": "OV07",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov07_08_dotclirc_builder.py"
+      ]
+    },
+    "BH-130": {
+      "consolidated": "CF-063",
+      "owner": "OV19",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov19_20_zsh_effective_mutations.py"
+      ]
+    },
+    "BH-131": {
+      "consolidated": "CF-073",
+      "owner": "OV21",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov21_22_zsh_cli_completion.py"
+      ]
+    },
+    "BH-132": {
+      "consolidated": "CF-073",
+      "owner": "OV21",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov21_22_zsh_cli_completion.py"
+      ]
+    },
+    "BH-133": {
+      "consolidated": "CF-003",
+      "owner": "OV01",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov01_shared_invariants.py"
+      ]
+    },
+    "BH-134": {
+      "consolidated": "CF-073",
+      "owner": "OV21",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov21_22_zsh_cli_completion.py"
+      ]
+    },
+    "BH-135": {
+      "consolidated": "CF-043",
+      "owner": "OV15",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov15_16_service_secret_contracts.py"
+      ]
+    },
+    "BH-136": {
+      "consolidated": "CF-074",
+      "owner": "OV22",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov21_22_zsh_cli_completion.py"
+      ]
+    },
+    "BH-137": {
+      "consolidated": "CF-065",
+      "owner": "OV20",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov19_20_zsh_effective_mutations.py"
+      ]
+    },
+    "BH-138": {
+      "consolidated": "CF-065",
+      "owner": "OV20",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov19_20_zsh_effective_mutations.py"
+      ]
+    },
+    "BH-139": {
+      "consolidated": "CF-075",
+      "owner": "OV06",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov05_06_dry_run_host_transaction.py"
+      ]
+    },
+    "BH-14": {
+      "consolidated": "CF-002",
+      "owner": "OV01",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov01_shared_invariants.py"
+      ]
+    },
+    "BH-140": {
+      "consolidated": "CF-076",
+      "owner": "OV21",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov21_22_zsh_cli_completion.py"
+      ]
+    },
+    "BH-141": {
+      "consolidated": "CF-070",
+      "owner": "OV20",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov19_20_zsh_effective_mutations.py"
+      ]
+    },
+    "BH-142": {
+      "consolidated": "CF-077",
+      "owner": "OV22",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov21_22_zsh_cli_completion.py"
+      ]
+    },
+    "BH-143": {
+      "consolidated": "CF-078",
+      "owner": "OV22",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov21_22_zsh_cli_completion.py"
+      ]
+    },
+    "BH-144": {
+      "consolidated": "CF-013",
+      "owner": "OV03",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov03_04_results_packaging.py"
+      ]
+    },
+    "BH-145": {
+      "consolidated": "CF-079",
+      "owner": "OV03",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov03_04_results_packaging.py"
+      ]
+    },
+    "BH-146": {
+      "consolidated": "CF-079",
+      "owner": "OV03",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov03_04_results_packaging.py"
+      ]
+    },
+    "BH-147": {
+      "consolidated": "CF-080",
+      "owner": "OV22",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov21_22_zsh_cli_completion.py"
+      ]
+    },
+    "BH-148": {
+      "consolidated": "CF-081",
+      "owner": "OV15",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov15_16_service_secret_contracts.py"
+      ]
+    },
+    "BH-149": {
+      "consolidated": "CF-082",
+      "owner": "OV23",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov23_24_web_state_streaming.py"
+      ]
+    },
+    "BH-15": {
+      "consolidated": "CF-001",
+      "owner": "OV01",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov01_shared_invariants.py"
+      ]
+    },
+    "BH-150": {
+      "consolidated": "CF-083",
+      "owner": "OV23",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov23_24_web_state_streaming.py"
+      ]
+    },
+    "BH-151": {
+      "consolidated": "CF-084",
+      "owner": "OV03",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov03_04_results_packaging.py"
+      ]
+    },
+    "BH-152": {
+      "consolidated": "CF-085",
+      "owner": "OV23",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov23_24_web_state_streaming.py"
+      ]
+    },
+    "BH-153": {
+      "consolidated": "CF-086",
+      "owner": "OV23",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov23_24_web_state_streaming.py"
+      ]
+    },
+    "BH-154": {
+      "consolidated": "CF-087",
+      "owner": "OV24",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov23_24_web_state_streaming.py"
+      ]
+    },
+    "BH-155": {
+      "consolidated": "CF-088",
+      "owner": "OV24",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov23_24_web_state_streaming.py"
+      ]
+    },
+    "BH-156": {
+      "consolidated": "CF-088",
+      "owner": "OV24",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov23_24_web_state_streaming.py"
+      ]
+    },
+    "BH-157": {
+      "consolidated": "CF-088",
+      "owner": "OV24",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov23_24_web_state_streaming.py"
+      ]
+    },
+    "BH-158": {
+      "consolidated": "CF-089",
+      "owner": "OV23",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov23_24_web_state_streaming.py"
+      ]
+    },
+    "BH-159": {
+      "consolidated": "CF-089",
+      "owner": "OV23",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov23_24_web_state_streaming.py"
+      ]
+    },
+    "BH-16": {
+      "consolidated": "CF-002",
+      "owner": "OV01",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov01_shared_invariants.py"
+      ]
+    },
+    "BH-160": {
+      "consolidated": "CF-090",
+      "owner": "OV23",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov23_24_web_state_streaming.py"
+      ]
+    },
+    "BH-161": {
+      "consolidated": "CF-091",
+      "owner": "OV24",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov23_24_web_state_streaming.py"
+      ]
+    },
+    "BH-162": {
+      "consolidated": "CF-084",
+      "owner": "OV03",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov03_04_results_packaging.py"
+      ]
+    },
+    "BH-17": {
+      "consolidated": "CF-003",
+      "owner": "OV01",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov01_shared_invariants.py"
+      ]
+    },
+    "BH-18": {
+      "consolidated": "CF-001",
+      "owner": "OV01",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov01_shared_invariants.py"
+      ]
+    },
+    "BH-19": {
+      "consolidated": "CF-013",
+      "owner": "OV03",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov03_04_results_packaging.py"
+      ]
+    },
+    "BH-20": {
+      "consolidated": "CF-015",
+      "owner": "OV08",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov07_08_dotclirc_builder.py"
+      ]
+    },
+    "BH-21": {
+      "consolidated": "CF-011",
+      "owner": "OV08",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov07_08_dotclirc_builder.py"
+      ]
+    },
+    "BH-22": {
+      "consolidated": "CF-014",
+      "owner": "OV08",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov07_08_dotclirc_builder.py"
+      ]
+    },
+    "BH-23": {
+      "consolidated": "CF-016",
+      "owner": "OV08",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov07_08_dotclirc_builder.py"
+      ]
+    },
+    "BH-24": {
+      "consolidated": "CF-016",
+      "owner": "OV08",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov07_08_dotclirc_builder.py"
+      ]
+    },
+    "BH-25": {
+      "consolidated": "CF-017",
+      "owner": "OV08",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov07_08_dotclirc_builder.py"
+      ]
+    },
+    "BH-26": {
+      "consolidated": "CF-011",
+      "owner": "OV08",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov07_08_dotclirc_builder.py"
+      ]
+    },
+    "BH-27": {
+      "consolidated": "CF-018",
+      "owner": "OV07",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov07_08_dotclirc_builder.py"
+      ]
+    },
+    "BH-28": {
+      "consolidated": "CF-019",
+      "owner": "OV07",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov07_08_dotclirc_builder.py"
+      ]
+    },
+    "BH-29": {
+      "consolidated": "CF-003",
+      "owner": "OV01",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov01_shared_invariants.py"
+      ]
+    },
+    "BH-30": {
+      "consolidated": "CF-029",
+      "owner": "OV11",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov11_12_symlink_binary_model.py"
+      ]
+    },
+    "BH-31": {
+      "consolidated": "CF-012",
+      "owner": "OV05",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov05_06_dry_run_host_transaction.py"
+      ]
+    },
+    "BH-32": {
+      "consolidated": "CF-021",
+      "owner": "OV09",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov09_10_git_transport.py"
+      ]
+    },
+    "BH-33": {
+      "consolidated": "CF-022",
+      "owner": "OV09",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov09_10_git_transport.py"
+      ]
+    },
+    "BH-34": {
+      "consolidated": "CF-023",
+      "owner": "OV03",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov03_04_results_packaging.py"
+      ]
+    },
+    "BH-35": {
+      "consolidated": "CF-024",
+      "owner": "OV10",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov09_10_git_transport.py"
+      ]
+    },
+    "BH-36": {
+      "consolidated": "CF-025",
+      "owner": "OV10",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov09_10_git_transport.py"
+      ]
+    },
+    "BH-37": {
+      "consolidated": "CF-026",
+      "owner": "OV10",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov09_10_git_transport.py"
+      ]
+    },
+    "BH-38": {
+      "consolidated": "CF-027",
+      "owner": "OV03",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov03_04_results_packaging.py"
+      ]
+    },
+    "BH-39": {
+      "consolidated": "CF-028",
+      "owner": "OV10",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov09_10_git_transport.py"
+      ]
+    },
+    "BH-40": {
+      "consolidated": "CF-029",
+      "owner": "OV11",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov11_12_symlink_binary_model.py"
+      ]
+    },
+    "BH-41": {
+      "consolidated": "CF-029",
+      "owner": "OV11",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov11_12_symlink_binary_model.py"
+      ]
+    },
+    "BH-42": {
+      "consolidated": "CF-030",
+      "owner": "OV11",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov11_12_symlink_binary_model.py"
+      ]
+    },
+    "BH-43": {
+      "consolidated": "CF-031",
+      "owner": "OV11",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov11_12_symlink_binary_model.py"
+      ]
+    },
+    "BH-44": {
+      "consolidated": "CF-032",
+      "owner": "OV11",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov11_12_symlink_binary_model.py"
+      ]
+    },
+    "BH-45": {
+      "consolidated": "CF-003",
+      "owner": "OV01",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov01_shared_invariants.py"
+      ]
+    },
+    "BH-46": {
+      "consolidated": "CF-033",
+      "owner": "OV11",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov11_12_symlink_binary_model.py"
+      ]
+    },
+    "BH-47": {
+      "consolidated": "CF-029",
+      "owner": "OV11",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov11_12_symlink_binary_model.py"
+      ]
+    },
+    "BH-48": {
+      "consolidated": "CF-029",
+      "owner": "OV11",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov11_12_symlink_binary_model.py"
+      ]
+    },
+    "BH-49": {
+      "consolidated": "CF-034",
+      "owner": "OV01",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov01_shared_invariants.py"
+      ]
+    },
+    "BH-50": {
+      "consolidated": "CF-035",
+      "owner": "OV12",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov11_12_symlink_binary_model.py"
+      ]
+    },
+    "BH-51": {
+      "consolidated": "CF-035",
+      "owner": "OV12",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov11_12_symlink_binary_model.py"
+      ]
+    },
+    "BH-52": {
+      "consolidated": "CF-036",
+      "owner": "OV12",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov11_12_symlink_binary_model.py"
+      ]
+    },
+    "BH-53": {
+      "consolidated": "CF-037",
+      "owner": "OV13",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov13_14_binary_completion_transactions.py"
+      ]
+    },
+    "BH-54": {
+      "consolidated": "CF-039",
+      "owner": "OV13",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov13_14_binary_completion_transactions.py"
+      ]
+    },
+    "BH-55": {
+      "consolidated": "CF-039",
+      "owner": "OV13",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov13_14_binary_completion_transactions.py"
+      ]
+    },
+    "BH-56": {
+      "consolidated": "CF-038",
+      "owner": "OV13",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov13_14_binary_completion_transactions.py"
+      ]
+    },
+    "BH-57": {
+      "consolidated": "CF-037",
+      "owner": "OV13",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov13_14_binary_completion_transactions.py"
+      ]
+    },
+    "BH-58": {
+      "consolidated": "CF-034",
+      "owner": "OV01",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov01_shared_invariants.py"
+      ]
+    },
+    "BH-59": {
+      "consolidated": "CF-040",
+      "owner": "OV14",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov13_14_binary_completion_transactions.py"
+      ]
+    },
+    "BH-60": {
+      "consolidated": "CF-040",
+      "owner": "OV14",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov13_14_binary_completion_transactions.py"
+      ]
+    },
+    "BH-61": {
+      "consolidated": "CF-040",
+      "owner": "OV14",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov13_14_binary_completion_transactions.py"
+      ]
+    },
+    "BH-62": {
+      "consolidated": "CF-040",
+      "owner": "OV14",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov13_14_binary_completion_transactions.py"
+      ]
+    },
+    "BH-63": {
+      "consolidated": "CF-009",
+      "owner": "OV07",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov07_08_dotclirc_builder.py"
+      ]
+    },
+    "BH-64": {
+      "consolidated": "CF-041",
+      "owner": "OV14",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov13_14_binary_completion_transactions.py"
+      ]
+    },
+    "BH-65": {
+      "consolidated": "CF-034",
+      "owner": "OV01",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov01_shared_invariants.py"
+      ]
+    },
+    "BH-66": {
+      "consolidated": "CF-041",
+      "owner": "OV14",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov13_14_binary_completion_transactions.py"
+      ]
+    },
+    "BH-67": {
+      "consolidated": "CF-042",
+      "owner": "OV14",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov13_14_binary_completion_transactions.py"
+      ]
+    },
+    "BH-68": {
+      "consolidated": "CF-042",
+      "owner": "OV14",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov13_14_binary_completion_transactions.py"
+      ]
+    },
+    "BH-69": {
+      "consolidated": "CF-043",
+      "owner": "OV15",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov15_16_service_secret_contracts.py"
+      ]
+    },
+    "BH-70": {
+      "consolidated": "CF-043",
+      "owner": "OV15",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov15_16_service_secret_contracts.py"
+      ]
+    },
+    "BH-71": {
+      "consolidated": "CF-043",
+      "owner": "OV15",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov15_16_service_secret_contracts.py"
+      ]
+    },
+    "BH-72": {
+      "consolidated": "CF-044",
+      "owner": "OV01",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov01_shared_invariants.py"
+      ]
+    },
+    "BH-73": {
+      "consolidated": "CF-013",
+      "owner": "OV03",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov03_04_results_packaging.py"
+      ]
+    },
+    "BH-74": {
+      "consolidated": "CF-045",
+      "owner": "OV16",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov15_16_service_secret_contracts.py"
+      ]
+    },
+    "BH-75": {
+      "consolidated": "CF-045",
+      "owner": "OV16",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov15_16_service_secret_contracts.py"
+      ]
+    },
+    "BH-76": {
+      "consolidated": "CF-046",
+      "owner": "OV16",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov15_16_service_secret_contracts.py"
+      ]
+    },
+    "BH-77": {
+      "consolidated": "CF-047",
+      "owner": "OV01",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov01_shared_invariants.py"
+      ]
+    },
+    "BH-78": {
+      "consolidated": "CF-047",
+      "owner": "OV01",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov01_shared_invariants.py"
+      ]
+    },
+    "BH-79": {
+      "consolidated": "CF-048",
+      "owner": "OV17",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov17_18_shell_zsh_contracts.py"
+      ]
+    },
+    "BH-80": {
+      "consolidated": "CF-049",
+      "owner": "OV16",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov15_16_service_secret_contracts.py"
+      ]
+    },
+    "BH-81": {
+      "consolidated": "CF-050",
+      "owner": "OV16",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov15_16_service_secret_contracts.py"
+      ]
+    },
+    "BH-82": {
+      "consolidated": "CF-050",
+      "owner": "OV16",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov15_16_service_secret_contracts.py"
+      ]
+    },
+    "BH-83": {
+      "consolidated": "CF-051",
+      "owner": "OV17",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov17_18_shell_zsh_contracts.py"
+      ]
+    },
+    "BH-84": {
+      "consolidated": "CF-051",
+      "owner": "OV17",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov17_18_shell_zsh_contracts.py"
+      ]
+    },
+    "BH-85": {
+      "consolidated": "CF-052",
+      "owner": "OV17",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov17_18_shell_zsh_contracts.py"
+      ]
+    },
+    "BH-86": {
+      "consolidated": "CF-053",
+      "owner": "OV17",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov17_18_shell_zsh_contracts.py"
+      ]
+    },
+    "BH-87": {
+      "consolidated": "CF-034",
+      "owner": "OV01",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov01_shared_invariants.py"
+      ]
+    },
+    "BH-88": {
+      "consolidated": "CF-054",
+      "owner": "OV17",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov17_18_shell_zsh_contracts.py"
+      ]
+    },
+    "BH-89": {
+      "consolidated": "CF-043",
+      "owner": "OV15",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov15_16_service_secret_contracts.py"
+      ]
+    },
+    "BH-90": {
+      "consolidated": "CF-043",
+      "owner": "OV15",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov15_16_service_secret_contracts.py"
+      ]
+    },
+    "BH-91": {
+      "consolidated": "CF-053",
+      "owner": "OV17",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov17_18_shell_zsh_contracts.py"
+      ]
+    },
+    "BH-92": {
+      "consolidated": "CF-055",
+      "owner": "OV18",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov17_18_shell_zsh_contracts.py"
+      ]
+    },
+    "BH-93": {
+      "consolidated": "CF-056",
+      "owner": "OV18",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov17_18_shell_zsh_contracts.py"
+      ]
+    },
+    "BH-94": {
+      "consolidated": "CF-057",
+      "owner": "OV18",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov17_18_shell_zsh_contracts.py"
+      ]
+    },
+    "BH-95": {
+      "consolidated": "CF-059",
+      "owner": "OV19",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov19_20_zsh_effective_mutations.py"
+      ]
+    },
+    "BH-96": {
+      "consolidated": "CF-059",
+      "owner": "OV19",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov19_20_zsh_effective_mutations.py"
+      ]
+    },
+    "BH-97": {
+      "consolidated": "CF-060",
+      "owner": "OV19",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov19_20_zsh_effective_mutations.py"
+      ]
+    },
+    "BH-98": {
+      "consolidated": "CF-061",
+      "owner": "OV19",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov19_20_zsh_effective_mutations.py"
+      ]
+    },
+    "BH-99": {
+      "consolidated": "CF-058",
+      "owner": "OV18",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov17_18_shell_zsh_contracts.py"
+      ]
+    },
+    "SBH-001": {
+      "consolidated": "SCF-017",
+      "owner": "OV32",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov31_32_filesystem_media_contracts.py"
+      ]
+    },
+    "SBH-002": {
+      "consolidated": "SCF-001",
+      "owner": "OV25",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-003": {
+      "consolidated": "SCF-002",
+      "owner": "OV26",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-004": {
+      "consolidated": "SCF-005",
+      "owner": "OV27",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-005": {
+      "consolidated": "SCF-015",
+      "owner": "OV31",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov31_32_filesystem_media_contracts.py"
+      ]
+    },
+    "SBH-006": {
+      "consolidated": "SCF-005",
+      "owner": "OV27",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-007": {
+      "consolidated": "SCF-015",
+      "owner": "OV31",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov31_32_filesystem_media_contracts.py"
+      ]
+    },
+    "SBH-008": {
+      "consolidated": "SCF-005",
+      "owner": "OV27",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-009": {
+      "consolidated": "SCF-007",
+      "owner": "OV26",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-010": {
+      "consolidated": "SCF-003",
+      "owner": "OV27",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-011": {
+      "consolidated": "SCF-006",
+      "owner": "OV28",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-012": {
+      "consolidated": "SCF-028",
+      "owner": "OV31",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov31_32_filesystem_media_contracts.py"
+      ]
+    },
+    "SBH-013": {
+      "consolidated": "SCF-030",
+      "owner": "OV25",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-014": {
+      "consolidated": "SCF-001",
+      "owner": "OV25",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-015": {
+      "consolidated": "SCF-005",
+      "owner": "OV27",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-016": {
+      "consolidated": "SCF-008",
+      "owner": "OV26",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-017": {
+      "consolidated": "SCF-014",
+      "owner": "OV31",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov31_32_filesystem_media_contracts.py"
+      ]
+    },
+    "SBH-018": {
+      "consolidated": "SCF-017",
+      "owner": "OV32",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov31_32_filesystem_media_contracts.py"
+      ]
+    },
+    "SBH-019": {
+      "consolidated": "SCF-017",
+      "owner": "OV32",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov31_32_filesystem_media_contracts.py"
+      ]
+    },
+    "SBH-020": {
+      "consolidated": "SCF-007",
+      "owner": "OV26",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-021": {
+      "consolidated": "SCF-019",
+      "owner": "OV34",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov33_34_updater_network_contracts.py"
+      ]
+    },
+    "SBH-022": {
+      "consolidated": "SCF-001",
+      "owner": "OV25",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-023": {
+      "consolidated": "SCF-009",
+      "owner": "OV28",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-024": {
+      "consolidated": "SCF-007",
+      "owner": "OV26",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-025": {
+      "consolidated": "SCF-008",
+      "owner": "OV26",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-026": {
+      "consolidated": "SCF-007",
+      "owner": "OV26",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-027": {
+      "consolidated": "SCF-019",
+      "owner": "OV34",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov33_34_updater_network_contracts.py"
+      ]
+    },
+    "SBH-028": {
+      "consolidated": "SCF-006",
+      "owner": "OV28",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-029": {
+      "consolidated": "SCF-010",
+      "owner": "OV28",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-030": {
+      "consolidated": "SCF-014",
+      "owner": "OV31",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov31_32_filesystem_media_contracts.py"
+      ]
+    },
+    "SBH-031": {
+      "consolidated": "SCF-017",
+      "owner": "OV32",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov31_32_filesystem_media_contracts.py"
+      ]
+    },
+    "SBH-032": {
+      "consolidated": "SCF-017",
+      "owner": "OV32",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov31_32_filesystem_media_contracts.py"
+      ]
+    },
+    "SBH-033": {
+      "consolidated": "SCF-009",
+      "owner": "OV28",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-034": {
+      "consolidated": "SCF-002",
+      "owner": "OV26",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-035": {
+      "consolidated": "SCF-003",
+      "owner": "OV27",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-036": {
+      "consolidated": "SCF-030",
+      "owner": "OV25",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-037": {
+      "consolidated": "SCF-014",
+      "owner": "OV31",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov31_32_filesystem_media_contracts.py"
+      ]
+    },
+    "SBH-038": {
+      "consolidated": "SCF-014",
+      "owner": "OV31",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov31_32_filesystem_media_contracts.py"
+      ]
+    },
+    "SBH-039": {
+      "consolidated": "SCF-014",
+      "owner": "OV31",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov31_32_filesystem_media_contracts.py"
+      ]
+    },
+    "SBH-040": {
+      "consolidated": "SCF-029",
+      "owner": "OV30",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov29_30_script_schema_identity.py"
+      ]
+    },
+    "SBH-041": {
+      "consolidated": "SCF-014",
+      "owner": "OV31",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov31_32_filesystem_media_contracts.py"
+      ]
+    },
+    "SBH-042": {
+      "consolidated": "SCF-001",
+      "owner": "OV25",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-043": {
+      "consolidated": "SCF-013",
+      "owner": "OV31",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov31_32_filesystem_media_contracts.py"
+      ]
+    },
+    "SBH-044": {
+      "consolidated": "SCF-014",
+      "owner": "OV31",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov31_32_filesystem_media_contracts.py"
+      ]
+    },
+    "SBH-045": {
+      "consolidated": "SCF-008",
+      "owner": "OV26",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-046": {
+      "consolidated": "SCF-014",
+      "owner": "OV31",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov31_32_filesystem_media_contracts.py"
+      ]
+    },
+    "SBH-047": {
+      "consolidated": "SCF-005",
+      "owner": "OV27",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-048": {
+      "consolidated": "SCF-005",
+      "owner": "OV27",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-049": {
+      "consolidated": "SCF-016",
+      "owner": "OV32",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov31_32_filesystem_media_contracts.py"
+      ]
+    },
+    "SBH-050": {
+      "consolidated": "SCF-026",
+      "owner": "OV30",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov29_30_script_schema_identity.py"
+      ]
+    },
+    "SBH-051": {
+      "consolidated": "SCF-028",
+      "owner": "OV31",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov31_32_filesystem_media_contracts.py"
+      ]
+    },
+    "SBH-052": {
+      "consolidated": "SCF-027",
+      "owner": "OV39",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov39_cleanup_selection_accounting.py"
+      ]
+    },
+    "SBH-053": {
+      "consolidated": "SCF-007",
+      "owner": "OV26",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-054": {
+      "consolidated": "SCF-001",
+      "owner": "OV25",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-055": {
+      "consolidated": "SCF-019",
+      "owner": "OV34",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov33_34_updater_network_contracts.py"
+      ]
+    },
+    "SBH-056": {
+      "consolidated": "SCF-004",
+      "owner": "OV27",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-057": {
+      "consolidated": "SCF-006",
+      "owner": "OV28",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-058": {
+      "consolidated": "SCF-006",
+      "owner": "OV28",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-059": {
+      "consolidated": "SCF-002",
+      "owner": "OV26",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-060": {
+      "consolidated": "SCF-010",
+      "owner": "OV28",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-061": {
+      "consolidated": "SCF-007",
+      "owner": "OV26",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-062": {
+      "consolidated": "SCF-007",
+      "owner": "OV26",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-063": {
+      "consolidated": "SCF-016",
+      "owner": "OV32",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov31_32_filesystem_media_contracts.py"
+      ]
+    },
+    "SBH-064": {
+      "consolidated": "SCF-001",
+      "owner": "OV25",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-065": {
+      "consolidated": "SCF-005",
+      "owner": "OV27",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-066": {
+      "consolidated": "SCF-007",
+      "owner": "OV26",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-067": {
+      "consolidated": "SCF-013",
+      "owner": "OV31",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov31_32_filesystem_media_contracts.py"
+      ]
+    },
+    "SBH-068": {
+      "consolidated": "SCF-011",
+      "owner": "OV29",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov29_30_script_schema_identity.py"
+      ]
+    },
+    "SBH-069": {
+      "consolidated": "SCF-021",
+      "owner": "OV35",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov35_36_lifecycle_startup_contracts.py"
+      ]
+    },
+    "SBH-070": {
+      "consolidated": "SCF-021",
+      "owner": "OV35",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov35_36_lifecycle_startup_contracts.py"
+      ]
+    },
+    "SBH-071": {
+      "consolidated": "SCF-018",
+      "owner": "OV33",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov33_34_updater_network_contracts.py"
+      ]
+    },
+    "SBH-072": {
+      "consolidated": "SCF-022",
+      "owner": "OV36",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov35_36_lifecycle_startup_contracts.py"
+      ]
+    },
+    "SBH-073": {
+      "consolidated": "SCF-006",
+      "owner": "OV28",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-074": {
+      "consolidated": "SCF-024",
+      "owner": "OV37",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov37_38_retry_wallpaper_state.py"
+      ]
+    },
+    "SBH-075": {
+      "consolidated": "SCF-020",
+      "owner": "OV35",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov35_36_lifecycle_startup_contracts.py"
+      ]
+    },
+    "SBH-076": {
+      "consolidated": "SCF-014",
+      "owner": "OV31",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov31_32_filesystem_media_contracts.py"
+      ]
+    },
+    "SBH-077": {
+      "consolidated": "SCF-019",
+      "owner": "OV34",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov33_34_updater_network_contracts.py"
+      ]
+    },
+    "SBH-078": {
+      "consolidated": "SCF-020",
+      "owner": "OV35",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov35_36_lifecycle_startup_contracts.py"
+      ]
+    },
+    "SBH-079": {
+      "consolidated": "SCF-001",
+      "owner": "OV25",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-080": {
+      "consolidated": "SCF-006",
+      "owner": "OV28",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-081": {
+      "consolidated": "SCF-007",
+      "owner": "OV26",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-082": {
+      "consolidated": "SCF-006",
+      "owner": "OV28",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-083": {
+      "consolidated": "SCF-004",
+      "owner": "OV27",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-084": {
+      "consolidated": "SCF-006",
+      "owner": "OV28",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-085": {
+      "consolidated": "SCF-030",
+      "owner": "OV25",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-086": {
+      "consolidated": "SCF-001",
+      "owner": "OV25",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-087": {
+      "consolidated": "SCF-015",
+      "owner": "OV31",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov31_32_filesystem_media_contracts.py"
+      ]
+    },
+    "SBH-088": {
+      "consolidated": "SCF-005",
+      "owner": "OV27",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-089": {
+      "consolidated": "SCF-002",
+      "owner": "OV26",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-090": {
+      "consolidated": "SCF-027",
+      "owner": "OV39",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov39_cleanup_selection_accounting.py"
+      ]
+    },
+    "SBH-091": {
+      "consolidated": "SCF-010",
+      "owner": "OV28",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-092": {
+      "consolidated": "SCF-007",
+      "owner": "OV26",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-093": {
+      "consolidated": "SCF-015",
+      "owner": "OV31",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov31_32_filesystem_media_contracts.py"
+      ]
+    },
+    "SBH-094": {
+      "consolidated": "SCF-015",
+      "owner": "OV31",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov31_32_filesystem_media_contracts.py"
+      ]
+    },
+    "SBH-095": {
+      "consolidated": "SCF-001",
+      "owner": "OV25",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-096": {
+      "consolidated": "SCF-028",
+      "owner": "OV31",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov31_32_filesystem_media_contracts.py"
+      ]
+    },
+    "SBH-097": {
+      "consolidated": "SCF-018",
+      "owner": "OV33",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov33_34_updater_network_contracts.py"
+      ]
+    },
+    "SBH-098": {
+      "consolidated": "SCF-018",
+      "owner": "OV33",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov33_34_updater_network_contracts.py"
+      ]
+    },
+    "SBH-099": {
+      "consolidated": "SCF-023",
+      "owner": "OV28",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-100": {
+      "consolidated": "SCF-020",
+      "owner": "OV35",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov35_36_lifecycle_startup_contracts.py"
+      ]
+    },
+    "SBH-101": {
+      "consolidated": "SCF-021",
+      "owner": "OV35",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov35_36_lifecycle_startup_contracts.py"
+      ]
+    },
+    "SBH-102": {
+      "consolidated": "SCF-020",
+      "owner": "OV35",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov35_36_lifecycle_startup_contracts.py"
+      ]
+    },
+    "SBH-103": {
+      "consolidated": "SCF-001",
+      "owner": "OV25",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-104": {
+      "consolidated": "SCF-020",
+      "owner": "OV35",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov35_36_lifecycle_startup_contracts.py"
+      ]
+    },
+    "SBH-105": {
+      "consolidated": "SCF-020",
+      "owner": "OV35",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov35_36_lifecycle_startup_contracts.py"
+      ]
+    },
+    "SBH-106": {
+      "consolidated": "SCF-007",
+      "owner": "OV26",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-107": {
+      "consolidated": "SCF-007",
+      "owner": "OV26",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-108": {
+      "consolidated": "SCF-021",
+      "owner": "OV35",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov35_36_lifecycle_startup_contracts.py"
+      ]
+    },
+    "SBH-109": {
+      "consolidated": "SCF-021",
+      "owner": "OV35",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov35_36_lifecycle_startup_contracts.py"
+      ]
+    },
+    "SBH-110": {
+      "consolidated": "SCF-006",
+      "owner": "OV28",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-111": {
+      "consolidated": "SCF-020",
+      "owner": "OV35",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov35_36_lifecycle_startup_contracts.py"
+      ]
+    },
+    "SBH-112": {
+      "consolidated": "SCF-010",
+      "owner": "OV28",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-113": {
+      "consolidated": "SCF-027",
+      "owner": "OV39",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov39_cleanup_selection_accounting.py"
+      ]
+    },
+    "SBH-114": {
+      "consolidated": "SCF-005",
+      "owner": "OV27",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-115": {
+      "consolidated": "SCF-021",
+      "owner": "OV35",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov35_36_lifecycle_startup_contracts.py"
+      ]
+    },
+    "SBH-116": {
+      "consolidated": "SCF-001",
+      "owner": "OV25",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-117": {
+      "consolidated": "SCF-001",
+      "owner": "OV25",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-118": {
+      "consolidated": "SCF-001",
+      "owner": "OV25",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-119": {
+      "consolidated": "SCF-021",
+      "owner": "OV35",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov35_36_lifecycle_startup_contracts.py"
+      ]
+    },
+    "SBH-120": {
+      "consolidated": "SCF-020",
+      "owner": "OV35",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov35_36_lifecycle_startup_contracts.py"
+      ]
+    },
+    "SBH-121": {
+      "consolidated": "SCF-029",
+      "owner": "OV30",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov29_30_script_schema_identity.py"
+      ]
+    },
+    "SBH-122": {
+      "consolidated": "SCF-006",
+      "owner": "OV28",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-123": {
+      "consolidated": "SCF-007",
+      "owner": "OV26",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-124": {
+      "consolidated": "SCF-029",
+      "owner": "OV30",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov29_30_script_schema_identity.py"
+      ]
+    },
+    "SBH-125": {
+      "consolidated": "SCF-029",
+      "owner": "OV30",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov29_30_script_schema_identity.py"
+      ]
+    },
+    "SBH-126": {
+      "consolidated": "SCF-007",
+      "owner": "OV26",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-127": {
+      "consolidated": "SCF-003",
+      "owner": "OV27",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-128": {
+      "consolidated": "SCF-005",
+      "owner": "OV27",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-129": {
+      "consolidated": "SCF-001",
+      "owner": "OV25",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-130": {
+      "consolidated": "SCF-026",
+      "owner": "OV30",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov29_30_script_schema_identity.py"
+      ]
+    },
+    "SBH-131": {
+      "consolidated": "SCF-003",
+      "owner": "OV27",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-132": {
+      "consolidated": "SCF-029",
+      "owner": "OV30",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov29_30_script_schema_identity.py"
+      ]
+    },
+    "SBH-133": {
+      "consolidated": "SCF-011",
+      "owner": "OV29",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov29_30_script_schema_identity.py"
+      ]
+    },
+    "SBH-134": {
+      "consolidated": "SCF-001",
+      "owner": "OV25",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-135": {
+      "consolidated": "SCF-014",
+      "owner": "OV31",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov31_32_filesystem_media_contracts.py"
+      ]
+    },
+    "SBH-136": {
+      "consolidated": "SCF-003",
+      "owner": "OV27",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-137": {
+      "consolidated": "SCF-004",
+      "owner": "OV27",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-138": {
+      "consolidated": "SCF-016",
+      "owner": "OV32",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov31_32_filesystem_media_contracts.py"
+      ]
+    },
+    "SBH-139": {
+      "consolidated": "SCF-017",
+      "owner": "OV32",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov31_32_filesystem_media_contracts.py"
+      ]
+    },
+    "SBH-140": {
+      "consolidated": "SCF-005",
+      "owner": "OV27",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-141": {
+      "consolidated": "SCF-019",
+      "owner": "OV34",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov33_34_updater_network_contracts.py"
+      ]
+    },
+    "SBH-142": {
+      "consolidated": "SCF-007",
+      "owner": "OV26",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-143": {
+      "consolidated": "SCF-016",
+      "owner": "OV32",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov31_32_filesystem_media_contracts.py"
+      ]
+    },
+    "SBH-144": {
+      "consolidated": "SCF-016",
+      "owner": "OV32",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov31_32_filesystem_media_contracts.py"
+      ]
+    },
+    "SBH-145": {
+      "consolidated": "SCF-014",
+      "owner": "OV31",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov31_32_filesystem_media_contracts.py"
+      ]
+    },
+    "SBH-146": {
+      "consolidated": "SCF-005",
+      "owner": "OV27",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-147": {
+      "consolidated": "SCF-023",
+      "owner": "OV28",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-148": {
+      "consolidated": "SCF-009",
+      "owner": "OV28",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-149": {
+      "consolidated": "SCF-025",
+      "owner": "OV38",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov37_38_retry_wallpaper_state.py"
+      ]
+    },
+    "SBH-150": {
+      "consolidated": "SCF-025",
+      "owner": "OV38",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov37_38_retry_wallpaper_state.py"
+      ]
+    },
+    "SBH-151": {
+      "consolidated": "SCF-025",
+      "owner": "OV38",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov37_38_retry_wallpaper_state.py"
+      ]
+    },
+    "SBH-152": {
+      "consolidated": "SCF-025",
+      "owner": "OV38",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov37_38_retry_wallpaper_state.py"
+      ]
+    },
+    "SBH-153": {
+      "consolidated": "SCF-025",
+      "owner": "OV38",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov37_38_retry_wallpaper_state.py"
+      ]
+    },
+    "SBH-154": {
+      "consolidated": "SCF-005",
+      "owner": "OV27",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-155": {
+      "consolidated": "SCF-025",
+      "owner": "OV38",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov37_38_retry_wallpaper_state.py"
+      ]
+    },
+    "SBH-156": {
+      "consolidated": "SCF-025",
+      "owner": "OV38",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov37_38_retry_wallpaper_state.py"
+      ]
+    },
+    "SBH-157": {
+      "consolidated": "SCF-025",
+      "owner": "OV38",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov37_38_retry_wallpaper_state.py"
+      ]
+    },
+    "SBH-158": {
+      "consolidated": "SCF-025",
+      "owner": "OV38",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov37_38_retry_wallpaper_state.py"
+      ]
+    },
+    "SBH-159": {
+      "consolidated": "SCF-025",
+      "owner": "OV38",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov37_38_retry_wallpaper_state.py"
+      ]
+    },
+    "SBH-160": {
+      "consolidated": "SCF-025",
+      "owner": "OV38",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov37_38_retry_wallpaper_state.py"
+      ]
+    },
+    "SBH-161": {
+      "consolidated": "SCF-025",
+      "owner": "OV38",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov37_38_retry_wallpaper_state.py"
+      ]
+    },
+    "SBH-162": {
+      "consolidated": "SCF-007",
+      "owner": "OV26",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-163": {
+      "consolidated": "SCF-001",
+      "owner": "OV25",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-164": {
+      "consolidated": "SCF-022",
+      "owner": "OV36",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov35_36_lifecycle_startup_contracts.py"
+      ]
+    },
+    "SBH-165": {
+      "consolidated": "SCF-001",
+      "owner": "OV25",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-166": {
+      "consolidated": "SCF-022",
+      "owner": "OV36",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov35_36_lifecycle_startup_contracts.py"
+      ]
+    },
+    "SBH-167": {
+      "consolidated": "SCF-005",
+      "owner": "OV27",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-168": {
+      "consolidated": "SCF-024",
+      "owner": "OV37",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov37_38_retry_wallpaper_state.py"
+      ]
+    },
+    "SBH-169": {
+      "consolidated": "SCF-024",
+      "owner": "OV37",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov37_38_retry_wallpaper_state.py"
+      ]
+    },
+    "SBH-170": {
+      "consolidated": "SCF-024",
+      "owner": "OV37",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov37_38_retry_wallpaper_state.py"
+      ]
+    },
+    "SBH-171": {
+      "consolidated": "SCF-024",
+      "owner": "OV37",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov37_38_retry_wallpaper_state.py"
+      ]
+    },
+    "SBH-172": {
+      "consolidated": "SCF-022",
+      "owner": "OV36",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov35_36_lifecycle_startup_contracts.py"
+      ]
+    },
+    "SBH-173": {
+      "consolidated": "SCF-022",
+      "owner": "OV36",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov35_36_lifecycle_startup_contracts.py"
+      ]
+    },
+    "SBH-174": {
+      "consolidated": "SCF-022",
+      "owner": "OV36",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov35_36_lifecycle_startup_contracts.py"
+      ]
+    },
+    "SBH-175": {
+      "consolidated": "SCF-022",
+      "owner": "OV36",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov35_36_lifecycle_startup_contracts.py"
+      ]
+    },
+    "SBH-176": {
+      "consolidated": "SCF-022",
+      "owner": "OV36",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov35_36_lifecycle_startup_contracts.py"
+      ]
+    },
+    "SBH-177": {
+      "consolidated": "SCF-022",
+      "owner": "OV36",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov35_36_lifecycle_startup_contracts.py"
+      ]
+    },
+    "SBH-178": {
+      "consolidated": "SCF-021",
+      "owner": "OV35",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov35_36_lifecycle_startup_contracts.py"
+      ]
+    },
+    "SBH-179": {
+      "consolidated": "SCF-021",
+      "owner": "OV35",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov35_36_lifecycle_startup_contracts.py"
+      ]
+    },
+    "SBH-180": {
+      "consolidated": "SCF-022",
+      "owner": "OV36",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov35_36_lifecycle_startup_contracts.py"
+      ]
+    },
+    "SBH-181": {
+      "consolidated": "SCF-022",
+      "owner": "OV36",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov35_36_lifecycle_startup_contracts.py"
+      ]
+    },
+    "SBH-182": {
+      "consolidated": "SCF-012",
+      "owner": "OV29",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov29_30_script_schema_identity.py"
+      ]
+    },
+    "SBH-183": {
+      "consolidated": "SCF-022",
+      "owner": "OV36",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov35_36_lifecycle_startup_contracts.py"
+      ]
+    },
+    "SBH-184": {
+      "consolidated": "SCF-022",
+      "owner": "OV36",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov35_36_lifecycle_startup_contracts.py"
+      ]
+    },
+    "SBH-185": {
+      "consolidated": "SCF-022",
+      "owner": "OV36",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov35_36_lifecycle_startup_contracts.py"
+      ]
+    },
+    "SBH-186": {
+      "consolidated": "SCF-017",
+      "owner": "OV32",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov31_32_filesystem_media_contracts.py"
+      ]
+    },
+    "SBH-187": {
+      "consolidated": "SCF-016",
+      "owner": "OV32",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov31_32_filesystem_media_contracts.py"
+      ]
+    },
+    "SBH-188": {
+      "consolidated": "SCF-001",
+      "owner": "OV25",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-189": {
+      "consolidated": "SCF-005",
+      "owner": "OV27",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-190": {
+      "consolidated": "SCF-017",
+      "owner": "OV32",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov31_32_filesystem_media_contracts.py"
+      ]
+    },
+    "SBH-191": {
+      "consolidated": "SCF-001",
+      "owner": "OV25",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-192": {
+      "consolidated": "SCF-004",
+      "owner": "OV27",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-193": {
+      "consolidated": "SCF-005",
+      "owner": "OV27",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-194": {
+      "consolidated": "SCF-002",
+      "owner": "OV26",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-195": {
+      "consolidated": "SCF-004",
+      "owner": "OV27",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-196": {
+      "consolidated": "SCF-029",
+      "owner": "OV30",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov29_30_script_schema_identity.py"
+      ]
+    },
+    "SBH-197": {
+      "consolidated": "SCF-008",
+      "owner": "OV26",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-198": {
+      "consolidated": "SCF-009",
+      "owner": "OV28",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-199": {
+      "consolidated": "SCF-023",
+      "owner": "OV28",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-200": {
+      "consolidated": "SCF-028",
+      "owner": "OV31",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov31_32_filesystem_media_contracts.py"
+      ]
+    },
+    "SBH-201": {
+      "consolidated": "SCF-027",
+      "owner": "OV39",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov39_cleanup_selection_accounting.py"
+      ]
+    },
+    "SBH-202": {
+      "consolidated": "SCF-026",
+      "owner": "OV30",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov29_30_script_schema_identity.py"
+      ]
+    },
+    "SBH-203": {
+      "consolidated": "SCF-011",
+      "owner": "OV29",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov29_30_script_schema_identity.py"
+      ]
+    },
+    "SBH-204": {
+      "consolidated": "SCF-001",
+      "owner": "OV25",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-205": {
+      "consolidated": "SCF-023",
+      "owner": "OV28",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-206": {
+      "consolidated": "SCF-024",
+      "owner": "OV37",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov37_38_retry_wallpaper_state.py"
+      ]
+    },
+    "SBH-207": {
+      "consolidated": "SCF-012",
+      "owner": "OV29",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov29_30_script_schema_identity.py"
+      ]
+    },
+    "SBH-208": {
+      "consolidated": "SCF-007",
+      "owner": "OV26",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-209": {
+      "consolidated": "SCF-001",
+      "owner": "OV25",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-210": {
+      "consolidated": "SCF-001",
+      "owner": "OV25",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-211": {
+      "consolidated": "SCF-001",
+      "owner": "OV25",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-212": {
+      "consolidated": "SCF-005",
+      "owner": "OV27",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-213": {
+      "consolidated": "SCF-018",
+      "owner": "OV33",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov33_34_updater_network_contracts.py"
+      ]
+    },
+    "SBH-214": {
+      "consolidated": "SCF-019",
+      "owner": "OV34",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov33_34_updater_network_contracts.py"
+      ]
+    },
+    "SBH-215": {
+      "consolidated": "SCF-019",
+      "owner": "OV34",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov33_34_updater_network_contracts.py"
+      ]
+    },
+    "SBH-216": {
+      "consolidated": "SCF-001",
+      "owner": "OV25",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-217": {
+      "consolidated": "SCF-013",
+      "owner": "OV31",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov31_32_filesystem_media_contracts.py"
+      ]
+    },
+    "SBH-218": {
+      "consolidated": "SCF-013",
+      "owner": "OV31",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov31_32_filesystem_media_contracts.py"
+      ]
+    },
+    "SBH-219": {
+      "consolidated": "SCF-004",
+      "owner": "OV27",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-220": {
+      "consolidated": "SCF-029",
+      "owner": "OV30",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov29_30_script_schema_identity.py"
+      ]
+    },
+    "SBH-221": {
+      "consolidated": "SCF-006",
+      "owner": "OV28",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-222": {
+      "consolidated": "SCF-021",
+      "owner": "OV35",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov35_36_lifecycle_startup_contracts.py"
+      ]
+    },
+    "SBH-223": {
+      "consolidated": "SCF-006",
+      "owner": "OV28",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-224": {
+      "consolidated": "SCF-010",
+      "owner": "OV28",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-225": {
+      "consolidated": "SCF-002",
+      "owner": "OV26",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-226": {
+      "consolidated": "SCF-017",
+      "owner": "OV32",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov31_32_filesystem_media_contracts.py"
+      ]
+    },
+    "SBH-227": {
+      "consolidated": "SCF-028",
+      "owner": "OV31",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov31_32_filesystem_media_contracts.py"
+      ]
+    },
+    "SBH-228": {
+      "consolidated": "SCF-016",
+      "owner": "OV32",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov31_32_filesystem_media_contracts.py"
+      ]
+    },
+    "SBH-229": {
+      "consolidated": "SCF-027",
+      "owner": "OV39",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov39_cleanup_selection_accounting.py"
+      ]
+    },
+    "SBH-230": {
+      "consolidated": "SCF-027",
+      "owner": "OV39",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov39_cleanup_selection_accounting.py"
+      ]
+    },
+    "SBH-231": {
+      "consolidated": "SCF-004",
+      "owner": "OV27",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-232": {
+      "consolidated": "SCF-008",
+      "owner": "OV26",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-233": {
+      "consolidated": "SCF-015",
+      "owner": "OV31",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov31_32_filesystem_media_contracts.py"
+      ]
+    },
+    "SBH-234": {
+      "consolidated": "SCF-005",
+      "owner": "OV27",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-235": {
+      "consolidated": "SCF-012",
+      "owner": "OV29",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov29_30_script_schema_identity.py"
+      ]
+    },
+    "SBH-236": {
+      "consolidated": "SCF-020",
+      "owner": "OV35",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov35_36_lifecycle_startup_contracts.py"
+      ]
+    },
+    "SBH-237": {
+      "consolidated": "SCF-018",
+      "owner": "OV33",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov33_34_updater_network_contracts.py"
+      ]
+    },
+    "SBH-238": {
+      "consolidated": "SCF-018",
+      "owner": "OV33",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov33_34_updater_network_contracts.py"
+      ]
+    },
+    "SBH-239": {
+      "consolidated": "SCF-024",
+      "owner": "OV37",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov37_38_retry_wallpaper_state.py"
+      ]
+    },
+    "SBH-240": {
+      "consolidated": "SCF-020",
+      "owner": "OV35",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov35_36_lifecycle_startup_contracts.py"
+      ]
+    },
+    "SBH-241": {
+      "consolidated": "SCF-008",
+      "owner": "OV26",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-242": {
+      "consolidated": "SCF-004",
+      "owner": "OV27",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-243": {
+      "consolidated": "SCF-007",
+      "owner": "OV26",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-244": {
+      "consolidated": "SCF-006",
+      "owner": "OV28",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-245": {
+      "consolidated": "SCF-001",
+      "owner": "OV25",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-246": {
+      "consolidated": "SCF-011",
+      "owner": "OV29",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov29_30_script_schema_identity.py"
+      ]
+    },
+    "SBH-247": {
+      "consolidated": "SCF-011",
+      "owner": "OV29",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov29_30_script_schema_identity.py"
+      ]
+    },
+    "SBH-248": {
+      "consolidated": "SCF-003",
+      "owner": "OV27",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-249": {
+      "consolidated": "SCF-002",
+      "owner": "OV26",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-250": {
+      "consolidated": "SCF-018",
+      "owner": "OV33",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov33_34_updater_network_contracts.py"
+      ]
+    },
+    "SBH-251": {
+      "consolidated": "SCF-007",
+      "owner": "OV26",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-252": {
+      "consolidated": "SCF-001",
+      "owner": "OV25",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-253": {
+      "consolidated": "SCF-026",
+      "owner": "OV30",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov29_30_script_schema_identity.py"
+      ]
+    },
+    "SBH-254": {
+      "consolidated": "SCF-009",
+      "owner": "OV28",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-255": {
+      "consolidated": "SCF-011",
+      "owner": "OV29",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov29_30_script_schema_identity.py"
+      ]
+    },
+    "SBH-256": {
+      "consolidated": "SCF-014",
+      "owner": "OV31",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov31_32_filesystem_media_contracts.py"
+      ]
+    },
+    "SBH-257": {
+      "consolidated": "SCF-005",
+      "owner": "OV27",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-258": {
+      "consolidated": "SCF-007",
+      "owner": "OV26",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-259": {
+      "consolidated": "SCF-026",
+      "owner": "OV30",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov29_30_script_schema_identity.py"
+      ]
+    },
+    "SBH-260": {
+      "consolidated": "SCF-026",
+      "owner": "OV30",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov29_30_script_schema_identity.py"
+      ]
+    },
+    "SBH-261": {
+      "consolidated": "SCF-017",
+      "owner": "OV32",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov31_32_filesystem_media_contracts.py"
+      ]
+    },
+    "SBH-262": {
+      "consolidated": "SCF-001",
+      "owner": "OV25",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-263": {
+      "consolidated": "SCF-014",
+      "owner": "OV31",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov31_32_filesystem_media_contracts.py"
+      ]
+    },
+    "SBH-264": {
+      "consolidated": "SCF-028",
+      "owner": "OV31",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov31_32_filesystem_media_contracts.py"
+      ]
+    },
+    "SBH-265": {
+      "consolidated": "SCF-012",
+      "owner": "OV29",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov29_30_script_schema_identity.py"
+      ]
+    },
+    "SBH-266": {
+      "consolidated": "SCF-007",
+      "owner": "OV26",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-267": {
+      "consolidated": "SCF-001",
+      "owner": "OV25",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-268": {
+      "consolidated": "SCF-012",
+      "owner": "OV29",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov29_30_script_schema_identity.py"
+      ]
+    },
+    "SBH-269": {
+      "consolidated": "SCF-011",
+      "owner": "OV29",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov29_30_script_schema_identity.py"
+      ]
+    },
+    "SBH-270": {
+      "consolidated": "SCF-026",
+      "owner": "OV30",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov29_30_script_schema_identity.py"
+      ]
+    },
+    "SBH-271": {
+      "consolidated": "SCF-001",
+      "owner": "OV25",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-272": {
+      "consolidated": "SCF-010",
+      "owner": "OV28",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-273": {
+      "consolidated": "SCF-010",
+      "owner": "OV28",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-274": {
+      "consolidated": "SCF-029",
+      "owner": "OV30",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov29_30_script_schema_identity.py"
+      ]
+    },
+    "SBH-275": {
+      "consolidated": "SCF-006",
+      "owner": "OV28",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-276": {
+      "consolidated": "SCF-010",
+      "owner": "OV28",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-277": {
+      "consolidated": "SCF-010",
+      "owner": "OV28",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-278": {
+      "consolidated": "SCF-001",
+      "owner": "OV25",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-279": {
+      "consolidated": "SCF-013",
+      "owner": "OV31",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov31_32_filesystem_media_contracts.py"
+      ]
+    },
+    "SBH-280": {
+      "consolidated": "SCF-013",
+      "owner": "OV31",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov31_32_filesystem_media_contracts.py"
+      ]
+    },
+    "SBH-281": {
+      "consolidated": "SCF-004",
+      "owner": "OV27",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-282": {
+      "consolidated": "SCF-027",
+      "owner": "OV39",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov39_cleanup_selection_accounting.py"
+      ]
+    },
+    "SBH-283": {
+      "consolidated": "SCF-029",
+      "owner": "OV30",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov29_30_script_schema_identity.py"
+      ]
+    },
+    "SBH-284": {
+      "consolidated": "SCF-006",
+      "owner": "OV28",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-285": {
+      "consolidated": "SCF-027",
+      "owner": "OV39",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov39_cleanup_selection_accounting.py"
+      ]
+    },
+    "SBH-286": {
+      "consolidated": "SCF-025",
+      "owner": "OV38",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov37_38_retry_wallpaper_state.py"
+      ]
+    },
+    "SBH-287": {
+      "consolidated": "SCF-025",
+      "owner": "OV38",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov37_38_retry_wallpaper_state.py"
+      ]
+    },
+    "SBH-288": {
+      "consolidated": "SCF-007",
+      "owner": "OV26",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-289": {
+      "consolidated": "SCF-020",
+      "owner": "OV35",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov35_36_lifecycle_startup_contracts.py"
+      ]
+    },
+    "SBH-290": {
+      "consolidated": "SCF-020",
+      "owner": "OV35",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov35_36_lifecycle_startup_contracts.py"
+      ]
+    },
+    "SBH-291": {
+      "consolidated": "SCF-010",
+      "owner": "OV28",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-292": {
+      "consolidated": "SCF-022",
+      "owner": "OV36",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov35_36_lifecycle_startup_contracts.py"
+      ]
+    },
+    "SBH-293": {
+      "consolidated": "SCF-010",
+      "owner": "OV28",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-294": {
+      "consolidated": "SCF-010",
+      "owner": "OV28",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-295": {
+      "consolidated": "SCF-010",
+      "owner": "OV28",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-296": {
+      "consolidated": "SCF-022",
+      "owner": "OV36",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov35_36_lifecycle_startup_contracts.py"
+      ]
+    },
+    "SBH-297": {
+      "consolidated": "SCF-003",
+      "owner": "OV27",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov27_28_script_platform.py"
+      ]
+    },
+    "SBH-298": {
+      "consolidated": "SCF-007",
+      "owner": "OV26",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-299": {
+      "consolidated": "SCF-008",
+      "owner": "OV26",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov25_26_script_foundation.py"
+      ]
+    },
+    "SBH-300": {
+      "consolidated": "SCF-029",
+      "owner": "OV30",
+      "status": "closed",
+      "tests": [
+        "tests/test_ov29_30_script_schema_identity.py"
+      ]
+    }
+  },
+  "schema_version": 1,
+  "source_audit": "Dotcli_Final_Bug_Hunt_Audit_WITH_DEVTOOL_ROADMAP_2026-08-24.md",
+  "summary": {
+    "BH": {
+      "closed": 162,
+      "expected": 162
+    },
+    "CF": {
+      "closed": 91,
+      "expected": 91
+    },
+    "SBH": {
+      "closed": 300,
+      "expected": 300
+    },
+    "SCF": {
+      "closed": 30,
+      "expected": 30
+    },
+    "unresolved": 0
+  },
+  "unresolved": []
+}

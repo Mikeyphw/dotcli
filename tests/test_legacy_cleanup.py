@@ -107,7 +107,7 @@ def test_phase_gate_script_supports_phase5() -> None:
     ).read_text()
     assert '"phase5"' in gate_text
     assert (
-        'choices=["phase1", "phase2", "phase3", "phase4", "phase5", "all"]' in gate_text
+        'choices=["phase1", "phase2", "phase3", "phase4", "phase5", "phase6", "phase7", "all"]' in gate_text
     )
 
 

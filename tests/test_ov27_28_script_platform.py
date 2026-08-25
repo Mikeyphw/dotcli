@@ -7,7 +7,9 @@ import subprocess
 import sys
 from pathlib import Path
 
-import yaml
+from ruamel.yaml import YAML
+
+_YAML = YAML(typ="safe")
 
 ROOT = Path(__file__).resolve().parents[1]
 DOTFILES = ROOT / "dotfiles"
@@ -17,15 +19,15 @@ OV28_RAW = set("SBH-011 SBH-023 SBH-028 SBH-029 SBH-033 SBH-057 SBH-058 SBH-060 
 
 
 def manifest():
-    return yaml.safe_load((DOTFILES / "bin/binaries.yaml").read_text())["binaries"]
+    return _YAML.load((DOTFILES / "bin/binaries.yaml").read_text())["binaries"]
 
 
 def capabilities():
-    return yaml.safe_load((DOTFILES / "bin/script-capabilities.yaml").read_text())
+    return _YAML.load((DOTFILES / "bin/script-capabilities.yaml").read_text())
 
 
 def test_raw_finding_coverage_is_complete():
-    cov = yaml.safe_load((ROOT / "tests/ov27_28_coverage.yaml").read_text())
+    cov = _YAML.load((ROOT / "tests/ov27_28_coverage.yaml").read_text())
     assert set(cov["OV27"]) == OV27_RAW
     assert set(cov["OV28"]) == OV28_RAW
 

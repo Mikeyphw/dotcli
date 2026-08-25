@@ -3257,6 +3257,8 @@ def completion_doctor(host: str, context: str | None = None) -> list[str]:
             "~/.zshrc contains a stale dotcli hook; run `dotcli zsh hook install`"
         )
     generated = generated_shell_file("current.zsh")
+    if not generated.exists() and not any("generated current.zsh is missing" in issue for issue in issues):
+        issues.append("generated current.zsh is missing; run `dotcli zsh render`")
     completion_target = completion_install_path()
     if not completion_target.exists():
         issues.append(

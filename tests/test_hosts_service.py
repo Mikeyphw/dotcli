@@ -100,8 +100,10 @@ def test_mike_androidos_host_files_are_present_and_chroot_configured():
     assert "chroot_path: /data/local/tmp/chrootubuntu/home/mike" in hosts_manifest
     assert "ssh_host: u0_a382@192.168.15.27" in host_fragment
     assert "sourcing/20-host-shell.zsh" in host_fragment
-    assert "HOSTFOLDER:=mike_androidos" in zshrc
-    assert "DOTCLI_PARENT_HOST:=termux" in zshrc
+    assert 'DOTCLI_CURRENT_HOST="${DOTCLI_CURRENT_HOST:-mike_androidos}"' in zshrc
+    assert 'dotcli/generated/zsh/current.zsh' in zshrc
+    assert "HOSTFOLDER" not in zshrc
+    assert "DOTCLI_PARENT_HOST" not in zshrc
     assert 'host add "$HOST_NAME"' in bootstrap
     assert '"$DOTCLI_BIN" zsh render -H "$HOST_NAME"' in bootstrap
     assert '"$DOTCLI_BIN" zsh doctor -H "$HOST_NAME"' in bootstrap

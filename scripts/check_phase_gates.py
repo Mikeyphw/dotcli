@@ -77,6 +77,29 @@ PHASE_SUITES = {
             ],
         ),
     ],
+    "phase6": [
+        GateSuite(
+            description="Script domain hardening regression",
+            tests=[
+                "tests/test_ov31_32_filesystem_media_contracts.py",
+                "tests/test_ov33_34_updater_network_contracts.py",
+                "tests/test_ov35_36_lifecycle_startup_contracts.py",
+                "tests/test_ov37_38_retry_wallpaper_state.py",
+                "tests/test_ov39_cleanup_selection_accounting.py",
+            ],
+        ),
+    ],
+    "phase7": [
+        GateSuite(
+            description="Full audit release seal",
+            tests=[
+                "tests/test_ov40_release_seal.py",
+                "tests/test_ov03_04_results_packaging.py",
+                "tests/test_ov21_22_zsh_cli_completion.py",
+                "tests/test_ov23_24_web_state_streaming.py",
+            ],
+        ),
+    ],
 }
 
 
@@ -117,7 +140,7 @@ def audit_service_layer() -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Run refactor phase gate tests.")
-    parser.add_argument("phase", choices=["phase1", "phase2", "phase3", "phase4", "phase5", "all"])
+    parser.add_argument("phase", choices=["phase1", "phase2", "phase3", "phase4", "phase5", "phase6", "phase7", "all"])
     args = parser.parse_args()
 
     phases = list(PHASE_SUITES) if args.phase == "all" else [args.phase]
