@@ -34,13 +34,24 @@ is_video_file() {
     return 1
 }
 
-# Function to check if file is in use
+# Return 0=in use, 1=not in use, 2=inspection unavailable/failed.
 is_file_in_use() {
-    local file="$1"
-    if lsof "$file" >/dev/null 2>&1; then
+    local file="$1" err rc
+    command -v lsof >/dev/null 2>&1 || return 2
+    err=$(mktemp "${TMPDIR:-/tmp}/rename-videos-lsof.XXXXXX") || return 2
+    lsof "$file" >/dev/null 2>"$err"
+    rc=$?
+    if [[ $rc -eq 0 ]]; then
+        rm -f -- "$err"
         return 0
     fi
-    return 1
+    if [[ $rc -eq 1 && ! -s "$err" ]]; then
+        rm -f -- "$err"
+        return 1
+    fi
+    log_message "Unable to determine file-use state; skipping: $file ($(tr '\n' ' ' <"$err"))"
+    rm -f -- "$err"
+    return 2
 }
 
 # Function to extract and normalize dates in filenames
@@ -53,8 +64,13 @@ rename_files() {
             continue
         fi
 
-        if is_file_in_use "$file"; then
+        is_file_in_use "$file"
+        use_rc=$?
+        if [[ $use_rc -eq 0 ]]; then
             log_message "File in use, skipping: $file"
+            continue
+        elif [[ $use_rc -ne 1 ]]; then
+            log_message "File-use state unknown, skipping for safety: $file"
             continue
         fi
 

@@ -1,135 +1,114 @@
-import os
-import shutil
+#!/usr/bin/env python3
+from __future__ import annotations
+
 import argparse
+import os
+from pathlib import Path
+import shutil
+import sys
 
-def get_directory_size(directory):
-    """Calculate the size of a directory in MB."""
-    total_size = 0
-    for dirpath, _, filenames in os.walk(directory):
-        for f in filenames:
-            fp = os.path.join(dirpath, f)
-            if os.path.exists(fp):
-                total_size += os.path.getsize(fp)
-    return total_size / (1024 * 1024)  # Convert to MB
 
-def clear_directory_contents(directory):
-    """Delete all contents of a directory without deleting the directory itself."""
+def bytes_for_file(path: Path) -> int:
     try:
-        for item in os.listdir(directory):
-            item_path = os.path.join(directory, item)
-            if os.path.isfile(item_path):
-                os.remove(item_path)
-            elif os.path.isdir(item_path):
-                shutil.rmtree(item_path)
-        return True
-    except Exception as e:
-        print(f"Error clearing {directory}: {str(e)}")
-        return False
+        return path.stat(follow_symlinks=False).st_size if path.is_file() else 0
+    except OSError:
+        return 0
 
-def clear_morgue_directories(verbose):
-    """Clear contents of all morgue directories in specific browser paths."""
-    home_dir = os.path.expanduser("~")
-    target_paths = [
-        os.path.join(home_dir, ".local", "share", "ice", "firefox"),
-        os.path.join(home_dir, ".librewolf")
-    ]
 
-    total_deleted = 0
-    cleared_dirs = []
+def clear_tree_contents(path: Path, *, protected: set[Path], dry_run: bool, verbose: bool) -> tuple[int, int]:
+    """Return (successfully deleted bytes, failures). Only explicitly supplied trees are touched."""
+    if not path.is_dir():
+        return 0, 0
+    deleted = failures = 0
+    protected_resolved = {p.resolve(strict=False) for p in protected}
 
-    for base_path in target_paths:
-        if not os.path.exists(base_path):
-            if verbose:
-                print(f"Skipping non-existent path: {base_path}")
+    for current, dirs, files in os.walk(path, topdown=True, followlinks=False):
+        current_path = Path(current)
+        dirs[:] = [d for d in dirs if (current_path / d).resolve(strict=False) not in protected_resolved]
+        for name in files:
+            item = current_path / name
+            size = bytes_for_file(item)
+            if dry_run:
+                if verbose: print(f"[dry-run] Would delete: {item}")
+                continue
+            try:
+                item.unlink()
+            except OSError as exc:
+                failures += 1
+                print(f"Failed to delete {item}: {exc}", file=sys.stderr)
+            else:
+                deleted += size
+                if verbose: print(f"Deleted: {item} ({size} bytes)")
+
+    # Remove now-empty child directories, but never the allowlisted root itself.
+    for current, dirs, _ in os.walk(path, topdown=False, followlinks=False):
+        for name in dirs:
+            item = Path(current) / name
+            if item.resolve(strict=False) in protected_resolved:
+                continue
+            if dry_run:
+                continue
+            try:
+                item.rmdir()
+            except OSError:
+                pass
+    return deleted, failures
+
+
+def allowed_cache_dirs(home: Path) -> list[tuple[Path, set[Path]]]:
+    targets: list[tuple[Path, set[Path]]] = []
+    main_cache = home / ".cache"
+    targets.append((main_cache, {main_cache / "antidote"}))
+
+    flatpak = home / ".var" / "app"
+    if flatpak.is_dir():
+        for app in flatpak.iterdir():
+            if not app.is_dir():
+                continue
+            # Exact cache directory names only; never substring-match arbitrary paths.
+            targets.append((app / "cache", set()))
+            targets.append((app / ".cache", set()))
+
+    # Browser morgues are an explicit second allowlist, not a generic name search.
+    for base in (home / ".local/share/ice/firefox", home / ".librewolf"):
+        if not base.is_dir():
             continue
+        for candidate in base.rglob("morgue"):
+            if candidate.is_dir() and candidate.name == "morgue":
+                targets.append((candidate, set()))
+    return targets
 
-        if verbose:
-            print(f"Searching for morgue directories in: {base_path}")
-        for dirpath, dirnames, filenames in os.walk(base_path):
-            if 'morgue' in dirnames:
-                morgue_path = os.path.join(dirpath, 'morgue')
-                if os.path.isdir(morgue_path):
-                    dir_size = get_directory_size(morgue_path)
-                    if clear_directory_contents(morgue_path):
-                        total_deleted += dir_size
-                        cleared_dirs.append(morgue_path)
-                        if verbose:
-                            print(f"Cleared morgue directory: {morgue_path} ({dir_size:.2f}MB)")
 
-    return total_deleted, cleared_dirs
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Clear explicit user-cache allowlist targets.")
+    parser.add_argument("-v", "--verbose", action="store_true")
+    parser.add_argument("-n", "--dry-run", action="store_true")
+    args = parser.parse_args(argv)
 
-def search_and_clear_directories(search_term, ignored_folders, verbose):
-    """Search for directories containing the search term and clear their contents."""
-    total_deleted_size = 0
-    cleared_directories = []
-    home_dir = os.path.expanduser("~")
-    directories_to_clear = []
-
-    search_dirs = [
-        home_dir,
-        os.path.join(home_dir, ".var", "app")
-    ]
-
-    for search_dir in search_dirs:
-        if not os.path.exists(search_dir):
-            if verbose:
-                print(f"Skipping non-existent path: {search_dir}")
+    home = Path.home().resolve()
+    total = failures = 0
+    seen: set[Path] = set()
+    for target, protected in allowed_cache_dirs(home):
+        resolved = target.resolve(strict=False)
+        if resolved in seen:
             continue
+        seen.add(resolved)
+        # Confinement: every target must remain beneath HOME.
+        if resolved != home and home not in resolved.parents:
+            print(f"Refusing cache target outside HOME: {target}", file=sys.stderr)
+            failures += 1
+            continue
+        deleted, failed = clear_tree_contents(target, protected=protected, dry_run=args.dry_run, verbose=args.verbose)
+        total += deleted
+        failures += failed
 
-        for dirpath, dirnames, filenames in os.walk(search_dir):
-            # Exclude specified directories
-            dirnames[:] = [d for d in dirnames if d not in ignored_folders]
+    mode = "would delete" if args.dry_run else "successfully deleted"
+    print(f"Total size {mode}: {total} bytes")
+    if failures:
+        print(f"Cleanup incomplete: {failures} deletion/inspection failure(s).", file=sys.stderr)
+        return 1
+    return 0
 
-            for dirname in dirnames:
-                full_path = os.path.join(dirpath, dirname)
-                if full_path in [
-                    os.path.join(home_dir, ".cache", "antidote"),
-                    os.path.join(home_dir, ".librewolf"),
-                    os.path.join(home_dir, ".local", "share", "ice", "firefox")
-                ]:
-                    if verbose:
-                        print(f"Skipping protected directory: {full_path}")
-                    continue
-
-                if search_term in dirname.lower():
-                    dir_size = get_directory_size(full_path)
-
-                    if dir_size >= 4:  # Only clear directories >= 4MB
-                        directories_to_clear.append((full_path, dir_size))
-
-    directories_to_clear.sort(key=lambda x: x[1])
-
-    for full_path, dir_size in directories_to_clear:
-        if clear_directory_contents(full_path):
-            cleared_directories.append(full_path)
-            total_deleted_size += dir_size
-            if verbose:
-                print(f"Cleared contents of: {full_path} ({dir_size:.2f}MB)")
-
-    return total_deleted_size, cleared_directories
-
-def main():
-    parser = argparse.ArgumentParser(description="Clear specified directories and their contents.")
-    parser.add_argument('-v', '--verbose', action='store_true', help="Show detailed output.")
-    args = parser.parse_args()
-
-    ignored_folders = [
-        "pycache", ".git", ".svn", "node_modules", "venv"
-    ]
-
-    print("\n== Clearing morgue directories in browser paths ==")
-    total_morgue_cleared, morgue_dirs = clear_morgue_directories(args.verbose)
-
-    print(f"\nTotal size cleared from morgue directories: {total_morgue_cleared:.2f}MB")
-
-    print("\n== Searching for cache directories ==")
-    total_cache_cleared, cache_dirs = search_and_clear_directories("cache", ignored_folders, args.verbose)
-
-    print(f"\nTotal size cleared from cache directories: {total_cache_cleared:.2f}MB")
-
-    total_cleared = total_morgue_cleared + total_cache_cleared
-    print(f"\n== Total size cleared: {total_cleared:.2f}MB ==")
-    print("Cleanup completed.")
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

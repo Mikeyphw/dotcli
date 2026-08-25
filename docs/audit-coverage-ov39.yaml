@@ -1,0 +1,10 @@
+overlay: OV39
+baseline_revision: 604cd2f
+primary: [SCF-027]
+raw: [SBH-052, SBH-090, SBH-113, SBH-201, SBH-229, SBH-230, SBH-282, SBH-285]
+contracts:
+  - destructive cleanup uses explicit allowlists/exact predicates instead of substring-wide discovery
+  - inability to inspect file-use state is unsafe/unknown and blocks mutation
+  - bytes are counted only after successful deletion
+  - requested partial cleanup failure returns nonzero
+  - retired clearCache source delegates to the hardened managed implementation or fails closed

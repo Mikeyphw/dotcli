@@ -1,74 +1,64 @@
-#!/bin/bash
+#!/usr/bin/env bash
+set -u
 
-# Define the base directory
-BASE_DIR="/home/mike/Documents/Electronic Arts/The Sims 3"
+BASE_DIR="${SIMS3_DIR:-$HOME/Documents/Electronic Arts/The Sims 3}"
 TOTAL_SIZE=0
+FAILURES=0
 
-# Function to delete files and accumulate their sizes
-delete_files() {
+record_delete() {
+    local file=$1 size
+    [[ -f "$file" || -L "$file" ]] || return 0
+    size=$(stat -c%s -- "$file" 2>/dev/null || printf '0')
+    if rm -f -- "$file"; then
+        TOTAL_SIZE=$((TOTAL_SIZE + size))
+        echo "Deleted: $file (Size: $size bytes)"
+    else
+        echo "Failed to delete: $file" >&2
+        FAILURES=$((FAILURES + 1))
+    fi
+}
+
+delete_stream() {
+    local file
     while IFS= read -r -d '' file; do
-        if [[ -f "$file" ]]; then
-            FILE_SIZE=$(stat -c%s "$file")  # Get the size of the file
-            TOTAL_SIZE=$((TOTAL_SIZE + FILE_SIZE))  # Accumulate the size
-            echo "Deleting: $file (Size: $FILE_SIZE bytes)"  # Debug output
-            rm -f "$file"  # Delete the file
-        else
-            echo "File not found: $file"  # Debug output for missing files
-        fi
+        record_delete "$file"
     done
 }
 
-# Delete .package files with 'Cache' in the name
-echo "Searching for .package files with 'Cache' in the name..."
-find "$BASE_DIR" -maxdepth 2 -type f -name "*.package" -name "*Cache*" -print0 | delete_files
+run_find_delete() {
+    local dir=$1; shift
+    [[ -d "$dir" ]] || return 0
+    delete_stream < <(find "$dir" "$@" -print0)
+}
 
-# Delete files starting with 'ScriptError'
-echo "Searching for files starting with 'ScriptError'..."
-find "$BASE_DIR" -maxdepth 2 -type f -name "ScriptError*" -print0 | delete_files
+[[ -d "$BASE_DIR" ]] || { echo "Sims 3 directory not found: $BASE_DIR" >&2; exit 2; }
 
-# Inside the DCCache folder, delete missingdeps.idx and dcc.ent
+echo "Searching for cache packages..."
+run_find_delete "$BASE_DIR" -maxdepth 2 -type f -name "*.package" -name "*Cache*"
+run_find_delete "$BASE_DIR" -maxdepth 2 -type f -name "ScriptError*"
+
 DCCACHE_DIR="$BASE_DIR/DCCache"
-echo "Checking for specific files in DCCache..."
-if [[ -f "$DCCACHE_DIR/missingdeps.idx" ]]; then
-    FILE_SIZE=$(stat -c%s "$DCCACHE_DIR/missingdeps.idx")
-    TOTAL_SIZE=$((TOTAL_SIZE + FILE_SIZE))
-    echo "Deleting: $DCCACHE_DIR/missingdeps.idx (Size: $FILE_SIZE bytes)"
-    rm -f "$DCCACHE_DIR/missingdeps.idx"
-fi
+record_delete "$DCCACHE_DIR/missingdeps.idx"
+record_delete "$DCCACHE_DIR/dcc.ent"
+run_find_delete "$BASE_DIR/Downloads" -maxdepth 2 -type f -name "*.bin"
+run_find_delete "$BASE_DIR/SigsCache" -maxdepth 2 -type f -name "*.bin"
+run_find_delete "$BASE_DIR/DCBackup" -type f ! -name "ccmerged.package"
+run_find_delete "$BASE_DIR/WorldCaches" -type f
 
-if [[ -f "$DCCACHE_DIR/dcc.ent" ]]; then
-    FILE_SIZE=$(stat -c%s "$DCCACHE_DIR/dcc.ent")
-    TOTAL_SIZE=$((TOTAL_SIZE + FILE_SIZE))
-    echo "Deleting: $DCCACHE_DIR/dcc.ent (Size: $FILE_SIZE bytes)"
-    rm -f "$DCCACHE_DIR/dcc.ent"
-fi
-
-# Inside the Downloads folder, delete any *.bin file
-DOWNLOADS_DIR="$BASE_DIR/Downloads"
-echo "Searching for *.bin files in Downloads..."
-find "$DOWNLOADS_DIR" -maxdepth 2 -type f -name "*.bin" -print0 | delete_files
-
-# Inside the SigsCache folder, delete any *.bin file
-SIGSCACHE_DIR="$BASE_DIR/SigsCache"
-echo "Searching for *.bin files in SigsCache..."
-find "$SIGSCACHE_DIR" -maxdepth 2 -type f -name "*.bin" -print0 | delete_files
-
-# Inside the DCBackup folder, delete everything BUT ccmerged.package
-DCBACKUP_DIR="$BASE_DIR/DCBackup"
-echo "Deleting files in DCBackup except ccmerged.package..."
-find "$DCBACKUP_DIR" -type f ! -name "ccmerged.package" -print0 | delete_files
-
-# Inside the WorldCaches folder, delete all files but keep the folder
-WORLDCACHES_DIR="$BASE_DIR/WorldCaches"
-echo "Deleting all files in WorldCaches but keeping the folder..."
-find "$WORLDCACHES_DIR" -type f -print0 | delete_files
-
-# Delete the Thumbnails subfolder if it exists
-THUMBNAILS_DIR="$WORLDCACHES_DIR/Thumbnails"
+THUMBNAILS_DIR="$BASE_DIR/WorldCaches/Thumbnails"
 if [[ -d "$THUMBNAILS_DIR" ]]; then
-    echo "Deleting Thumbnails subfolder..."
-    rm -rf "$THUMBNAILS_DIR"  # Use -rf to remove the directory and its contents
+    thumb_size=$(du -sb -- "$THUMBNAILS_DIR" 2>/dev/null | awk '{print $1}' || printf '0')
+    if rm -rf -- "$THUMBNAILS_DIR"; then
+        TOTAL_SIZE=$((TOTAL_SIZE + thumb_size))
+        echo "Deleted Thumbnails directory (Size: $thumb_size bytes)"
+    else
+        echo "Failed to delete: $THUMBNAILS_DIR" >&2
+        FAILURES=$((FAILURES + 1))
+    fi
 fi
 
-# Output the total size of deleted files
-echo "Total size of deleted files: $TOTAL_SIZE bytes"
+echo "Total size of successfully deleted files: $TOTAL_SIZE bytes"
+if (( FAILURES > 0 )); then
+    echo "Cleanup incomplete: $FAILURES deletion(s) failed." >&2
+    exit 1
+fi

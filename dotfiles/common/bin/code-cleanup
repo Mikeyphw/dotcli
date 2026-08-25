@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
+from __future__ import annotations
+
 import argparse
+import fnmatch
 import os
+from pathlib import Path
 import shutil
 import subprocess
 import sys
 
-# Try to import rich for pretty printing
 try:
     from rich.console import Console
     console = Console()
@@ -13,122 +16,121 @@ except ImportError:
     console = None
 
 
-def log(msg, style=None):
-    """Helper to print with rich if available, else plain."""
+def log(msg: str, style: str | None = None) -> None:
     if console:
         console.print(msg, style=style)
     else:
         print(msg)
 
 
-def clean_temp_files(dryrun=False):
-    """Remove Python/project hygiene files and directories."""
-    log("Cleaning project hygiene files...", style="bold cyan")
-
-    # Directories safe to delete
-    dirs_to_remove = [
-        "__pycache__",
-        ".pytest_cache",
-        ".ruff_cache",
-        ".mypy_cache",
-        ".hypothesis",
-        ".tox",
-        "htmlcov",
-    ]
-
-    # Files safe to delete
-    file_patterns = [
-        ".coverage",
-        "*.pyc",
-        "*.pyo",
-        "*~",
-        "*.swp",
-    ]
-
-    # Remove directories
-    for root, dirs, _ in os.walk(".", topdown=True):
-        for d in dirs:
-            if d in dirs_to_remove:
-                path = os.path.join(root, d)
-                if dryrun:
-                    log(f"[dry-run] Would remove directory: {path}", style="yellow")
-                else:
-                    shutil.rmtree(path, ignore_errors=True)
-                    log(f"Removed directory: {path}", style="green")
-
-    # Remove files
-    for root, _, files in os.walk("."):
-        for f in files:
-            for pattern in file_patterns:
-                if pattern.startswith("*") and f.endswith(pattern.replace("*", "")):
-                    path = os.path.join(root, f)
-                    if dryrun:
-                        log(f"[dry-run] Would remove file: {path}", style="yellow")
-                    else:
-                        os.remove(path)
-                        log(f"Removed file: {path}", style="green")
-                elif f == pattern:
-                    path = os.path.join(root, f)
-                    if dryrun:
-                        log(f"[dry-run] Would remove file: {path}", style="yellow")
-                    else:
-                        os.remove(path)
-                        log(f"Removed file: {path}", style="green")
-
-    log("Cleanup complete.", style="bold cyan")
-
-
-def clean_md_files(dryrun=False):
-    """Interactive Markdown cleanup with fzf + bat."""
+def remove_file(path: Path, *, dryrun: bool) -> bool:
+    if dryrun:
+        log(f"[dry-run] Would remove file: {path}", style="yellow")
+        return True
     try:
-        result = subprocess.run(
-            ["bash", "-c", "find . -type f -name '*.md' | fzf --multi "
-                           "--prompt='Select markdown files to delete: ' "
-                           "--preview 'bat --style=numbers --color=always {}' "
-                           "--preview-window=right:60%"],
-            capture_output=True,
-            text=True
-        )
-        files = result.stdout.strip()
-    except FileNotFoundError:
-        log("fzf or bat not installed.", style="red")
-        sys.exit(1)
+        path.unlink()
+    except OSError as exc:
+        log(f"Failed to remove file {path}: {exc}", style="red")
+        return False
+    log(f"Removed file: {path}", style="green")
+    return True
 
-    if files:
-        log("You selected:\n" + files, style="bold magenta")
-        confirm = input("Are you sure you want to delete these files? [y/N] ")
-        if confirm.lower() == "y":
-            for f in files.splitlines():
-                if dryrun:
-                    log(f"[dry-run] Would remove: {f}", style="yellow")
-                else:
-                    os.remove(f)
-                    log(f"Removed: {f}", style="green")
-        else:
-            log("Aborted.", style="red")
-    else:
+
+def remove_dir(path: Path, *, dryrun: bool) -> bool:
+    if dryrun:
+        log(f"[dry-run] Would remove directory: {path}", style="yellow")
+        return True
+    try:
+        shutil.rmtree(path)
+    except OSError as exc:
+        log(f"Failed to remove directory {path}: {exc}", style="red")
+        return False
+    log(f"Removed directory: {path}", style="green")
+    return True
+
+
+def clean_temp_files(dryrun: bool = False) -> int:
+    log("Cleaning project hygiene files...", style="bold cyan")
+    dirs_to_remove = {"__pycache__", ".pytest_cache", ".ruff_cache", ".mypy_cache", ".hypothesis", ".tox", "htmlcov"}
+    file_patterns = (".coverage", "*.pyc", "*.pyo", "*~", "*.swp")
+    failures = 0
+
+    for current, dirs, _ in os.walk(".", topdown=True):
+        # Do not descend into directories selected for removal.
+        selected = [d for d in dirs if d in dirs_to_remove]
+        dirs[:] = [d for d in dirs if d not in dirs_to_remove]
+        for name in selected:
+            failures += not remove_dir(Path(current) / name, dryrun=dryrun)
+
+    for current, _, files in os.walk("."):
+        for name in files:
+            if any(fnmatch.fnmatchcase(name, pattern) for pattern in file_patterns):
+                failures += not remove_file(Path(current) / name, dryrun=dryrun)
+
+    if failures:
+        log(f"Cleanup incomplete: {failures} deletion(s) failed.", style="bold red")
+        return 1
+    log("Cleanup complete.", style="bold cyan")
+    return 0
+
+
+def clean_md_files(dryrun: bool = False) -> int:
+    fzf = shutil.which("fzf")
+    bat = shutil.which("bat")
+    missing = [name for name, value in (("fzf", fzf), ("bat", bat)) if not value]
+    if missing:
+        log("Missing required interactive tool(s): " + ", ".join(missing), style="red")
+        return 2
+
+    candidates = [str(path) for path in Path(".").rglob("*.md") if ".git" not in path.parts]
+    if not candidates:
+        log("No Markdown files found.", style="yellow")
+        return 0
+
+    result = subprocess.run(
+        [
+            fzf,
+            "--multi",
+            "--prompt=Select markdown files to delete: ",
+            f"--preview={bat} --style=numbers --color=always -- {{}}",
+            "--preview-window=right:60%",
+        ],
+        input="\n".join(candidates) + "\n",
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode == 1:
         log("No files selected.", style="yellow")
+        return 0
+    if result.returncode != 0:
+        log(f"fzf failed with exit status {result.returncode}.", style="red")
+        return 1
+
+    selected = [Path(item) for item in result.stdout.splitlines() if item]
+    if not selected:
+        log("No files selected.", style="yellow")
+        return 0
+    log("You selected:\n" + "\n".join(map(str, selected)), style="bold magenta")
+    try:
+        confirmed = input("Are you sure you want to delete these files? [y/N] ").strip().lower() == "y"
+    except EOFError:
+        confirmed = False
+    if not confirmed:
+        log("Aborted.", style="red")
+        return 0
+
+    failures = sum(not remove_file(path, dryrun=dryrun) for path in selected)
+    return 1 if failures else 0
 
 
-def main():
+def main() -> int:
     parser = argparse.ArgumentParser(description="Project hygiene cleanup utility")
-    parser.add_argument(
-        "--clean-md", "-m",
-        action="store_true",
-        help="Interactive cleanup of Markdown files"
-    )
-    parser.add_argument(
-        "--dry-run", "-n",
-        action="store_true",
-        help="Show what would be deleted without actually removing"
-    )
+    parser.add_argument("--clean-md", "-m", action="store_true", help="Interactive cleanup of Markdown files")
+    parser.add_argument("--dry-run", "-n", action="store_true", help="Show what would be deleted without removing it")
     args = parser.parse_args()
-
-    if args.clean_md:
-        clean_md_files(dryrun=args.dry_run)
-    else:
-        clean_temp_files(dryrun=args.dry_run)
+    return clean_md_files(args.dry_run) if args.clean_md else clean_temp_files(args.dry_run)
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

@@ -1,4 +1,4 @@
-#!/bin/env python3
+#!/usr/bin/env python3
 import os
 import sys
 import re
@@ -6,20 +6,21 @@ import signal
 import logging
 import subprocess
 import argparse
+import shutil
 from pathlib import Path
 from inotify_simple import INotify, flags
 
+HOME = Path.home()
 WATCH_PATHS = [
-    "/home/mike/bkx",
-    "/home/mike/Documents/docs",
-    "/home/mike/pyncode",
-    "/home/mike/Projects",
-    "/home/mike/Documents/Projects",
-    "/home/mike/.python_scripts",
-    "/home/mike/copier_cli_tui"
+    str(HOME / "bkx"),
+    str(HOME / "Documents/docs"),
+    str(HOME / "pyncode"),
+    str(HOME / "Projects"),
+    str(HOME / "Documents/Projects"),
+    str(HOME / ".python_scripts"),
+    str(HOME / "copier_cli_tui"),
 ]
 
-TRASH_CMD = "/home/mike/.local/bin/trash-put"
 
 DENY_NAME_PATTERNS = [
     r"^<",
@@ -73,7 +74,10 @@ def is_invalid_name(name: str) -> bool:
 
 
 def safe_trash(path: str) -> None:
-    subprocess.run([TRASH_CMD, path], check=True)
+    trash_cmd = shutil.which("trash-put")
+    if not trash_cmd:
+        raise RuntimeError("trash-put is unavailable")
+    subprocess.run([trash_cmd, path], check=True)
 
 
 def confirm(prompt: str) -> bool:
@@ -135,6 +139,7 @@ def sweep(path: str, apply: bool) -> int:
             return 0
 
     print("\nTrashing...")
+    failures = 0
     for e in matches:
         try:
             safe_trash(e.path)
@@ -150,16 +155,16 @@ def sweep(path: str, apply: bool) -> int:
                 e.inode(),
                 exc,
             )
+            failures += 1
 
-    return 0
+    return 1 if failures else 0
 
 
 def notify_desktop(title: str, message: str) -> None:
     try:
-        subprocess.run(
-            ["/usr/bin/notify-send", title, message],
-            check=False,
-        )
+        notify = shutil.which("notify-send")
+        if notify:
+            subprocess.run([notify, title, message], check=False)
     except Exception:
         pass
 
@@ -177,9 +182,15 @@ def run_daemon() -> None:
     inotify = INotify()
     wd_map: dict[int, str] = {}
 
+    watched = 0
     for base in WATCH_PATHS:
+        if not os.path.isdir(base):
+            continue
         add_recursive_watches(inotify, base, wd_map)
         logging.info("Folder guard started on %s", base)
+        watched += 1
+    if not watched:
+        raise SystemExit("No configured folder-guard paths exist; refusing to run an idle daemon")
 
     def shutdown(*_):
         logging.info("Folder guard stopped")
@@ -201,7 +212,11 @@ def run_daemon() -> None:
                             continue
 
                         if is_invalid_name(entry.name):
-                            safe_trash(entry.path)
+                            try:
+                                safe_trash(entry.path)
+                            except Exception as exc:
+                                logging.error("Failed to trash event path %r: %s", entry.path, exc)
+                                continue
                             logging.warning(
                                 "Trashed via event: %r inode=%d",
                                 entry.path,
