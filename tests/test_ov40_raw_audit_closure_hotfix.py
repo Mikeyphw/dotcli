@@ -86,6 +86,25 @@ def test_ov26_clearcache_dry_run_has_no_marker_or_log_side_effect(tmp_path: Path
     assert not log_dir.exists()
 
 
+def test_ov28_every_shipped_cp2rc_variant_defers_logger_until_transfer(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]):
+    original_makedirs = os.makedirs
+
+    def deny_log_dir(path, *args, **kwargs):
+        if os.fspath(path) == "/sdcard/.logs":
+            raise PermissionError("synthetic unwritable log directory")
+        return original_makedirs(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "makedirs", deny_log_dir)
+    variants = sorted(DOT.rglob("cp2rc"))
+    assert variants, "expected at least one shipped cp2rc variant"
+    for index, path in enumerate(variants):
+        module = load_module(path, f"ov40_cp2rc_{index}")
+        assert module.logger is None, path
+        monkeypatch.setattr(sys, "argv", [str(path), "explain", "0"])
+        module.main()
+        assert capsys.readouterr().out.strip() == "Success"
+
+
 def test_ov28_legacy_clearcache_delegates_to_canonical_implementation():
     legacy = text("dotfiles/termux/bin/clearCache.py")
     assert 'parent.parent / "tasker" / "clearCache.py"' in legacy

@@ -31,9 +31,11 @@ def setup_logger():
     logger.addHandler(handler)
     return logger
 
-logger = setup_logger()
+logger = None
 
 def run_rclone(input_path, remote_path):
+    global logger
+    logger = setup_logger()
     if not os.path.exists(input_path):
         logger.error(f"Invalid input path: {input_path}")
         sys.exit(1)

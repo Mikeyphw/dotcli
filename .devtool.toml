@@ -16,8 +16,8 @@ environment = ".devtool/venvs/dotcli"
 # The complete test suite covers both CLI and web functionality.
 extras = ["dev", "web"]
 
-# Starlette/FastAPI TestClient requires httpx, but Dotcli currently
-# doesn't declare it in its dev/web extras.
+# Keep validator frontends explicit even though the dev extra also declares
+# them, so Devtool can bootstrap collection/build prerequisites independently.
 validator_dependencies = [
     "httpx>=0.27,<1.0",
     "build>=1.2,<2.0",
