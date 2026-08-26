@@ -16,6 +16,7 @@ binaries:
     host: mike_550XDA
     asset_kind: binary
     language: bash
+    completion_name: 7zip-wine.sh
   7zz:
     enabled: true
     scope: host
@@ -33,6 +34,7 @@ binaries:
     host: mike_550XDA
     asset_kind: binary
     language: unknown
+    completion_name: 7zz
   MergePagesUrls.py:
     enabled: true
     scope: host
@@ -49,6 +51,7 @@ binaries:
     host: termux
     asset_kind: binary
     language: python
+    completion_name: MergePagesUrls.py
   adb-install.sh:
     enabled: true
     scope: host
@@ -66,6 +69,7 @@ binaries:
     host: mike_550XDA
     asset_kind: binary
     language: bash
+    completion_name: adb-install.sh
   alien.sh:
     enabled: true
     scope: host
@@ -82,6 +86,7 @@ binaries:
     host: termux
     asset_kind: binary
     language: bash
+    completion_name: alien.sh
   analyze_videos.sh:
     enabled: true
     scope: common
@@ -97,6 +102,7 @@ binaries:
     - media
     asset_kind: binary
     language: python
+    completion_name: analyze_videos.sh
   aoe3_civ.py:
     enabled: true
     scope: host
@@ -113,6 +119,7 @@ binaries:
     host: mike_550XDA
     asset_kind: binary
     language: python
+    completion_name: aoe3_civ.py
   aoe3_civ.sh:
     enabled: true
     scope: host
@@ -129,6 +136,7 @@ binaries:
     host: mike_550XDA
     asset_kind: binary
     language: bash
+    completion_name: aoe3_civ.sh
   apply_diff:
     enabled: true
     scope: common
@@ -144,22 +152,7 @@ binaries:
     - git
     asset_kind: binary
     language: python
-  apt-wrapper:
-    enabled: true
-    scope: host
-    source_path: mike_550XDA/bin/apt-wrapper
-    target_name: apt-wrapper
-    description: Host (mike_550XDA) bash script for apt-wrapper
-    kind: script
-    interpreter: /usr/bin/env bash
-    backup: {}
-    tags:
-    - host
-    - mike_550XDA
-    - bash
-    host: mike_550XDA
-    asset_kind: binary
-    language: bash
+    completion_name: apply_diff
   apt:
     enabled: true
     scope: host
@@ -177,6 +170,7 @@ binaries:
     host: mike_550XDA
     asset_kind: binary
     language: bash
+    completion_name: apt
   apt-get:
     enabled: true
     scope: host
@@ -194,6 +188,37 @@ binaries:
     host: mike_550XDA
     asset_kind: binary
     language: bash
+    completion_name: apt-get
+  apt-wrapper:
+    enabled: true
+    scope: host
+    source_path: mike_550XDA/bin/apt-wrapper
+    target_name: apt-wrapper
+    description: Host (mike_550XDA) bash script for apt-wrapper
+    kind: script
+    interpreter: /usr/bin/env bash
+    backup: {}
+    tags:
+    - host
+    - mike_550XDA
+    - bash
+    host: mike_550XDA
+    asset_kind: binary
+    language: bash
+    completion_name: apt-wrapper
+  awesome-zsh-server:
+    asset_kind: binary
+    enabled: true
+    scope: common
+    source_path: common/bin/awesome-zsh-server
+    target_name: awesome-zsh-server
+    description: ''
+    kind: script
+    language: python
+    interpreter: python3
+    tags: []
+    backup: {}
+    completion_name: awesome-zsh-server
   backup.py:
     enabled: true
     scope: host
@@ -211,6 +236,7 @@ binaries:
     host: termux
     asset_kind: binary
     language: python
+    completion_name: backup.py
   bbit:
     enabled: true
     scope: host
@@ -227,6 +253,7 @@ binaries:
     host: mike_550XDA
     asset_kind: binary
     language: python
+    completion_name: bbit
   bind-mount:
     enabled: true
     scope: host
@@ -243,6 +270,7 @@ binaries:
     host: termux
     asset_kind: binary
     language: bash
+    completion_name: bind-mount
   blackbox_clean_invalid:
     enabled: true
     scope: host
@@ -259,6 +287,7 @@ binaries:
     asset_kind: binary
     language: python
     host: mike_550XDA
+    completion_name: blackbox_clean_invalid
   bleachbit.sh:
     enabled: true
     scope: host
@@ -275,6 +304,7 @@ binaries:
     host: mike_550XDA
     asset_kind: binary
     language: bash
+    completion_name: bleachbit.sh
   brew:
     enabled: true
     scope: host
@@ -291,6 +321,7 @@ binaries:
     host: mike_550XDA
     asset_kind: binary
     language: bash
+    completion_name: brew
   build_sv:
     enabled: true
     scope: host
@@ -307,6 +338,7 @@ binaries:
     host: mike_550XDA
     asset_kind: binary
     language: zsh
+    completion_name: build_sv
   cam_cutter:
     enabled: true
     scope: host
@@ -354,6 +386,7 @@ binaries:
     - python
     asset_kind: binary
     language: python
+    completion_name: cedt
   change_uuid:
     enabled: false
     scope: host
@@ -387,6 +420,7 @@ binaries:
     host: termux
     asset_kind: binary
     language: bash
+    completion_name: check-in-use.sh
   chext:
     enabled: true
     scope: common
@@ -401,6 +435,7 @@ binaries:
     - bash
     asset_kind: binary
     language: bash
+    completion_name: chext
   chroot-send:
     enabled: true
     scope: host
@@ -418,6 +453,7 @@ binaries:
     asset_kind: binary
     language: python
     host: mike_550XDA
+    completion_name: chroot-send
   chroot_manjaro:
     enabled: true
     scope: host
@@ -452,6 +488,7 @@ binaries:
     host: termux
     asset_kind: binary
     language: python
+    completion_name: chthm
   cleanSims3Cache:
     enabled: true
     scope: host
@@ -468,6 +505,7 @@ binaries:
     host: mike_550XDA
     asset_kind: binary
     language: bash
+    completion_name: cleanSims3Cache
   clearCache.py:
     enabled: true
     scope: host
@@ -484,6 +522,7 @@ binaries:
     host: termux
     asset_kind: binary
     language: python
+    completion_name: clearCache.py
   clearSVmods:
     enabled: true
     scope: host
@@ -500,6 +539,7 @@ binaries:
     host: mike_550XDA
     asset_kind: binary
     language: python
+    completion_name: clearSVmods
   code-cleanup:
     enabled: true
     scope: common
@@ -514,6 +554,7 @@ binaries:
     - python
     asset_kind: binary
     language: python
+    completion_name: code-cleanup
   comics-dl:
     enabled: true
     scope: common
@@ -528,6 +569,7 @@ binaries:
     - python
     asset_kind: binary
     language: python
+    completion_name: comics-dl
   compare_and_move_mp4:
     enabled: true
     scope: host
@@ -545,6 +587,7 @@ binaries:
     host: mike_550XDA
     asset_kind: binary
     language: bash
+    completion_name: compare_and_move_mp4
   count:
     enabled: true
     scope: common
@@ -576,6 +619,7 @@ binaries:
     host: termux
     asset_kind: binary
     language: python
+    completion_name: cp2rc
   cpcode:
     enabled: true
     scope: common
@@ -590,6 +634,7 @@ binaries:
     - python
     asset_kind: binary
     language: python
+    completion_name: cpcode
   create_desktop_entries.sh:
     enabled: true
     scope: host
@@ -606,6 +651,7 @@ binaries:
     host: mike_550XDA
     asset_kind: binary
     language: bash
+    completion_name: create_desktop_entries.sh
   cut_tilesheet:
     enabled: true
     scope: common
@@ -620,6 +666,7 @@ binaries:
     - python
     asset_kind: binary
     language: python
+    completion_name: cut_tilesheet
   delCache:
     enabled: true
     scope: host
@@ -636,6 +683,7 @@ binaries:
     host: mike_550XDA
     asset_kind: binary
     language: bash
+    completion_name: delCache
   delCache.py:
     enabled: true
     scope: host
@@ -652,6 +700,7 @@ binaries:
     host: mike_550XDA
     asset_kind: binary
     language: python
+    completion_name: delCache.py
   dotenv:
     enabled: true
     scope: host
@@ -668,6 +717,7 @@ binaries:
     host: mike_550XDA
     asset_kind: binary
     language: python
+    completion_name: dotenv
   dotsync-zsh-init.zsh:
     enabled: true
     scope: common
@@ -683,6 +733,7 @@ binaries:
     - sync
     asset_kind: binary
     language: zsh
+    completion_name: dotsync-zsh-init.zsh
   dotsync_hook.sh:
     enabled: true
     scope: common
@@ -698,6 +749,7 @@ binaries:
     - sync
     asset_kind: binary
     language: zsh
+    completion_name: dotsync_hook.sh
   download_scrcpy:
     enabled: true
     scope: host
@@ -714,6 +766,7 @@ binaries:
     host: mike_550XDA
     asset_kind: binary
     language: bash
+    completion_name: download_scrcpy
   dtf_check_and_run.zsh:
     enabled: true
     scope: common
@@ -728,6 +781,7 @@ binaries:
     - zsh
     asset_kind: binary
     language: zsh
+    completion_name: dtf_check_and_run.zsh
   encode.py:
     enabled: true
     scope: common
@@ -759,6 +813,7 @@ binaries:
     - python
     asset_kind: binary
     language: python
+    completion_name: encode2.py
   encryptor.py:
     enabled: true
     scope: common
@@ -792,6 +847,7 @@ binaries:
     host: termux
     asset_kind: binary
     language: python
+    completion_name: extractPageUrls.py
   f2py:
     enabled: true
     scope: host
@@ -808,6 +864,7 @@ binaries:
     host: mike_550XDA
     asset_kind: binary
     language: python
+    completion_name: f2py
   filterUrlInfo.py:
     enabled: true
     scope: host
@@ -824,6 +881,7 @@ binaries:
     host: termux
     asset_kind: binary
     language: python
+    completion_name: filterUrlInfo.py
   flask:
     enabled: true
     scope: host
@@ -840,6 +898,7 @@ binaries:
     host: mike_550XDA
     asset_kind: binary
     language: python
+    completion_name: flask
   flatpak:
     enabled: true
     scope: host
@@ -856,6 +915,7 @@ binaries:
     host: mike_550XDA
     asset_kind: binary
     language: bash
+    completion_name: flatpak
   getDownloadMoveFolder.sh:
     enabled: true
     scope: host
@@ -872,6 +932,7 @@ binaries:
     host: termux
     asset_kind: binary
     language: bash
+    completion_name: getDownloadMoveFolder.sh
   getUpdateableModules.sh:
     enabled: true
     scope: host
@@ -888,6 +949,7 @@ binaries:
     host: termux
     asset_kind: binary
     language: bash
+    completion_name: getUpdateableModules.sh
   git_modules:
     enabled: true
     scope: host
@@ -905,6 +967,7 @@ binaries:
     host: mike_550XDA
     asset_kind: binary
     language: bash
+    completion_name: git_modules
   git_update:
     enabled: true
     scope: common
@@ -920,6 +983,7 @@ binaries:
     - git
     asset_kind: binary
     language: zsh
+    completion_name: git_update
   gitssh:
     enabled: true
     scope: host
@@ -938,6 +1002,7 @@ binaries:
     host: termux
     asset_kind: binary
     language: bash
+    completion_name: gitssh
   grant_permission.sh:
     enabled: true
     scope: host
@@ -954,6 +1019,7 @@ binaries:
     host: termux
     asset_kind: binary
     language: bash
+    completion_name: grant_permission.sh
   hairCheck:
     enabled: true
     scope: host
@@ -972,6 +1038,7 @@ binaries:
     language: bash
     requires_commands:
     - hair-check-core
+    completion_name: hairCheck
   ipconfig:
     enabled: true
     scope: host
@@ -988,6 +1055,7 @@ binaries:
     host: termux
     asset_kind: binary
     language: bash
+    completion_name: ipconfig
   jsonManager.py:
     enabled: true
     scope: host
@@ -1004,6 +1072,7 @@ binaries:
     host: termux
     asset_kind: binary
     language: python
+    completion_name: jsonManager.py
   l:
     enabled: true
     scope: common
@@ -1018,6 +1087,7 @@ binaries:
     - zsh
     asset_kind: binary
     language: zsh
+    completion_name: l
   launch-termux-x11.sh:
     enabled: true
     scope: host
@@ -1034,6 +1104,7 @@ binaries:
     host: termux
     asset_kind: binary
     language: bash
+    completion_name: launch-termux-x11.sh
   link_docs:
     enabled: true
     scope: host
@@ -1050,6 +1121,7 @@ binaries:
     host: mike_550XDA
     asset_kind: binary
     language: python
+    completion_name: link_docs
   lint_runner:
     enabled: true
     scope: common
@@ -1064,6 +1136,7 @@ binaries:
     - bash
     asset_kind: binary
     language: bash
+    completion_name: lint_runner
   macfinder:
     enabled: true
     scope: host
@@ -1080,6 +1153,7 @@ binaries:
     host: termux
     asset_kind: binary
     language: bash
+    completion_name: macfinder
   macfinder.php:
     enabled: true
     scope: host
@@ -1096,6 +1170,7 @@ binaries:
     host: termux
     asset_kind: binary
     language: php
+    completion_name: macfinder.php
   merge.py:
     enabled: true
     scope: host
@@ -1112,6 +1187,7 @@ binaries:
     host: termux
     asset_kind: binary
     language: python
+    completion_name: merge.py
   mike_550XDA__zip_code:
     enabled: true
     scope: host
@@ -1129,6 +1205,21 @@ binaries:
     host: mike_550XDA
     asset_kind: binary
     language: bash
+    completion_name: mike_550XDA__zip_code
+  mobile_ssh:
+    asset_kind: binary
+    enabled: true
+    scope: host
+    source_path: common/bin/mobile_ssh
+    target_name: mobile_ssh
+    description: ''
+    kind: script
+    language: bash
+    interpreter: bash
+    tags: []
+    backup: {}
+    host: mike_550XDA
+    completion_name: mobile_ssh
   modSwitch.py:
     enabled: true
     scope: host
@@ -1145,6 +1236,7 @@ binaries:
     host: mike_550XDA
     asset_kind: binary
     language: python
+    completion_name: modSwitch.py
   modSwitch.sh:
     enabled: true
     scope: host
@@ -1161,6 +1253,28 @@ binaries:
     host: mike_550XDA
     asset_kind: binary
     language: bash
+    completion_name: modSwitch.sh
+  move-to-symlink:
+    enabled: true
+    scope: common
+    source_path: common/bin/move-to-symlink
+    target_name: move-to-symlink
+    description: Common python script for move-to-symlink
+    kind: script
+    interpreter: /usr/bin/env python3
+    backup: {}
+    tags:
+    - common
+    - python
+    - symlink
+    asset_kind: binary
+    language: python
+    requires_commands_by_mode:
+      rsync:
+      - rsync
+      tar:
+      - tar
+    completion_name: move-to-symlink
   moveDownload.sh:
     enabled: true
     scope: host
@@ -1177,6 +1291,7 @@ binaries:
     host: termux
     asset_kind: binary
     language: bash
+    completion_name: moveDownload.sh
   nala:
     enabled: true
     scope: host
@@ -1193,6 +1308,7 @@ binaries:
     host: mike_550XDA
     asset_kind: binary
     language: bash
+    completion_name: nala
   newDesktopEntry:
     enabled: true
     scope: host
@@ -1209,6 +1325,7 @@ binaries:
     host: mike_550XDA
     asset_kind: binary
     language: bash
+    completion_name: newDesktopEntry
   newScript:
     enabled: true
     scope: common
@@ -1240,6 +1357,7 @@ binaries:
     host: mike_550XDA
     asset_kind: binary
     language: python
+    completion_name: normalizer
   numpy-config:
     enabled: true
     scope: host
@@ -1256,6 +1374,7 @@ binaries:
     host: mike_550XDA
     asset_kind: binary
     language: python
+    completion_name: numpy-config
   nvim:
     enabled: true
     scope: host
@@ -1272,6 +1391,7 @@ binaries:
     host: termux
     asset_kind: binary
     language: python
+    completion_name: nvim
   omp-set-theme:
     enabled: true
     scope: common
@@ -1286,6 +1406,7 @@ binaries:
     - zsh
     asset_kind: binary
     language: zsh
+    completion_name: omp-set-theme
   omp-theme:
     enabled: true
     scope: common
@@ -1300,6 +1421,7 @@ binaries:
     - python
     asset_kind: binary
     language: python
+    completion_name: omp-theme
   openapp:
     enabled: true
     scope: host
@@ -1316,6 +1438,7 @@ binaries:
     host: termux
     asset_kind: binary
     language: bash
+    completion_name: openapp
   p.patch:
     enabled: false
     scope: common
@@ -1332,6 +1455,22 @@ binaries:
     asset_kind: binary
     language: unknown
     disabled_reason: unified diff is not an executable binary
+  pack_repo:
+    enabled: true
+    scope: common
+    source_path: common/bin/pack_repo
+    target_name: pack_repo
+    description: Common python script for pack_repo
+    kind: script
+    interpreter: /usr/bin/env python3
+    backup: {}
+    tags:
+    - common
+    - python
+    - archive
+    asset_kind: binary
+    language: python
+    completion_name: pack_repo
   patch2git:
     enabled: true
     scope: common
@@ -1351,51 +1490,6 @@ binaries:
     - tar2git
     - zip2git
     completion_name: patch2git
-  pack_repo:
-    enabled: true
-    scope: common
-    source_path: common/bin/pack_repo
-    target_name: pack_repo
-    description: Common python script for pack_repo
-    kind: script
-    interpreter: /usr/bin/env python3
-    backup: {}
-    tags:
-    - common
-    - python
-    - archive
-    asset_kind: binary
-    language: python
-  repo-clean:
-    enabled: true
-    scope: common
-    source_path: common/bin/repo-clean
-    target_name: repo-clean
-    description: Common bash script for repo-clean
-    kind: script
-    interpreter: /usr/bin/env bash
-    backup: {}
-    tags:
-    - common
-    - bash
-    - cleanup
-    asset_kind: binary
-    language: bash
-  rscp:
-    enabled: true
-    scope: common
-    source_path: common/bin/rscp
-    target_name: rscp
-    description: Common python script for rscp
-    kind: script
-    interpreter: /usr/bin/env python3
-    backup: {}
-    tags:
-    - common
-    - python
-    - sync
-    asset_kind: binary
-    language: python
   pkg_wrapper:
     enabled: true
     scope: host
@@ -1412,6 +1506,7 @@ binaries:
     host: mike_550XDA
     asset_kind: binary
     language: bash
+    completion_name: pkg_wrapper
   post-http:
     enabled: true
     scope: common
@@ -1427,22 +1522,7 @@ binaries:
     - network
     asset_kind: binary
     language: zsh
-  move-to-symlink:
-    enabled: true
-    scope: common
-    source_path: common/bin/move-to-symlink
-    target_name: move-to-symlink
-    description: Common python script for move-to-symlink
-    kind: script
-    interpreter: /usr/bin/env python3
-    backup: {}
-    tags:
-    - common
-    - python
-    - symlink
-    asset_kind: binary
-    language: python
-    requires_commands_by_mode: {rsync: [rsync], tar: [tar]}
+    completion_name: post-http
   pyrsa-decrypt:
     enabled: true
     scope: host
@@ -1460,6 +1540,7 @@ binaries:
     host: mike_550XDA
     asset_kind: binary
     language: python
+    completion_name: pyrsa-decrypt
   pyrsa-encrypt:
     enabled: true
     scope: host
@@ -1477,6 +1558,7 @@ binaries:
     host: mike_550XDA
     asset_kind: binary
     language: python
+    completion_name: pyrsa-encrypt
   pyrsa-keygen:
     enabled: true
     scope: host
@@ -1493,6 +1575,7 @@ binaries:
     host: mike_550XDA
     asset_kind: binary
     language: python
+    completion_name: pyrsa-keygen
   pyrsa-priv2pub:
     enabled: true
     scope: host
@@ -1509,6 +1592,7 @@ binaries:
     host: mike_550XDA
     asset_kind: binary
     language: python
+    completion_name: pyrsa-priv2pub
   pyrsa-sign:
     enabled: true
     scope: host
@@ -1525,6 +1609,7 @@ binaries:
     host: mike_550XDA
     asset_kind: binary
     language: python
+    completion_name: pyrsa-sign
   pyrsa-verify:
     enabled: true
     scope: host
@@ -1541,6 +1626,7 @@ binaries:
     host: mike_550XDA
     asset_kind: binary
     language: python
+    completion_name: pyrsa-verify
   rc-grab.py:
     enabled: true
     scope: common
@@ -1558,8 +1644,10 @@ binaries:
     aliases:
     - rc-grab
     completion_name: rc-grab.py
-    requires_python: [tqdm]
-    requires_commands: [rclone]
+    requires_python:
+    - tqdm
+    requires_commands:
+    - rclone
   rc_fd:
     enabled: true
     scope: common
@@ -1594,6 +1682,7 @@ binaries:
     host: mike_550XDA
     asset_kind: binary
     language: bash
+    completion_name: rclone-webdav-servers.sh
   rcloneGitUpdate.sh:
     enabled: true
     scope: host
@@ -1612,6 +1701,7 @@ binaries:
     host: termux
     asset_kind: binary
     language: bash
+    completion_name: rcloneGitUpdate.sh
   rclone_mount.sh:
     enabled: true
     scope: host
@@ -1629,6 +1719,7 @@ binaries:
     host: termux
     asset_kind: binary
     language: bash
+    completion_name: rclone_mount.sh
   rcw:
     enabled: false
     scope: common
@@ -1659,6 +1750,7 @@ binaries:
     - python
     asset_kind: binary
     language: python
+    completion_name: ren_style
   rename_videos_with_date:
     enabled: true
     scope: host
@@ -1676,6 +1768,36 @@ binaries:
     host: mike_550XDA
     asset_kind: binary
     language: bash
+    completion_name: rename_videos_with_date
+  repln:
+    asset_kind: binary
+    enabled: true
+    scope: common
+    source_path: common/bin/repln
+    target_name: repln
+    description: ''
+    kind: script
+    language: unknown
+    interpreter: ''
+    tags: []
+    backup: {}
+    completion_name: repln
+  repo-clean:
+    enabled: true
+    scope: common
+    source_path: common/bin/repo-clean
+    target_name: repo-clean
+    description: Common bash script for repo-clean
+    kind: script
+    interpreter: /usr/bin/env bash
+    backup: {}
+    tags:
+    - common
+    - bash
+    - cleanup
+    asset_kind: binary
+    language: bash
+    completion_name: repo-clean
   rplc-git:
     enabled: true
     scope: common
@@ -1691,6 +1813,23 @@ binaries:
     - git
     asset_kind: binary
     language: python
+    completion_name: rplc-git
+  rscp:
+    enabled: true
+    scope: common
+    source_path: common/bin/rscp
+    target_name: rscp
+    description: Common python script for rscp
+    kind: script
+    interpreter: /usr/bin/env python3
+    backup: {}
+    tags:
+    - common
+    - python
+    - sync
+    asset_kind: binary
+    language: python
+    completion_name: rscp
   runBottle:
     enabled: true
     scope: host
@@ -1707,6 +1846,7 @@ binaries:
     host: mike_550XDA
     asset_kind: binary
     language: bash
+    completion_name: runBottle
   runWithWine:
     enabled: true
     scope: host
@@ -1723,6 +1863,7 @@ binaries:
     host: mike_550XDA
     asset_kind: binary
     language: bash
+    completion_name: runWithWine
   s3rc:
     enabled: true
     scope: host
@@ -1739,6 +1880,7 @@ binaries:
     host: mike_550XDA
     asset_kind: binary
     language: unknown
+    completion_name: s3rc
   sanitize_videos.sh:
     enabled: true
     scope: host
@@ -1756,6 +1898,7 @@ binaries:
     host: mike_550XDA
     asset_kind: binary
     language: python
+    completion_name: sanitize_videos.sh
   scrcpyw:
     enabled: true
     scope: host
@@ -1772,6 +1915,7 @@ binaries:
     host: mike_550XDA
     asset_kind: binary
     language: python
+    completion_name: scrcpyw
   sdmount.sh:
     enabled: true
     scope: host
@@ -1788,6 +1932,7 @@ binaries:
     host: termux
     asset_kind: binary
     language: bash
+    completion_name: sdmount.sh
   send_command:
     enabled: true
     scope: common
@@ -1819,6 +1964,7 @@ binaries:
     host: mike_550XDA
     asset_kind: binary
     language: bash
+    completion_name: set_wallpaper.sh
   snap:
     enabled: true
     scope: host
@@ -1835,6 +1981,7 @@ binaries:
     host: mike_550XDA
     asset_kind: binary
     language: bash
+    completion_name: snap
   sortDownloads.sh:
     enabled: true
     scope: host
@@ -1851,6 +1998,7 @@ binaries:
     host: mike_550XDA
     asset_kind: binary
     language: bash
+    completion_name: sortDownloads.sh
   sshhelper:
     enabled: true
     scope: common
@@ -1869,8 +2017,12 @@ binaries:
     aliases:
     - ssh_helper.py
     completion_name: sshhelper
-    requires_commands: [ssh, scp]
-    optional_commands: [fzf, pv]
+    requires_commands:
+    - ssh
+    - scp
+    optional_commands:
+    - fzf
+    - pv
   start-ubuntu:
     enabled: true
     scope: host
@@ -1888,6 +2040,7 @@ binaries:
     host: termux
     asset_kind: binary
     language: zsh
+    completion_name: start-ubuntu
   startubuntu.zsh:
     enabled: true
     scope: host
@@ -1924,6 +2077,7 @@ binaries:
     host: mike_550XDA
     asset_kind: binary
     language: python
+    completion_name: sv_watcher.py
   tabulate:
     enabled: true
     scope: host
@@ -1940,6 +2094,7 @@ binaries:
     host: mike_550XDA
     asset_kind: binary
     language: python
+    completion_name: tabulate
   telegram:
     enabled: false
     scope: host
@@ -1990,12 +2145,14 @@ binaries:
     host: termux
     asset_kind: binary
     language: bash
+    completion_name: termux-x11.sh
   termux__encode.py:
     enabled: false
     scope: host
     source_path: termux/bin/encode.py
     target_name: encode.py
-    description: Legacy desktop-only encoder retained as source but not deployable on Termux
+    description: Legacy desktop-only encoder retained as source but not deployable
+      on Termux
     kind: script
     interpreter: python3
     backup: {}
@@ -2006,7 +2163,8 @@ binaries:
     host: termux
     asset_kind: binary
     language: python
-    disabled_reason: requires desktop Flatpak/GameMode HandBrake and is incompatible with Termux
+    disabled_reason: requires desktop Flatpak/GameMode HandBrake and is incompatible
+      with Termux
   termux__yt-dlp:
     enabled: true
     scope: host
@@ -2038,6 +2196,7 @@ binaries:
     - bash
     asset_kind: binary
     language: bash
+    completion_name: topg
   update_system.py:
     enabled: true
     scope: host
@@ -2054,6 +2213,7 @@ binaries:
     host: mike_550XDA
     asset_kind: binary
     language: python
+    completion_name: update_system.py
   update_system.sh:
     enabled: true
     scope: host
@@ -2070,6 +2230,20 @@ binaries:
     host: mike_550XDA
     asset_kind: binary
     language: bash
+    completion_name: update_system.sh
+  wallblur:
+    asset_kind: binary
+    enabled: true
+    scope: common
+    source_path: common/bin/wallblur
+    target_name: wallblur
+    description: ''
+    kind: script
+    language: unknown
+    interpreter: ''
+    tags: []
+    backup: {}
+    completion_name: wallblur
   watch_Downloads:
     enabled: true
     scope: host
@@ -2086,6 +2260,7 @@ binaries:
     host: mike_550XDA
     asset_kind: binary
     language: bash
+    completion_name: watch_Downloads
   wineRunnersManager:
     enabled: true
     scope: host
@@ -2102,6 +2277,7 @@ binaries:
     host: mike_550XDA
     asset_kind: binary
     language: bash
+    completion_name: wineRunnersManager
   xml.sh:
     enabled: true
     scope: host
@@ -2118,6 +2294,7 @@ binaries:
     host: mike_550XDA
     asset_kind: binary
     language: bash
+    completion_name: xml.sh
   yt-dlp:
     enabled: true
     scope: common
@@ -2151,6 +2328,7 @@ binaries:
     host: termux
     asset_kind: binary
     language: bash
+    completion_name: yt-dlp_updater
   yt-dpl_updater:
     enabled: true
     scope: common
@@ -2166,6 +2344,7 @@ binaries:
     - media
     asset_kind: binary
     language: bash
+    completion_name: yt-dpl_updater
   yz:
     enabled: true
     scope: common
@@ -2180,6 +2359,7 @@ binaries:
     - zsh
     asset_kind: binary
     language: zsh
+    completion_name: yz
   zip_code:
     enabled: true
     scope: common
@@ -2210,53 +2390,4 @@ binaries:
     - python
     asset_kind: binary
     language: python
-  repln:
-    asset_kind: binary
-    enabled: true
-    scope: common
-    source_path: common/bin/repln
-    target_name: repln
-    description: ''
-    kind: script
-    language: unknown
-    interpreter: ''
-    tags: []
-    backup: {}
-    completion_name: repln
-  awesome-zsh-server:
-    asset_kind: binary
-    enabled: true
-    scope: common
-    source_path: common/bin/awesome-zsh-server
-    target_name: awesome-zsh-server
-    description: ''
-    kind: script
-    language: python
-    interpreter: python3
-    tags: []
-    backup: {}
-  mobile_ssh:
-    asset_kind: binary
-    enabled: true
-    scope: host
-    source_path: common/bin/mobile_ssh
-    target_name: mobile_ssh
-    description: ''
-    kind: script
-    language: bash
-    interpreter: bash
-    tags: []
-    backup: {}
-    host: mike_550XDA
-  wallblur:
-    asset_kind: binary
-    enabled: true
-    scope: common
-    source_path: common/bin/wallblur
-    target_name: wallblur
-    description: ''
-    kind: script
-    language: unknown
-    interpreter: ''
-    tags: []
-    backup: {}
+    completion_name: zrun

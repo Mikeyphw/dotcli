@@ -223,7 +223,7 @@ def search_files(patterns):
         console.print("[yellow]Cache cleared.[/yellow]")
     all_files = load_from_cache("default") or fetch_and_cache()
 
-    fd, temp_name = tempfile.mkstemp(prefix="rc-fd-search-", suffix=".txt")
+    fd, temp_name = tempfile.mkstemp(prefix="rc-fd-search-", suffix=".txt", dir=tempfile.gettempdir())
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as temp:
             for f in all_files:

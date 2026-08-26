@@ -55,7 +55,7 @@ remote_host = target if source == host else source
 remote_ep = endpoints[remote_host]
 ssh_cmd = f"ssh -p {remote_ep['port']} -o ConnectTimeout=10 -o ConnectionAttempts=1 -o LogLevel=ERROR"
 
-with tempfile.NamedTemporaryFile("w", prefix="chroot-exclude-", delete=False) as fh:
+with tempfile.NamedTemporaryFile("w", prefix="chroot-exclude-", delete=False, dir=tempfile.gettempdir()) as fh:
     fh.write("\n".join(exclude_list) + "\n")
     exclude_file = fh.name
 

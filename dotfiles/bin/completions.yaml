@@ -1,20 +1,320 @@
 completions:
+  7zip-wine.sh:
+    enabled: true
+    scope: host
+    target_name: 7zip-wine.sh
+    source_path: mike_550XDA/completions/_cmd_7zip_wine_sh
+    kind: zsh
+    description: Host (mike_550XDA) bash script for 7zip-wine.sh
+    tags:
+    - host
+    - mike_550XDA
+    - bash
+    - archive
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: 7zip-wine.sh
+    host: mike_550XDA
+  7zz:
+    enabled: true
+    scope: host
+    target_name: 7zz
+    source_path: mike_550XDA/completions/_cmd_7zz
+    kind: zsh
+    description: Host (mike_550XDA) shell script for 7zz
+    tags:
+    - host
+    - mike_550XDA
+    - unknown
+    - archive
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: 7zz
+    host: mike_550XDA
+  MergePagesUrls.py:
+    enabled: true
+    scope: host
+    target_name: MergePagesUrls.py
+    source_path: termux/completions/_MergePagesUrls_py
+    kind: zsh
+    description: Host (termux) python script for MergePagesUrls.py
+    tags:
+    - host
+    - termux
+    - python
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: MergePagesUrls.py
+    host: termux
+  adb-install.sh:
+    enabled: true
+    scope: host
+    target_name: adb-install.sh
+    source_path: mike_550XDA/completions/_adb_install_sh
+    kind: zsh
+    description: Host (mike_550XDA) bash script for adb-install.sh
+    tags:
+    - host
+    - mike_550XDA
+    - bash
+    - termux
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: adb-install.sh
+    host: mike_550XDA
+  alien.sh:
+    enabled: true
+    scope: host
+    target_name: alien.sh
+    source_path: termux/completions/_alien_sh
+    kind: zsh
+    description: Host (termux) bash script for alien.sh
+    tags:
+    - host
+    - termux
+    - bash
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: alien.sh
+    host: termux
+  analyze_videos.sh:
+    enabled: true
+    scope: common
+    target_name: analyze_videos.sh
+    source_path: common/completions/_analyze_videos_sh
+    kind: zsh
+    description: Common python script for analyze_videos.sh
+    tags:
+    - common
+    - python
+    - media
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: analyze_videos.sh
+  aoe3_civ.py:
+    enabled: true
+    scope: host
+    target_name: aoe3_civ.py
+    source_path: mike_550XDA/completions/_aoe3_civ_py
+    kind: zsh
+    description: Host (mike_550XDA) python script for aoe3_civ.py
+    tags:
+    - host
+    - mike_550XDA
+    - python
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: aoe3_civ.py
+    host: mike_550XDA
+  aoe3_civ.sh:
+    enabled: true
+    scope: host
+    target_name: aoe3_civ.sh
+    source_path: mike_550XDA/completions/_aoe3_civ_sh
+    kind: zsh
+    description: Host (mike_550XDA) bash script for aoe3_civ.sh
+    tags:
+    - host
+    - mike_550XDA
+    - bash
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: aoe3_civ.sh
+    host: mike_550XDA
+  apply_diff:
+    enabled: true
+    scope: common
+    target_name: apply_diff
+    source_path: common/completions/_apply_diff
+    kind: zsh
+    description: Common python script for apply_diff
+    tags:
+    - common
+    - python
+    - git
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: apply_diff
+  apt:
+    enabled: true
+    scope: host
+    target_name: apt
+    source_path: mike_550XDA/completions/_apt
+    kind: zsh
+    description: Host (mike_550XDA) apt compatibility entrypoint backed by apt-wrapper
+    tags:
+    - host
+    - mike_550XDA
+    - bash
+    - package-manager
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: apt
+    host: mike_550XDA
+  apt-get:
+    enabled: true
+    scope: host
+    target_name: apt-get
+    source_path: mike_550XDA/completions/_apt_get
+    kind: zsh
+    description: Host (mike_550XDA) apt-get compatibility entrypoint backed by apt-wrapper
+    tags:
+    - host
+    - mike_550XDA
+    - bash
+    - package-manager
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: apt-get
+    host: mike_550XDA
+  apt-wrapper:
+    enabled: true
+    scope: host
+    target_name: apt-wrapper
+    source_path: mike_550XDA/completions/_apt_wrapper
+    kind: zsh
+    description: Host (mike_550XDA) bash script for apt-wrapper
+    tags:
+    - host
+    - mike_550XDA
+    - bash
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: apt-wrapper
+    host: mike_550XDA
+  awesome-zsh-server:
+    enabled: true
+    scope: common
+    target_name: awesome-zsh-server
+    source_path: common/completions/_awesome_zsh_server
+    kind: zsh
+    description: Completion for awesome-zsh-server
+    tags: []
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: awesome-zsh-server
+  backup.py:
+    enabled: true
+    scope: host
+    target_name: backup.py
+    source_path: termux/completions/_backup_py
+    kind: zsh
+    description: Host (termux) python script for backup.py
+    tags:
+    - host
+    - termux
+    - python
+    - sync
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: backup.py
+    host: termux
+  bbit:
+    enabled: true
+    scope: host
+    target_name: bbit
+    source_path: mike_550XDA/completions/_bbit
+    kind: zsh
+    description: Host (mike_550XDA) python script for bbit
+    tags:
+    - host
+    - mike_550XDA
+    - python
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: bbit
+    host: mike_550XDA
+  bind-mount:
+    enabled: true
+    scope: host
+    target_name: bind-mount
+    source_path: termux/completions/_bind_mount
+    kind: zsh
+    description: Host (termux) bash script for bind-mount
+    tags:
+    - host
+    - termux
+    - bash
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: bind-mount
+    host: termux
+  blackbox_clean_invalid:
+    enabled: true
+    scope: host
+    target_name: blackbox_clean_invalid
+    source_path: mike_550XDA/completions/_blackbox_clean_invalid
+    kind: zsh
+    description: Common python script for blackbox_clean_invalid
+    tags:
+    - host
+    - mike_550XDA
+    - python
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: blackbox_clean_invalid
+    host: mike_550XDA
+  bleachbit.sh:
+    enabled: true
+    scope: host
+    target_name: bleachbit.sh
+    source_path: mike_550XDA/completions/_bleachbit_sh
+    kind: zsh
+    description: Host (mike_550XDA) bash script for bleachbit.sh
+    tags:
+    - host
+    - mike_550XDA
+    - bash
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: bleachbit.sh
+    host: mike_550XDA
+  brew:
+    enabled: true
+    scope: host
+    target_name: brew
+    source_path: mike_550XDA/completions/_brew
+    kind: zsh
+    description: Host (mike_550XDA) bash script for brew
+    tags:
+    - host
+    - mike_550XDA
+    - bash
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: brew
+    host: mike_550XDA
+  build_sv:
+    enabled: true
+    scope: host
+    target_name: build_sv
+    source_path: mike_550XDA/completions/_build_sv
+    kind: zsh
+    description: Host (mike_550XDA) zsh script for build_sv
+    tags:
+    - host
+    - mike_550XDA
+    - zsh
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: build_sv
+    host: mike_550XDA
   cam_cutter:
     enabled: true
     scope: host
-    host: mike_550XDA
     target_name: cam_cutter
     source_path: mike_550XDA/completions/_cam_cutter
     kind: zsh
     description: Host (mike_550XDA) python script for cam_cutter
     tags:
-      - host
-      - mike_550XDA
-      - python
-      - media
+    - host
+    - mike_550XDA
+    - python
+    - media
     aliases: []
-    generated_by: ''
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
     binary: cam_cutter
+    host: mike_550XDA
   cb2f:
     enabled: true
     scope: common
@@ -23,267 +323,195 @@ completions:
     kind: zsh
     description: Common python script for cb2f
     tags:
-      - common
-      - python
+    - common
+    - python
     aliases: []
-    generated_by: ''
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
     binary: cb2f
+  cedt:
+    enabled: true
+    scope: common
+    target_name: cedt
+    source_path: common/completions/_cedt
+    kind: zsh
+    description: Common python script for cedt
+    tags:
+    - common
+    - python
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: cedt
+  check-in-use.sh:
+    enabled: true
+    scope: host
+    target_name: check-in-use.sh
+    source_path: termux/completions/_check_in_use_sh
+    kind: zsh
+    description: Host (termux) bash script for check-in-use.sh
+    tags:
+    - host
+    - termux
+    - bash
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: check-in-use.sh
+    host: termux
+  chext:
+    enabled: true
+    scope: common
+    target_name: chext
+    source_path: common/completions/_chext
+    kind: zsh
+    description: Common bash script for chext
+    tags:
+    - common
+    - bash
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: chext
+  chroot-send:
+    enabled: true
+    scope: host
+    target_name: chroot-send
+    source_path: mike_550XDA/completions/_chroot_send
+    kind: zsh
+    description: Common python script for chroot-send
+    tags:
+    - host
+    - mike_550XDA
+    - python
+    - termux
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: chroot-send
+    host: mike_550XDA
   chroot_manjaro:
     enabled: true
     scope: host
-    host: mike_550XDA
     target_name: chroot_manjaro
-    source_path: mike_550XDA/completions/_chroot_manjaro
+    source_path: mike_550XDA/completions/_chroot_manjaro_fzf
     kind: zsh
     description: Host (mike_550XDA) zsh script for chroot_manjaro
     tags:
-      - host
-      - mike_550XDA
-      - zsh
-      - termux
+    - host
+    - mike_550XDA
+    - zsh
+    - termux
     aliases: []
-    generated_by: ''
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
     binary: chroot_manjaro
-  count:
+    host: mike_550XDA
+  chrootctl:
     enabled: true
     scope: common
-    target_name: count
-    source_path: common/completions/_count
+    target_name: chrootctl
+    source_path: common/completions/_chrootctl
     kind: zsh
-    description: Common bash script for count
-    tags:
-      - common
-      - bash
+    description: ''
+    tags: []
     aliases: []
-    generated_by: ''
-    binary: count
-  encode.py:
-    enabled: true
-    scope: common
-    target_name: encode.py
-    source_path: common/completions/_encode
-    kind: zsh
-    description: Common python script for encode.py
-    tags:
-      - common
-      - python
-    aliases:
-      - encode
-    generated_by: ''
-    binary: encode.py
-  encryptor.py:
-    enabled: true
-    scope: common
-    target_name: encryptor.py
-    source_path: common/completions/_encryptor
-    kind: zsh
-    description: Common python script for encryptor.py
-    tags:
-      - common
-      - python
-      - crypto
-    aliases: []
-    generated_by: ''
-    binary: encryptor.py
-  newScript:
-    enabled: true
-    scope: common
-    target_name: newScript
-    source_path: common/completions/_newScript
-    kind: zsh
-    description: Common bash script for newScript
-    tags:
-      - common
-      - bash
-    aliases: []
-    generated_by: ''
-    binary: newScript
-  patch2git:
-    enabled: true
-    scope: common
-    target_name: patch2git
-    source_path: common/completions/_patch2git
-    kind: zsh
-    description: Common python script for patch2git
-    tags:
-      - common
-      - python
-      - git
-    aliases:
-      - tar2git
-      - zip2git
-    generated_by: ''
-    binary: patch2git
-  pack_repo:
-    enabled: true
-    scope: common
-    target_name: pack_repo
-    source_path: common/completions/_pack_repo
-    kind: zsh
-    description: Common python script for pack_repo
-    tags:
-      - common
-      - python
-      - archive
-    aliases: []
-    generated_by: ''
-    binary: pack_repo
-  rc-grab.py:
-    enabled: true
-    scope: common
-    target_name: rc-grab.py
-    source_path: common/completions/_rc-grab
-    kind: zsh
-    description: Common python script for rc-grab.py
-    tags:
-      - common
-      - python
-    aliases:
-      - rc-grab
-    generated_by: ''
-    binary: rc-grab.py
-  rc_fd:
-    enabled: true
-    scope: common
-    target_name: rc_fd
-    source_path: common/completions/_rc_fd
-    kind: zsh
-    description: Common python script for rc_fd
-    tags:
-      - common
-      - python
-    aliases:
-      - rcsearch.py
-    generated_by: ''
-    binary: rc_fd
-  rcw:
-    enabled: true
-    scope: common
-    target_name: rcw
-    source_path: common/completions/_rcw
-    kind: zsh
-    description: Common bash script for rcw
-    tags:
-      - common
-      - bash
-    aliases: []
-    generated_by: ''
-    binary: rcw
-  repo-clean:
-    enabled: true
-    scope: common
-    target_name: repo-clean
-    source_path: common/completions/_repo-clean
-    kind: zsh
-    description: Common bash script for repo-clean
-    tags:
-      - common
-      - bash
-      - cleanup
-    aliases: []
-    generated_by: ''
-    binary: repo-clean
-  rscp:
-    enabled: true
-    scope: common
-    target_name: rscp
-    source_path: common/completions/_rscp
-    kind: zsh
-    description: Common python script for rscp
-    tags:
-      - common
-      - python
-      - sync
-    aliases: []
-    generated_by: ''
-    binary: rscp
-  send_command:
-    enabled: true
-    scope: common
-    target_name: send_command
-    source_path: common/completions/_send_command
-    kind: zsh
-    description: Common bash script for send_command
-    tags:
-      - common
-      - bash
-    aliases: []
-    generated_by: ''
-    binary: send_command
-  sshhelper:
-    enabled: true
-    scope: common
-    target_name: sshhelper
-    source_path: common/completions/_sshhelper
-    kind: zsh
-    description: Common python script for sshhelper
-    tags:
-      - common
-      - python
-      - network
-    aliases:
-      - ssh_helper.py
-    generated_by: ''
-    binary: sshhelper
-  move-to-symlink:
-    enabled: true
-    scope: common
-    target_name: move-to-symlink
-    source_path: common/completions/_move-to-symlink
-    kind: zsh
-    description: Common python script for move-to-symlink
-    tags:
-      - common
-      - python
-      - symlink
-    aliases: []
-    generated_by: ''
-    binary: move-to-symlink
-  startubuntu.zsh:
+  chthm:
     enabled: true
     scope: host
+    target_name: chthm
+    source_path: termux/completions/_chthm
+    kind: zsh
+    description: Host (termux) python script for chthm
+    tags:
+    - host
+    - termux
+    - python
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: chthm
     host: termux
-    target_name: startubuntu.zsh
-    source_path: termux/completions/_startubuntu.zsh
+  cleanSims3Cache:
+    enabled: true
+    scope: host
+    target_name: cleanSims3Cache
+    source_path: mike_550XDA/completions/_cleanSims3Cache
     kind: zsh
-    description: Host (termux) zsh script for startubuntu.zsh
+    description: Host (mike_550XDA) bash script for cleanSims3Cache
     tags:
-      - host
-      - termux
-      - zsh
-      - archive
-    aliases:
-      - ./startubuntu.zsh
-    generated_by: ''
-    binary: startubuntu.zsh
-  yt-dlp:
+    - host
+    - mike_550XDA
+    - bash
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: cleanSims3Cache
+    host: mike_550XDA
+  clearCache.py:
+    enabled: true
+    scope: host
+    target_name: clearCache.py
+    source_path: termux/completions/_clearCache_py
+    kind: zsh
+    description: Host (termux) python script for clearCache.py
+    tags:
+    - host
+    - termux
+    - python
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: clearCache.py
+    host: termux
+  clearSVmods:
+    enabled: true
+    scope: host
+    target_name: clearSVmods
+    source_path: mike_550XDA/completions/_clearSVmods
+    kind: zsh
+    description: Host (mike_550XDA) python script for clearSVmods
+    tags:
+    - host
+    - mike_550XDA
+    - python
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: clearSVmods
+    host: mike_550XDA
+  code-cleanup:
     enabled: true
     scope: common
-    target_name: yt-dlp
-    source_path: common/completions/_yt-dlp
+    target_name: code-cleanup
+    source_path: common/completions/_code_cleanup
     kind: zsh
-    description: Common python script for yt-dlp
+    description: Common python script for code-cleanup
     tags:
-      - common
-      - python
-      - media
+    - common
+    - python
     aliases: []
-    generated_by: ''
-    binary: yt-dlp
-  zip_code:
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: code-cleanup
+  comics-dl:
     enabled: true
     scope: common
-    target_name: zip_code
-    source_path: common/completions/_zip_code
+    target_name: comics-dl
+    source_path: common/completions/_comics_dl
     kind: zsh
-    description: Common python script for zip_code
+    description: Common python script for comics-dl
     tags:
-      - common
-      - python
-      - archive
+    - common
+    - python
     aliases: []
-    generated_by: ''
-    binary: zip_code
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: comics-dl
+  compare_and_move_mp4:
+    enabled: true
+    scope: host
+    target_name: compare_and_move_mp4
+    source_path: mike_550XDA/completions/_compare_and_move_mp4
+    kind: zsh
+    description: Host (mike_550XDA) bash script for compare_and_move_mp4
+    tags:
+    - host
+    - mike_550XDA
+    - bash
+    - media
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: compare_and_move_mp4
+    host: mike_550XDA
   completion__app:
     enabled: true
     scope: common
@@ -292,9 +520,9 @@ completions:
     kind: zsh
     description: Common zsh completion for app
     tags:
-      - common
-      - zsh
-      - completion
+    - common
+    - zsh
+    - completion
     aliases: []
     generated_by: ''
   completion__apply_verify:
@@ -305,9 +533,9 @@ completions:
     kind: zsh
     description: Common zsh completion for apply_verify
     tags:
-      - common
-      - zsh
-      - completion
+    - common
+    - zsh
+    - completion
     aliases: []
     generated_by: ''
   completion__asdf.zsh:
@@ -318,9 +546,9 @@ completions:
     kind: zsh
     description: Common zsh completion for asdf
     tags:
-      - common
-      - zsh
-      - completion
+    - common
+    - zsh
+    - completion
     aliases: []
     generated_by: ''
   completion__diff2git:
@@ -331,12 +559,12 @@ completions:
     kind: zsh
     description: Common zsh completion for diff2git
     tags:
-      - common
-      - zsh
-      - completion
-      - git
+    - common
+    - zsh
+    - completion
+    - git
     aliases:
-      - diff2git-legacy
+    - diff2git-legacy
     generated_by: ''
   completion__erd:
     enabled: true
@@ -346,9 +574,9 @@ completions:
     kind: zsh
     description: Common zsh completion for erd
     tags:
-      - common
-      - zsh
-      - completion
+    - common
+    - zsh
+    - completion
     aliases: []
     generated_by: ''
   completion__fd:
@@ -359,9 +587,9 @@ completions:
     kind: zsh
     description: Common zsh completion for fd
     tags:
-      - common
-      - zsh
-      - completion
+    - common
+    - zsh
+    - completion
     aliases: []
     generated_by: ''
   completion__lsd:
@@ -372,11 +600,11 @@ completions:
     kind: zsh
     description: Common zsh completion for lsd
     tags:
-      - common
-      - zsh
-      - completion
+    - common
+    - zsh
+    - completion
     aliases:
-      - ls
+    - ls
     generated_by: ''
   completion__mycli:
     enabled: true
@@ -386,9 +614,9 @@ completions:
     kind: zsh
     description: Common zsh completion for mycli
     tags:
-      - common
-      - zsh
-      - completion
+    - common
+    - zsh
+    - completion
     aliases: []
     generated_by: ''
   completion__mycli_backup:
@@ -399,12 +627,12 @@ completions:
     kind: zsh
     description: Common zsh completion for mycli
     tags:
-      - common
-      - zsh
-      - completion
-      - sync
+    - common
+    - zsh
+    - completion
+    - sync
     aliases:
-      - backup
+    - backup
     generated_by: ''
   completion__mycli_cliprun:
     enabled: true
@@ -414,11 +642,11 @@ completions:
     kind: zsh
     description: Common zsh completion for mycli
     tags:
-      - common
-      - zsh
-      - completion
+    - common
+    - zsh
+    - completion
     aliases:
-      - cliprun
+    - cliprun
     generated_by: ''
   completion__mycli_compress:
     enabled: true
@@ -428,12 +656,12 @@ completions:
     kind: zsh
     description: Common zsh completion for mycli
     tags:
-      - common
-      - zsh
-      - completion
-      - archive
+    - common
+    - zsh
+    - completion
+    - archive
     aliases:
-      - compress
+    - compress
     generated_by: ''
   completion__mycli_edit:
     enabled: true
@@ -443,11 +671,11 @@ completions:
     kind: zsh
     description: Common zsh completion for mycli
     tags:
-      - common
-      - zsh
-      - completion
+    - common
+    - zsh
+    - completion
     aliases:
-      - edit
+    - edit
     generated_by: ''
   completion__mycli_replace:
     enabled: true
@@ -457,11 +685,11 @@ completions:
     kind: zsh
     description: Common zsh completion for mycli
     tags:
-      - common
-      - zsh
-      - completion
+    - common
+    - zsh
+    - completion
     aliases:
-      - replace
+    - replace
     generated_by: ''
   completion__poetry:
     enabled: true
@@ -471,9 +699,9 @@ completions:
     kind: zsh
     description: Common zsh completion for poetry
     tags:
-      - common
-      - zsh
-      - completion
+    - common
+    - zsh
+    - completion
     aliases: []
     generated_by: ''
   completion__rg:
@@ -484,9 +712,9 @@ completions:
     kind: zsh
     description: Common zsh completion for rg
     tags:
-      - common
-      - zsh
-      - completion
+    - common
+    - zsh
+    - completion
     aliases: []
     generated_by: ''
   completion__rsync:
@@ -497,10 +725,10 @@ completions:
     kind: zsh
     description: Common zsh completion for rsync
     tags:
-      - common
-      - zsh
-      - completion
-      - sync
+    - common
+    - zsh
+    - completion
+    - sync
     aliases: []
     generated_by: ''
   completion__semail:
@@ -511,11 +739,11 @@ completions:
     kind: zsh
     description: Common zsh completion for semail
     tags:
-      - common
-      - zsh
-      - completion
+    - common
+    - zsh
+    - completion
     aliases:
-      - semail.py
+    - semail.py
     generated_by: ''
   completion__smapi_log_scout:
     enabled: true
@@ -525,11 +753,11 @@ completions:
     kind: zsh
     description: Common zsh completion for smapi_log_scout
     tags:
-      - common
-      - zsh
-      - completion
+    - common
+    - zsh
+    - completion
     aliases:
-      - smapi_log_scout.py
+    - smapi_log_scout.py
     generated_by: ''
   completion__sortify:
     enabled: true
@@ -539,9 +767,9 @@ completions:
     kind: zsh
     description: Common zsh completion for sortify
     tags:
-      - common
-      - zsh
-      - completion
+    - common
+    - zsh
+    - completion
     aliases: []
     generated_by: ''
   completion__split_compress:
@@ -552,10 +780,10 @@ completions:
     kind: zsh
     description: Common zsh completion for split_compress
     tags:
-      - common
-      - zsh
-      - completion
-      - archive
+    - common
+    - zsh
+    - completion
+    - archive
     aliases: []
     generated_by: ''
   completion__sv-zip2git:
@@ -566,11 +794,11 @@ completions:
     kind: zsh
     description: Common zsh completion for sv-zip2git
     tags:
-      - common
-      - zsh
-      - completion
-      - git
-      - archive
+    - common
+    - zsh
+    - completion
+    - git
+    - archive
     aliases: []
     generated_by: ''
   completion__tmx:
@@ -581,11 +809,536 @@ completions:
     kind: zsh
     description: Common zsh completion for tmx
     tags:
-      - common
-      - zsh
-      - completion
+    - common
+    - zsh
+    - completion
     aliases: []
     generated_by: ''
+  count:
+    enabled: true
+    scope: common
+    target_name: count
+    source_path: common/completions/_count
+    kind: zsh
+    description: Common bash script for count
+    tags:
+    - common
+    - bash
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: count
+  cp2rc:
+    enabled: true
+    scope: host
+    target_name: cp2rc
+    source_path: termux/completions/_cp2rc
+    kind: zsh
+    description: Host (termux) python script for cp2rc
+    tags:
+    - host
+    - termux
+    - python
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: cp2rc
+    host: termux
+  cpcode:
+    enabled: true
+    scope: common
+    target_name: cpcode
+    source_path: common/completions/_cpcode
+    kind: zsh
+    description: Common python script for cpcode
+    tags:
+    - common
+    - python
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: cpcode
+  create_desktop_entries.sh:
+    enabled: true
+    scope: host
+    target_name: create_desktop_entries.sh
+    source_path: mike_550XDA/completions/_create_desktop_entries_sh
+    kind: zsh
+    description: Host (mike_550XDA) bash script for create_desktop_entries.sh
+    tags:
+    - host
+    - mike_550XDA
+    - bash
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: create_desktop_entries.sh
+    host: mike_550XDA
+  cut_tilesheet:
+    enabled: true
+    scope: common
+    target_name: cut_tilesheet
+    source_path: common/completions/_cut_tilesheet
+    kind: zsh
+    description: Common python script for cut_tilesheet
+    tags:
+    - common
+    - python
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: cut_tilesheet
+  delCache:
+    enabled: true
+    scope: host
+    target_name: delCache
+    source_path: mike_550XDA/completions/_delCache
+    kind: zsh
+    description: Host (mike_550XDA) bash script for delCache
+    tags:
+    - host
+    - mike_550XDA
+    - bash
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: delCache
+    host: mike_550XDA
+  delCache.py:
+    enabled: true
+    scope: host
+    target_name: delCache.py
+    source_path: mike_550XDA/completions/_delCache_py
+    kind: zsh
+    description: Host (mike_550XDA) python script for delCache.py
+    tags:
+    - host
+    - mike_550XDA
+    - python
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: delCache.py
+    host: mike_550XDA
+  dotenv:
+    enabled: true
+    scope: host
+    target_name: dotenv
+    source_path: mike_550XDA/completions/_dotenv
+    kind: zsh
+    description: Host (mike_550XDA) python script for dotenv
+    tags:
+    - host
+    - mike_550XDA
+    - python
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: dotenv
+    host: mike_550XDA
+  dotsync-zsh-init.zsh:
+    enabled: true
+    scope: common
+    target_name: dotsync-zsh-init.zsh
+    source_path: common/completions/_dotsync_zsh_init_zsh
+    kind: zsh
+    description: Common zsh script for dotsync-zsh-init.zsh
+    tags:
+    - common
+    - zsh
+    - sync
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: dotsync-zsh-init.zsh
+  dotsync_hook.sh:
+    enabled: true
+    scope: common
+    target_name: dotsync_hook.sh
+    source_path: common/completions/_dotsync_hook_sh
+    kind: zsh
+    description: Common zsh script for dotsync_hook.sh
+    tags:
+    - common
+    - zsh
+    - sync
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: dotsync_hook.sh
+  download_scrcpy:
+    enabled: true
+    scope: host
+    target_name: download_scrcpy
+    source_path: mike_550XDA/completions/_download_scrcpy
+    kind: zsh
+    description: Host (mike_550XDA) bash script for download_scrcpy
+    tags:
+    - host
+    - mike_550XDA
+    - bash
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: download_scrcpy
+    host: mike_550XDA
+  dtf_check_and_run.zsh:
+    enabled: true
+    scope: common
+    target_name: dtf_check_and_run.zsh
+    source_path: common/completions/_dtf_check_and_run_zsh
+    kind: zsh
+    description: Common zsh script for dtf_check_and_run.zsh
+    tags:
+    - common
+    - zsh
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: dtf_check_and_run.zsh
+  encode.py:
+    enabled: true
+    scope: common
+    target_name: encode.py
+    source_path: common/completions/_encode_py
+    kind: zsh
+    description: Common python script for encode.py
+    tags:
+    - common
+    - python
+    aliases:
+    - encode
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: encode.py
+  encode2.py:
+    enabled: true
+    scope: common
+    target_name: encode2.py
+    source_path: common/completions/_encode2_py
+    kind: zsh
+    description: Common python script for encode2.py
+    tags:
+    - common
+    - python
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: encode2.py
+  encryptor.py:
+    enabled: true
+    scope: common
+    target_name: encryptor.py
+    source_path: common/completions/_encryptor
+    kind: zsh
+    description: Common python script for encryptor.py
+    tags:
+    - common
+    - python
+    - crypto
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: encryptor.py
+  extractPageUrls.py:
+    enabled: true
+    scope: host
+    target_name: extractPageUrls.py
+    source_path: termux/completions/_extractPageUrls_py
+    kind: zsh
+    description: Host (termux) python script for extractPageUrls.py
+    tags:
+    - host
+    - termux
+    - python
+    - archive
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: extractPageUrls.py
+    host: termux
+  f2py:
+    enabled: true
+    scope: host
+    target_name: f2py
+    source_path: mike_550XDA/completions/_f2py
+    kind: zsh
+    description: Host (mike_550XDA) python script for f2py
+    tags:
+    - host
+    - mike_550XDA
+    - python
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: f2py
+    host: mike_550XDA
+  filterUrlInfo.py:
+    enabled: true
+    scope: host
+    target_name: filterUrlInfo.py
+    source_path: termux/completions/_filterUrlInfo_py
+    kind: zsh
+    description: Host (termux) python script for filterUrlInfo.py
+    tags:
+    - host
+    - termux
+    - python
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: filterUrlInfo.py
+    host: termux
+  flask:
+    enabled: true
+    scope: host
+    target_name: flask
+    source_path: mike_550XDA/completions/_flask
+    kind: zsh
+    description: Host (mike_550XDA) python script for flask
+    tags:
+    - host
+    - mike_550XDA
+    - python
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: flask
+    host: mike_550XDA
+  flatpak:
+    enabled: true
+    scope: host
+    target_name: flatpak
+    source_path: mike_550XDA/completions/_flatpak
+    kind: zsh
+    description: Host (mike_550XDA) bash script for flatpak
+    tags:
+    - host
+    - mike_550XDA
+    - bash
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: flatpak
+    host: mike_550XDA
+  getDownloadMoveFolder.sh:
+    enabled: true
+    scope: host
+    target_name: getDownloadMoveFolder.sh
+    source_path: termux/completions/_getDownloadMoveFolder_sh
+    kind: zsh
+    description: Host (termux) bash script for getDownloadMoveFolder.sh
+    tags:
+    - host
+    - termux
+    - bash
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: getDownloadMoveFolder.sh
+    host: termux
+  getUpdateableModules.sh:
+    enabled: true
+    scope: host
+    target_name: getUpdateableModules.sh
+    source_path: termux/completions/_getUpdateableModules_sh
+    kind: zsh
+    description: Host (termux) bash script for getUpdateableModules.sh
+    tags:
+    - host
+    - termux
+    - bash
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: getUpdateableModules.sh
+    host: termux
+  git_modules:
+    enabled: true
+    scope: host
+    target_name: git_modules
+    source_path: mike_550XDA/completions/_git_modules
+    kind: zsh
+    description: Host (mike_550XDA) bash script for git_modules
+    tags:
+    - host
+    - mike_550XDA
+    - bash
+    - git
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: git_modules
+    host: mike_550XDA
+  git_update:
+    enabled: true
+    scope: common
+    target_name: git_update
+    source_path: common/completions/_git_update
+    kind: zsh
+    description: Common zsh script for git_update
+    tags:
+    - common
+    - zsh
+    - git
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: git_update
+  gitssh:
+    enabled: true
+    scope: host
+    target_name: gitssh
+    source_path: termux/completions/_gitssh
+    kind: zsh
+    description: Host (termux) bash script for gitssh
+    tags:
+    - host
+    - termux
+    - bash
+    - git
+    - network
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: gitssh
+    host: termux
+  grant_permission.sh:
+    enabled: true
+    scope: host
+    target_name: grant_permission.sh
+    source_path: termux/completions/_grant_permission_sh
+    kind: zsh
+    description: Host (termux) bash script for grant_permission.sh
+    tags:
+    - host
+    - termux
+    - bash
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: grant_permission.sh
+    host: termux
+  hairCheck:
+    enabled: true
+    scope: host
+    target_name: hairCheck
+    source_path: mike_550XDA/completions/_hairCheck
+    kind: zsh
+    description: Host (mike_550XDA) bash script for hairCheck
+    tags:
+    - host
+    - mike_550XDA
+    - bash
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: hairCheck
+    host: mike_550XDA
+  ipconfig:
+    enabled: true
+    scope: host
+    target_name: ipconfig
+    source_path: termux/completions/_ipconfig
+    kind: zsh
+    description: Host (termux) bash script for ipconfig
+    tags:
+    - host
+    - termux
+    - bash
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: ipconfig
+    host: termux
+  jsonManager.py:
+    enabled: true
+    scope: host
+    target_name: jsonManager.py
+    source_path: termux/completions/_jsonManager_py
+    kind: zsh
+    description: Host (termux) python script for jsonManager.py
+    tags:
+    - host
+    - termux
+    - python
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: jsonManager.py
+    host: termux
+  l:
+    enabled: true
+    scope: common
+    target_name: l
+    source_path: common/completions/_l
+    kind: zsh
+    description: Common zsh script for l
+    tags:
+    - common
+    - zsh
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: l
+  launch-termux-x11.sh:
+    enabled: true
+    scope: host
+    target_name: launch-termux-x11.sh
+    source_path: termux/completions/_launch_termux_x11_sh
+    kind: zsh
+    description: Host (termux) bash script for launch-termux-x11.sh
+    tags:
+    - host
+    - termux
+    - bash
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: launch-termux-x11.sh
+    host: termux
+  link_docs:
+    enabled: true
+    scope: host
+    target_name: link_docs
+    source_path: mike_550XDA/completions/_link_docs
+    kind: zsh
+    description: Host (mike_550XDA) python script for link_docs
+    tags:
+    - host
+    - mike_550XDA
+    - python
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: link_docs
+    host: mike_550XDA
+  lint_runner:
+    enabled: true
+    scope: common
+    target_name: lint_runner
+    source_path: common/completions/_lint_runner
+    kind: zsh
+    description: Common bash script for lint_runner
+    tags:
+    - common
+    - bash
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: lint_runner
+  macfinder:
+    enabled: true
+    scope: host
+    target_name: macfinder
+    source_path: termux/completions/_macfinder
+    kind: zsh
+    description: Host (termux) bash script for macfinder
+    tags:
+    - host
+    - termux
+    - bash
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: macfinder
+    host: termux
+  macfinder.php:
+    enabled: true
+    scope: host
+    target_name: macfinder.php
+    source_path: termux/completions/_macfinder_php
+    kind: zsh
+    description: Host (termux) php script for macfinder.php
+    tags:
+    - host
+    - termux
+    - php
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: macfinder.php
+    host: termux
+  merge.py:
+    enabled: true
+    scope: host
+    target_name: merge.py
+    source_path: termux/completions/_merge_py
+    kind: zsh
+    description: Host (termux) python script for merge.py
+    tags:
+    - host
+    - termux
+    - python
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: merge.py
+    host: termux
   mike_550XDA__completion__apply_and_verify:
     enabled: true
     scope: host
@@ -595,13 +1348,794 @@ completions:
     kind: zsh
     description: Host (mike_550XDA) zsh completion for apply_and_verify.py
     tags:
-      - host
-      - mike_550XDA
-      - zsh
-      - completion
+    - host
+    - mike_550XDA
+    - zsh
+    - completion
     aliases:
-      - apply_diff
+    - apply_diff
     generated_by: ''
+  mike_550XDA__zip_code:
+    enabled: true
+    scope: host
+    target_name: mike_550XDA__zip_code
+    source_path: mike_550XDA/completions/_mike_550XDA__zip_code
+    kind: zsh
+    description: Host (mike_550XDA) bash script for zip_code
+    tags:
+    - host
+    - mike_550XDA
+    - bash
+    - archive
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: mike_550XDA__zip_code
+    host: mike_550XDA
+  mobile_ssh:
+    enabled: true
+    scope: host
+    target_name: mobile_ssh
+    source_path: mike_550XDA/completions/_mobile_ssh
+    kind: zsh
+    description: Completion for mobile_ssh
+    tags: []
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: mobile_ssh
+    host: mike_550XDA
+  modSwitch.py:
+    enabled: true
+    scope: host
+    target_name: modSwitch.py
+    source_path: mike_550XDA/completions/_modSwitch_py
+    kind: zsh
+    description: Host (mike_550XDA) python script for modSwitch.py
+    tags:
+    - host
+    - mike_550XDA
+    - python
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: modSwitch.py
+    host: mike_550XDA
+  modSwitch.sh:
+    enabled: true
+    scope: host
+    target_name: modSwitch.sh
+    source_path: mike_550XDA/completions/_modSwitch_sh
+    kind: zsh
+    description: Host (mike_550XDA) bash script for modSwitch.sh
+    tags:
+    - host
+    - mike_550XDA
+    - bash
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: modSwitch.sh
+    host: mike_550XDA
+  move-to-symlink:
+    enabled: true
+    scope: common
+    target_name: move-to-symlink
+    source_path: common/completions/_move-to-symlink
+    kind: zsh
+    description: Common python script for move-to-symlink
+    tags:
+    - common
+    - python
+    - symlink
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: move-to-symlink
+  moveDownload.sh:
+    enabled: true
+    scope: host
+    target_name: moveDownload.sh
+    source_path: termux/completions/_moveDownload_sh
+    kind: zsh
+    description: Host (termux) bash script for moveDownload.sh
+    tags:
+    - host
+    - termux
+    - bash
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: moveDownload.sh
+    host: termux
+  nala:
+    enabled: true
+    scope: host
+    target_name: nala
+    source_path: mike_550XDA/completions/_nala
+    kind: zsh
+    description: Host (mike_550XDA) bash script for nala
+    tags:
+    - host
+    - mike_550XDA
+    - bash
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: nala
+    host: mike_550XDA
+  newDesktopEntry:
+    enabled: true
+    scope: host
+    target_name: newDesktopEntry
+    source_path: mike_550XDA/completions/_newDesktopEntry
+    kind: zsh
+    description: Host (mike_550XDA) bash script for newDesktopEntry
+    tags:
+    - host
+    - mike_550XDA
+    - bash
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: newDesktopEntry
+    host: mike_550XDA
+  newScript:
+    enabled: true
+    scope: common
+    target_name: newScript
+    source_path: common/completions/_newScript
+    kind: zsh
+    description: Common bash script for newScript
+    tags:
+    - common
+    - bash
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: newScript
+  normalizer:
+    enabled: true
+    scope: host
+    target_name: normalizer
+    source_path: mike_550XDA/completions/_normalizer
+    kind: zsh
+    description: Host (mike_550XDA) python script for normalizer
+    tags:
+    - host
+    - mike_550XDA
+    - python
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: normalizer
+    host: mike_550XDA
+  numpy-config:
+    enabled: true
+    scope: host
+    target_name: numpy-config
+    source_path: mike_550XDA/completions/_numpy_config
+    kind: zsh
+    description: Host (mike_550XDA) python script for numpy-config
+    tags:
+    - host
+    - mike_550XDA
+    - python
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: numpy-config
+    host: mike_550XDA
+  nvim:
+    enabled: true
+    scope: host
+    target_name: nvim
+    source_path: termux/completions/_nvim
+    kind: zsh
+    description: Host (termux) python script for nvim
+    tags:
+    - host
+    - termux
+    - python
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: nvim
+    host: termux
+  omp-set-theme:
+    enabled: true
+    scope: common
+    target_name: omp-set-theme
+    source_path: common/completions/_omp_set_theme
+    kind: zsh
+    description: Common zsh script for omp-set-theme
+    tags:
+    - common
+    - zsh
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: omp-set-theme
+  omp-theme:
+    enabled: true
+    scope: common
+    target_name: omp-theme
+    source_path: common/completions/_omp_theme
+    kind: zsh
+    description: Common python script for omp-theme
+    tags:
+    - common
+    - python
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: omp-theme
+  openapp:
+    enabled: true
+    scope: host
+    target_name: openapp
+    source_path: termux/completions/_openapp
+    kind: zsh
+    description: Host (termux) bash script for openapp
+    tags:
+    - host
+    - termux
+    - bash
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: openapp
+    host: termux
+  pack_repo:
+    enabled: true
+    scope: common
+    target_name: pack_repo
+    source_path: common/completions/_pack_repo
+    kind: zsh
+    description: Common python script for pack_repo
+    tags:
+    - common
+    - python
+    - archive
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: pack_repo
+  patch2git:
+    enabled: true
+    scope: common
+    target_name: patch2git
+    source_path: common/completions/_patch2git
+    kind: zsh
+    description: Common python script for patch2git
+    tags:
+    - common
+    - python
+    - git
+    aliases:
+    - tar2git
+    - zip2git
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: patch2git
+  pkg_wrapper:
+    enabled: true
+    scope: host
+    target_name: pkg_wrapper
+    source_path: mike_550XDA/completions/_pkg_wrapper
+    kind: zsh
+    description: Host (mike_550XDA) bash script for pkg_wrapper
+    tags:
+    - host
+    - mike_550XDA
+    - bash
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: pkg_wrapper
+    host: mike_550XDA
+  post-http:
+    enabled: true
+    scope: common
+    target_name: post-http
+    source_path: common/completions/_post_http
+    kind: zsh
+    description: Common zsh script for post-http
+    tags:
+    - common
+    - zsh
+    - network
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: post-http
+  pyrsa-decrypt:
+    enabled: true
+    scope: host
+    target_name: pyrsa-decrypt
+    source_path: mike_550XDA/completions/_pyrsa_decrypt
+    kind: zsh
+    description: Host (mike_550XDA) python script for pyrsa-decrypt
+    tags:
+    - host
+    - mike_550XDA
+    - python
+    - crypto
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: pyrsa-decrypt
+    host: mike_550XDA
+  pyrsa-encrypt:
+    enabled: true
+    scope: host
+    target_name: pyrsa-encrypt
+    source_path: mike_550XDA/completions/_pyrsa_encrypt
+    kind: zsh
+    description: Host (mike_550XDA) python script for pyrsa-encrypt
+    tags:
+    - host
+    - mike_550XDA
+    - python
+    - crypto
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: pyrsa-encrypt
+    host: mike_550XDA
+  pyrsa-keygen:
+    enabled: true
+    scope: host
+    target_name: pyrsa-keygen
+    source_path: mike_550XDA/completions/_pyrsa_keygen
+    kind: zsh
+    description: Host (mike_550XDA) python script for pyrsa-keygen
+    tags:
+    - host
+    - mike_550XDA
+    - python
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: pyrsa-keygen
+    host: mike_550XDA
+  pyrsa-priv2pub:
+    enabled: true
+    scope: host
+    target_name: pyrsa-priv2pub
+    source_path: mike_550XDA/completions/_pyrsa_priv2pub
+    kind: zsh
+    description: Host (mike_550XDA) python script for pyrsa-priv2pub
+    tags:
+    - host
+    - mike_550XDA
+    - python
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: pyrsa-priv2pub
+    host: mike_550XDA
+  pyrsa-sign:
+    enabled: true
+    scope: host
+    target_name: pyrsa-sign
+    source_path: mike_550XDA/completions/_pyrsa_sign
+    kind: zsh
+    description: Host (mike_550XDA) python script for pyrsa-sign
+    tags:
+    - host
+    - mike_550XDA
+    - python
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: pyrsa-sign
+    host: mike_550XDA
+  pyrsa-verify:
+    enabled: true
+    scope: host
+    target_name: pyrsa-verify
+    source_path: mike_550XDA/completions/_pyrsa_verify
+    kind: zsh
+    description: Host (mike_550XDA) python script for pyrsa-verify
+    tags:
+    - host
+    - mike_550XDA
+    - python
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: pyrsa-verify
+    host: mike_550XDA
+  rc-grab.py:
+    enabled: true
+    scope: common
+    target_name: rc-grab.py
+    source_path: common/completions/_rc-grab
+    kind: zsh
+    description: Common python script for rc-grab.py
+    tags:
+    - common
+    - python
+    aliases:
+    - rc-grab
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: rc-grab.py
+  rc_fd:
+    enabled: true
+    scope: common
+    target_name: rc_fd
+    source_path: common/completions/_rc_fd
+    kind: zsh
+    description: Common python script for rc_fd
+    tags:
+    - common
+    - python
+    aliases:
+    - rcsearch.py
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: rc_fd
+  rclone-webdav-servers.sh:
+    enabled: true
+    scope: host
+    target_name: rclone-webdav-servers.sh
+    source_path: mike_550XDA/completions/_rclone_webdav_servers_sh
+    kind: zsh
+    description: Host (mike_550XDA) bash script for rclone-webdav-servers.sh
+    tags:
+    - host
+    - mike_550XDA
+    - bash
+    - network
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: rclone-webdav-servers.sh
+    host: mike_550XDA
+  rcloneGitUpdate.sh:
+    enabled: true
+    scope: host
+    target_name: rcloneGitUpdate.sh
+    source_path: termux/completions/_rcloneGitUpdate_sh
+    kind: zsh
+    description: Host (termux) bash script for rcloneGitUpdate.sh
+    tags:
+    - host
+    - termux
+    - bash
+    - git
+    - network
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: rcloneGitUpdate.sh
+    host: termux
+  rclone_mount.sh:
+    enabled: true
+    scope: host
+    target_name: rclone_mount.sh
+    source_path: termux/completions/_rclone_mount_sh
+    kind: zsh
+    description: Host (termux) bash script for rclone_mount.sh
+    tags:
+    - host
+    - termux
+    - bash
+    - network
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: rclone_mount.sh
+    host: termux
+  rcw:
+    enabled: true
+    scope: common
+    target_name: rcw
+    source_path: common/completions/_rcw
+    kind: zsh
+    description: Common bash script for rcw
+    tags:
+    - common
+    - bash
+    aliases: []
+    generated_by: ''
+    binary: rcw
+  ren_style:
+    enabled: true
+    scope: common
+    target_name: ren_style
+    source_path: common/completions/_ren_style
+    kind: zsh
+    description: Common python script for ren_style
+    tags:
+    - common
+    - python
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: ren_style
+  rename_videos_with_date:
+    enabled: true
+    scope: host
+    target_name: rename_videos_with_date
+    source_path: mike_550XDA/completions/_rename_videos_with_date
+    kind: zsh
+    description: Host (mike_550XDA) bash script for rename_videos_with_date
+    tags:
+    - host
+    - mike_550XDA
+    - bash
+    - media
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: rename_videos_with_date
+    host: mike_550XDA
+  repln:
+    enabled: true
+    scope: common
+    target_name: repln
+    source_path: common/completions/_repln
+    kind: zsh
+    description: Completion for repln
+    tags: []
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: repln
+  repo-clean:
+    enabled: true
+    scope: common
+    target_name: repo-clean
+    source_path: common/completions/_repo-clean
+    kind: zsh
+    description: Common bash script for repo-clean
+    tags:
+    - common
+    - bash
+    - cleanup
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: repo-clean
+  rplc-git:
+    enabled: true
+    scope: common
+    target_name: rplc-git
+    source_path: common/completions/_rplc_git
+    kind: zsh
+    description: Common python script for rplc-git
+    tags:
+    - common
+    - python
+    - git
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: rplc-git
+  rscp:
+    enabled: true
+    scope: common
+    target_name: rscp
+    source_path: common/completions/_rscp
+    kind: zsh
+    description: Common python script for rscp
+    tags:
+    - common
+    - python
+    - sync
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: rscp
+  runBottle:
+    enabled: true
+    scope: host
+    target_name: runBottle
+    source_path: mike_550XDA/completions/_runBottle
+    kind: zsh
+    description: Host (mike_550XDA) bash script for runBottle
+    tags:
+    - host
+    - mike_550XDA
+    - bash
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: runBottle
+    host: mike_550XDA
+  runWithWine:
+    enabled: true
+    scope: host
+    target_name: runWithWine
+    source_path: mike_550XDA/completions/_runWithWine
+    kind: zsh
+    description: Host (mike_550XDA) bash script for runWithWine
+    tags:
+    - host
+    - mike_550XDA
+    - bash
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: runWithWine
+    host: mike_550XDA
+  s3rc:
+    enabled: true
+    scope: host
+    target_name: s3rc
+    source_path: mike_550XDA/completions/_s3rc
+    kind: zsh
+    description: Host (mike_550XDA) shell script for s3rc
+    tags:
+    - host
+    - mike_550XDA
+    - unknown
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: s3rc
+    host: mike_550XDA
+  sanitize_videos.sh:
+    enabled: true
+    scope: host
+    target_name: sanitize_videos.sh
+    source_path: mike_550XDA/completions/_sanitize_videos_sh
+    kind: zsh
+    description: Host (mike_550XDA) python script for sanitize_videos.sh
+    tags:
+    - host
+    - mike_550XDA
+    - python
+    - media
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: sanitize_videos.sh
+    host: mike_550XDA
+  scrcpyw:
+    enabled: true
+    scope: host
+    target_name: scrcpyw
+    source_path: mike_550XDA/completions/_scrcpyw
+    kind: zsh
+    description: Host (mike_550XDA) python script for scrcpyw
+    tags:
+    - host
+    - mike_550XDA
+    - python
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: scrcpyw
+    host: mike_550XDA
+  sdmount.sh:
+    enabled: true
+    scope: host
+    target_name: sdmount.sh
+    source_path: termux/completions/_sdmount_sh
+    kind: zsh
+    description: Host (termux) bash script for sdmount.sh
+    tags:
+    - host
+    - termux
+    - bash
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: sdmount.sh
+    host: termux
+  send_command:
+    enabled: true
+    scope: common
+    target_name: send_command
+    source_path: common/completions/_send_command
+    kind: zsh
+    description: Common bash script for send_command
+    tags:
+    - common
+    - bash
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: send_command
+  set_wallpaper.sh:
+    enabled: true
+    scope: host
+    target_name: set_wallpaper.sh
+    source_path: mike_550XDA/completions/_set_wallpaper_sh
+    kind: zsh
+    description: Host (mike_550XDA) bash script for set_wallpaper.sh
+    tags:
+    - host
+    - mike_550XDA
+    - bash
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: set_wallpaper.sh
+    host: mike_550XDA
+  snap:
+    enabled: true
+    scope: host
+    target_name: snap
+    source_path: mike_550XDA/completions/_snap
+    kind: zsh
+    description: Host (mike_550XDA) bash script for snap
+    tags:
+    - host
+    - mike_550XDA
+    - bash
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: snap
+    host: mike_550XDA
+  sortDownloads.sh:
+    enabled: true
+    scope: host
+    target_name: sortDownloads.sh
+    source_path: mike_550XDA/completions/_sortDownloads_sh
+    kind: zsh
+    description: Host (mike_550XDA) bash script for sortDownloads.sh
+    tags:
+    - host
+    - mike_550XDA
+    - bash
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: sortDownloads.sh
+    host: mike_550XDA
+  sshhelper:
+    enabled: true
+    scope: common
+    target_name: sshhelper
+    source_path: common/completions/_sshhelper
+    kind: zsh
+    description: Common python script for sshhelper
+    tags:
+    - common
+    - python
+    - network
+    aliases:
+    - ssh_helper.py
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: sshhelper
+  start-ubuntu:
+    enabled: true
+    scope: host
+    target_name: start-ubuntu
+    source_path: termux/completions/_start_ubuntu
+    kind: zsh
+    description: Host (termux) zsh script for start-ubuntu
+    tags:
+    - host
+    - termux
+    - zsh
+    - archive
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: start-ubuntu
+    host: termux
+  startubuntu.zsh:
+    enabled: true
+    scope: host
+    target_name: startubuntu.zsh
+    source_path: termux/completions/_startubuntu.zsh
+    kind: zsh
+    description: Host (termux) zsh script for startubuntu.zsh
+    tags:
+    - host
+    - termux
+    - zsh
+    - archive
+    aliases:
+    - ./startubuntu.zsh
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: startubuntu.zsh
+    host: termux
+  sv_watcher.py:
+    enabled: true
+    scope: host
+    target_name: sv_watcher.py
+    source_path: mike_550XDA/completions/_sv_watcher_py
+    kind: zsh
+    description: Host (mike_550XDA) python script for sv_watcher.py
+    tags:
+    - host
+    - mike_550XDA
+    - python
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: sv_watcher.py
+    host: mike_550XDA
+  tabulate:
+    enabled: true
+    scope: host
+    target_name: tabulate
+    source_path: mike_550XDA/completions/_tabulate
+    kind: zsh
+    description: Host (mike_550XDA) python script for tabulate
+    tags:
+    - host
+    - mike_550XDA
+    - python
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: tabulate
+    host: mike_550XDA
+  termux-x11.sh:
+    enabled: true
+    scope: host
+    target_name: termux-x11.sh
+    source_path: termux/completions/_termux_x11_sh
+    kind: zsh
+    description: Host (termux) bash script for termux-x11.sh
+    tags:
+    - host
+    - termux
+    - bash
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: termux-x11.sh
+    host: termux
   termux__completion__rclone:
     enabled: true
     scope: host
@@ -611,30 +2145,193 @@ completions:
     kind: zsh
     description: Host (termux) zsh completion for rclone
     tags:
-      - host
-      - termux
-      - zsh
-      - completion
-      - network
+    - host
+    - termux
+    - zsh
+    - completion
+    - network
     aliases: []
     generated_by: ''
-  repln:
+  topg:
     enabled: true
     scope: common
-    target_name: repln
-    source_path: common/completions/_repln
+    target_name: topg
+    source_path: common/completions/_topg
     kind: zsh
-    description: ''
+    description: Common bash script for topg
+    tags:
+    - common
+    - bash
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: topg
+  update_system.py:
+    enabled: true
+    scope: host
+    target_name: update_system.py
+    source_path: mike_550XDA/completions/_update_system_py
+    kind: zsh
+    description: Host (mike_550XDA) python script for update_system.py
+    tags:
+    - host
+    - mike_550XDA
+    - python
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: update_system.py
+    host: mike_550XDA
+  update_system.sh:
+    enabled: true
+    scope: host
+    target_name: update_system.sh
+    source_path: mike_550XDA/completions/_update_system_sh
+    kind: zsh
+    description: Host (mike_550XDA) bash script for update_system.sh
+    tags:
+    - host
+    - mike_550XDA
+    - bash
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: update_system.sh
+    host: mike_550XDA
+  wallblur:
+    enabled: true
+    scope: common
+    target_name: wallblur
+    source_path: common/completions/_wallblur
+    kind: zsh
+    description: Completion for wallblur
     tags: []
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: wallblur
+  watch_Downloads:
+    enabled: true
+    scope: host
+    target_name: watch_Downloads
+    source_path: mike_550XDA/completions/_watch_Downloads
+    kind: zsh
+    description: Host (mike_550XDA) bash script for watch_Downloads
+    tags:
+    - host
+    - mike_550XDA
+    - bash
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: watch_Downloads
+    host: mike_550XDA
+  wineRunnersManager:
+    enabled: true
+    scope: host
+    target_name: wineRunnersManager
+    source_path: mike_550XDA/completions/_wineRunnersManager
+    kind: zsh
+    description: Host (mike_550XDA) bash script for wineRunnersManager
+    tags:
+    - host
+    - mike_550XDA
+    - bash
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: wineRunnersManager
+    host: mike_550XDA
+  xml.sh:
+    enabled: true
+    scope: host
+    target_name: xml.sh
+    source_path: mike_550XDA/completions/_xml_sh
+    kind: zsh
+    description: Host (mike_550XDA) bash script for xml.sh
+    tags:
+    - host
+    - mike_550XDA
+    - bash
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: xml.sh
+    host: mike_550XDA
+  yt-dlp:
+    enabled: true
+    scope: common
+    target_name: yt-dlp
+    source_path: common/completions/_yt-dlp
+    kind: zsh
+    description: Common python script for yt-dlp
+    tags:
+    - common
+    - python
+    - media
     aliases: []
     generated_by: ''
-    binary: repln
-  chrootctl:
+    binary: yt-dlp
+  yt-dlp_updater:
+    enabled: true
+    scope: host
+    target_name: yt-dlp_updater
+    source_path: termux/completions/_yt_dlp_updater
+    kind: zsh
+    description: Host (termux) bash script for yt-dlp_updater
+    tags:
+    - host
+    - termux
+    - bash
+    - media
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: yt-dlp_updater
+    host: termux
+  yt-dpl_updater:
     enabled: true
     scope: common
-    target_name: chrootctl
-    source_path: common/completions/_chrootctl
+    target_name: yt-dpl_updater
+    source_path: common/completions/_yt_dpl_updater
     kind: zsh
-    description: ''
-    tags: []
+    description: Common bash script for yt-dpl_updater
+    tags:
+    - common
+    - bash
+    - media
     aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: yt-dpl_updater
+  yz:
+    enabled: true
+    scope: common
+    target_name: yz
+    source_path: common/completions/_yz
+    kind: zsh
+    description: Common zsh script for yz
+    tags:
+    - common
+    - zsh
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: yz
+  zip_code:
+    enabled: true
+    scope: common
+    target_name: zip_code
+    source_path: common/completions/_zip_code
+    kind: zsh
+    description: Common python script for zip_code
+    tags:
+    - common
+    - python
+    - archive
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: zip_code
+  zrun:
+    enabled: true
+    scope: common
+    target_name: zrun
+    source_path: common/completions/_zrun
+    kind: zsh
+    description: Common python script for zrun
+    tags:
+    - common
+    - python
+    aliases: []
+    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    binary: zrun

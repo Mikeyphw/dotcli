@@ -17,9 +17,12 @@ def main()->int:
   if arg=='--debug': debug=True
   else: args.append(arg)
  if not args: print('Usage: nvim [--debug] <file...>',file=sys.stderr); return 2
- chroot_tmp=Path(CHROOT_PATH)/'tmp'; chroot_tmp.mkdir(parents=True,exist_ok=True)
+ inside_tmp=(os.environ.get('DOTCLI_CHROOT_TMPDIR') or os.environ.get('TMPDIR') or '/tmp').strip() or '/tmp'
+ if not inside_tmp.startswith('/'): inside_tmp='/'+inside_tmp
+ inside_tmp=inside_tmp.rstrip('/') or '/tmp'
+ chroot_tmp=Path(CHROOT_PATH)/inside_tmp.lstrip('/'); chroot_tmp.mkdir(parents=True,exist_ok=True)
  fd, host_path=tempfile.mkstemp(prefix='dotcli-nvim-',suffix='.sh',dir=chroot_tmp); os.close(fd); hp=Path(host_path)
- inside='/tmp/'+hp.name
+ inside=inside_tmp.rstrip('/')+'/'+hp.name
  try:
   command=' '.join(shlex.quote(x) for x in ['nvim',*[translate_path(a) for a in args]])
   hp.write_text('#!/usr/bin/env bash\\nset -e\\nexec '+command+'\\n',encoding='utf-8'); hp.chmod(0o755)

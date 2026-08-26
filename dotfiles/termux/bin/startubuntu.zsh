@@ -1,6 +1,7 @@
 #!/data/data/com.termux/files/usr/bin/env zsh
 set -euo pipefail
 UBUNTUPATH="${UBUNTUPATH:-/data/local/tmp/chrootubuntu}"; USER="${CHROOT_USER:-mike}"
+CHROOT_TMPDIR="${CHROOT_TMPDIR:-${TMPDIR:-/tmp}}"
 RUN_GUI_FLAG=false; LOGIN_FLAG=false; VNC_FLAG=false; ROOT_LOGIN_FLAG=false; COMMAND=""; DEBUG_FLAG=false
 MOUNTSCRIPT="${MOUNTSCRIPT:-$HOME/.termux/boot/chroot-mounts.sh}"; LOG_FILE="${HOME}/chroot_setup.log"
 GUI_PID=""; WAKE_OWNED=false; GUI_MARKER=""; VNC_MARKER=""; DATA_REMOUNTED=false
@@ -54,11 +55,14 @@ if $RUN_GUI_FLAG; then
   GUI_MARKER="$UBUNTUPATH/home/$USER/.run_gui"; touch "$GUI_MARKER"
 fi
 if $VNC_FLAG; then VNC_MARKER="$UBUNTUPATH/home/$USER/.run_vnc"; touch "$VNC_MARKER"; fi
+[[ "$CHROOT_TMPDIR" == /* ]] || CHROOT_TMPDIR="/$CHROOT_TMPDIR"
+sudo mkdir -p -- "$UBUNTUPATH$CHROOT_TMPDIR" >/dev/null 2>&1 || true
+sudo chmod 1777 -- "$UBUNTUPATH$CHROOT_TMPDIR" >/dev/null 2>&1 || true
 EXEC_USER="$USER"; $ROOT_LOGIN_FLAG && EXEC_USER=root
 EXEC_CMD="${COMMAND:-/usr/bin/zsh}"
 exec_home="/home/$USER"; $ROOT_LOGIN_FLAG && exec_home=/root
 env_args=("PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" "HOME=$exec_home" "USER=$EXEC_USER" "SHELL=/usr/bin/zsh" "TERM=xterm-256color" "LANG=C.UTF-8" "LC_ALL=C.UTF-8")
-$RUN_GUI_FLAG && env_args+=("DISPLAY=:0" "XDG_RUNTIME_DIR=/tmp")
+$RUN_GUI_FLAG && env_args+=("DISPLAY=:0" "TMPDIR=$CHROOT_TMPDIR" "XDG_RUNTIME_DIR=$CHROOT_TMPDIR")
 $VNC_FLAG && env_args+=("DISPLAY=:1" "VNC_PORT=5901")
 log "Starting chroot as $EXEC_USER"
 sudo env -i "${env_args[@]}" busybox chroot "$UBUNTUPATH" /bin/su - "$EXEC_USER" -c "$EXEC_CMD"

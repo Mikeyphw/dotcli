@@ -16,9 +16,10 @@ if [[ -z "$COMMAND_TYPE" ]]; then
     exit 1
 fi
 
-# Create temp directory for outputs
-# Use $TMPDIR if set, otherwise fall back to /tmp
-OUTPUT_ROOT="${XDG_STATE_HOME:-$HOME/.local/state}/dotcli/lint-runner"
+# Create temp directory for outputs. Prefer $TMPDIR when the caller provides
+# one; otherwise keep the historical Dotcli state location instead of falling
+# directly back to /tmp.
+OUTPUT_ROOT="${TMPDIR:-${XDG_STATE_HOME:-$HOME/.local/state}/dotcli/lint-runner}"
 mkdir -p -- "$OUTPUT_ROOT"
 TMP_DIR=$(mktemp -d "$OUTPUT_ROOT/run.XXXXXX")
 

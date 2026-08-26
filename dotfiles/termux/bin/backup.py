@@ -76,7 +76,7 @@ def main():
     identity = hashlib.sha256(str(source).encode()).hexdigest()[:10]
     base_name = source.name + "_backup_" + identity + "_" + timestamp + "_" + uuid.uuid4().hex[:8]
     suffix = ".tar.zst" if args.compress else ".tar"
-    fd, temp_name = tempfile.mkstemp(prefix=f".{base_name}.", suffix=suffix + ".partial")
+    fd, temp_name = tempfile.mkstemp(prefix=f".{base_name}.", suffix=suffix + ".partial", dir=tempfile.gettempdir())
     os.close(fd)
     temp_path = Path(temp_name)
 

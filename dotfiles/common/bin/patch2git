@@ -1800,7 +1800,7 @@ def _duplicate_decision(repo: Path, plan: PatchPlan, *, repo_name: str) -> str:
 def _git_commit_edit(repo: Path, initial_message: str) -> Tuple[bool, str]:
     _ensure_micro_exists()
 
-    with tempfile.NamedTemporaryFile("w", delete=False, encoding="utf-8") as tf:
+    with tempfile.NamedTemporaryFile("w", delete=False, encoding="utf-8", dir=tempfile.gettempdir()) as tf:
         tf.write(initial_message)
         tf.flush()
         msg_path = tf.name

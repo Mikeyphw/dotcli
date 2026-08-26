@@ -12,7 +12,7 @@ Requirements:
 
 Environment:
 - OMP_THEMES_DIR: themes directory (default ~/.config/oh-my-posh/themes)
-- OMP_PREVIEW_PWD_LINK: pretty symlink path for preview (default /tmp/project)
+- OMP_PREVIEW_PWD_LINK: pretty symlink path for preview (default ${TMPDIR:-/tmp}/project)
 - DOTFILES / DOTCLI_CURRENT_HOST: used to resolve the managed env.yaml manifest
 
 Behavior:
