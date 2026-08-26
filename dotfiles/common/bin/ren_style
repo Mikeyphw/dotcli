@@ -123,19 +123,25 @@ def rename_file(path, style_func, dry_run=False, verbose=False, interactive=Fals
         choice = input("Rename? [y/N] ").strip().lower()
         if choice != "y":
             warn(f"Skipped {filename}")
-            return
+            return True
 
-    if not dry_run:
-        try:
-            if os.path.exists(new_path) and new_path != path:
-                warn(f"⚠ Skipping {filename}: target {new_name} already exists")
-                return
-            os.rename(path, new_path)
-            success(f"Renamed {filename} → {new_name}")
-        except PermissionError:
-            error(f"❌ Permission denied: {path}")
-        except OSError as e:
-            error(f"❌ Error renaming {path}: {e}")
+    if new_path == path:
+        return True
+    if dry_run:
+        return True
+    try:
+        if os.path.exists(new_path):
+            error(f"❌ Target already exists: {new_path}")
+            return False
+        os.rename(path, new_path)
+        success(f"Renamed {filename} → {new_name}")
+        return True
+    except PermissionError:
+        error(f"❌ Permission denied: {path}")
+        return False
+    except OSError as e:
+        error(f"❌ Error renaming {path}: {e}")
+        return False
 
 
 def should_skip(path, excludes):
@@ -218,6 +224,7 @@ Usage examples:
 
     style_func = STYLE_MAP[style_key]
 
+    failures = 0
     for target in args.targets:
         if os.path.isdir(target):
             for root, dirs, files in os.walk(target):
@@ -232,12 +239,16 @@ Usage examples:
                         continue
                     if args.ext and os.path.splitext(f)[1].lower() not in [e.lower() for e in args.ext]:
                         continue
-                    rename_file(full_path, style_func, args.dry_run, args.verbose, args.interactive)
+                    if not rename_file(full_path, style_func, args.dry_run, args.verbose, args.interactive):
+                        failures += 1
         elif os.path.isfile(target):
-            rename_file(target, style_func, args.dry_run, args.verbose, args.interactive)
+            if not rename_file(target, style_func, args.dry_run, args.verbose, args.interactive):
+                failures += 1
         else:
-            warn(f"⚠ Skipping {target}: not a file or folder")
+            error(f"❌ {target}: not a file or folder")
+            failures += 1
+    return 1 if failures else 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

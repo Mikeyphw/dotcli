@@ -7,6 +7,7 @@ import subprocess
 import sys
 import time
 import re
+import shlex
 from pathlib import Path
 from typing import Optional
 
@@ -140,36 +141,24 @@ def connect_to_host(remote: dict[str, str], session_type: str = "tmux", session_
     subprocess.run(["ssh", "-t", "-p", port, host, cmd])
 
 
-def copy_files_local_to_remote(remote: dict[str, str], use_rsync: bool = False) -> None:
+def copy_files_local_to_remote(remote: dict[str, str], use_rsync: bool = False) -> bool:
     local_path = select_local_path("Local file: ")
     if not local_path:
-        return
+        return False
     remote_path = input("Remote destination path (default ~): ") or "~"
     host, port = split_host_port(remote)
-
-    if not use_rsync and has_cmd("pv"):
-        print("[INFO] Using pv for progress monitoring...")
-        cmd = f"tar cf - {local_path} | pv -ptebar | ssh -p {port} {host} 'tar xf - -C {remote_path}'"
-        run_with_pv(cmd)
-    else:
-        print("[INFO] Using rsync for transfer.")
-        safe_run(["rsync", "-avz", "--progress", "-e", f"ssh -p {port}", local_path, f"{host}:{remote_path}"])
+    cmd = ["rsync", "-avz", "--protect-args", "--progress", "-e", f"ssh -p {port}", "--", local_path, f"{host}:{remote_path}"]
+    return safe_run(cmd) is not None
 
 
-def copy_files_remote_to_local(remote: dict[str, str], use_rsync: bool = False) -> None:
+def copy_files_remote_to_local(remote: dict[str, str], use_rsync: bool = False) -> bool:
     remote_path = select_remote_path(remote, "Remote file: ")
     if not remote_path:
-        return
+        return False
     local_path = input("Local destination path (default .): ") or "."
     host, port = split_host_port(remote)
-
-    if not use_rsync and has_cmd("pv"):
-        print("[INFO] Using pv for progress monitoring...")
-        cmd = f"ssh -p {port} {host} 'tar cf - {remote_path}' | pv -ptebar | tar xf - -C {local_path}"
-        run_with_pv(cmd)
-    else:
-        print("[INFO] Using rsync for transfer.")
-        safe_run(["rsync", "-avz", "--progress", "-e", f"ssh -p {port}", f"{host}:{remote_path}", local_path])
+    cmd = ["rsync", "-avz", "--protect-args", "--progress", "-e", f"ssh -p {port}", "--", f"{host}:{remote_path}", local_path]
+    return safe_run(cmd) is not None
 
 
 # ---------------- Menu ---------------- #
@@ -201,17 +190,27 @@ def menu(use_rsync: bool = False) -> None:
 
 
 # ---------------- CLI ---------------- #
-def main() -> None:
-    parser = argparse.ArgumentParser(description="SSH Helper Tool with pv and fzf integration")
-    parser.add_argument("command", nargs="?", default="menu", help="menu | connect | copy | setup")
-    parser.add_argument("--use-rsync", action="store_true", help="Force rsync even if pv is available")
+def main() -> int:
+    parser = argparse.ArgumentParser(description="SSH Helper Tool")
+    parser.add_argument("command", nargs="?", choices=("menu", "connect", "copy", "setup"), default="menu")
+    parser.add_argument("remote", nargs="?", help="SSH config Host name; interactive when omitted")
+    parser.add_argument("--direction", choices=("local-to-remote", "remote-to-local"), default="local-to-remote")
+    parser.add_argument("--use-rsync", action="store_true", help="Compatibility flag; transfers use argv-safe rsync")
     args = parser.parse_args()
-
     if args.command == "menu":
-        menu(args.use_rsync)
-    else:
-        print("Only 'menu' mode supported in this version.")
+        menu(args.use_rsync); return 0
+    remote = pick_remote(args.remote)
+    if not remote:
+        print("[ERROR] No remote selected.", file=sys.stderr); return 1
+    if args.command == "connect":
+        host, port = split_host_port(remote)
+        return subprocess.run(["ssh", "-t", "-p", port, host]).returncode
+    if args.command == "setup":
+        host, port = split_host_port(remote)
+        return 0 if safe_run(["ssh-copy-id", "-p", port, host]) is not None else 1
+    ok = copy_files_local_to_remote(remote, True) if args.direction == "local-to-remote" else copy_files_remote_to_local(remote, True)
+    return 0 if ok else 1
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

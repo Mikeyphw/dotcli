@@ -102,29 +102,33 @@ is_installed() {
 }
 
 app_install() {
-    APP_WRAPPER_ACTIVE=1 app -m "$manager" install "$1"
+    APP_WRAPPER_ACTIVE=1 app -m "$manager" install "${flags[@]}" "$1"
 }
 
 app_remove() {
-    APP_WRAPPER_ACTIVE=1 app -m "$manager" remove "$1"
+    APP_WRAPPER_ACTIVE=1 app -m "$manager" remove "${flags[@]}" "$1"
 }
 
 separate_flags_and_packages() {
-    flags=()
-    packages=()
+    flags=(); packages=(); local expect_value=0 arg
     for arg in "$@"; do
-        if [[ "$arg" == -* ]]; then
-            flags+=("$arg")
-        else
-            packages+=("$arg")
-        fi
+        if (( expect_value )); then flags+=("$arg"); expect_value=0; continue; fi
+        case "$arg" in
+            --) ;;
+            -o|-t|--option|--target-release|--arch|--channel|--revision|--cc) flags+=("$arg"); expect_value=1;;
+            --*=*) flags+=("$arg");;
+            -*) flags+=("$arg");;
+            *) packages+=("$arg");;
+        esac
     done
+    (( expect_value == 0 )) || { echo "Missing value for package-manager option" >&2; return 2; }
 }
 
 # =====================================================================
 # INSTALL LOGIC (SAVE MODE ONLY)
 # =====================================================================
 handle_install() {
+    local failed=0
     for pkg in "${packages[@]}"; do
         if is_installed "$pkg"; then
             echo "✅ $pkg is already installed — tracking."
@@ -157,13 +161,16 @@ handle_install() {
         fi
 
         echo "❌ Still failed to install $pkg — skipping."
+        failed=1
     done
+    return "$failed"
 }
 
 # =====================================================================
 # REMOVE LOGIC (SAVE MODE ONLY)
 # =====================================================================
 handle_remove() {
+    local failed=0
     for pkg in "${packages[@]}"; do
 
         if ! is_in_json "$pkg"; then
@@ -184,8 +191,12 @@ handle_remove() {
 
         if is_installed "$pkg"; then
             echo "❌ $pkg still installed — unable to remove."
+            failed=1
+        else
+            untrack_package "$pkg"
         fi
     done
+    return "$failed"
 }
 
 # =====================================================================
@@ -206,7 +217,8 @@ fi
 
 # SAVE MODE = 1
 ensure_json
-separate_flags_and_packages "$@"
+separate_flags_and_packages "$@" || exit $?
+((${#packages[@]})) || { echo "No packages supplied" >&2; exit 2; }
 
 case "$action" in
     install)

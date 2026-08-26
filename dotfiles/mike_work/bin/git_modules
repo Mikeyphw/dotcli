@@ -1,31 +1,15 @@
 #!/bin/bash
-
-# Usage:
-#   ./git_action_all.sh save "commit message"
-#   ./git_action_all.sh pull
-
-action="$1"
-message="$2"
-
-base_dir="$HOME/Documents/python_scripts/modules"
-
-if [ "$action" != "save" ] && [ "$action" != "pull" ]; then
-    echo "Usage: $0 {save|pull} [commit message]"
-    exit 1
-fi
-
+set -u
+action=${1:-}; message=${2:-}; base_dir="${GIT_MODULES_DIR:-$HOME/Documents/python_scripts/modules}"
+[[ "$action" == save || "$action" == pull ]] || { echo "Usage: $0 {save|pull} [commit message]" >&2; exit 2; }
+[[ "$action" != save || -n "$message" ]] || { echo "save requires a commit message" >&2; exit 2; }
+status=0; found=0
 for dir in "$base_dir"/*/; do
-    if [ -d "$dir/.git" ]; then
-        echo "Processing $dir"
-        (
-            cd "$dir" || exit
-            if [ "$action" = "save" ]; then
-                git save "$message"
-            elif [ "$action" = "pull" ]; then
-                git pull --rebase
-            fi
-        )
-    else
-        echo "Skipping $dir (not a git repo)"
-    fi
+  [[ -d "$dir/.git" ]] || continue
+  found=1; echo "Processing $dir"
+  if ! ( cd "$dir" && { [[ "$action" == save ]] && git save "$message" || git pull --rebase; } ); then
+    echo "Failed: $dir" >&2; status=1
+  fi
 done
+(( found )) || echo "No Git module repositories found under $base_dir" >&2
+exit "$status"

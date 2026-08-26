@@ -17,6 +17,9 @@ sys.path.insert(0, str(ROOT))
 CLOSURE = ROOT / "docs" / "audit-closure-map.json"
 BINARIES = ROOT / "dotfiles" / "bin" / "binaries.yaml"
 
+DIRECT_RAW_TEST = "tests/test_ov40_raw_audit_closure_hotfix.py"
+DIRECT_RAW_OWNERS = {"OV25", "OV26", "OV28"}
+
 
 def expected_ids(prefix: str, start: int, end: int, width: int) -> set[str]:
     return {f"{prefix}-{i:0{width}d}" for i in range(start, end + 1)}
@@ -49,6 +52,19 @@ def check_closure_map() -> list[str]:
             reverse = raw.get(raw_id, {})
             if reverse.get("consolidated") != cid or reverse.get("owner") != owner:
                 failures.append(f"{cid}: inconsistent raw reverse mapping for {raw_id}")
+    # The original foundation tests were systemic and could not prove each raw
+    # script manifestation. The corrective final seal requires explicit direct
+    # evidence for the owners where that gap was found during independent replay.
+    direct_expected = {rid for rid, record in raw.items() if record.get("owner") in DIRECT_RAW_OWNERS}
+    for rid in sorted(direct_expected):
+        if DIRECT_RAW_TEST not in (raw[rid].get("tests") or []):
+            failures.append(f"{rid}: missing direct raw regression evidence {DIRECT_RAW_TEST}")
+    for cid, record in consolidated.items():
+        if record.get("owner") in DIRECT_RAW_OWNERS and DIRECT_RAW_TEST not in (record.get("tests") or []):
+            failures.append(f"{cid}: missing corrective direct regression evidence {DIRECT_RAW_TEST}")
+    if not (ROOT / DIRECT_RAW_TEST).is_file():
+        failures.append(f"missing direct raw regression suite: {DIRECT_RAW_TEST}")
+
     overlays = data.get("overlays", {})
     for n in range(1, 40):
         ov = f"OV{n:02d}"
@@ -140,6 +156,8 @@ def check_phase_gate_contract() -> list[str]:
             failures.append(f"phase gate helper does not expose {phase}")
     if "test_ov40_release_seal.py" not in text:
         failures.append("phase7 does not include OV40 release-seal test")
+    if "test_ov40_raw_audit_closure_hotfix.py" not in text:
+        failures.append("phase7 does not include direct raw-audit closure regression test")
     return failures
 
 

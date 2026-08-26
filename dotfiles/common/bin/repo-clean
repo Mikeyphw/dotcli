@@ -274,7 +274,7 @@ fi
 sort -u "$tmp_items" -o "$tmp_items"
 
 kept_dirs=()
-skipped_by_negation=0
+skipped_by_ignore_policy=0
 while IFS= read -r item; do
   [[ -e "$item" ]] || continue
   skip=0
@@ -286,7 +286,7 @@ while IFS= read -r item; do
   done
   ((skip)) && continue
   if ! is_cleanable_by_gitignore "$item"; then
-    skipped_by_negation=$((skipped_by_negation + 1))
+    skipped_by_ignore_policy=$((skipped_by_ignore_policy + 1))
     continue
   fi
   printf '%s\n' "$item" >> "$tmp_filtered"
@@ -295,8 +295,8 @@ done < "$tmp_items"
 mv "$tmp_filtered" "$tmp_items"
 
 if [[ ! -s "$tmp_items" ]]; then
-  if ((skipped_by_negation)); then
-    echo "Nothing to clean. Skipped $skipped_by_negation candidate(s) protected by Git ignore rules."
+  if ((skipped_by_ignore_policy)); then
+    echo "Nothing to clean. Skipped $skipped_by_ignore_policy candidate(s) not eligible under Git ignore rules."
   else
     echo "Nothing to clean."
   fi
@@ -324,8 +324,8 @@ if ((dry_run)); then
 else
   printf 'Cleaned %s from %d item(s).\n' "$(human_size "$total_kib")" "$count"
 fi
-if ((skipped_by_negation)); then
-  printf 'Skipped %d candidate(s) protected by Git ignore rules.\n' "$skipped_by_negation"
+if ((skipped_by_ignore_policy)); then
+  printf 'Skipped %d candidate(s) not eligible under Git ignore rules.\n' "$skipped_by_ignore_policy"
 fi
 if ((dry_run && gitignore_dry_updates)); then
   printf 'Would update %d .gitignore file(s).\n' "$gitignore_dry_updates"

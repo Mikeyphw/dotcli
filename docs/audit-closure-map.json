@@ -1108,7 +1108,8 @@
       ],
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ],
       "title": "Failure status, partial failure, and false-success reporting are not reliable"
     },
@@ -1125,7 +1126,8 @@
       ],
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ],
       "title": "Dry-run and preview modes are not consistently read-only"
     },
@@ -1215,7 +1217,8 @@
       ],
       "status": "closed",
       "tests": [
-        "tests/test_ov27_28_script_platform.py"
+        "tests/test_ov27_28_script_platform.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ],
       "title": "Hardcoded paths, obsolete layouts, and platform-specific interpreters break deployment portability"
     },
@@ -1248,7 +1251,8 @@
       ],
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ],
       "title": "CLI argument parsing, range validation, and advertised flag semantics drift from implementation"
     },
@@ -1265,7 +1269,8 @@
       ],
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ],
       "title": "Shell command construction loses argv boundaries and pathname correctness"
     },
@@ -1280,7 +1285,8 @@
       ],
       "status": "closed",
       "tests": [
-        "tests/test_ov27_28_script_platform.py"
+        "tests/test_ov27_28_script_platform.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ],
       "title": "Runtime dependencies and capabilities are undeclared or checked too late"
     },
@@ -1303,7 +1309,8 @@
       ],
       "status": "closed",
       "tests": [
-        "tests/test_ov27_28_script_platform.py"
+        "tests/test_ov27_28_script_platform.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ],
       "title": "Completions, wrappers, and binary manifest contracts drift from the real command implementations"
     },
@@ -1543,7 +1550,8 @@
       ],
       "status": "closed",
       "tests": [
-        "tests/test_ov27_28_script_platform.py"
+        "tests/test_ov27_28_script_platform.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ],
       "title": "Common assets are installed on hosts where their execution model cannot work"
     },
@@ -1668,10 +1676,20 @@
       ],
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ],
       "title": "User-facing reporting and help can contradict actual behavior even when no destructive mutation occurs"
     }
+  },
+  "evidence_policy": {
+    "description": "OV25, OV26, and OV28 raw script manifestations require the corrective direct-regression suite in addition to their original consolidated overlay tests.",
+    "direct_raw_regression_owners": [
+      "OV25",
+      "OV26",
+      "OV28"
+    ],
+    "direct_raw_regression_test": "tests/test_ov40_raw_audit_closure_hotfix.py"
   },
   "generated_for": "OV40",
   "overlays": {
@@ -3259,7 +3277,8 @@
       "owner": "OV25",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-003": {
@@ -3267,7 +3286,8 @@
       "owner": "OV26",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-004": {
@@ -3315,7 +3335,8 @@
       "owner": "OV26",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-010": {
@@ -3331,7 +3352,8 @@
       "owner": "OV28",
       "status": "closed",
       "tests": [
-        "tests/test_ov27_28_script_platform.py"
+        "tests/test_ov27_28_script_platform.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-012": {
@@ -3347,7 +3369,8 @@
       "owner": "OV25",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-014": {
@@ -3355,7 +3378,8 @@
       "owner": "OV25",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-015": {
@@ -3371,7 +3395,8 @@
       "owner": "OV26",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-017": {
@@ -3403,7 +3428,8 @@
       "owner": "OV26",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-021": {
@@ -3419,7 +3445,8 @@
       "owner": "OV25",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-023": {
@@ -3427,7 +3454,8 @@
       "owner": "OV28",
       "status": "closed",
       "tests": [
-        "tests/test_ov27_28_script_platform.py"
+        "tests/test_ov27_28_script_platform.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-024": {
@@ -3435,7 +3463,8 @@
       "owner": "OV26",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-025": {
@@ -3443,7 +3472,8 @@
       "owner": "OV26",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-026": {
@@ -3451,7 +3481,8 @@
       "owner": "OV26",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-027": {
@@ -3467,7 +3498,8 @@
       "owner": "OV28",
       "status": "closed",
       "tests": [
-        "tests/test_ov27_28_script_platform.py"
+        "tests/test_ov27_28_script_platform.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-029": {
@@ -3475,7 +3507,8 @@
       "owner": "OV28",
       "status": "closed",
       "tests": [
-        "tests/test_ov27_28_script_platform.py"
+        "tests/test_ov27_28_script_platform.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-030": {
@@ -3507,7 +3540,8 @@
       "owner": "OV28",
       "status": "closed",
       "tests": [
-        "tests/test_ov27_28_script_platform.py"
+        "tests/test_ov27_28_script_platform.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-034": {
@@ -3515,7 +3549,8 @@
       "owner": "OV26",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-035": {
@@ -3531,7 +3566,8 @@
       "owner": "OV25",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-037": {
@@ -3579,7 +3615,8 @@
       "owner": "OV25",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-043": {
@@ -3603,7 +3640,8 @@
       "owner": "OV26",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-046": {
@@ -3667,7 +3705,8 @@
       "owner": "OV26",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-054": {
@@ -3675,7 +3714,8 @@
       "owner": "OV25",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-055": {
@@ -3699,7 +3739,8 @@
       "owner": "OV28",
       "status": "closed",
       "tests": [
-        "tests/test_ov27_28_script_platform.py"
+        "tests/test_ov27_28_script_platform.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-058": {
@@ -3707,7 +3748,8 @@
       "owner": "OV28",
       "status": "closed",
       "tests": [
-        "tests/test_ov27_28_script_platform.py"
+        "tests/test_ov27_28_script_platform.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-059": {
@@ -3715,7 +3757,8 @@
       "owner": "OV26",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-060": {
@@ -3723,7 +3766,8 @@
       "owner": "OV28",
       "status": "closed",
       "tests": [
-        "tests/test_ov27_28_script_platform.py"
+        "tests/test_ov27_28_script_platform.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-061": {
@@ -3731,7 +3775,8 @@
       "owner": "OV26",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-062": {
@@ -3739,7 +3784,8 @@
       "owner": "OV26",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-063": {
@@ -3755,7 +3801,8 @@
       "owner": "OV25",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-065": {
@@ -3771,7 +3818,8 @@
       "owner": "OV26",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-067": {
@@ -3827,7 +3875,8 @@
       "owner": "OV28",
       "status": "closed",
       "tests": [
-        "tests/test_ov27_28_script_platform.py"
+        "tests/test_ov27_28_script_platform.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-074": {
@@ -3875,7 +3924,8 @@
       "owner": "OV25",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-080": {
@@ -3883,7 +3933,8 @@
       "owner": "OV28",
       "status": "closed",
       "tests": [
-        "tests/test_ov27_28_script_platform.py"
+        "tests/test_ov27_28_script_platform.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-081": {
@@ -3891,7 +3942,8 @@
       "owner": "OV26",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-082": {
@@ -3899,7 +3951,8 @@
       "owner": "OV28",
       "status": "closed",
       "tests": [
-        "tests/test_ov27_28_script_platform.py"
+        "tests/test_ov27_28_script_platform.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-083": {
@@ -3915,7 +3968,8 @@
       "owner": "OV28",
       "status": "closed",
       "tests": [
-        "tests/test_ov27_28_script_platform.py"
+        "tests/test_ov27_28_script_platform.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-085": {
@@ -3923,7 +3977,8 @@
       "owner": "OV25",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-086": {
@@ -3931,7 +3986,8 @@
       "owner": "OV25",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-087": {
@@ -3955,7 +4011,8 @@
       "owner": "OV26",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-090": {
@@ -3971,7 +4028,8 @@
       "owner": "OV28",
       "status": "closed",
       "tests": [
-        "tests/test_ov27_28_script_platform.py"
+        "tests/test_ov27_28_script_platform.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-092": {
@@ -3979,7 +4037,8 @@
       "owner": "OV26",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-093": {
@@ -4003,7 +4062,8 @@
       "owner": "OV25",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-096": {
@@ -4035,7 +4095,8 @@
       "owner": "OV28",
       "status": "closed",
       "tests": [
-        "tests/test_ov27_28_script_platform.py"
+        "tests/test_ov27_28_script_platform.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-100": {
@@ -4067,7 +4128,8 @@
       "owner": "OV25",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-104": {
@@ -4091,7 +4153,8 @@
       "owner": "OV26",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-107": {
@@ -4099,7 +4162,8 @@
       "owner": "OV26",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-108": {
@@ -4123,7 +4187,8 @@
       "owner": "OV28",
       "status": "closed",
       "tests": [
-        "tests/test_ov27_28_script_platform.py"
+        "tests/test_ov27_28_script_platform.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-111": {
@@ -4139,7 +4204,8 @@
       "owner": "OV28",
       "status": "closed",
       "tests": [
-        "tests/test_ov27_28_script_platform.py"
+        "tests/test_ov27_28_script_platform.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-113": {
@@ -4171,7 +4237,8 @@
       "owner": "OV25",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-117": {
@@ -4179,7 +4246,8 @@
       "owner": "OV25",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-118": {
@@ -4187,7 +4255,8 @@
       "owner": "OV25",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-119": {
@@ -4219,7 +4288,8 @@
       "owner": "OV28",
       "status": "closed",
       "tests": [
-        "tests/test_ov27_28_script_platform.py"
+        "tests/test_ov27_28_script_platform.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-123": {
@@ -4227,7 +4297,8 @@
       "owner": "OV26",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-124": {
@@ -4251,7 +4322,8 @@
       "owner": "OV26",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-127": {
@@ -4275,7 +4347,8 @@
       "owner": "OV25",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-130": {
@@ -4315,7 +4388,8 @@
       "owner": "OV25",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-135": {
@@ -4379,7 +4453,8 @@
       "owner": "OV26",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-143": {
@@ -4419,7 +4494,8 @@
       "owner": "OV28",
       "status": "closed",
       "tests": [
-        "tests/test_ov27_28_script_platform.py"
+        "tests/test_ov27_28_script_platform.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-148": {
@@ -4427,7 +4503,8 @@
       "owner": "OV28",
       "status": "closed",
       "tests": [
-        "tests/test_ov27_28_script_platform.py"
+        "tests/test_ov27_28_script_platform.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-149": {
@@ -4539,7 +4616,8 @@
       "owner": "OV26",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-163": {
@@ -4547,7 +4625,8 @@
       "owner": "OV25",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-164": {
@@ -4563,7 +4642,8 @@
       "owner": "OV25",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-166": {
@@ -4747,7 +4827,8 @@
       "owner": "OV25",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-189": {
@@ -4771,7 +4852,8 @@
       "owner": "OV25",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-192": {
@@ -4795,7 +4877,8 @@
       "owner": "OV26",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-195": {
@@ -4819,7 +4902,8 @@
       "owner": "OV26",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-198": {
@@ -4827,7 +4911,8 @@
       "owner": "OV28",
       "status": "closed",
       "tests": [
-        "tests/test_ov27_28_script_platform.py"
+        "tests/test_ov27_28_script_platform.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-199": {
@@ -4835,7 +4920,8 @@
       "owner": "OV28",
       "status": "closed",
       "tests": [
-        "tests/test_ov27_28_script_platform.py"
+        "tests/test_ov27_28_script_platform.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-200": {
@@ -4875,7 +4961,8 @@
       "owner": "OV25",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-205": {
@@ -4883,7 +4970,8 @@
       "owner": "OV28",
       "status": "closed",
       "tests": [
-        "tests/test_ov27_28_script_platform.py"
+        "tests/test_ov27_28_script_platform.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-206": {
@@ -4907,7 +4995,8 @@
       "owner": "OV26",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-209": {
@@ -4915,7 +5004,8 @@
       "owner": "OV25",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-210": {
@@ -4923,7 +5013,8 @@
       "owner": "OV25",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-211": {
@@ -4931,7 +5022,8 @@
       "owner": "OV25",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-212": {
@@ -4971,7 +5063,8 @@
       "owner": "OV25",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-217": {
@@ -5011,7 +5104,8 @@
       "owner": "OV28",
       "status": "closed",
       "tests": [
-        "tests/test_ov27_28_script_platform.py"
+        "tests/test_ov27_28_script_platform.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-222": {
@@ -5027,7 +5121,8 @@
       "owner": "OV28",
       "status": "closed",
       "tests": [
-        "tests/test_ov27_28_script_platform.py"
+        "tests/test_ov27_28_script_platform.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-224": {
@@ -5035,7 +5130,8 @@
       "owner": "OV28",
       "status": "closed",
       "tests": [
-        "tests/test_ov27_28_script_platform.py"
+        "tests/test_ov27_28_script_platform.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-225": {
@@ -5043,7 +5139,8 @@
       "owner": "OV26",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-226": {
@@ -5099,7 +5196,8 @@
       "owner": "OV26",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-233": {
@@ -5171,7 +5269,8 @@
       "owner": "OV26",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-242": {
@@ -5187,7 +5286,8 @@
       "owner": "OV26",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-244": {
@@ -5195,7 +5295,8 @@
       "owner": "OV28",
       "status": "closed",
       "tests": [
-        "tests/test_ov27_28_script_platform.py"
+        "tests/test_ov27_28_script_platform.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-245": {
@@ -5203,7 +5304,8 @@
       "owner": "OV25",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-246": {
@@ -5235,7 +5337,8 @@
       "owner": "OV26",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-250": {
@@ -5251,7 +5354,8 @@
       "owner": "OV26",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-252": {
@@ -5259,7 +5363,8 @@
       "owner": "OV25",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-253": {
@@ -5275,7 +5380,8 @@
       "owner": "OV28",
       "status": "closed",
       "tests": [
-        "tests/test_ov27_28_script_platform.py"
+        "tests/test_ov27_28_script_platform.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-255": {
@@ -5307,7 +5413,8 @@
       "owner": "OV26",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-259": {
@@ -5339,7 +5446,8 @@
       "owner": "OV25",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-263": {
@@ -5371,7 +5479,8 @@
       "owner": "OV26",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-267": {
@@ -5379,7 +5488,8 @@
       "owner": "OV25",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-268": {
@@ -5411,7 +5521,8 @@
       "owner": "OV25",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-272": {
@@ -5419,7 +5530,8 @@
       "owner": "OV28",
       "status": "closed",
       "tests": [
-        "tests/test_ov27_28_script_platform.py"
+        "tests/test_ov27_28_script_platform.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-273": {
@@ -5427,7 +5539,8 @@
       "owner": "OV28",
       "status": "closed",
       "tests": [
-        "tests/test_ov27_28_script_platform.py"
+        "tests/test_ov27_28_script_platform.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-274": {
@@ -5443,7 +5556,8 @@
       "owner": "OV28",
       "status": "closed",
       "tests": [
-        "tests/test_ov27_28_script_platform.py"
+        "tests/test_ov27_28_script_platform.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-276": {
@@ -5451,7 +5565,8 @@
       "owner": "OV28",
       "status": "closed",
       "tests": [
-        "tests/test_ov27_28_script_platform.py"
+        "tests/test_ov27_28_script_platform.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-277": {
@@ -5459,7 +5574,8 @@
       "owner": "OV28",
       "status": "closed",
       "tests": [
-        "tests/test_ov27_28_script_platform.py"
+        "tests/test_ov27_28_script_platform.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-278": {
@@ -5467,7 +5583,8 @@
       "owner": "OV25",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-279": {
@@ -5515,7 +5632,8 @@
       "owner": "OV28",
       "status": "closed",
       "tests": [
-        "tests/test_ov27_28_script_platform.py"
+        "tests/test_ov27_28_script_platform.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-285": {
@@ -5547,7 +5665,8 @@
       "owner": "OV26",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-289": {
@@ -5571,7 +5690,8 @@
       "owner": "OV28",
       "status": "closed",
       "tests": [
-        "tests/test_ov27_28_script_platform.py"
+        "tests/test_ov27_28_script_platform.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-292": {
@@ -5587,7 +5707,8 @@
       "owner": "OV28",
       "status": "closed",
       "tests": [
-        "tests/test_ov27_28_script_platform.py"
+        "tests/test_ov27_28_script_platform.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-294": {
@@ -5595,7 +5716,8 @@
       "owner": "OV28",
       "status": "closed",
       "tests": [
-        "tests/test_ov27_28_script_platform.py"
+        "tests/test_ov27_28_script_platform.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-295": {
@@ -5603,7 +5725,8 @@
       "owner": "OV28",
       "status": "closed",
       "tests": [
-        "tests/test_ov27_28_script_platform.py"
+        "tests/test_ov27_28_script_platform.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-296": {
@@ -5627,7 +5750,8 @@
       "owner": "OV26",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-299": {
@@ -5635,7 +5759,8 @@
       "owner": "OV26",
       "status": "closed",
       "tests": [
-        "tests/test_ov25_26_script_foundation.py"
+        "tests/test_ov25_26_script_foundation.py",
+        "tests/test_ov40_raw_audit_closure_hotfix.py"
       ]
     },
     "SBH-300": {
@@ -5647,7 +5772,7 @@
       ]
     }
   },
-  "schema_version": 1,
+  "schema_version": 2,
   "source_audit": "Dotcli_Final_Bug_Hunt_Audit_WITH_DEVTOOL_ROADMAP_2026-08-24.md",
   "summary": {
     "BH": {

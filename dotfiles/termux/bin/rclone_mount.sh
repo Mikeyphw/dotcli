@@ -33,10 +33,16 @@ cleanup_owned(){
   # shellcheck disable=SC1090
   source "$STATE_FILE"
   local rc=0 mp
-  for mp in ${OWNED_BINDS:-}; do is_mp "$mp" && su_mount "umount '$mp'" || true; done
-  if [[ "${OWNED_MAIN:-0}" == 1 ]] && is_mp "$CLOUD_DIR"; then su_mount "umount '$CLOUD_DIR'" || rc=1; fi
-  if [[ -n "${RCLONE_PID:-}" ]] && kill -0 "$RCLONE_PID" 2>/dev/null; then kill "$RCLONE_PID" 2>/dev/null || true; fi
-  rm -f "$STATE_FILE"
+  for mp in ${OWNED_BINDS:-}; do
+    if is_mp "$mp" && ! su_mount "umount '$mp'"; then echo "Failed to unmount owned bind: $mp" >&2; rc=1; fi
+  done
+  if [[ "${OWNED_MAIN:-0}" == 1 ]] && is_mp "$CLOUD_DIR" && ! su_mount "umount '$CLOUD_DIR'"; then
+    echo "Failed to unmount owned rclone mount: $CLOUD_DIR" >&2; rc=1
+  fi
+  if [[ -n "${RCLONE_PID:-}" ]] && kill -0 "$RCLONE_PID" 2>/dev/null && ! kill "$RCLONE_PID" 2>/dev/null; then
+    echo "Failed to stop owned rclone process: $RCLONE_PID" >&2; rc=1
+  fi
+  if (( rc == 0 )); then rm -f "$STATE_FILE"; else echo "Ownership state retained for retry: $STATE_FILE" >&2; fi
   return "$rc"
 }
 if [[ "${2:-}" == --umount || "${2:-}" == -u ]]; then cleanup_owned; exit $?; fi

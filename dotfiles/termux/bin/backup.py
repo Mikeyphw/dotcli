@@ -70,7 +70,7 @@ def main():
     if not source.is_dir():
         notify_termux(f"❌ Source folder not found: {source}")
         console.print(f"[red]Error:[/red] Source folder does not exist: {source}")
-        return
+        return 1
 
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     identity = hashlib.sha256(str(source).encode()).hexdigest()[:10]
@@ -115,11 +115,14 @@ def main():
 
         notify_termux(f"✅ Backup complete: {base_name + suffix}")
         console.print(f"[bold green]✅ Backup complete:[/bold green] {base_name + suffix}")
+        return 0
 
     except Exception as e:
         error_msg = f"❌ Backup failed: {str(e)}"
         notify_termux(error_msg)
         console.print(f"[bold red]{error_msg}[/bold red]")
+        temp_path.unlink(missing_ok=True)
+        return 1
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

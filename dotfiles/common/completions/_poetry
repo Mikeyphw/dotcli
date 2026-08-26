@@ -214,4 +214,4 @@ _poetry_c047b2213a897715_complete()
 }
 
 _poetry_c047b2213a897715_complete "$@"
-compdef _poetry_c047b2213a897715_complete /home/mike/poetry
+compdef _poetry_c047b2213a897715_complete poetry

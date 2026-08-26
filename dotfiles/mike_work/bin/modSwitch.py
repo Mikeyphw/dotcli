@@ -62,13 +62,12 @@ def unhide_folder(folder_path: Path):
         target = folder_path.parent / new_name
         try:
             if target.exists():
-                console.print(f"[yellow]Folder already exists: {target}[/yellow]")
-                return target
+                raise FileExistsError(f"Folder already exists: {target}")
             folder_path.rename(target)
             console.print(f"[green]Unhid folder {folder_path.name} -> {new_name}[/green]")
             return target
         except Exception as e:
-            console.print(f"[red]Failed to unhide folder {folder_path.name}: {e}[/red]")
+            raise RuntimeError(f"Failed to unhide folder {folder_path.name}: {e}") from e
     else:
         # Already visible
         return folder_path
@@ -80,13 +79,12 @@ def hide_folder(folder_path: Path):
         target = folder_path.parent / new_name
         try:
             if target.exists():
-                console.print(f"[yellow]Folder already exists: {target}[/yellow]")
-                return target
+                raise FileExistsError(f"Folder already exists: {target}")
             folder_path.rename(target)
             console.print(f"[yellow]Hid folder {folder_path.name} -> {new_name}[/yellow]")
             return target
         except Exception as e:
-            console.print(f"[red]Failed to hide folder {folder_path.name}: {e}[/red]")
+            raise RuntimeError(f"Failed to hide folder {folder_path.name}: {e}") from e
     else:
         # Already hidden
         return folder_path

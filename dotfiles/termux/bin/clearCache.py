@@ -1,14 +1,18 @@
 #!/usr/bin/env python3
-"""Compatibility source for the retired Termux clearCache implementation.
+"""Compatibility entrypoint for the canonical Tasker cache cleaner."""
+from __future__ import annotations
 
-The enabled manifest entry uses termux/tasker/clearCache.py.  Running this
-repository copy delegates to that hardened implementation; an installed orphan
-copy fails closed rather than performing the legacy best-effort cleanup.
-"""
+import os
+import sys
 from pathlib import Path
-import runpy
 
-canonical = Path(__file__).resolve().parents[1] / "tasker" / "clearCache.py"
-if not canonical.is_file():
-    raise SystemExit("canonical clearCache.py is unavailable; refusing legacy cleanup")
-runpy.run_path(str(canonical), run_name="__main__")
+
+def main() -> None:
+    target = Path(__file__).resolve().parent.parent / "tasker" / "clearCache.py"
+    if not target.is_file():
+        raise SystemExit(f"canonical clearCache.py is missing: {target}")
+    os.execv(sys.executable, [sys.executable, str(target), *sys.argv[1:]])
+
+
+if __name__ == "__main__":
+    main()

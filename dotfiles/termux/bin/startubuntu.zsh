@@ -7,7 +7,7 @@ GUI_PID=""; WAKE_OWNED=false; GUI_MARKER=""; VNC_MARKER=""; DATA_REMOUNTED=false
 DATA_MOUNT_OPTS="$(awk '$2=="/data"{print $4;exit}' /proc/mounts 2>/dev/null || true)"
 log(){ local ts="$(date '+%F %T')"; print -r -- "[$ts] ${1:-}" >>"$LOG_FILE"; $DEBUG_FLAG && print -r -- "[$ts] ${1:-}" || true; }
 usage(){ cat <<EOF
-Usage: ${0:t} [--login|-l] [--login-gui|-g] [--root-login|-r] [--vnc|-v] [--command|-c CMD] [--debug|-d]
+Usage: ${0:t} [--login|-l] [--login-gui|-g] [--root-login|-r] [--vnc|-v] [--debug|-d] [--command|-c CMD [ARG...]]
 EOF
 }
 cleanup(){
@@ -24,7 +24,21 @@ while (( $# )); do
  case "$1" in
   --login|-l) LOGIN_FLAG=true; shift;; --login-gui|-g) RUN_GUI_FLAG=true; LOGIN_FLAG=true; shift;;
   --root-login|-r) ROOT_LOGIN_FLAG=true; LOGIN_FLAG=true; shift;; --vnc|-v) VNC_FLAG=true; shift;;
-  --command|-c) shift; (( $# )) || { usage >&2; exit 2; }; COMMAND="$1"; shift;;
+  --command|-c)
+    shift
+    (( $# )) || { usage >&2; exit 2; }
+    if (( $# == 1 )); then
+      # Preserve the historical `-c "shell pipeline"` form.
+      COMMAND="$1"
+    else
+      # Also support natural argv such as `-c rg -n --hidden pattern .`.
+      command_parts=()
+      local_arg=""
+      for local_arg in "$@"; do command_parts+=("${(q)local_arg}"); done
+      COMMAND="${(j: :)command_parts}"
+    fi
+    shift $#
+    ;;
   --debug|-d) DEBUG_FLAG=true; shift;; --help|-h) usage; exit 0;; *) print -u2 "Unknown option: $1"; usage >&2; exit 2;; esac
 done
 [[ -d "$UBUNTUPATH" && -x "$UBUNTUPATH/bin/su" ]] || { print -u2 "Invalid chroot: $UBUNTUPATH"; exit 1; }

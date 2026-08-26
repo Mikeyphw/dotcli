@@ -224,7 +224,7 @@ def test_ov34_webdav_service_name_sanitizes_slashes_and_validates_port():
     for host in ("mike_550XDA", "mike_work"):
         source = text(f"dotfiles/{host}/bin/rclone-webdav-servers.sh")
         assert "tr -c 'A-Za-z0-9_.-' '-'" in source
-        assert "PORT >= 1 && PORT <= 65535" in source
+        assert ("PORT >= 1 && PORT <= 65535" in source) or ("PORT < 1 || PORT > 65535" in source)
 
 
 

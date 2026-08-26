@@ -32,12 +32,12 @@ def list_files(remote, file_filter, limit):
         print(f"{RED}❌ Error listing files: {e.stderr.strip()}{RESET}")
         sys.exit(1)
 
-def move_file(remote, file, destination, flags):
-    print(f"{YELLOW}➡ Moving:{RESET} {file}")
+def move_file(remote, file, destination, flags, *, dry_run=False):
+    print(f"{YELLOW}➡ {'Would move' if dry_run else 'Moving'}:{RESET} {file}")
     cmd = ["rclone", "move", f"{remote}:{file}", destination] + flags
     try:
         subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        print(f"{GREEN}✔ Moved:{RESET} {file}")
+        print(f"{GREEN}✔ {'Dry-run OK' if dry_run else 'Moved'}:{RESET} {file}")
         return True
     except subprocess.CalledProcessError as e:
         print(f"{RED}✖ Failed to move:{RESET} {file}")
@@ -56,10 +56,13 @@ def main():
     parser.add_argument("--progress", action="store_true", help="Show rclone's progress output")
 
     args = parser.parse_args()
+    if args.limit < 0:
+        parser.error("limit must be >= 0")
     print_banner()
 
-    # Ensure destination exists
-    os.makedirs(args.destination, exist_ok=True)
+    # Dry-run must not create destination state.
+    if not args.dry_run:
+        os.makedirs(args.destination, exist_ok=True)
     print(f"{BLUE}📁 Destination:{RESET} {args.destination}")
 
     # Build rclone flags
@@ -90,10 +93,16 @@ def main():
         sys.exit(0)
 
     print(f"{MAGENTA}🚚 Starting transfer of {len(files)} file(s)...{RESET}")
+    failures = 0
     for file in tqdm(files, desc="Progress", unit="file", colour="green"):
-        move_file(args.remote, file, args.destination, flags)
+        if not move_file(args.remote, file, args.destination, flags, dry_run=args.dry_run):
+            failures += 1
 
-    print(f"{GREEN}✅ Transfer complete.{RESET}")
+    if failures:
+        print(f"{RED}Transfer incomplete: {failures} item(s) failed.{RESET}")
+        return 1
+    print(f"{GREEN}✅ {'Dry run complete' if args.dry_run else 'Transfer complete'}.{RESET}")
+    return 0
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

@@ -1,14 +1,8 @@
 #!/bin/bash
-
-# Check if exactly one argument is provided
-if [ "$#" -ne 2 ]; then
-    echo "Usage: $0 <input>"
-    exit 1
+set -euo pipefail
+[[ $# -eq 2 ]] || { echo "Usage: $0 <input> <mode>" >&2; exit 2; }
+core=${HAIR_CHECK_COMMAND:-hair-check-core}
+if [[ "$core" == */* ]]; then [[ -f "$core" ]] || { echo "Hair-check core not found: $core" >&2; exit 78; }; argv=(python3 "$core")
+else command -v "$core" >/dev/null 2>&1 || { echo "Required command not found: $core (or set HAIR_CHECK_COMMAND)" >&2; exit 78; }; argv=("$core")
 fi
-
-# Access the input parameter
-input_file="$1"
-
-# Add your script logic here using $input_file
-python3 '/media/mike/Games/TS3Stuff/TheSims3Mods/CAS/hairCheck.py' "$input_file" "$2"
-
+exec "${argv[@]}" "$1" "$2"

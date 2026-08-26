@@ -25,6 +25,14 @@ sudo mount -o subvol=@ "$partition" "$mount_point"; owned_root=true
 sudo mkdir -p "$mount_point/home"
 if sudo mount -o subvol=@home "$partition" "$mount_point/home"; then owned_home=true; fi
 cmd=(systemd-nspawn -D "$mount_point")
-$use_boot && cmd+=(--boot)
-$use_boot || cmd+=(-u "$chroot_user" /bin/sh -c 'if [ -x /bin/zsh ]; then cd ~ && exec /bin/zsh; else cd ~ && exec /bin/bash; fi')
+if $use_boot; then
+  $start_vnc && { print '--vnc cannot be combined with --boot; start VNC through the booted system instead' >&2; exit 2; }
+  cmd+=(--boot)
+else
+  session_cmd='if [ -x /bin/zsh ]; then shell=/bin/zsh; else shell=/bin/bash; fi; cd ~; exec "$shell"'
+  if $start_vnc; then
+    session_cmd='command -v vncserver >/dev/null || { echo "vncserver is required for --vnc" >&2; exit 127; }; vncserver :1; if [ -x /bin/zsh ]; then shell=/bin/zsh; else shell=/bin/bash; fi; cd ~; exec "$shell"'
+  fi
+  cmd+=(-u "$chroot_user" /bin/sh -c "$session_cmd")
+fi
 tmux new-session -s "$tmux_session" -n "chroot-$chroot_user" -- "${cmd[@]}"

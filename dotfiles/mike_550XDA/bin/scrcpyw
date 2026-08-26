@@ -315,7 +315,6 @@ class ConfigStore:
         (self.data_dir / "versions").mkdir(parents=True, exist_ok=True)
 
     def load_config(self) -> dict[str, Any]:
-        self.ensure_dirs()
         if not self.config_path.exists():
             return self.default_config()
         try:
@@ -333,7 +332,6 @@ class ConfigStore:
         atomic_write_text(self.config_path, json.dumps(validated, indent=2, sort_keys=True) + "\n")
 
     def load_state(self) -> dict[str, Any]:
-        self.ensure_dirs()
         if not self.state_path.exists():
             return {}
         try:
@@ -828,26 +826,33 @@ def update_is_available(info: UpdateInfo) -> bool:
     return parse_version_tag(info.latest_version) > parse_version_tag(info.current_version)
 
 
-def resolve_push_target(*, alias_name: str | None, explicit_target: str | None) -> str:
+def resolve_push_target(*, alias_name: str | None, explicit_target: str | None, config: dict[str, Any] | None = None) -> str:
     if explicit_target:
         return explicit_target
     if alias_name:
+        alias = ((config or {}).get("aliases") or {}).get(alias_name, {})
+        join_target = str(alias.get("join_target") or "").strip() if isinstance(alias, dict) else ""
+        if join_target:
+            return join_target
         return f"--alias {shlex.quote(alias_name)}"
     raise SystemExit("--push requires --push-target, or --alias so the same alias can be reused for join-cli")
 
 
-def join_push(config: dict[str, Any], *, text: str, target: str) -> None:
+def join_push(config: dict[str, Any], *, text: str, target: str) -> bool:
     join_cli = str(config.get("join_cli_path") or "join-cli")
     base_args = [join_cli, "text", "--text", text]
     base_args.extend(shlex.split(target))
 
     try:
         run(base_args, capture=True, check=True)
+        return True
     except FileNotFoundError:
         ui.warn("Join", f"join-cli not found at {join_cli}")
+        return False
     except subprocess.CalledProcessError as exc:
         output = exc.stderr or exc.stdout or "unknown join-cli error"
         ui.warn("Join", f"Push failed: {output.strip()}")
+        return False
 
 
 def maybe_notify_update(config: dict[str, Any], info: UpdateInfo, alias_name: str = "") -> None:
@@ -899,18 +904,6 @@ def post_push_text(*, target_label: str, raw_target: str, exit_code: int | None)
 
 
 def run_scrcpy(ns: argparse.Namespace, native_args: list[str], config: dict[str, Any]) -> int:
-    if ns.auto_update or to_bool(config.get("auto_update_on_run")):
-        info = install_latest_release(config, force_refresh=True)
-        ui.success("Updated", f"Installed scrcpy {info.latest_version}")
-    elif ns.check_update or (to_bool(config.get("check_update_on_run")) and not ns.no_update_check):
-        info = check_update(config, force=False)
-        if update_is_available(info):
-            print_update_status(info)
-            if ns.notify_update:
-                maybe_notify_update(config, info, alias_name=ns.alias or "")
-        elif ns.check_update:
-            print_update_status(info)
-
     binary = get_installed_binary(config, override=ns.binary)
     profile_name, profile_args = resolve_profile(ns.profile, config)
     target_args, resolved_target, raw_target = build_target_args(
@@ -937,10 +930,23 @@ def run_scrcpy(ns: argparse.Namespace, native_args: list[str], config: dict[str,
     if ns.dry_run:
         return 0
 
+
+    if ns.auto_update or to_bool(config.get("auto_update_on_run")):
+        info = install_latest_release(config, force_refresh=True)
+        ui.success("Updated", f"Installed scrcpy {info.latest_version}")
+    elif ns.check_update or (to_bool(config.get("check_update_on_run")) and not ns.no_update_check):
+        info = check_update(config, force=False)
+        if update_is_available(info):
+            print_update_status(info)
+            if ns.notify_update:
+                maybe_notify_update(config, info, alias_name=ns.alias or "")
+        elif ns.check_update:
+            print_update_status(info)
+
     should_push = bool(ns.push or to_bool(config.get("push_on_run")))
     push_target = None
     if should_push:
-        push_target = resolve_push_target(alias_name=ns.alias, explicit_target=ns.push_target)
+        push_target = resolve_push_target(alias_name=ns.alias, explicit_target=ns.push_target, config=config)
 
     exit_code: int | None = None
     proc: subprocess.Popen[Any] | None = None
@@ -948,11 +954,14 @@ def run_scrcpy(ns: argparse.Namespace, native_args: list[str], config: dict[str,
     try:
         if should_push and push_target:
             template = ns.push_text or str(config.get("push_text") or "Connecting from {host} to {target}")
-            join_push(
+            pushed = join_push(
                 config,
                 text=format_push_text(template, target_label=resolved_target, raw_target=raw_target),
                 target=push_target,
             )
+            if ns.push and not pushed:
+                exit_code = 1
+                return 1
 
         proc = subprocess.Popen(command)
 
@@ -1060,9 +1069,8 @@ def handle_self(ns: argparse.Namespace, config: dict[str, Any]) -> int:
 
 
 def handle_push(ns: argparse.Namespace, config: dict[str, Any]) -> int:
-    target = resolve_push_target(alias_name=ns.alias, explicit_target=ns.target)
-    join_push(config, text=ns.text, target=target)
-    return 0
+    target = resolve_push_target(alias_name=ns.alias, explicit_target=ns.target, config=config)
+    return 0 if join_push(config, text=ns.text, target=target) else 1
 
 
 def main(argv: list[str] | None = None) -> int:

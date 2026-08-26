@@ -30,6 +30,7 @@ import subprocess
 import shutil
 import hashlib
 import tempfile
+import shlex
 import uuid
 import time
 import json
@@ -101,14 +102,14 @@ JQ = which("jq")  # optional JSON check alternative
 # ---- Editors ----
 def resolve_editor(explicit=None):
     if explicit:
-        return explicit
+        return shlex.split(explicit)
     for env in ("VISUAL", "EDITOR"):
         if os.environ.get(env):
-            return os.environ.get(env)
+            return shlex.split(os.environ[env])
     for candidate in ("micro", "nano", "vim", "vi"):
         if which(candidate):
-            return candidate
-    return "vi"
+            return [candidate]
+    return ["vi"]
 
 # ---- Backups ----
 def ensure_backup_dir():
@@ -392,7 +393,7 @@ def edit_file(file_path, editor=None):
     info(f"Opening in editor: {editor_cmd}")
     # Editors should not change the execution model of the target. Existing
     # permissions are preserved naturally; JSON/YAML/data files stay non-executable.
-    subprocess.run([editor_cmd, file_path])
+    subprocess.run([*editor_cmd, file_path], check=True)
 
 # ---- Command resolution ----
 def resolve_command_locations(name):
@@ -549,18 +550,27 @@ def main():
             info(f"Searching for: {args.search}")
             search_in_file(target, args.search)
 
+        if args.dry_run and not args.replace:
+            parser.error("--dry-run requires --replace; ordinary edit mode is interactive and cannot be dry-run")
+
+        backup = None
         if args.replace:
             if "=" not in args.replace:
                 sys.exit('Use --replace "old=new"')
             old, new = args.replace.split("=", 1)
-            make_backup(target)
-            rotate_backups(base_name, keep=args.keep)
+            if not args.dry_run:
+                # This is the single authoritative pre-change backup for the
+                # complete replace+optional-edit transaction.  Do not create a
+                # second post-replacement backup and rotate this one away.
+                backup = make_backup(target)
+                rotate_backups(base_name, keep=args.keep)
             ok = replace_in_file(target, old, new, dry_run=args.dry_run)
             if not ok or args.dry_run:
                 return
 
-        backup = make_backup(target)
-        rotate_backups(base_name, keep=args.keep)
+        if backup is None:
+            backup = make_backup(target)
+            rotate_backups(base_name, keep=args.keep)
         edit_file(target, editor=args.editor)
 
         if args.diff:

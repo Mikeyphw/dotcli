@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # /usr/local/bin/apt-wrapper
-# apt & apt-get wrapper: prefer app (if available), then nala, fallback to apt.real
+# apt & apt-get wrapper: prefer app (if available), then nala, fallback to the system apt executable
 
 set -euo pipefail
 
@@ -8,7 +8,7 @@ CMD_NAME="$(basename "$0")"
 APP_BIN="$(command -v app || true)"
 NALA_BIN="$(command -v nala || true)"
 
-# Original apt may be overridden explicitly; do not require an unprovisioned apt.real.
+# Original apt may be overridden explicitly; default to the system executable.
 if [[ "$CMD_NAME" == "apt-get" ]]; then
     ORIG_BIN="${APT_GET_ORIGINAL:-/usr/bin/apt-get}"
 else
@@ -72,7 +72,7 @@ main() {
         mapped_cmd=$(map_cmd "$subcmd")
     fi
 
-    # Priority: app > nala > apt.real
+    # Priority: app > nala > system apt/apt-get
     if is_install_related "$subcmd" && [[ -n "$APP_BIN" ]]; then
         exec sudo "$APP_BIN" "$subcmd" "${args[@]:1}"
     elif [[ -n "$NALA_BIN" && -n "$mapped_cmd" ]]; then

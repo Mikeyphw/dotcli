@@ -5,6 +5,7 @@ import os
 import re
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 from ruamel.yaml import YAML
@@ -192,12 +193,22 @@ def test_common_and_termux_audited_shebangs_are_portable():
 
 
 def test_yazi_has_no_placeholder_or_duplicate_gvfs_bindings():
-    cfg = "\n".join(
-        p.read_text(errors="replace")
-        for p in (DOTFILES / "common/config/yazi").glob("*.toml")
-    )
-    assert "YOUR_USERNAME" not in cfg
-    # Duplicate literal key sequences in the audited keymap were already removed.
-    keymap = (DOTFILES / "common/config/yazi/keymap.toml").read_text()
-    ons = re.findall(r"on\s*=\s*\[(.*?)\]", keymap)
-    assert len(ons) == len(set(ons))
+    for base in (
+        DOTFILES / "common/config/yazi",
+        DOTFILES / "mike_550XDA/yazi",
+        DOTFILES / "mike_work/yazi",
+    ):
+        cfg_path = base / "yazi.toml"
+        keymap_path = base / "keymap.toml"
+        cfg = cfg_path.read_text(errors="replace")
+        assert "YOUR_USERNAME" not in cfg
+        assert "/run/user/1000" not in cfg
+        parsed = tomllib.loads(cfg)
+        plugin = parsed.get("plugin", {})
+        assert "previewers" not in plugin
+        assert "preloaders" not in plugin
+        assert "prepend_previewers" in plugin
+        assert "prepend_preloaders" in plugin
+        keymap = tomllib.loads(keymap_path.read_text())
+        bindings = [tuple(item.get("on", [])) for item in keymap.get("manager", {}).get("prepend_keymap", [])]
+        assert len(bindings) == len(set(bindings)), base

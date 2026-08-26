@@ -125,6 +125,7 @@ class ExitCode:
     PATCH_INVALID = 11
     PATCH_UNSAFE = 12
     GIT_FAILED = 20
+    INTERRUPTED = 130
 
 
 class FriendlyArgumentParser(argparse.ArgumentParser):
@@ -1699,7 +1700,7 @@ def _apply_diff_patch_interactive(repo: Path, patch_file: Path) -> Tuple[bool, b
         default_key="a",
     )
     if ch == "b":
-        raise SystemExit(ExitCode.OK)
+        raise SystemExit(ExitCode.INTERRUPTED)
     if ch == "s":
         return False, False, method, p_level, directory
 
@@ -2469,7 +2470,7 @@ def _process_one_archive(
             except Exception:
                 pass
         console.print("[yellow]Interrupted:[/yellow] reverted repo to HEAD.")
-        raise SystemExit(ExitCode.OK)
+        raise SystemExit(ExitCode.INTERRUPTED)
     except Exception as e:
         if touched:
             try:
@@ -2733,7 +2734,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             except Exception:
                 pass
         console.print("[yellow]Interrupted:[/yellow] exiting without deletions/push.")
-        return ExitCode.OK
+        return ExitCode.INTERRUPTED
 
     if args.dry_run:
         console.print("[yellow]Dry-run:[/yellow] skipping post-run deletions and push.")

@@ -166,16 +166,19 @@ class CleanReport:
 
 
 class Logger:
-    def __init__(self, log_file: Path, verbose: bool, quiet_stdout: bool) -> None:
+    def __init__(self, log_file: Path, verbose: bool, quiet_stdout: bool, *, persist: bool = True) -> None:
         self.log_file = log_file
         self.verbose = verbose
         self.quiet_stdout = quiet_stdout
-        self.log_file.parent.mkdir(parents=True, exist_ok=True)
+        self.persist = persist
+        if self.persist:
+            self.log_file.parent.mkdir(parents=True, exist_ok=True)
 
     def write(self, message: str, always_print: bool = False) -> None:
         line = f"[{datetime.now().isoformat(timespec='seconds')}] {message}"
-        with self.log_file.open("a", encoding="utf-8", errors="replace") as handle:
-            handle.write(line + "\n")
+        if self.persist:
+            with self.log_file.open("a", encoding="utf-8", errors="replace") as handle:
+                handle.write(line + "\n")
 
         if not self.quiet_stdout and (self.verbose or always_print):
             print(message)
@@ -1304,7 +1307,7 @@ def main(argv: list[str] | None = None) -> int:
     timestamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
     log_file = Path(args.log_dir).expanduser() / f"{LOG_BASENAME}.{timestamp}"
     quiet_stdout = args.autonotification_payload_only or args.json
-    logger = Logger(log_file, args.verbose, quiet_stdout=quiet_stdout)
+    logger = Logger(log_file, args.verbose, quiet_stdout=quiet_stdout, persist=not args.dry_run)
 
     report = CleanReport(
         started_at=datetime.now().isoformat(timespec="seconds"),
@@ -1319,7 +1322,8 @@ def main(argv: list[str] | None = None) -> int:
         output_report(report, args)
         return 2
 
-    touch_marker(logger)
+    if not args.dry_run:
+        touch_marker(logger)
 
     if "android" in targets:
         report.android = clean_android(args, logger)

@@ -62,15 +62,19 @@ case "$FORMAT" in
     ;;
 esac
 
-# 🚀 Install executables
-BINARIES=($(find "$EXTRACT_DIR" -type f -exec file {} \; | grep -i 'executable' | cut -d: -f1))
+# 🚀 Install executables without shell word-splitting pathnames.
+FOUND_EXECUTABLE=false
+while IFS= read -r -d '' BIN; do
+  if file -b -- "$BIN" | grep -qi 'executable'; then
+    FOUND_EXECUTABLE=true
+    BASENAME=$(basename -- "$BIN")
+    echo "🚀 Installing $BASENAME to $INSTALL_DIR"
+    chmod +x -- "$BIN"
+    sudo mv -- "$BIN" "$INSTALL_DIR/$BASENAME"
+  fi
+done < <(find "$EXTRACT_DIR" -type f -print0)
 
-for BIN in $BINARIES; do
-  BASENAME=$(basename "$BIN")
-  echo "🚀 Installing $BASENAME to $INSTALL_DIR"
-  chmod +x "$BIN"
-  sudo mv "$BIN" "$INSTALL_DIR/$BASENAME"
-done
+$FOUND_EXECUTABLE || { echo "❌ No executable files found in release asset" >&2; exit 1; }
 
 # 🧹 Cleanup
 echo "✅ Update complete for $REPO"

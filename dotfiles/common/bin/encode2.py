@@ -36,11 +36,11 @@ def run_in_tmux(console):
     console.log(f"[green]Launching tmux session: {session_name}[/green]")
     console.log(f"[blue]Logging output to: {log_file}[/blue]")
 
-    subprocess.run(
+    result = subprocess.run(
         ["tmux", "new-session", "-A", "-s", session_name, python_cmd, sys.argv[0], *sys.argv[1:]],
         check=False,
     )
-    sys.exit(0)
+    raise SystemExit(result.returncode)
 
 
 def get_video_resolution(file_path):

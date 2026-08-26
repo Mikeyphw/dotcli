@@ -360,7 +360,7 @@ def main():
     except KeyboardInterrupt:
         console.log("[yellow]Interrupted. Exiting.[/yellow]")
         show_summary(completed_all, console, title="Encoding Summary (Partial)")
-        sys.exit(0)
+        sys.exit(130)
 
 if __name__ == "__main__":
     main()

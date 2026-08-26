@@ -210,10 +210,11 @@ def main():
         console.print(f"[green]✔ Updated {total_updated} packages total[/]")
     else:
         console.print("[dim]No updates were required[/]")
+    return 0 if apt_result.success and flatpak_result.success else 1
 
 if __name__ == "__main__":
     try:
-        main()
+        raise SystemExit(main())
     except KeyboardInterrupt:
         console.print("\n[red]Update cancelled by user![/]")
         sys.exit(1)

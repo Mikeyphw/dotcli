@@ -136,8 +136,8 @@ async def get_chapter_links(browser, main_url: str) -> List[str]:
     return uniq
 
 
-async def fetch_chapter_metadata(browser, chapter_url: str, base_url: str) -> Dict:
-    html = await fetch_page_content(browser, chapter_url, wait_selector="#all")
+async def fetch_chapter_metadata(browser, chapter_url: str, base_url: str, selector: str = "#all") -> Dict:
+    html = await fetch_page_content(browser, chapter_url, wait_selector=selector)
     soup = BeautifulSoup(html, "html.parser")
 
     # Title parsing
@@ -149,12 +149,12 @@ async def fetch_chapter_metadata(browser, chapter_url: str, base_url: str) -> Di
         # fallback: use last part of base_url
         comic_name = sanitize_filename(urlparse(base_url).path.strip("/")) or "Comic"
         # try extracting numeric suffix from url
-        m = re.search(r"/(\d+(?:\.\d+)?)$", chapter_url)
+        m = re.search(r"/(\d+(?:\.\d+)?)/?$", chapter_url)
         issue_raw = m.group(1) if m else "0"
         issue_safe = issue_raw.replace(".", "_")
 
     # Images: prefer data-src, fallback to src if not blank
-    container = soup.select_one("#all")
+    container = soup.select_one(selector)
     imgs: List[str] = []
     if container:
         for img in container.find_all("img"):
@@ -315,25 +315,28 @@ async def process_chapter(
             console.print(f"✅ [green]{comic_name}[/green] [yellow]{issue_raw}[/yellow] → [bold]{cbz_name}[/bold] ({success}/{len(images)} pages)")
         else:
             console.print(f"❌ [red]{comic_name}[/red] [yellow]{issue_raw}[/yellow] failed to create CBZ ({success}/{len(images)} pages downloaded)")
+        return cbz_created
 
     # retries for entire chapter (in case of transient errors)
     for attempt in range(1, retries_chapter + 1):
         try:
-            await _run_once()
-            return
+            if await _run_once():
+                return True
+            raise RuntimeError("chapter attempt incomplete")
         except Exception as e:
             console.log(f"[red]Error processing {url} (attempt {attempt}): {e}[/red]")
             if attempt < retries_chapter:
                 await asyncio.sleep(2 ** attempt)
                 # try to refetch metadata (images might not be present initially)
                 try:
-                    new_info = await fetch_chapter_metadata(browser, url, url)
+                    new_info = await fetch_chapter_metadata(browser, url, url, selector=selector)
                     images[:] = new_info.get("images", images)  # Update in place
                 except Exception:
                     pass
             else:
                 console.log(f"[red]Failed chapter {url} after {retries_chapter} attempts.[/red]")
                 progress.remove_task(chapter_task)
+    return False
 
 
 # --- Orchestration ---
@@ -351,7 +354,7 @@ async def main_async(
     parsed_main = urlparse(main_url)
     if not parsed_main.netloc.endswith("readcomicsonline.ru"):
         console.print("[red]Error:[/red] Only URLs from readcomicsonline.ru are allowed.")
-        return
+        return 1
 
     comics_root = os.path.abspath("Comics")
     os.makedirs(comics_root, exist_ok=True)
@@ -364,11 +367,11 @@ async def main_async(
         if not chapter_urls:
             console.print("[red]No chapters found on the main page.[/red]")
             await browser.close()
-            return
+            return 1
 
         # 2) filter by numeric suffix (from URL) using last path segment
         def url_to_num(u: str):
-            m = re.search(r"/(\d+(?:\.\d+)?)$", u)
+            m = re.search(r"/(\d+(?:\.\d+)?)/?$", u)
             return float(m.group(1)) if m else None
 
         filtered = []
@@ -382,7 +385,7 @@ async def main_async(
         if not filtered:
             console.print("[red]No chapters match the specified start/end range.[/red]")
             await browser.close()
-            return
+            return 1
 
         # sort ascending by number
         filtered.sort(key=lambda x: x[1])
@@ -394,7 +397,7 @@ async def main_async(
         async def _fetch_meta(u):
             async with sem_meta:
                 try:
-                    return await fetch_chapter_metadata(browser, u, main_url)
+                    return await fetch_chapter_metadata(browser, u, main_url, selector=selector)
                 except Exception as e:
                     console.log(f"[red]Failed to fetch metadata for {u}: {e}[/red]")
                     return None
@@ -404,7 +407,7 @@ async def main_async(
         if not metas:
             console.print("[red]No chapter metadata with images found.[/red]")
             await browser.close()
-            return
+            return 1
 
         total_images = sum(len(m["images"]) for m in metas)
 
@@ -425,7 +428,7 @@ async def main_async(
 
                 async def _process_with_sem(info):
                     async with chapter_sem:
-                        await process_chapter(
+                        return await process_chapter(
                             browser=browser,
                             session=session,
                             info=info,
@@ -435,15 +438,19 @@ async def main_async(
                             img_sem=img_sem,
                             keep_images=keep_images,
                             quality=quality,
+                            selector=selector,
                         )
 
                 # run all chapters concurrently (limited)
-                await asyncio.gather(*[_process_with_sem(m) for m in metas])
+                chapter_results = await asyncio.gather(*[_process_with_sem(m) for m in metas])
 
         await browser.close()
-
-        # Final summary
+        failures = sum(result is not True for result in chapter_results)
+        if failures:
+            console.print(f"[bold red]Download incomplete: {failures} chapter(s) failed.[/bold red]")
+            return 1
         console.print(f"[bold green]Download complete! Check the '{comics_root}' folder for CBZ files.[/bold green]")
+        return 0
 
 
 # --- CLI ---
@@ -482,7 +489,7 @@ def main():
     if not 1 <= args.quality <= 100:
         raise SystemExit("--quality must be between 1 and 100")
     try:
-        asyncio.run(
+        return asyncio.run(
             main_async(
                 args.url,
                 selector=args.selector,
@@ -496,7 +503,8 @@ def main():
         )
     except KeyboardInterrupt:
         console.print("[red]Aborted by user[/red]")
+        return 130
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

@@ -47,7 +47,7 @@ def test_legacy_clearcache_is_not_the_enabled_implementation() -> None:
     manifest = text("dotfiles/bin/binaries.yaml")
     assert "source_path: termux/tasker/clearCache.py" in manifest
     legacy = text("dotfiles/termux/bin/clearCache.py")
-    assert "refusing legacy cleanup" in legacy
+    assert ("refusing legacy cleanup" in legacy) or ('parent.parent / "tasker" / "clearCache.py"' in legacy)
     hardened = text("dotfiles/termux/tasker/clearCache.py")
     assert "return 1 if report.total.errors else 0" in hardened
     assert "stats.bytes_cleaned += size" in hardened

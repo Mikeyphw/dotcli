@@ -73,8 +73,19 @@ def load_from_cache(source: str):
 
 def save_to_cache(source: str, data):
     path = cache_path_for(source)
-    with open(path, "w") as f:
-        json.dump(data, f)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_name, path)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except FileNotFoundError:
+            pass
+        raise
 
 
 def format_size(bytes):
@@ -123,8 +134,7 @@ def fetch_rclone_json(remote):
         console.print(f"[blue]{remote}: fetched {len(valid)} items[/blue]")
         return valid
     except Exception as e:
-        console.print(f"[red]Error fetching {remote}: {e}[/red]")
-        return []
+        raise RuntimeError(f"failed to fetch {remote}: {e}") from e
 
 
 def fetch_local_json(base, label):
@@ -178,6 +188,7 @@ def fetch_and_cache():
             console.print(f"[yellow]Skipped missing local folder: {local_folder}[/yellow]")
 
     all_files = []
+    failures = []
     with ThreadPoolExecutor(max_workers=min(6, len(sources))) as ex:
         futures = []
         for stype, data in sources:
@@ -186,8 +197,16 @@ def fetch_and_cache():
             else:
                 base, label = data
                 futures.append(ex.submit(fetch_local_json, base, label))
-        for f in as_completed(futures):
-            all_files.extend(f.result())
+        for future in as_completed(futures):
+            try:
+                all_files.extend(future.result())
+            except Exception as exc:
+                failures.append(str(exc))
+
+    if failures:
+        for failure in failures:
+            console.print(f"[red]{failure}[/red]")
+        raise RuntimeError("remote inventory is incomplete; refusing to replace the cache")
 
     all_files = dedupe_files(all_files)
     save_to_cache("default", all_files)
@@ -204,13 +223,22 @@ def search_files(patterns):
         console.print("[yellow]Cache cleared.[/yellow]")
     all_files = load_from_cache("default") or fetch_and_cache()
 
-    with tempfile.NamedTemporaryFile(mode="w+", delete=False) as temp:
-        for f in all_files:
-            temp.write(f"{f['remote']}|{f['path']}\n")
-        temp.flush()
-        rg_result = subprocess.run(["rg", *rg_flags, pattern, temp.name],
+    fd, temp_name = tempfile.mkstemp(prefix="rc-fd-search-", suffix=".txt")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as temp:
+            for f in all_files:
+                temp.write(f"{f['remote']}|{f['path']}\n")
+            temp.flush()
+        rg_result = subprocess.run(["rg", *rg_flags, pattern, temp_name],
                                    capture_output=True, text=True)
+        if rg_result.returncode not in (0, 1):
+            raise RuntimeError(rg_result.stderr.strip() or f"ripgrep failed with exit {rg_result.returncode}")
         matched_lines = rg_result.stdout.strip().split("\n") if rg_result.stdout.strip() else []
+    finally:
+        try:
+            os.unlink(temp_name)
+        except FileNotFoundError:
+            pass
     matched_set = set(matched_lines)
     matches = [f for f in all_files if f"{f['remote']}|{f['path']}" in matched_set]
     return matches
@@ -267,7 +295,11 @@ def perform_deletions(selected_items):
 
 # ---------- MAIN ----------
 if __name__ == "__main__":
-    matches = search_files(args.patterns)
+    try:
+        matches = search_files(args.patterns)
+    except RuntimeError as exc:
+        console.print(f"[red]{exc}[/red]")
+        sys.exit(1)
     if not matches:
         console.print("[yellow]No matches found[/yellow]")
         sys.exit(0)
@@ -278,12 +310,25 @@ if __name__ == "__main__":
             selected = matches
         else:
             indices = []
-            for p in re.split(r"[,\s]+", selection):
-                if "-" in p:
-                    s, e = p.split("-")
-                    indices.extend(range(int(s), int(e) + 1))
-                elif p.isdigit():
-                    indices.append(int(p))
+            try:
+                for token in re.split(r"[,\s]+", selection.strip()):
+                    if not token:
+                        continue
+                    if "-" in token:
+                        parts = token.split("-")
+                        if len(parts) != 2 or not all(part.isdigit() for part in parts):
+                            raise ValueError(token)
+                        start, end = map(int, parts)
+                        if start > end:
+                            raise ValueError(token)
+                        indices.extend(range(start, end + 1))
+                    elif token.isdigit():
+                        indices.append(int(token))
+                    else:
+                        raise ValueError(token)
+            except ValueError as exc:
+                console.print(f"[red]Invalid selection range: {exc}[/red]")
+                sys.exit(2)
             selected = [matches[i] for i in indices if 0 <= i < len(matches)]
         if not selected:
             console.print("[yellow]No valid items selected.[/yellow]")
@@ -292,3 +337,5 @@ if __name__ == "__main__":
             results = perform_deletions(selected)
             for item, ok, msg in results:
                 console.print(f"[green]✓[/green] {msg}" if ok else f"[red]✗[/red] {msg}")
+            if any(not ok for _, ok, _ in results):
+                sys.exit(1)

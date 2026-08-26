@@ -18,8 +18,9 @@ fi
 
 # Create temp directory for outputs
 # Use $TMPDIR if set, otherwise fall back to /tmp
-TMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/lint_runner.XXXXXX")
-trap "rm -rf $TMP_DIR" EXIT
+OUTPUT_ROOT="${XDG_STATE_HOME:-$HOME/.local/state}/dotcli/lint-runner"
+mkdir -p -- "$OUTPUT_ROOT"
+TMP_DIR=$(mktemp -d "$OUTPUT_ROOT/run.XXXXXX")
 
 # Function to parse and categorize errors
 categorize_errors() {

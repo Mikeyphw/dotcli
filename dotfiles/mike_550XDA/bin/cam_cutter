@@ -84,12 +84,13 @@ def show_summary(valid,invalid,args,date_fmt):
 
 def main():
     p=argparse.ArgumentParser(); p.add_argument("-i","--input-folder",type=Path,default=Path.cwd()); p.add_argument("-f","--file",type=Path,required=True); p.add_argument("-o","--output-folder",type=Path,default=Path.cwd()); p.add_argument("-n","--name"); p.add_argument("-d","--delete-ignored",action="store_true"); p.add_argument("-s","--delete-source",action="store_true"); p.add_argument("-q","--quiet",action="store_true"); p.add_argument("-r","--dry-run",action="store_true"); args=p.parse_args()
-    args.input_folder=args.input_folder.resolve(); args.output_folder=args.output_folder.resolve(); args.output_folder.mkdir(parents=True,exist_ok=True)
+    args.input_folder=args.input_folder.resolve(); args.output_folder=args.output_folder.resolve()
     try: date_fmt=datetime.strptime(args.input_folder.name,"%Y%m%d").strftime("%Y-%m-%d")
     except ValueError: raise SystemExit("input folder name must be YYYYMMDD")
     file_map=read_input_file(args.file); valid,invalid=validate_input(file_map,args.input_folder)
     if not args.quiet and not show_summary(valid,invalid,args,date_fmt): return 2
     if args.dry_run: console.print("[yellow]Dry run complete[/yellow]"); return 0
+    args.output_folder.mkdir(parents=True,exist_ok=True)
     processed=[]
     with tempfile.TemporaryDirectory(prefix=".cam-cutter-",dir=args.input_folder) as cut_tmp, tempfile.TemporaryDirectory(prefix=".cam-cutter-encoded-",dir=args.output_folder) as enc_tmp:
         cut_dir=Path(cut_tmp); enc_dir=Path(enc_tmp)

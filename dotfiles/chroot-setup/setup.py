@@ -150,7 +150,7 @@ def main():
         os.close(fd)
         partial = Path(partial_name)
         try:
-            run(f"curl --fail --location --connect-timeout 15 --max-time 1800 '{config['rootfs_url']}' -o '{partial}'")
+            run(f"curl --fail --location --connect-timeout 15 --max-time 1800 {shlex.quote(str(config['rootfs_url']))} -o {shlex.quote(str(partial))}")
             if not valid_archive(partial):
                 raise RuntimeError("downloaded rootfs archive failed integrity validation")
             os.replace(partial, rootfs_tar)
@@ -168,7 +168,7 @@ def main():
         stage = Path(tempfile.mkdtemp(prefix=f".{chroot_dir.name}.extract-", dir=parent_dir))
         previous = None
         try:
-            run(f"tar xpvf '{rootfs_tar}' -C '{stage}' --numeric-owner")
+            run(f"tar xpvf {shlex.quote(str(rootfs_tar))} -C {shlex.quote(str(stage))} --numeric-owner")
             if not valid_rootfs(stage):
                 raise RuntimeError("rootfs extraction did not produce a complete filesystem")
             if chroot_dir.exists():
@@ -224,7 +224,14 @@ def main():
     elif desktop == "lxqt":
         desktop_pkg = "lxqt-core"
 
-    # Build chroot commands
+    # Build chroot commands with shell-safe literals from config.
+    package_args = " ".join(shlex.quote(part) for part in shlex.split(str(config["packages"])))
+    username_q = shlex.quote(str(config["username"]))
+    password_line_q = shlex.quote(f"{config['username']}:{config['password']}")
+    sudo_line_q = shlex.quote(f"{config['username']} ALL=(ALL:ALL) ALL")
+    timezone_q = shlex.quote(str(config["timezone"]))
+    desktop_q = shlex.quote(str(desktop))
+    desktop_pkg_args = " ".join(shlex.quote(part) for part in shlex.split(desktop_pkg))
     chroot_script = f"""
 set -e
 echo "nameserver 8.8.8.8" > /etc/resolv.conf
@@ -238,24 +245,24 @@ usermod -G 3003 -a root || true
 
 apt update -y
 DEBIAN_FRONTEND=noninteractive apt upgrade -y
-apt install -y {config['packages']}
+apt install -y {package_args}
 
-if [ -n "{desktop_pkg}" ]; then
-  echo "[+] Installing minimal {desktop} desktop..."
-  apt install -y {desktop_pkg}
+if [ -n {shlex.quote(desktop_pkg)} ]; then
+  echo "[+] Installing minimal {desktop_q} desktop..."
+  apt install -y {desktop_pkg_args}
 fi
 
-ln -sf /usr/share/zoneinfo/{config['timezone']} /etc/localtime
+ln -sf "/usr/share/zoneinfo/"{timezone_q} /etc/localtime
 
 groupadd storage || true
 groupadd wheel || true
-if id -u {config['username']} >/dev/null 2>&1; then
-  usermod -g users -G wheel,audio,video,storage,aid_inet -a {config['username']}
+if id -u {username_q} >/dev/null 2>&1; then
+  usermod -g users -G wheel,audio,video,storage,aid_inet -a {username_q}
 else
-  useradd -m -g users -G wheel,audio,video,storage,aid_inet -s /bin/bash {config['username']}
+  useradd -m -g users -G wheel,audio,video,storage,aid_inet -s /bin/bash {username_q}
 fi
-echo "{config['username']}:{config['password']}" | chpasswd
-grep -Fqx "{config['username']} ALL=(ALL:ALL) ALL" /etc/sudoers || echo "{config['username']} ALL=(ALL:ALL) ALL" >> /etc/sudoers
+printf '%s\n' {password_line_q} | chpasswd
+grep -Fqx -- {sudo_line_q} /etc/sudoers || printf '%s\n' {sudo_line_q} >> /etc/sudoers
 
 locale-gen en_US.UTF-8
 apt-get autopurge -y snapd || true
@@ -270,9 +277,9 @@ echo "[✓] Chroot setup complete."
 
     # Execute inside chroot (via QEMU if needed)
     if platform.machine() == "x86_64" and not binfmt_registered():
-        chroot_cmd = f"sudo chroot {chroot_dir} /usr/bin/qemu-aarch64-static /bin/bash -c '{chroot_script}'"
+        chroot_cmd = f"sudo chroot {shlex.quote(str(chroot_dir))} /usr/bin/qemu-aarch64-static /bin/bash -c {shlex.quote(chroot_script)}"
     else:
-        chroot_cmd = f"sudo chroot {chroot_dir} /bin/bash -c '{chroot_script}'"
+        chroot_cmd = f"sudo chroot {shlex.quote(str(chroot_dir))} /bin/bash -c {shlex.quote(chroot_script)}"
 
     print("\n[+] Starting chroot configuration...")
     run(chroot_cmd)

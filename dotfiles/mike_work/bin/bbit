@@ -39,7 +39,7 @@ def run_with_spinner(description, cmd):
             sys.exit(1)
 
         progress.update(task, completed=True)
-        return proc.stdout + proc.stderr
+        return proc.stdout + proc.stderr, proc.returncode
 
 
 def parse_summary(text):
@@ -75,10 +75,10 @@ def make_panel(title, data, color):
 
 def main():
     # Run BleachBit with spinners
-    out1 = run_with_spinner("Running BleachBit (non-sudo)…", ["bleachbit", "-c", "--preset"])
+    out1, rc1 = run_with_spinner("Running BleachBit (non-sudo)…", ["bleachbit", "-c", "--preset"])
     sum1 = parse_summary(out1)
 
-    out2 = run_with_spinner("Running BleachBit (sudo)…", ["sudo", "bleachbit", "-c", "--preset"])
+    out2, rc2 = run_with_spinner("Running BleachBit (sudo)…", ["sudo", "bleachbit", "-c", "--preset"])
     sum2 = parse_summary(out2)
 
     total = add_summaries(sum1, sum2)
@@ -93,7 +93,8 @@ def main():
 
     console.print()
     console.print(layout)
+    return 0 if rc1 == 0 and rc2 == 0 and total["errors"] == 0 else 1
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

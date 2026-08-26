@@ -94,6 +94,7 @@ PHASE_SUITES = {
             description="Full audit release seal",
             tests=[
                 "tests/test_ov40_release_seal.py",
+                "tests/test_ov40_raw_audit_closure_hotfix.py",
                 "tests/test_ov03_04_results_packaging.py",
                 "tests/test_ov21_22_zsh_cli_completion.py",
                 "tests/test_ov23_24_web_state_streaming.py",
@@ -154,7 +155,8 @@ def main() -> int:
             code = run_pytest(suite.tests)
             final_code = final_code or code
         if phase == "phase2":
-            final_code = final_code or audit_service_layer()
+            audit_code = audit_service_layer()
+            final_code = final_code or audit_code
 
     if final_code == 0:
         print("\nSelected phase gates passed in this environment.")

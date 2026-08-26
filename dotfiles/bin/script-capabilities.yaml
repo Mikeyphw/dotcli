@@ -262,10 +262,10 @@ assets:
   sshhelper:
     commands:
     - ssh
-    - scp
+    - rsync
     optional_commands:
     - fzf
-    - pv
+    - ssh-copy-id
     scope: common
   sv_watcher.py:
     hosts:

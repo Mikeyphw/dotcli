@@ -1,7 +1,7 @@
 #compdef cb2f
 
 _cb2f_complete_path() {
-  local script_path='/home/mike/.local/share/dotcli/dotfiles/common/bin/cb2f'
+  local script_path="${commands[cb2f]:-cb2f}"
   local query="${PREFIX}${SUFFIX}"
   local -a candidates
 

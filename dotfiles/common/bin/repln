@@ -1,4 +1,4 @@
-# /home/mike/.local/bin/common/repln
+# repln - transactional copy/verify/replace helper
 #!/usr/bin/env python3
 from __future__ import annotations
 
@@ -559,9 +559,6 @@ def process_one_job(
     report.source_kind = info["source_kind"]
     report.dest_exists_before = info["dest_exists_before"]
 
-    if repair_wrong_dest_enabled:
-        report.repaired_wrong_dest = repair_wrong_dest(job, raw_dest, env, report)
-
     if dry_run:
         if verbose:
             console.log(f"Source: {job.src}")
@@ -570,8 +567,13 @@ def process_one_job(
         if not no_verify:
             console.print(f"[cyan]Dry-run:[/cyan] would verify using mode={verify_mode}")
         console.print(f"[cyan]Dry-run:[/cyan] would replace {job.src} with {'hard link' if hard else 'symlink'}")
+        if repair_wrong_dest_enabled:
+            console.print("[cyan]Dry-run:[/cyan] would repair wrong literal destination candidates if present")
         report.exit_code = EXIT_OK
         return report
+
+    if repair_wrong_dest_enabled:
+        report.repaired_wrong_dest = repair_wrong_dest(job, raw_dest, env, report)
 
     if verbose:
         console.log(f"Source: {job.src}")
@@ -727,6 +729,9 @@ def build_parser() -> argparse.ArgumentParser:
 def main() -> int:
     parser = build_parser()
     args = parser.parse_args()
+    global console
+    if args.json:
+        console = Console(stderr=True)
     env = get_effective_env()
 
     try:

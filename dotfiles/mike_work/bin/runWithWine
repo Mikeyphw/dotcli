@@ -47,17 +47,24 @@ fi
 exeDir=$(dirname "$exePath")
 cd "$exeDir" || { echo "Error: failed to change directory to '$exeDir'"; exit 1; }
 
+# A supplied file argument is part of the requested operation; never silently drop it.
+if [ -n "$fileParameter" ] && [ ! -f "$fileParameter" ]; then
+  echo "Error: filePath '$fileParameter' is not a valid file" >&2
+  exit 1
+fi
+WINE_BIN="${WINE_BIN:-$HOME/.local/bin/wine}"
+
 # Run the executable using Wine
-if [ -n "$fileParameter" ] && [ -f "$fileParameter" ]; then
+if [ -n "$fileParameter" ]; then
   fileParameter=$(winepath --windows "$fileParameter")
   echo "Running '$exePath' with file '$fileParameter'"
-  if ! env WINEPREFIX="$winePrefix" /home/mike/.local/bin/wine "$(basename "$exePath")" "$fileParameter"; then
+  if ! env WINEPREFIX="$winePrefix" "$WINE_BIN" "$(basename "$exePath")" "$fileParameter"; then
     echo "Error: failed to run executable '$exePath'"
     exit 1
   fi
 else
   echo "Running '$exePath' without additional file parameter"
-  if ! env WINEPREFIX="$winePrefix" /home/mike/.local/bin/wine "$(basename "$exePath")"; then
+  if ! env WINEPREFIX="$winePrefix" "$WINE_BIN" "$(basename "$exePath")"; then
     echo "Error: failed to run executable '$exePath'"
     exit 1
   fi

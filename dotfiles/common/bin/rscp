@@ -329,7 +329,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--exclude", action="append", default=[])
     parser.add_argument("-n", "--dry-run", action="store_true")
     parser.add_argument("--sudo", action="store_true")
-    parser.add_argument("--numeric-ids", action="store_true", default=True)
+    parser.add_argument("--numeric-ids", action=argparse.BooleanOptionalAction, default=True)
     parser.add_argument("--delete", action="store_true")
     parser.add_argument("--move", action="store_true", help="Remove source files/subtrees after successful copy.")
     parser.add_argument("--chown")
@@ -357,7 +357,7 @@ def parse_args() -> argparse.Namespace:
         default="suggest",
         help="suggest=report only, auto=use tar+zstd for recommended top-level directories, force=use tar+zstd for all suggested directories.",
     )
-    parser.add_argument("--compression-top-level-only", action="store_true", default=True)
+    parser.add_argument("--compression-top-level-only", action=argparse.BooleanOptionalAction, default=True)
     parser.add_argument("--compression-min-files", type=int, default=500)
     parser.add_argument("--compression-min-bytes", type=int, default=64 * 1024 * 1024)
     parser.add_argument("--compression-max-avg-size", type=int, default=256 * 1024)

@@ -6,6 +6,7 @@ import argparse
 import os
 import re
 import shutil
+import shlex
 import stat
 import subprocess
 import sys
@@ -159,6 +160,7 @@ def get_clipboard_content() -> str:
 
     elif sys.platform.startswith("linux"):
         for command in (
+            ["termux-clipboard-get"],
             ["wl-paste", "--no-newline"],
             ["xclip", "-selection", "clipboard", "-out"],
             ["xsel", "--clipboard", "--output"],
@@ -380,7 +382,9 @@ def editor_candidates() -> list[list[str]]:
     for env_name in ("VISUAL", "EDITOR"):
         value = os.environ.get(env_name, "").strip()
         if value:
-            candidates.append([value])
+            parsed = shlex.split(value)
+            if parsed:
+                candidates.append(parsed)
 
     for editor in ("micro", "nano", "vim", "vi"):
         editor_path = shutil.which(editor)

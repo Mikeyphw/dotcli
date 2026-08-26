@@ -1,4 +1,5 @@
 #!/data/data/com.termux/files/usr/bin/bash
+set -euo pipefail
 
 # Directory containing modules
 MODULES_DIR="/data/adb/modules"
@@ -15,7 +16,9 @@ convert_to_json() {
     local input_file="$1"
     local output_file="$2"
 
-    echo "{" > "$output_file"
+    local tmp="${output_file}.tmp.$$"
+    trap 'rm -f -- "$tmp"' RETURN
+    echo "{" > "$tmp"
     # Read each line, skip empty lines, skip lines not containing =
     # Escape quotes inside values if needed
     local first=true
@@ -34,12 +37,14 @@ convert_to_json() {
         if $first; then
             first=false
         else
-            echo "," >> "$output_file"
+            echo "," >> "$tmp"
         fi
-        echo "  \"$key\": \"$esc_value\"" >> "$output_file"
+        echo "  \"$key\": \"$esc_value\"" >> "$tmp"
     done < "$input_file"
-    echo "" >> "$output_file"
-    echo "}" >> "$output_file"
+    echo "" >> "$tmp"
+    echo "}" >> "$tmp"
+    mv -f -- "$tmp" "$output_file"
+    trap - RETURN
 }
 
 # Loop through each item in the modules directory
@@ -75,7 +80,9 @@ for json_file in "$DEST_DIR"/*.json; do
 done
 
 # Write the result to the output file
-echo "$output_string" > "$OUTPUT_FILE"
+tmp_output="${OUTPUT_FILE}.tmp.$$"
+printf '%s\n' "$output_string" > "$tmp_output"
+mv -f -- "$tmp_output" "$OUTPUT_FILE"
 
 echo "Comma-delimited updateable module folder names written to $OUTPUT_FILE"
 echo "Converted module.prop files to JSON and saved to $DEST_DIR."

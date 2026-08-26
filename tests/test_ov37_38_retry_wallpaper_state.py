@@ -73,9 +73,10 @@ def test_retry_state_carry_forward_contracts():
 
 def test_chroot_existing_user_is_idempotent():
     s=text("dotfiles/chroot-setup/setup.py")
-    assert "if id -u {config['username']} >/dev/null 2>&1" in s
+    assert 'username_q = shlex.quote(str(config["username"]))' in s
+    assert "if id -u {username_q} >/dev/null 2>&1" in s
     assert "usermod -g users" in s
-    assert 'grep -Fqx "{config[\'username\']} ALL=(ALL:ALL) ALL"' in s
+    assert "grep -Fqx -- {sudo_line_q}" in s
 
 def test_autonotification_rejects_protected_override_and_filename_escape(tmp_path: Path):
     mod=load_module("dotfiles/termux/tasker/autonotification_generic_helper.py", "ov38_auto")

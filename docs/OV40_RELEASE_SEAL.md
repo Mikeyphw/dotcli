@@ -32,3 +32,14 @@ The final seal validation environment installs the shipped-script test dependenc
 
 The final Devtool Python source audit scans the managed dotfile utilities as well as the Dotcli package. Their host-specific/runtime dependencies are now declared in the `managed-scripts` optional dependency group rather than the base or `dev` environment. This keeps the audit truthful while avoiding automatic installation of heavy or platform-specific packages on Termux. The import/distribution aliases covered by this metadata include `PIL`/Pillow, `bs4`/beautifulsoup4, `gi`/PyGObject, `dotenv`/python-dotenv, `charset_normalizer`/charset-normalizer, and `inotify_simple`/inotify-simple.
 
+
+## Independent raw-audit replay hardening (v5)
+
+A post-v4 replay against the complete bug-hunting audit found that the closure map was structurally complete but some OV25/OV26/OV28 script manifestations were only backed by generic systemic tests. The v5 corrective seal fixes the confirmed surviving manifestations, adds `tests/test_ov40_raw_audit_closure_hotfix.py`, and requires every raw finding owned by OV25, OV26, or OV28 to cite that direct regression suite in addition to its original overlay test. The phase-7 gate and static release checker enforce this evidence policy.
+
+The corrective pass also reconciles host-deployed Yazi configuration/keymaps, removes fixed-user/obsolete common and chroot startup paths, and aligns `sshhelper` capability metadata with its actual `ssh`/`rsync` transport implementation.
+
+
+### v5 validation evidence
+
+After the corrective replay and proof hardening, the exact repository test inventory contains 69 test modules and passes **659 tests with 4 environment-dependent Zsh/tool skips and 0 failures** in timeout-safe batches. The direct raw-audit hotfix suite itself has no audited-defect skip. `scripts/check_release_seal.py --allow-missing-shell-tools` passes on the construction host; strict final Devtool validation still requires Zsh and therefore must run without that construction-only flag on the Termux host.

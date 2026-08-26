@@ -7,7 +7,6 @@ import hashlib
 import fnmatch
 import argparse
 import tempfile
-import tempfile
 from cryptography.fernet import Fernet
 
 # 🎨 Color output
@@ -49,7 +48,8 @@ def retry(operation, *args, max_attempts=5, delay=1, dry_run=False):
         return True
     for attempt in range(max_attempts):
         try:
-            return operation(*args)
+            operation(*args)
+            return True
         except Exception as e:
             log_warning(f"Attempt {attempt+1} failed: {e}")
             time.sleep(delay)
@@ -73,22 +73,6 @@ def ensure_destination_free(source, destination):
     if destination != source and (os.path.exists(destination) or os.path.islink(destination)):
         raise FileExistsError(f"destination already exists: {destination}")
 
-
-def atomic_write_bytes(path, data):
-    directory = os.path.dirname(os.path.abspath(path)) or "."
-    fd, tmp = tempfile.mkstemp(prefix="." + os.path.basename(path) + ".", suffix=".tmp", dir=directory)
-    try:
-        with os.fdopen(fd, "wb") as handle:
-            handle.write(data); handle.flush(); os.fsync(handle.fileno())
-        os.replace(tmp, path)
-    except Exception:
-        try: os.unlink(tmp)
-        except FileNotFoundError: pass
-        raise
-
-def ensure_destination_free(source, destination):
-    if destination != source and (os.path.exists(destination) or os.path.islink(destination)):
-        raise FileExistsError(f"destination already exists: {destination}")
 
 # 📁 File processor
 def process_file(path, password, action, mode, dry_run=False):
@@ -121,9 +105,11 @@ def process_file(path, password, action, mode, dry_run=False):
                 if new_path != path and not dry_run and os.path.exists(path):
                     os.remove(path)
             elif mode in ['filename', 'both'] and os.path.exists(path):
-                retry(os.rename, path, new_path, dry_run=dry_run)
+                if not retry(os.rename, path, new_path, dry_run=dry_run):
+                    return False
 
             log_success(f"Encrypted: {path} → {new_path}")
+            return True
 
         elif action == 'd':
             if mode in ['both', 'filename']:
@@ -132,11 +118,12 @@ def process_file(path, password, action, mode, dry_run=False):
                     new_path = os.path.join(dir_path, new_name)
                     if new_path != path and not dry_run and os.path.exists(path):
                         ensure_destination_free(path, new_path)
-                        retry(os.rename, path, new_path, dry_run=dry_run)
+                        if not retry(os.rename, path, new_path, dry_run=dry_run):
+                            return False
                     log_success(f"Decrypted filename: {base_name} → {new_name}")
                 except Exception as e:
                     log_failure(f"Filename decryption failed: {e}")
-                    return
+                    return False
 
             if mode in ['both', 'content'] and not dry_run:
                 try:
@@ -146,25 +133,28 @@ def process_file(path, password, action, mode, dry_run=False):
                     log_success(f"Decrypted content: {new_path}")
                 except Exception as e:
                     log_failure(f"Content decryption failed: {e}")
-                    return
+                    return False
+            return True
 
     except Exception as e:
         log_failure(f"Error processing {path}: {e}")
+        return False
 
 # 🔁 Directory walker
 def process_directory(directory, password, action, recursive=False, mode='both', dry_run=False, glob=None):
     if mode not in ['both', 'filename', 'content']:
         log_failure("Invalid mode. Choose from: both, filename, content")
-        return
-
+        return False
+    failures = 0
     walker = os.walk(directory) if recursive else [(directory, [], os.listdir(directory))]
     for root, _, files in walker:
         for name in files:
             if glob and not fnmatch.fnmatch(name, glob):
                 continue
             full_path = os.path.join(root, name)
-            if os.path.isfile(full_path):
-                process_file(full_path, password, action, mode, dry_run)
+            if os.path.isfile(full_path) and not process_file(full_path, password, action, mode, dry_run):
+                failures += 1
+    return failures == 0
 
 # 🚀 Main
 if __name__ == "__main__":
@@ -189,6 +179,8 @@ if __name__ == "__main__":
     print("\n" + color_text(f"🔐 Starting {'ENCRYPTION' if args.action == 'e' else 'DECRYPTION'}", "yellow"))
     print(color_text(f"   Directory: {args.directory} | Mode: {args.mode} | Recursive: {args.recursive} | Dry Run: {args.dry_run}\n", "blue"))
 
-    process_directory(args.directory, args.password, args.action, args.recursive, args.mode, args.dry_run, args.glob)
-
+    ok = process_directory(args.directory, args.password, args.action, args.recursive, args.mode, args.dry_run, args.glob)
+    if not ok:
+        print(color_text("\nOperation incomplete: one or more files failed", "red"))
+        raise SystemExit(1)
     print(color_text("\n🎉 Operation completed" + (" (DRY RUN)" if args.dry_run else ""), "green"))

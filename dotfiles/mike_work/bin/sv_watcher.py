@@ -923,13 +923,13 @@ def run_once(
         sv_cache=sv_cache,
         file_ready_timeout=file_ready_timeout,
         max_retries=max_retries,
-        assume_ready=True,
+        assume_ready=False,
     )
 
     if pending:
         leftovers = ", ".join(path.name for path in sorted(pending.keys(), key=lambda p: p.name.lower()))
         log(f"[once] left pending: {leftovers}")
-
+        return 1
     return 0
 
 
@@ -1022,6 +1022,17 @@ def main() -> int:
         raise SystemExit("unix/linux only")
 
     args = parse_args()
+    numeric_rules = {
+        "--debounce": (args.debounce, 0.0, False),
+        "--rescan": (args.rescan, 0.0, True),
+        "--ready-timeout": (args.ready_timeout, 0.0, True),
+        "--loop-sleep": (args.loop_sleep, 0.0, True),
+    }
+    for name, (value, floor, strict) in numeric_rules.items():
+        if value < floor or (strict and value <= floor):
+            raise SystemExit(f"{name} must be {'> 0' if strict else '>= 0'}")
+    if args.max_retries < 0:
+        raise SystemExit("--max-retries must be >= 0")
 
     downloads_dir = Path(args.downloads_dir).expanduser().resolve()
     if not downloads_dir.is_dir():
