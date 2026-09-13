@@ -13,6 +13,24 @@ _SHELL_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _PLUGIN_RE = re.compile(r"^[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+$")
 _TOOL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.+@-]*$")
 
+HOST_KIND_VALUES = {"workstation", "remote", "termux", "chroot"}
+WAKE_METHOD_VALUES = {"none", "http_post", "send_command"}
+_WAKE_METHOD_ALIASES = {
+    "off": "none",
+    "disabled": "none",
+    "command": "send_command",
+    "termux-command": "send_command",
+    "wol": "http_post",
+    "http": "http_post",
+}
+_LEGACY_KIND_BY_HOST = {
+    "termux": "termux",
+    "termux_root": "termux",
+    "chroot": "chroot",
+    "chroot_env": "chroot",
+    "manjaro_chroot": "chroot",
+}
+
 
 def _require_string(value: Any, field: str) -> str:
     if not isinstance(value, str):
@@ -97,6 +115,69 @@ def validate_port(
     if not 1 <= value <= 65535:
         raise ValueError(f"{field} must be between 1 and 65535")
     return value
+
+
+def validate_config_filename(value: Any, field: str = "config filename") -> str:
+    """Validate a config file basename supplied through CLI/env boundaries."""
+    text = validate_name_component(value, field)
+    if "/" in text or "\\" in text:
+        raise ValueError(f"{field} must be a file name, not a path")
+    if text.startswith(".") and text not in {".dotignore.yaml"}:
+        # Hidden config names are allowed only when they are a documented file.
+        # Dotclirc itself is intentionally stored under dotfiles/bin/.
+        raise ValueError(f"{field} must not be a hidden traversal-like name")
+    if not text.endswith((".yaml", ".yml")):
+        raise ValueError(f"{field} must end with .yaml or .yml")
+    return text
+
+
+def validate_host_kind(value: Any, field: str = "host kind") -> str:
+    text = _require_string(value, field)
+    if text not in HOST_KIND_VALUES:
+        allowed = ", ".join(sorted(HOST_KIND_VALUES))
+        raise ValueError(f"{field} must be one of: {allowed}")
+    return text
+
+
+def normalize_wake_method(value: Any, field: str = "wake method") -> str:
+    text = _require_string(value, field)
+    normalized = _WAKE_METHOD_ALIASES.get(text, text)
+    if normalized not in WAKE_METHOD_VALUES:
+        allowed = ", ".join(sorted(WAKE_METHOD_VALUES))
+        raise ValueError(f"{field} must be one of: {allowed}")
+    return normalized
+
+
+def validate_wake_method(value: Any, field: str = "wake method") -> str:
+    text = _require_string(value, field)
+    if text not in WAKE_METHOD_VALUES:
+        allowed = ", ".join(sorted(WAKE_METHOD_VALUES))
+        raise ValueError(f"{field} must be one of: {allowed}")
+    return text
+
+
+def canonical_host_kind(
+    host: Any | None = None, metadata: Mapping[Any, Any] | None = None
+) -> str:
+    """Return the canonical host kind used by scaffold and transport code.
+
+    Persisted ``kind`` metadata is authoritative. Name-based fallbacks are kept
+    only for legacy/in-memory callers that have not loaded hosts.yaml yet.
+    """
+    meta = metadata if isinstance(metadata, Mapping) else {}
+    kind = meta.get("kind")
+    if isinstance(kind, str) and kind.strip():
+        return validate_host_kind(kind, "host kind")
+    if meta.get("chroot_path"):
+        return "chroot"
+    if host is not None:
+        host_name = validate_host_id(host, "host")
+        legacy = _LEGACY_KIND_BY_HOST.get(host_name)
+        if legacy:
+            return legacy
+    if meta.get("ssh_host") or meta.get("ip"):
+        return "remote"
+    return "workstation"
 
 
 def safe_relative_path(value: Any, field: str = "path") -> Path:

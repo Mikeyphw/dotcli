@@ -15,6 +15,7 @@ from typing import Any, Iterable, MutableMapping
 from dotcli.config_io import dump_yaml, load_json, load_json5, load_yaml
 from dotcli.config_validation import format_config_error, validate_dotclirc_config
 from dotcli.errors import NotFoundError, ValidationError
+from dotcli.invariants import validate_host_id
 from dotcli.paths import config_file, legacy_config_files
 
 MappingLike = MutableMapping[str, Any]
@@ -46,7 +47,11 @@ def dotclirc_hosts_dir(path: Path | None = None) -> Path:
 
 
 def dotclirc_host_file(host: str, path: Path | None = None) -> Path:
-    return dotclirc_hosts_dir(path) / f"{host}.yaml"
+    try:
+        safe_host = validate_host_id(host, "Dotclirc host fragment")
+    except ValueError as exc:
+        raise ValidationError(str(exc)) from exc
+    return dotclirc_hosts_dir(path) / f"{safe_host}.yaml"
 
 
 def dotclirc_fragments_exist(path: Path | None = None) -> bool:

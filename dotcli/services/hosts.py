@@ -9,14 +9,26 @@ from dotcli.config_io import dump_yaml, load_validated_yaml_with_legacy_migratio
 from dotcli.config_validation import validate_hosts_config
 from dotcli.dotclirc_manager import dotclirc_dir, save_dotclirc_fragment
 from dotcli.errors import NotFoundError, ValidationError
-from dotcli.invariants import enabled_host_names, validate_host_id, validate_port
+from dotcli.invariants import (
+    canonical_host_kind,
+    enabled_host_names,
+    normalize_wake_method,
+    validate_host_id,
+    validate_host_identities,
+    validate_host_kind,
+    validate_port,
+)
 from dotcli.paths import DOTFILES_DIR, hosts_file, legacy_hosts_files
 
 TERMUX_HOSTS = {"termux", "termux_root"}
 
 
-def _host_functions_template(host: str) -> str:
-    if host in TERMUX_HOSTS:
+def _is_termux_kind(host: str, metadata: Mapping[str, Any] | None = None) -> bool:
+    return canonical_host_kind(host, metadata) == "termux"
+
+
+def _host_functions_template(host: str, metadata: Mapping[str, Any] | None = None) -> str:
+    if _is_termux_kind(host, metadata):
         return """# Host functions for {host}.
 
 have() {{ command -v "$1" >/dev/null 2>&1; }}
@@ -130,13 +142,18 @@ def metadata_from_values(
         "wake_port": wake_port,
     }
     for key, value in optional.items():
-        if value is not None:
-            if key == "wake_port":
-                try:
-                    value = validate_port(value, "Host wake_port")
-                except ValueError as exc:
-                    raise ValidationError(str(exc)) from exc
-            metadata[key] = value
+        if value is None:
+            continue
+        try:
+            if key == "kind":
+                value = validate_host_kind(value, "Host kind")
+            elif key == "wake_method":
+                value = normalize_wake_method(value, "Host wake_method")
+            elif key == "wake_port":
+                value = validate_port(value, "Host wake_port")
+        except ValueError as exc:
+            raise ValidationError(str(exc)) from exc
+        metadata[key] = value
     return metadata
 
 
@@ -159,7 +176,17 @@ def register_host(
     exists = isinstance(next_data.get(host_name), dict)
     if exists and not (update or force):
         raise ValidationError(f"Host already exists: {host_name}")
-    next_data[host_name] = dict(metadata)
+    if exists:
+        merged = dict(next_data[host_name])
+        merged.update(dict(metadata))
+        next_data[host_name] = merged
+    else:
+        next_data[host_name] = dict(metadata)
+    try:
+        validate_host_identities(next_data, "hosts")
+        validate_hosts_config(next_data, Path("hosts.yaml"))
+    except ValueError as exc:
+        raise ValidationError(str(exc)) from exc
     return next_data
 
 
@@ -177,13 +204,22 @@ def remove_host(
     if host_name not in next_data:
         raise NotFoundError(f"Host not found: {host_name}")
     next_data.pop(host_name, None)
+    try:
+        validate_host_identities(next_data, "hosts")
+        validate_hosts_config(next_data, Path("hosts.yaml"))
+    except ValueError as exc:
+        raise ValidationError(str(exc)) from exc
     return next_data
 
 
 def write_hosts_manifest(
     path: Path, hosts_data: Mapping[str, Mapping[str, Any]]
 ) -> Path:
-    """Persist the hosts manifest."""
+    """Persist the hosts manifest after validating the candidate authority."""
+    try:
+        validate_hosts_config(dict(hosts_data), path)
+    except ValueError as exc:
+        raise ValidationError(str(exc)) from exc
     dump_yaml(path, dict(hosts_data))
     return path
 
@@ -192,6 +228,8 @@ def plan_host_scaffold(
     host: str,
     *,
     dotfiles_dir: Path | None = None,
+    metadata: Mapping[str, Any] | None = None,
+    kind: str | None = None,
     force: bool = False,
     dry_run: bool = False,
 ) -> dict[str, list[Path]]:
@@ -200,13 +238,17 @@ def plan_host_scaffold(
         host = validate_host_id(host)
     except ValueError as exc:
         raise ValidationError(str(exc)) from exc
+    scaffold_metadata: dict[str, Any] = dict(metadata or {})
+    if kind is not None:
+        scaffold_metadata["kind"] = kind
+    host_kind = canonical_host_kind(host, scaffold_metadata)
     host_root = (dotfiles_dir or DOTFILES_DIR) / host
     created: list[Path] = []
     skipped: list[Path] = []
     overwritten: list[Path] = []
 
     dir_names = ["bin", "completions"]
-    if host in TERMUX_HOSTS:
+    if host_kind == "termux":
         dir_names.append("tasker")
 
     for rel_dir in dir_names:
@@ -217,14 +259,14 @@ def plan_host_scaffold(
             created.append(dir_path)
 
     file_templates = dict(HOST_SCAFFOLD_FILES)
-    if host in TERMUX_HOSTS:
+    if host_kind == "termux":
         file_templates.pop("sourcing/20-host-shell.zsh", None)
         file_templates.update(TERMUX_HOST_SCAFFOLD_FILES)
 
     for rel_path, template in file_templates.items():
         target = host_root / rel_path
         content = (
-            _host_functions_template(host).format(host=host)
+            _host_functions_template(host, scaffold_metadata).format(host=host)
             if rel_path == "home_sourcing/functions.sh"
             else template.format(host=host)
         )

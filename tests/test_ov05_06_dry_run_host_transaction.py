@@ -601,6 +601,7 @@ def test_host_remove_is_idempotent(tmp_path: Path) -> None:
         hosts_path=hosts_path,
         config_path=config_path,
         dotfiles_dir=dotfiles,
+        if_exists=True,
     )
     apply_host_remove(second_plan)
 

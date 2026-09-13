@@ -11,10 +11,12 @@ from .invariants import (
     safe_relative_path,
     validate_context_id,
     validate_host_id,
+    validate_host_kind,
     validate_host_identities,
     validate_name_component,
     validate_plugin_id,
     validate_port,
+    validate_wake_method,
     validate_shell_variable,
     validate_tool_id,
 )
@@ -50,6 +52,18 @@ DOTCLIRC_ALLOWED_FILE_KEYS = {
     "sourced",
     "order",
     "phase",
+}
+
+DOTCLIRC_CATEGORY_VALUES = {"sourcing", "home_sourcing"}
+DOTCLIRC_PHASE_VALUES = {
+    "pre_init",
+    "init",
+    "post_init",
+    "completion",
+    "pre_zinit",
+    "zinit_init",
+    "post_zinit",
+    "post_completion",
 }
 
 
@@ -123,10 +137,12 @@ def validate_hosts_config(data: MappingLike, path: Path) -> MappingLike:
         _optional_string(
             host_mapping.get("chroot_path"), f"{path}:{host_name}.chroot_path"
         )
-        _optional_string(host_mapping.get("kind"), f"{path}:{host_name}.kind")
-        _optional_string(
-            host_mapping.get("wake_method"), f"{path}:{host_name}.wake_method"
-        )
+        if host_mapping.get("kind") is not None:
+            validate_host_kind(host_mapping.get("kind"), f"{path}:{host_name}.kind")
+        if host_mapping.get("wake_method") is not None:
+            validate_wake_method(
+                host_mapping.get("wake_method"), f"{path}:{host_name}.wake_method"
+            )
         _optional_port(host_mapping.get("wake_port"), f"{path}:{host_name}.wake_port")
         _optional_string(host_mapping.get("ip"), f"{path}:{host_name}.ip")
         _optional_port(host_mapping.get("port"), f"{path}:{host_name}.port")
@@ -159,27 +175,58 @@ def validate_dotignore_config(data: MappingLike, path: Path) -> MappingLike:
     return data
 
 
+def _validate_host_list(value: Any, where: str) -> None:
+    for host in _string_list(value, where):
+        validate_host_id(host, where)
+
+
+def _validate_context_list(value: Any, where: str) -> None:
+    for context in _string_list(value, where):
+        validate_context_id(context, where)
+
+
+def _optional_category(value: Any, where: str) -> None:
+    if value is None:
+        return
+    if not isinstance(value, str) or value not in DOTCLIRC_CATEGORY_VALUES:
+        allowed = ", ".join(sorted(DOTCLIRC_CATEGORY_VALUES))
+        raise ValueError(f"{where} must be one of: {allowed}")
+
+
+def _optional_dotclirc_phase(value: Any, where: str) -> None:
+    if value is None:
+        return
+    if not isinstance(value, str) or value not in DOTCLIRC_PHASE_VALUES:
+        allowed = ", ".join(sorted(DOTCLIRC_PHASE_VALUES))
+        raise ValueError(f"{where} must be one of: {allowed}")
+
+
 def _validate_file_entry(entry: Any, where: str) -> None:
     if isinstance(entry, str):
+        safe_relative_path(entry, where)
         return
     entry_mapping = _mapping(entry, where)
     _reject_unknown_keys(entry_mapping, DOTCLIRC_ALLOWED_FILE_KEYS, where)
     target = entry_mapping.get("target")
-    if target is not None and not isinstance(target, str):
-        raise ValueError(f"{where}.target must be a string or null")
+    if target is not None:
+        if not isinstance(target, str):
+            raise ValueError(f"{where}.target must be a string or null")
+        safe_relative_path(target, f"{where}.target")
     entry_type = entry_mapping.get("type")
     if entry_type is not None and entry_type not in {"file", "dir"}:
         raise ValueError(f"{where}.type must be 'file' or 'dir'")
-    _string_list(entry_mapping.get("ignore_hosts"), f"{where}.ignore_hosts")
-    _string_list(entry_mapping.get("only_hosts"), f"{where}.only_hosts")
-    _string_list(entry_mapping.get("exclude_hosts"), f"{where}.exclude_hosts")
-    _string_list(entry_mapping.get("contexts"), f"{where}.contexts")
-    _string_list(entry_mapping.get("exclude_contexts"), f"{where}.exclude_contexts")
+    _validate_host_list(entry_mapping.get("ignore_hosts"), f"{where}.ignore_hosts")
+    _validate_host_list(entry_mapping.get("only_hosts"), f"{where}.only_hosts")
+    _validate_host_list(entry_mapping.get("exclude_hosts"), f"{where}.exclude_hosts")
+    _validate_context_list(entry_mapping.get("contexts"), f"{where}.contexts")
+    _validate_context_list(
+        entry_mapping.get("exclude_contexts"), f"{where}.exclude_contexts"
+    )
     _optional_bool(entry_mapping.get("executable"), f"{where}.executable")
     _optional_bool(entry_mapping.get("sourced"), f"{where}.sourced")
-    _optional_string(entry_mapping.get("category"), f"{where}.category")
+    _optional_category(entry_mapping.get("category"), f"{where}.category")
     _optional_int(entry_mapping.get("order"), f"{where}.order")
-    _optional_string(entry_mapping.get("phase"), f"{where}.phase")
+    _optional_dotclirc_phase(entry_mapping.get("phase"), f"{where}.phase")
 
 
 def _validate_file_map(files: Any, where: str) -> None:
@@ -187,6 +234,7 @@ def _validate_file_map(files: Any, where: str) -> None:
     for rel_path, entry in files_mapping.items():
         if not isinstance(rel_path, str):
             raise ValueError(f"{where} keys must be strings")
+        safe_relative_path(rel_path, f"{where} key")
         _validate_file_entry(entry, f"{where}.{rel_path}")
 
 
@@ -231,10 +279,14 @@ def validate_dotclirc_config(data: MappingLike, path: Path) -> MappingLike:
         _optional_string(
             host_mapping.get("chroot_path"), f"{path}:hosts.{host_name}.chroot_path"
         )
-        _optional_string(host_mapping.get("kind"), f"{path}:hosts.{host_name}.kind")
-        _optional_string(
-            host_mapping.get("wake_method"), f"{path}:hosts.{host_name}.wake_method"
-        )
+        if host_mapping.get("kind") is not None:
+            validate_host_kind(
+                host_mapping.get("kind"), f"{path}:hosts.{host_name}.kind"
+            )
+        if host_mapping.get("wake_method") is not None:
+            validate_wake_method(
+                host_mapping.get("wake_method"), f"{path}:hosts.{host_name}.wake_method"
+            )
         _optional_port(
             host_mapping.get("wake_port"), f"{path}:hosts.{host_name}.wake_port"
         )

@@ -11,7 +11,7 @@ import os
 import re
 from pathlib import Path
 
-from .invariants import validate_host_id, validate_name_component
+from .invariants import validate_config_filename, validate_host_id, validate_name_component
 
 PACKAGE_PARENT = Path(__file__).resolve().parent.parent
 HOME_DIR = Path.home()
@@ -44,7 +44,14 @@ DOTFILES_DIR = Path(
 COMMON_ENV_DIR = ".common-env"
 COMPLETIONS_COMMON_DIR = ".completions/common"
 COMPLETIONS_SPECIFIC_DIR = ".completions/specific"
-CONFIG_FILE_NAME = os.environ.get("DOTCLI_CONFIG_FILE", "dotclirc.yaml")
+def _configured_config_file_name() -> str:
+    return validate_config_filename(
+        os.environ.get("DOTCLI_CONFIG_FILE", "dotclirc.yaml"),
+        "DOTCLI_CONFIG_FILE",
+    )
+
+
+CONFIG_FILE_NAME = _configured_config_file_name()
 
 
 def state_root(home: Path | None = None) -> Path:

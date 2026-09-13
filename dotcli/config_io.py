@@ -188,7 +188,9 @@ def _backup_legacy_file(path: Path) -> Path:
     return backup_path
 
 
-def migrate_legacy_config(yaml_path: Path, legacy_paths: list[Path]) -> MappingLike:
+def migrate_legacy_config(
+    yaml_path: Path, legacy_paths: list[Path], validator: Any | None = None
+) -> MappingLike:
     """Migrate the first existing legacy JSON/JSON5 config to YAML."""
     for legacy_path in legacy_paths:
         if not legacy_path.exists():
@@ -197,6 +199,8 @@ def migrate_legacy_config(yaml_path: Path, legacy_paths: list[Path]) -> MappingL
             data = load_json5(legacy_path)
         else:
             data = load_json(legacy_path)
+        if validator is not None:
+            validator(data, legacy_path)
         dump_yaml(yaml_path, data)
         _backup_legacy_file(legacy_path)
         return load_yaml(yaml_path)
@@ -204,12 +208,15 @@ def migrate_legacy_config(yaml_path: Path, legacy_paths: list[Path]) -> MappingL
 
 
 def load_yaml_with_legacy_migration(
-    yaml_path: Path, legacy_paths: list[Path]
+    yaml_path: Path, legacy_paths: list[Path], validator: Any | None = None
 ) -> MappingLike:
     """Load YAML, automatically migrating legacy JSON/JSON5 files if needed."""
     if yaml_path.exists():
-        return load_yaml(yaml_path)
-    return migrate_legacy_config(yaml_path, legacy_paths)
+        data = load_yaml(yaml_path)
+        if validator is not None:
+            validator(data, yaml_path)
+        return data
+    return migrate_legacy_config(yaml_path, legacy_paths, validator)
 
 
 def load_validated_yaml_with_legacy_migration(
@@ -218,7 +225,4 @@ def load_validated_yaml_with_legacy_migration(
     validator: Any | None = None,
 ) -> MappingLike:
     """Load YAML with legacy migration and optional schema validation."""
-    data = load_yaml_with_legacy_migration(yaml_path, legacy_paths)
-    if validator is not None:
-        validator(data, yaml_path)
-    return data
+    return load_yaml_with_legacy_migration(yaml_path, legacy_paths, validator)

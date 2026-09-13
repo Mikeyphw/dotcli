@@ -22,6 +22,7 @@ from dotcli.cli.runtime import stdout_console
 from dotcli.config_validation import validate_dotclirc_config
 from dotcli.dotclirc_manager import dotclirc_dir, load_dotclirc
 from dotcli.paths import DOTFILES_DIR, config_file, legacy_config_files
+from dotcli.invariants import canonical_host_kind
 from dotcli.services.hosts import metadata_from_values, plan_host_scaffold
 from dotcli.results import OperationResult
 from dotcli.shell_assets import shell_asset_editor_state, update_shell_asset_content
@@ -218,7 +219,10 @@ def load_dotclirc_manifest() -> tuple[Path, dict[str, Any]]:
     return path, dict(data)
 
 
-def default_dotclirc_host_files(host: str) -> dict[str, dict[str, Any]]:
+def default_dotclirc_host_files(
+    host: str, metadata: dict[str, Any] | None = None
+) -> dict[str, dict[str, Any]]:
+    host_kind = canonical_host_kind(host, metadata)
     files: dict[str, dict[str, Any]] = {
         "home_sourcing/functions.sh": {
             "target": ".functions",
@@ -257,7 +261,7 @@ def default_dotclirc_host_files(host: str) -> dict[str, dict[str, Any]]:
             "type": "dir",
         },
     }
-    if host in TERMUX_HOSTS:
+    if host_kind == "termux":
         files["sourcing/15-termux-shell.zsh"] = {
             "target": f".config/dotcli/hosts/{host}/15-termux-shell.zsh",
             "type": "file",
@@ -270,7 +274,7 @@ def default_dotclirc_host_files(host: str) -> dict[str, dict[str, Any]]:
             "target": None,
             "type": "dir",
         }
-    if host not in TERMUX_HOSTS | {"chroot_env", "manjaro_chroot"}:
+    if host_kind != "termux":
         files["sourcing/20-host-shell.zsh"] = {
             "target": f".config/dotcli/hosts/{host}/20-host-shell.zsh",
             "type": "file",
@@ -287,7 +291,7 @@ def ensure_dotclirc_host_block(config: dict[str, Any], host: str) -> None:
     if not isinstance(existing_files, dict):
         existing_files = {}
     files: dict[str, Any] = {}
-    default_files = default_dotclirc_host_files(host)
+    default_files = default_dotclirc_host_files(host, host_entry)
     for rel_path, default_entry in default_files.items():
         existing_entry = existing_files.get(rel_path)
         if isinstance(existing_entry, dict):

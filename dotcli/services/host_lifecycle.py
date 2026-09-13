@@ -30,8 +30,8 @@ from dotcli.services.hosts import (
     remove_host,
     write_hosts_manifest,
 )
-from dotcli.config_validation import validate_hosts_config
-from dotcli.invariants import validate_host_id
+from dotcli.config_validation import validate_dotclirc_config, validate_hosts_config
+from dotcli.invariants import validate_host_id, validate_host_identities
 
 
 @dataclass(frozen=True)
@@ -124,6 +124,84 @@ def _copy_dotclirc(config: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+HOST_METADATA_KEYS = {
+    "enabled",
+    "ssh_host",
+    "chroot_path",
+    "kind",
+    "wake_method",
+    "wake_port",
+    "ip",
+    "port",
+    "user",
+    "home",
+}
+
+
+def _host_metadata(record: Mapping[str, Any]) -> dict[str, Any]:
+    return {key: record[key] for key in HOST_METADATA_KEYS if key in record}
+
+
+def synchronize_host_authority(
+    hosts_data: Mapping[str, Mapping[str, Any]], dotclirc_data: Mapping[str, Any]
+) -> tuple[dict[str, dict[str, Any]], dict[str, Any]]:
+    """Return hosts.yaml as metadata authority plus mirrored Dotclirc metadata.
+
+    Dotclirc host fragments historically duplicated host metadata. Hosts.yaml is
+    now authoritative: mismatched duplicate metadata is rejected, missing mirror
+    fields are repaired in the candidate state, and host ID collisions are caught
+    before any write.
+    """
+    try:
+        hosts = {
+            validate_host_id(name): dict(value) for name, value in hosts_data.items()
+        }
+        validate_host_identities(hosts, "hosts")
+        validate_hosts_config(hosts, Path("hosts.yaml"))
+    except ValueError as exc:
+        raise ValidationError(str(exc)) from exc
+
+    dotclirc = _copy_dotclirc(dotclirc_data)
+    host_entries = dotclirc.setdefault("hosts", {})
+    if not isinstance(host_entries, dict):
+        raise ValidationError("Dotclirc hosts must be a mapping")
+
+    for host_name, host_value in list(host_entries.items()):
+        try:
+            host = validate_host_id(host_name)
+        except ValueError as exc:
+            raise ValidationError(str(exc)) from exc
+        if not isinstance(host_value, Mapping):
+            continue
+        duplicate_metadata = _host_metadata(host_value)
+        if host in hosts and duplicate_metadata:
+            canonical = hosts[host]
+            mismatches = [
+                key
+                for key, value in duplicate_metadata.items()
+                if canonical.get(key) != value
+            ]
+            if mismatches:
+                joined = ", ".join(sorted(mismatches))
+                raise ValidationError(
+                    f"Host metadata conflict for {host}: {joined} differs "
+                    "between hosts.yaml and Dotclirc"
+                )
+
+    for host, metadata in hosts.items():
+        existing = host_entries.get(host)
+        if isinstance(existing, Mapping):
+            merged = dict(existing)
+        else:
+            merged = {"files": {}}
+        merged.update(_host_metadata(metadata))
+        merged.setdefault("files", {})
+        host_entries[host] = merged
+
+    validate_dotclirc_config(dotclirc, Path("dotclirc"))
+    return hosts, dotclirc
+
+
 def load_host_inputs_read_only(
     *,
     hosts_path: Path,
@@ -137,10 +215,7 @@ def load_host_inputs_read_only(
         validate_hosts_config,
     )
     dotclirc = load_dotclirc_read_only(config_path, legacy_config_paths)
-    return (
-        {str(name): dict(value) for name, value in hosts.items()},
-        _copy_dotclirc(dotclirc),
-    )
+    return synchronize_host_authority(hosts, dotclirc)
 
 
 def plan_host_add(
@@ -189,13 +264,14 @@ def plan_host_add(
         update=update,
         force=force,
     )
-    updated_dotclirc = _copy_dotclirc(dotclirc_data)
+    _, updated_dotclirc = synchronize_host_authority(updated_hosts, dotclirc_data)
     if ensure_host_block is None:
         raise ValidationError("Host block planner is required")
     ensure_host_block(updated_dotclirc, host)
     scaffold = plan_host_scaffold(
         host,
         dotfiles_dir=dotfiles_dir,
+        metadata=updated_hosts.get(host, {}),
         force=force,
         dry_run=True,
     )
@@ -312,6 +388,7 @@ def apply_host_add(plan: HostLifecyclePlan, *, force: bool = False) -> Path:
         plan_host_scaffold(
             plan.host,
             dotfiles_dir=plan.host_root.parent,
+            metadata=plan.updated_hosts.get(plan.host, {}),
             force=force,
             dry_run=False,
         )
@@ -363,4 +440,5 @@ __all__ = [
     "load_host_inputs_read_only",
     "plan_host_add",
     "plan_host_remove",
+    "synchronize_host_authority",
 ]

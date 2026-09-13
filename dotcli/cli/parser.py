@@ -5,6 +5,7 @@ import sys
 from dataclasses import dataclass
 
 from dotcli.version import get_version
+from dotcli.invariants import HOST_KIND_VALUES, WAKE_METHOD_VALUES
 
 from ..completion_manager import DEFAULT_COMPLETION_KINDS
 
@@ -167,7 +168,9 @@ def build_parser() -> ParserBundle:
     host_add_parser.add_argument("--ip", required=True, help="Host IP address")
     host_add_parser.add_argument("--home", required=True, help="Remote home directory")
     host_add_parser.add_argument("--port", type=int, default=22, help="SSH port")
-    host_add_parser.add_argument("--kind", help="Optional host kind")
+    host_add_parser.add_argument(
+        "--kind", choices=tuple(sorted(HOST_KIND_VALUES)), help="Optional host kind"
+    )
     host_add_parser.add_argument(
         "--ssh-host", dest="ssh_host", help="Optional SSH host override"
     )
@@ -175,7 +178,10 @@ def build_parser() -> ParserBundle:
         "--chroot-path", dest="chroot_path", help="Optional chroot path"
     )
     host_add_parser.add_argument(
-        "--wake-method", dest="wake_method", help="Optional wake method"
+        "--wake-method",
+        dest="wake_method",
+        choices=tuple(sorted(WAKE_METHOD_VALUES)),
+        help="Optional wake method",
     )
     host_add_parser.add_argument(
         "--wake-port", dest="wake_port", type=int, help="Optional wake port"
