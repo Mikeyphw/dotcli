@@ -10,7 +10,7 @@ from dotcli import git
 @patch("dotcli.git.Console")
 @patch("dotcli.git.subprocess.run")
 def test_git_push_dry_run_prints_publish_commands(mock_run, mock_console):
-    assert git.git_push(dry_run=True, verbose=False) is True
+    assert git.git_push(dry_run=True, verbose=False, auto_add=True) is True
     mock_run.assert_not_called()
     printed = [str(args[0]) for args, _ in mock_console.return_value.print.call_args_list]
     assert any("git add -A" in line for line in printed)
@@ -27,7 +27,7 @@ def test_git_push_runs_add_commit_then_push(mock_run, mock_console):
         MagicMock(returncode=0),
         MagicMock(returncode=0),
     ]
-    assert git.git_push(dry_run=False, verbose=False) is True
+    assert git.git_push(dry_run=False, verbose=False, auto_add=True) is True
     assert mock_run.call_args_list == [
         call(
             ["git", "add", "-A"],
@@ -66,7 +66,12 @@ def test_git_push_uses_custom_commit_message(mock_run, mock_console):
         MagicMock(returncode=0),
         MagicMock(returncode=0),
     ]
-    assert git.git_push(dry_run=False, verbose=False, message="ship it") is True
+    assert (
+        git.git_push(
+            dry_run=False, verbose=False, auto_add=True, message="ship it"
+        )
+        is True
+    )
     assert mock_run.call_args_list[2] == call(
         ["git", "commit", "-m", "ship it"],
         cwd=git.DOTCLI_DIR,
@@ -79,7 +84,6 @@ def test_git_push_uses_custom_commit_message(mock_run, mock_console):
 @patch(
     "dotcli.git.subprocess.run",
     side_effect=[
-        MagicMock(returncode=0),
         MagicMock(returncode=1),
         MagicMock(returncode=0),
         subprocess.CalledProcessError(

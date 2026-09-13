@@ -103,10 +103,28 @@ def handle_host_command(
         hosts_path=hosts_manifest_path,
         config_path=config_path,
         dotfiles_dir=dotfiles_dir,
+        if_exists=bool(getattr(args, "if_exists", False)),
     )
+    if bool(getattr(args, "dry_run", False)):
+        if plan.changed:
+            console.print(f"[green]Would remove host registration[/green] {plan.host}")
+            console.print(
+                f"[green]Would remove Dotclirc host state[/green] {plan.host}"
+            )
+        else:
+            console.print(f"[yellow]Host already absent[/yellow] {plan.host}")
+        if plan.host_root.exists():
+            console.print(
+                f"[yellow]Scaffold would be left intact[/yellow] {plan.host_root}"
+            )
+        return 0
+
     removed_fragment = apply_host_remove(plan)
-    console.print(f"[green]Removed host registration[/green] {plan.host}")
-    console.print(f"[cyan]Removed dotclirc host fragment[/cyan] {removed_fragment}")
+    if plan.changed:
+        console.print(f"[green]Removed host registration[/green] {plan.host}")
+        console.print(f"[cyan]Removed dotclirc host fragment[/cyan] {removed_fragment}")
+    else:
+        console.print(f"[yellow]Host already absent[/yellow] {plan.host}")
     if plan.host_root.exists():
         console.print(f"[yellow]Scaffold left intact[/yellow] {plan.host_root}")
     return 0

@@ -230,6 +230,8 @@ rename_binary = _binary_service.rename_binary
 move_binary = _binary_service.move_binary
 set_binary_enabled = _binary_service.set_binary_enabled
 edit_binary_targets = _binary_service.edit_binary_targets
+binary_doctor = _binary_service.binary_doctor
+binary_names = _binary_service.binary_names
 
 show_completion = _completion_service.show_completion
 add_completion = _completion_service.add_completion
@@ -238,6 +240,8 @@ rename_completion = _completion_service.rename_completion
 move_completion = _completion_service.move_completion
 set_completion_enabled = _completion_service.set_completion_enabled
 edit_completion_targets = _completion_service.edit_completion_targets
+managed_completion_doctor = _completion_service.completion_doctor
+completion_names = _completion_service.completion_names
 
 add_shell_asset = _shell_asset_service.add_shell_asset
 remove_shell_asset = _shell_asset_service.remove_shell_asset
@@ -246,6 +250,10 @@ move_shell_asset = _shell_asset_service.move_shell_asset
 set_shell_asset_enabled = _shell_asset_service.set_shell_asset_enabled
 update_shell_asset_content = _shell_asset_service.update_shell_asset_content
 
+zsh_doctor = _zsh_service.zsh_doctor
+startup_doctor = _zsh_service.startup_doctor
+tool_doctor = _zsh_service.tool_doctor
+tool_rows = _zsh_service.tool_rows
 set_plugin_enabled = _zsh_service.set_plugin_enabled
 set_tool_enabled = _zsh_service.set_tool_enabled
 

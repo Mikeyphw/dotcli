@@ -4,6 +4,8 @@ import secrets
 from dataclasses import replace
 from pathlib import Path
 
+from dotcli.version import get_version
+
 try:  # pragma: no cover - exercised through create_app() when web deps are installed
     from fastapi import Request as FastAPIRequest
 except Exception:  # pragma: no cover - keeps module import-safe without web deps
@@ -57,7 +59,7 @@ def create_app():
     package_dir = Path(__file__).resolve().parent
     templates = Jinja2Templates(directory=str(package_dir / "templates"))
 
-    app = FastAPI(title="dotcli web", version="0.2.0")
+    app = FastAPI(title="dotcli web", version=get_version())
     app.mount(
         "/static", StaticFiles(directory=str(package_dir / "static")), name="static"
     )

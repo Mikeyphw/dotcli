@@ -21,7 +21,7 @@ from dotcli.dotclirc_manager import (
     save_dotclirc,
     save_dotclirc_fragment,
 )
-from dotcli.errors import ValidationError
+from dotcli.errors import NotFoundError, ValidationError
 from dotcli.read_only_config import load_dotclirc_read_only, load_mapping_read_only
 from dotcli.services.hosts import (
     metadata_from_values,
@@ -44,6 +44,7 @@ class HostLifecyclePlan:
     updated_hosts: dict[str, dict[str, Any]]
     updated_dotclirc: dict[str, Any]
     scaffold: dict[str, list[Path]] | None = None
+    changed: bool = True
 
 
 @dataclass
@@ -218,22 +219,44 @@ def plan_host_remove(
     hosts_path: Path,
     config_path: Path,
     dotfiles_dir: Path,
+    if_exists: bool = False,
 ) -> HostLifecyclePlan:
     try:
         host = validate_host_id(host_name, "Host name")
     except ValueError as exc:
         raise ValidationError(str(exc)) from exc
-    # Removal is convergent and idempotent: a partially removed host may be
-    # missing from hosts.yaml while still having Dotclirc state (or vice versa).
-    # Preserve all other registrations and drive both authorities to absent.
-    if host in hosts_data:
+
+    updated_dotclirc = _copy_dotclirc(dotclirc_data)
+    host_entries = updated_dotclirc.get("hosts", {}) or {}
+    in_hosts_manifest = host in hosts_data
+    in_dotclirc = isinstance(host_entries, dict) and host in host_entries
+
+    if not in_hosts_manifest and not in_dotclirc:
+        if not if_exists:
+            raise NotFoundError(f"Host not found: {host}")
+        return HostLifecyclePlan(
+            action="remove",
+            host=host,
+            hosts_path=Path(hosts_path),
+            config_path=Path(config_path),
+            host_root=Path(dotfiles_dir) / host,
+            updated_hosts={
+                validate_host_id(name): dict(value)
+                for name, value in hosts_data.items()
+            },
+            updated_dotclirc=updated_dotclirc,
+            changed=False,
+        )
+
+    # Removal remains convergent for partial states: a host that exists in either
+    # authority should be driven to absent in both authorities.  Only the
+    # both-missing case is a failure by default.
+    if in_hosts_manifest:
         updated_hosts = remove_host(hosts_data=hosts_data, host_name=host)
     else:
         updated_hosts = {
             validate_host_id(name): dict(value) for name, value in hosts_data.items()
         }
-    updated_dotclirc = _copy_dotclirc(dotclirc_data)
-    host_entries = updated_dotclirc.get("hosts", {}) or {}
     if isinstance(host_entries, dict):
         host_entries.pop(host, None)
     return HostLifecyclePlan(
@@ -244,6 +267,7 @@ def plan_host_remove(
         host_root=Path(dotfiles_dir) / host,
         updated_hosts=updated_hosts,
         updated_dotclirc=updated_dotclirc,
+        changed=True,
     )
 
 
@@ -302,6 +326,8 @@ def apply_host_add(plan: HostLifecyclePlan, *, force: bool = False) -> Path:
 def apply_host_remove(plan: HostLifecyclePlan) -> Path:
     if plan.action != "remove":
         raise ValidationError("Host lifecycle plan is not a remove plan")
+    if not plan.changed:
+        return dotclirc_dir(plan.config_path) / "hosts" / f"{plan.host}.yaml"
     _preflight_parent(plan.hosts_path)
     _preflight_parent(plan.config_path)
 

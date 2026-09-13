@@ -1,5 +1,7 @@
-"""
-DotCLI - A command-line tool for managing dotfiles with host-specific configurations.
-"""
+"""DotCLI - dotfile management with host-specific configurations."""
 
-__version__ = "0.1.0"
+from __future__ import annotations
+
+from dotcli.version import __version__, get_version
+
+__all__ = ["__version__", "get_version"]

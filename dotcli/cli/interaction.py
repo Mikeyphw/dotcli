@@ -6,6 +6,7 @@ import argparse
 import os
 import shlex
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -52,6 +53,17 @@ dracula_theme = Theme(
 console = stdout_console(theme=dracula_theme)
 NARROW_TABLE_WIDTH = 100
 TERMUX_HOSTS = {"termux", "termux_root"}
+
+
+def interaction_allowed() -> bool:
+    """Return whether prompt/fzf/editor flows may take over the terminal."""
+    forced = os.environ.get("DOTCLI_NONINTERACTIVE", "").strip().lower()
+    if forced in {"1", "true", "yes", "on"}:
+        return False
+    forced_interactive = os.environ.get("DOTCLI_FORCE_INTERACTIVE", "").strip().lower()
+    if forced_interactive in {"1", "true", "yes", "on"}:
+        return True
+    return bool(sys.stdin.isatty() and sys.stdout.isatty())
 
 
 def is_narrow_terminal() -> bool:
@@ -321,6 +333,8 @@ def print_host_scaffold(
 
 
 def open_in_editor(path: Path) -> None:
+    if not interaction_allowed():
+        raise ValueError("interactive editor is disabled in noninteractive mode")
     editor = os.environ.get("EDITOR", "").strip()
     if not editor:
         raise ValueError("$EDITOR is not set")
@@ -352,7 +366,7 @@ def edit_shell_asset_entry(kind: str, key_or_name: str) -> dict[str, str]:
 
 
 def run_fzf(options: list[str], prompt: str = "Select an option:") -> str | None:
-    if not options:
+    if not options or not interaction_allowed():
         return None
     cmd = [
         "fzf",
@@ -383,7 +397,7 @@ def run_fzf(options: list[str], prompt: str = "Select an option:") -> str | None
 def run_fzf_multi(
     options: list[str], prompt: str = "Select options (TAB to toggle):"
 ) -> list[str]:
-    if not options:
+    if not options or not interaction_allowed():
         return []
     cmd = [
         "fzf",
@@ -439,7 +453,7 @@ def pick_or_prompt_name(
         selected = run_fzf(options, f"Select {prompt_label}: ")
         if selected:
             return selected
-    if input_prompt:
+    if input_prompt and interaction_allowed():
         try:
             entered = input(input_prompt).strip()
         except OSError:

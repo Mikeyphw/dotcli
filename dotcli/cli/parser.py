@@ -4,6 +4,8 @@ import argparse
 import sys
 from dataclasses import dataclass
 
+from dotcli.version import get_version
+
 from ..completion_manager import DEFAULT_COMPLETION_KINDS
 
 
@@ -47,10 +49,33 @@ class RichArgumentParser(argparse.ArgumentParser):
                         yield subaction
 
     def _action_invocation(self, action) -> str:
-        # Delegate metavar/choice formatting to argparse instead of
-        # maintaining a second CLI grammar in the Rich presenter.
-        formatter = self._get_formatter()
-        return formatter._format_action_invocation(action)
+        # Delegate option formatting to argparse instead of maintaining a
+        # second CLI grammar in the Rich presenter. Positional usage still
+        # needs explicit nargs handling because argparse only includes optional
+        # brackets in the full usage formatter, not in action invocations.
+        if action.option_strings:
+            formatter = self._get_formatter()
+            return formatter._format_action_invocation(action)
+        return self._positional_invocation(action)
+
+    def _positional_invocation(self, action) -> str:
+        choices = getattr(action, "choices", None)
+        if choices:
+            base = "{" + ",".join(str(choice) for choice in choices) + "}"
+        else:
+            base = str(action.metavar or action.dest).upper()
+        nargs = getattr(action, "nargs", None)
+        if nargs is None:
+            return base
+        if nargs == "?":
+            return f"[{base}]"
+        if nargs == "*":
+            return f"[{base} ...]"
+        if nargs == "+":
+            return f"{base} [{base} ...]"
+        if isinstance(nargs, int):
+            return " ".join(base for _ in range(nargs))
+        return base
 
     def print_help(self, file=None):
         if self._should_use_plain_help(file=file):
@@ -65,7 +90,8 @@ class RichArgumentParser(argparse.ArgumentParser):
             usage_parts.append(self._action_invocation(action))
         subcommands = list(self._iter_subcommands())
         if subcommands:
-            usage_parts.append("{" + ",".join(action.dest for action in subcommands) + "} ...")
+            choices = ",".join(action.dest for action in subcommands)
+            usage_parts.append(f"{{{choices}}} ...")
         lines = ["Usage: " + " ".join(usage_parts)]
         if self.description:
             lines.extend(["", self.description])
@@ -110,6 +136,9 @@ class ParserBundle:
 
 def build_parser() -> ParserBundle:
     parser = RichArgumentParser(description="Dotfile Build System CLI")
+    parser.add_argument(
+        "--version", action="version", version=f"dotcli {get_version()}"
+    )
     subparsers = parser.add_subparsers(dest="command", help="Available commands")
 
     # Host-info subcommand
@@ -178,6 +207,19 @@ def build_parser() -> ParserBundle:
         "remove", help="Remove a host registration"
     )
     host_remove_parser.add_argument("host", help="Host name to remove")
+    host_remove_parser.add_argument(
+        "-d",
+        "--dry-run",
+        action="store_true",
+        help="Print what would change without writing",
+    )
+    host_remove_parser.add_argument(
+        "--if-exists",
+        "--ignore-missing",
+        dest="if_exists",
+        action="store_true",
+        help="Treat an already-missing host as a successful no-op",
+    )
 
     host_edit_parser = host_subparsers.add_parser(
         "edit", help="Open hosts.yaml in $EDITOR"
@@ -1598,7 +1640,9 @@ def build_parser() -> ParserBundle:
         "--auto-add",
         dest="auto_add",
         action="store_true",
-        help="Accepted for compatibility; push always runs git add -A",
+        help=(
+            "Stage all unstaged and untracked files before committing and pushing"
+        ),
     )
     git_push_parser.add_argument(
         "-a",

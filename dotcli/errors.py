@@ -37,7 +37,10 @@ def translate_legacy_error(error: Exception) -> Exception:
     if isinstance(error, subprocess.CalledProcessError):
         return ExternalServiceError(str(error))
     if isinstance(error, ValueError):
-        return ValidationError(str(error))
+        message = str(error)
+        if "not found" in message.lower():
+            return NotFoundError(message)
+        return ValidationError(message)
     if isinstance(error, (OSError, RuntimeError)):
         return ExternalServiceError(str(error))
     return error

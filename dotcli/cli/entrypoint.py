@@ -7,6 +7,7 @@ from typing import Any
 
 from rich.console import Console
 
+from dotcli.errors import translate_legacy_error
 from dotcli.results import NOT_HANDLED
 
 
@@ -295,6 +296,14 @@ def main_impl(*, bindings: ModuleType) -> int | None:
     args = parser.parse_args(parsed_argv)
 
     console = bindings.Console()
-    return dispatch_parsed_args(
-        args, parser_bundle=parser_bundle, console=console, bindings=bindings
-    )
+    try:
+        return dispatch_parsed_args(
+            args, parser_bundle=parser_bundle, console=console, bindings=bindings
+        )
+    except SystemExit:
+        raise
+    except Exception as exc:
+        translated = translate_legacy_error(exc)
+        if translated is exc:
+            raise
+        raise translated from exc

@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import argparse
+from collections.abc import Iterable, Mapping
 from pathlib import Path
+from typing import Any
 
 from rich.console import Console
 from rich.table import Table
@@ -68,6 +70,33 @@ from dotcli.cli.symlinks import (
     render_cli_symlink_info,
     render_cli_symlink_result,
 )
+
+DOCTOR_FAILURE_EXIT = 5
+
+
+def doctor_rows_exit_code(rows: Iterable[Mapping[str, Any]]) -> int:
+    """Return a failure status when any doctor row reports problems."""
+    for row in rows:
+        problems = row.get("problems", [])
+        if problems:
+            return DOCTOR_FAILURE_EXIT
+    return 0
+
+
+def doctor_issues_exit_code(issues: Iterable[object]) -> int:
+    """Return a failure status when an issue-style doctor reports entries."""
+    return DOCTOR_FAILURE_EXIT if list(issues) else 0
+
+
+def require_known_resource_name(
+    name: str | None, known_names: Iterable[object], kind: str
+) -> None:
+    """Fail fast for named doctor lookups before expensive deep inventories."""
+    requested = str(name or "").strip()
+    if not requested:
+        return
+    if requested not in {str(item) for item in known_names}:
+        raise NotFoundError(f"{kind} not found: {requested}")
 
 
 def handle_config_command(
@@ -168,13 +197,37 @@ def handle_host_command(
     if sub == "remove":
         host_name = args.host
         config_path, config_data = load_dotclirc_manifest()
-        updated_hosts = remove_host(hosts_data=hosts_data, host_name=host_name)
         host_entries = config_data.get("hosts", {}) or {}
+        in_hosts_manifest = host_name in hosts_data
+        in_dotclirc = isinstance(host_entries, dict) and host_name in host_entries
+        if not in_hosts_manifest and not in_dotclirc:
+            if not bool(getattr(args, "if_exists", False)):
+                raise NotFoundError(f"Host not found: {host_name}")
+            console.print(f"[yellow]Host already absent[/yellow] {host_name}")
+            return 0
+
+        updated_hosts = (
+            remove_host(hosts_data=hosts_data, host_name=host_name)
+            if in_hosts_manifest
+            else {name: dict(value) for name, value in hosts_data.items()}
+        )
         if isinstance(host_entries, dict):
             host_entries.pop(host_name, None)
+        if getattr(args, "dry_run", False):
+            console.print(f"[green]Would remove host registration[/green] {host_name}")
+            console.print(
+                f"[green]Would remove Dotclirc host state[/green] {host_name}"
+            )
+            return 0
+
         write_hosts_manifest(hosts_path, updated_hosts)
         if dotclirc_fragments_exist(config_path):
-            removed_fragment = remove_dotclirc_host_fragment(host_name, config_path)
+            try:
+                removed_fragment = remove_dotclirc_host_fragment(host_name, config_path)
+            except FileNotFoundError:
+                removed_fragment = (
+                    dotclirc_dir(config_path) / "hosts" / f"{host_name}.yaml"
+                )
         else:
             save_dotclirc(config_data, config_path)
             removed_fragment = dotclirc_dir(config_path) / "hosts" / f"{host_name}.yaml"
@@ -183,7 +236,7 @@ def handle_host_command(
         host_dir = DOTFILES_DIR / host_name
         if host_dir.exists():
             console.print(f"[yellow]Scaffold left intact[/yellow] {host_dir}")
-        return None
+        return 0
 
     if sub == "edit":
         host_name = getattr(args, "host", None)
@@ -526,11 +579,19 @@ def handle_completion_command(
         )
         return None
     if sub == "doctor":
-        rows = managed_completion_doctor_fn(
-            getattr(args, "name", None),
-            scope=getattr(args, "scope", None),
-            host=host_name,
-            context=context_name,
+        requested_name = getattr(args, "name", None)
+        if requested_name:
+            require_known_resource_name(
+                requested_name, guarded(completion_names_fn), "Completion"
+            )
+        rows = list(
+            guarded(
+                managed_completion_doctor_fn,
+                requested_name,
+                scope=getattr(args, "scope", None),
+                host=host_name,
+                context=context_name,
+            )
         )
         render_table(
             f"Completion Doctor ({host_name}:{context_name})",
@@ -547,7 +608,7 @@ def handle_completion_command(
             rows,
             narrow_headers={"Name", "Target", "Problems"},
         )
-        return None
+        return doctor_rows_exit_code(rows)
     if sub == "inventory":
         rows = completion_inventory_fn(
             scope=getattr(args, "scope", None), host=host_name
@@ -832,7 +893,12 @@ def handle_bin_command(
         return None
 
     if sub == "doctor":
-        rows = binary_doctor_fn(getattr(args, "name", None))
+        requested_name = getattr(args, "name", None)
+        if requested_name:
+            require_known_resource_name(
+                requested_name, guarded(binary_names_fn), "Binary"
+            )
+        rows = list(guarded(binary_doctor_fn, requested_name))
         render_table(
             "Binary Doctor",
             [
@@ -849,7 +915,7 @@ def handle_bin_command(
             rows,
             narrow_headers={"Name", "Type", "Problems"},
         )
-        return None
+        return doctor_rows_exit_code(rows)
 
     if sub == "inventory":
         rows = inventory_rows_fn(
@@ -1078,11 +1144,18 @@ def handle_tool_command(
         console.print(f"[green]Ran {sub}[/green] {result['name']}")
         return None
     if sub == "doctor":
-        rows = tool_doctor_fn(getattr(args, "name", None), host_name, context_name)
+        requested_name = getattr(args, "name", None)
+        if requested_name:
+            tool_names = (
+                row.get("name", "")
+                for row in guarded(tool_rows_fn, host_name, context_name)
+            )
+            require_known_resource_name(requested_name, tool_names, "Tool")
+        rows = list(guarded(tool_doctor_fn, requested_name, host_name, context_name))
         render_tool_doctor(
             console, rows, host_name=host_name, context_name=context_name
         )
-        return None
+        return doctor_rows_exit_code(rows)
     if sub == "check":
         render_tool_availability(
             console,
@@ -1221,9 +1294,9 @@ def handle_zsh_command(
             render_zsh_render_outputs(console, outputs)
         return
     elif getattr(args, "zsh_command", None) == "doctor":
-        issues = zsh_doctor_fn(host_name, context_name)
+        issues = list(guarded(zsh_doctor_fn, host_name, context_name))
         render_issue_list(console, issues, success_message="zsh/zinit checks passed")
-        return
+        return doctor_issues_exit_code(issues)
     elif getattr(args, "zsh_command", None) == "source-order":
         render_table(
             f"Zsh Source Order ({host_name}:{context_name})",
@@ -1460,9 +1533,9 @@ def handle_zsh_command(
             )
             return
         if sub == "doctor":
-            issues = startup_doctor_fn(host_name, context_name)
+            issues = list(guarded(startup_doctor_fn, host_name, context_name))
             render_issue_list(console, issues, success_message="startup checks passed")
-            return
+            return doctor_issues_exit_code(issues)
         if sub == "trace":
             render_table(
                 f"Zsh Startup Trace ({host_name}:{context_name})",
@@ -1534,21 +1607,30 @@ def handle_zsh_command(
             return
         if sub == "doctor":
             if getattr(args, "context", None):
-                issues = completion_doctor_fn(
-                    getattr(args, "host", None) or host_name, getattr(args, "context")
+                issues = list(
+                    guarded(
+                        completion_doctor_fn,
+                        getattr(args, "host", None) or host_name,
+                        getattr(args, "context"),
+                    )
                 )
             else:
-                issues = completion_doctor_fn(getattr(args, "host", None) or host_name)
+                issues = list(
+                    guarded(
+                        completion_doctor_fn,
+                        getattr(args, "host", None) or host_name,
+                    )
+                )
             render_issue_list(
                 console, issues, success_message="zsh completion checks passed"
             )
-            return
+            return doctor_issues_exit_code(issues)
     elif getattr(args, "zsh_command", None) == "zinit":
         sub = getattr(args, "zsh_zinit_command", None) or "doctor"
         if sub == "doctor":
-            issues = startup_doctor_fn(host_name, context_name)
+            issues = list(guarded(startup_doctor_fn, host_name, context_name))
             render_issue_list(console, issues, success_message="zinit checks passed")
-            return
+            return doctor_issues_exit_code(issues)
         if sub == "order":
             render_zinit_order(
                 console,
@@ -2168,11 +2250,11 @@ def handle_shell_asset_command(
         )
         return 0
     if sub == "doctor":
-        rows = doctor_fn(host_name, context_name)
+        rows = list(guarded(doctor_fn, host_name, context_name))
         render_shell_asset_doctor(
             console, command_name, rows, host_name=host_name, context_name=context_name
         )
-        return 0
+        return doctor_rows_exit_code(rows)
     if sub == "inventory":
         rows = inventory_fn()
         render_shell_asset_inventory(console, command_name, rows)

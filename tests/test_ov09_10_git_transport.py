@@ -20,7 +20,7 @@ def test_clean_tree_still_pushes_existing_commits(mock_run, mock_console):
         MagicMock(returncode=0),
     ]
 
-    assert git.git_push() is True
+    assert git.git_push(auto_add=True) is True
     assert mock_run.call_args_list == [
         call(
             ["git", "add", "-A"],
@@ -51,7 +51,7 @@ def test_git_push_stops_when_staged_diff_probe_fails(mock_run, mock_console):
         MagicMock(returncode=2),
     ]
 
-    assert git.git_push() is False
+    assert git.git_push(auto_add=True) is False
     assert mock_run.call_count == 2
 
 

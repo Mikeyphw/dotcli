@@ -26,7 +26,12 @@ def _remote_dotcli_command(*args: str) -> str:
 def git_push(
     dry_run=False, verbose=False, auto_add=False, message=DEFAULT_PUSH_MESSAGE
 ):
-    """Stage, commit, and push changes to the remote git repository."""
+    """Commit staged changes and push the dotcli repository.
+
+    ``auto_add`` is intentionally opt-in.  Without it, dotcli must never stage
+    unstaged or untracked working-tree changes before pushing; callers that want
+    the legacy "publish everything" behavior must pass ``auto_add=True``.
+    """
     console = Console()
     repo_dir = repository_root(require=True)
 
@@ -45,23 +50,35 @@ def git_push(
         push_cmd.append("--verbose")
 
     if dry_run:
-        console.print(f"Would run: cd {repo_dir} && {' '.join(add_cmd)}")
+        if auto_add:
+            console.print(f"Would run: cd {repo_dir} && {' '.join(add_cmd)}")
+        else:
+            console.print(
+                "Would not stage unstaged or untracked files; use --auto-add to run: "
+                f"cd {repo_dir} && {' '.join(add_cmd)}"
+            )
         console.print(
-            "Would commit staged changes only if the index differs from HEAD: "
+            "Would commit already-staged changes only if the index differs from HEAD: "
             f"{' '.join(commit_cmd)}"
         )
         console.print(f"Would run: cd {repo_dir} && {' '.join(push_cmd)}")
         return True
 
     try:
-        subprocess.run(
-            add_cmd,
-            cwd=repo_dir,
-            check=True,
-            capture_output=not verbose,
-        )
-        if verbose:
-            console.print("[blue]Added all files to staging area[/blue]")
+        if auto_add:
+            subprocess.run(
+                add_cmd,
+                cwd=repo_dir,
+                check=True,
+                capture_output=not verbose,
+            )
+            if verbose:
+                console.print("[blue]Added all files to staging area[/blue]")
+        elif verbose:
+            console.print(
+                "[blue]Leaving unstaged and untracked files untouched; "
+                "--auto-add was not set[/blue]"
+            )
 
         diff_result = subprocess.run(
             diff_cmd,
@@ -159,7 +176,6 @@ def git_status(dry_run=False, verbose=False):
 
     if dry_run:
         console.print(f"Would run: cd {repo_dir} && {' '.join(cmd)}")
-        return True
 
     try:
         result = subprocess.run(
