@@ -15,6 +15,8 @@ import tempfile
 from pathlib import Path
 from typing import Any, MutableMapping
 
+from .asset_transactions import FilesystemTransaction, transaction_roots
+
 try:
     from ruamel.yaml import YAML, YAMLError
 except ImportError:  # pragma: no cover - fallback for reduced test/runtime environments
@@ -191,7 +193,7 @@ def _backup_legacy_file(path: Path) -> Path:
 def migrate_legacy_config(
     yaml_path: Path, legacy_paths: list[Path], validator: Any | None = None
 ) -> MappingLike:
-    """Migrate the first existing legacy JSON/JSON5 config to YAML."""
+    """Migrate the first existing legacy JSON/JSON5 config to YAML atomically."""
     for legacy_path in legacy_paths:
         if not legacy_path.exists():
             continue
@@ -201,8 +203,16 @@ def migrate_legacy_config(
             data = load_json(legacy_path)
         if validator is not None:
             validator(data, legacy_path)
-        dump_yaml(yaml_path, data)
-        _backup_legacy_file(legacy_path)
+        # Migration mutates two paths: the new YAML authority and the old legacy
+        # file, which is moved to a sibling backup name.  Snapshot the legacy
+        # directory as well so a failure after the move cannot leave both the
+        # published YAML and a stray backup while the legacy authority vanishes.
+        with FilesystemTransaction(
+            transaction_roots([yaml_path, legacy_path, legacy_path.parent])
+        ) as transaction:
+            dump_yaml(yaml_path, data)
+            _backup_legacy_file(legacy_path)
+            transaction.commit()
         return load_yaml(yaml_path)
     return {}
 

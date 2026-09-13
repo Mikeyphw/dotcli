@@ -12,7 +12,7 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
-from .asset_transactions import FilesystemTransaction
+from .asset_transactions import FilesystemTransaction, transaction_roots
 from .config_io import dump_yaml, dump_yaml_to_stream, load_yaml
 from .config_validation import (
     format_config_error,
@@ -629,6 +629,8 @@ def render_shell_assets(
             + "\n"
         )
     if write:
+        targets: list[Path] = []
+        resolved: list[tuple[Path, str]] = []
         for relative_name, content in outputs.items():
             scope, file_name = relative_name.rsplit("-", 1)
             kind = (
@@ -637,8 +639,13 @@ def render_shell_assets(
                 else "env" if "exports" in file_name else "function"
             )
             target = _generated_asset_file(host, context, scope, kind)
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(content, encoding="utf-8")
+            targets.extend([target, target.parent])
+            resolved.append((target, content))
+        with FilesystemTransaction(transaction_roots(targets)) as transaction:
+            for target, content in resolved:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(content, encoding="utf-8")
+            transaction.commit()
     return outputs
 
 

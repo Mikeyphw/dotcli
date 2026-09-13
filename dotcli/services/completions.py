@@ -162,6 +162,17 @@ def set_completion_enabled(
     )
 
 
+def set_completions_enabled(
+    names: list[str], *, enabled: bool | None = None, toggle: bool = False
+):
+    return _map_legacy_errors(
+        legacy_completions.set_completions_enabled,
+        [_require_name(name) for name in names],
+        enabled=enabled,
+        toggle=toggle,
+    )
+
+
 def relink_completion(
     name: str,
     *,

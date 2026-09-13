@@ -82,6 +82,7 @@ from dotcli.bin_manager import (
     rename_binary,
     restore_binary,
     set_binary_enabled,
+    set_binaries_enabled,
     show_binary,
 )
 from dotcli.completion_manager import (
@@ -96,6 +97,7 @@ from dotcli.completion_manager import (
     remove_completion,
     rename_completion,
     set_completion_enabled,
+    set_completions_enabled,
     show_completion,
 )
 from dotcli.shell_assets import (
@@ -229,6 +231,7 @@ remove_binary = _binary_service.remove_binary
 rename_binary = _binary_service.rename_binary
 move_binary = _binary_service.move_binary
 set_binary_enabled = _binary_service.set_binary_enabled
+set_binaries_enabled = _binary_service.set_binaries_enabled
 edit_binary_targets = _binary_service.edit_binary_targets
 binary_doctor = _binary_service.binary_doctor
 binary_names = _binary_service.binary_names
@@ -239,6 +242,7 @@ remove_completion = _completion_service.remove_completion
 rename_completion = _completion_service.rename_completion
 move_completion = _completion_service.move_completion
 set_completion_enabled = _completion_service.set_completion_enabled
+set_completions_enabled = _completion_service.set_completions_enabled
 edit_completion_targets = _completion_service.edit_completion_targets
 managed_completion_doctor = _completion_service.completion_doctor
 completion_names = _completion_service.completion_names

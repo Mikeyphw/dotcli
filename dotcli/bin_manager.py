@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from . import completion_manager as completions
-from .asset_transactions import FilesystemTransaction
+from .asset_transactions import FilesystemTransaction, transaction_roots
 from .config_io import dump_yaml, load_yaml
 from .config_validation import format_config_error, validate_binaries_config
 from .completion_manager import (
@@ -413,6 +413,60 @@ def _backup_root_for_name(name: str) -> Path:
 
 def _lexists(path: Path) -> bool:
     return path.is_symlink() or path.exists()
+
+
+def _entry_source_key(entry: dict[str, Any]) -> str:
+    if _asset_kind(entry) == "completion_only":
+        return ""
+    return str(entry.get("source_path", "") or "").strip()
+
+
+def _binary_source_owners(
+    data: dict[str, Any], source_key: str, *, excluding: str | None = None
+) -> list[str]:
+    if not source_key:
+        return []
+    owners: list[str] = []
+    for candidate_name, candidate in (data.get("binaries", {}) or {}).items():
+        if excluding is not None and candidate_name == excluding:
+            continue
+        if not isinstance(candidate, dict):
+            continue
+        if _entry_source_key(candidate) == source_key:
+            owners.append(str(candidate_name))
+    return sorted(owners)
+
+
+def _assert_exclusive_binary_source(
+    data: dict[str, Any], name: str, entry: dict[str, Any], operation: str
+) -> None:
+    source_key = _entry_source_key(entry)
+    owners = _binary_source_owners(data, source_key, excluding=name)
+    if owners:
+        joined = ", ".join(owners)
+        raise ValueError(
+            f"Cannot {operation} binary '{name}' because source_path "
+            f"'{source_key}' is also owned by: {joined}"
+        )
+
+
+def _preflight_binary_sources(data: dict[str, Any]) -> None:
+    for name, entry in (data.get("binaries", {}) or {}).items():
+        if not isinstance(entry, dict):
+            continue
+        source_key = _entry_source_key(entry)
+        if source_key:
+            safe_relative_path(source_key, "binary source_path")
+
+
+def _save_binaries_manifest_transactional(
+    data: dict[str, Any], paths: list[Path] | None = None
+) -> None:
+    _preflight_binary_sources(data)
+    roots = transaction_roots([_default_binaries_manifest_path(), *(paths or [])])
+    with FilesystemTransaction(roots) as transaction:
+        save_binaries_manifest(data)
+        transaction.commit()
 
 
 def _safe_copy(path: Path, destination: Path) -> None:
@@ -1302,6 +1356,12 @@ def import_binary(
     binaries = data.setdefault("binaries", {})
     if entry_name in binaries:
         raise ValueError(f"Binary '{entry_name}' already exists")
+    duplicate_owners = _binary_source_owners(data, relative.as_posix())
+    if duplicate_owners:
+        raise ValueError(
+            f"Binary source_path '{relative.as_posix()}' is already owned by: "
+            f"{', '.join(duplicate_owners)}"
+        )
     entry = _default_entry(
         entry_name,
         scope=scope,
@@ -1313,7 +1373,7 @@ def import_binary(
     )
     entry["source_path"] = relative.as_posix()
     binaries[entry_name] = entry
-    save_binaries_manifest(data)
+    _save_binaries_manifest_transactional(data)
     return {"name": entry_name, "path": resolved}
 
 
@@ -1340,6 +1400,9 @@ def remove_binary(name: str) -> dict[str, Any]:
     entry = deepcopy(binaries.get(name))
     if not isinstance(entry, dict):
         raise ValueError(f"Binary '{name}' not found")
+    source_key = _entry_source_key(entry)
+    shared_source_owners = _binary_source_owners(data, source_key, excluding=name)
+
     # Backup happens after all read-only preflight, and becomes the rollback baseline.
     backup = backup_binary(name, include_git_safety=True)
     data = load_binaries_manifest()
@@ -1347,12 +1410,18 @@ def remove_binary(name: str) -> dict[str, Any]:
     entry = deepcopy(binaries.get(name))
     if not isinstance(entry, dict):
         raise ValueError(f"Binary '{name}' disappeared after backup")
+    source_key = _entry_source_key(entry)
+    shared_source_owners = _binary_source_owners(data, source_key, excluding=name)
     completions_data = completions.load_completions_manifest()
     completion_name = str(entry.get("completion_name", "") or "")
-    completion_entry = deepcopy(
-        completions_data.setdefault("completions", {}).get(completion_name)
-    ) if completion_name else None
-    binary_path = None if _asset_kind(entry) == "completion_only" else _resolve_entry_path(entry)
+    completion_entry = (
+        deepcopy(completions_data.setdefault("completions", {}).get(completion_name))
+        if completion_name
+        else None
+    )
+    binary_path = (
+        None if _asset_kind(entry) == "completion_only" else _resolve_entry_path(entry)
+    )
     completion_path = (
         completions._resolve_entry_path(completion_entry)
         if isinstance(completion_entry, dict)
@@ -1363,12 +1432,16 @@ def remove_binary(name: str) -> dict[str, Any]:
         Path(completions.completions_file()),
     ]
     if binary_path is not None:
-        transaction_paths.append(binary_path.parent)
+        transaction_paths.extend([binary_path, binary_path.parent])
     if completion_path is not None:
-        transaction_paths.append(completion_path.parent)
+        transaction_paths.extend([completion_path, completion_path.parent])
     try:
-        with FilesystemTransaction(transaction_paths) as transaction:
-            if binary_path is not None and _lexists(binary_path):
+        with FilesystemTransaction(transaction_roots(transaction_paths)) as transaction:
+            if (
+                binary_path is not None
+                and not shared_source_owners
+                and _lexists(binary_path)
+            ):
                 binary_path.unlink()
             if completion_path is not None and completions._lexists(completion_path):
                 completion_path.unlink()
@@ -1385,6 +1458,7 @@ def remove_binary(name: str) -> dict[str, Any]:
         "name": name,
         "binary_path": binary_path,
         "completion_path": completion_path,
+        "shared_source_owners": shared_source_owners,
         **backup,
     }
 
@@ -1398,6 +1472,7 @@ def rename_binary(name: str, new_name: str) -> dict[str, Any]:
         raise ValueError(f"Binary '{name}' not found")
     if new_name in binaries:
         raise ValueError(f"Binary '{new_name}' already exists")
+    _assert_exclusive_binary_source(data, name, entry, "rename")
     binary_path = _resolve_entry_path(entry)
     new_binary_path = binary_path.with_name(new_name)
     if binary_path != new_binary_path and _lexists(new_binary_path):
@@ -1497,6 +1572,7 @@ def move_binary(name: str, *, scope: str, host: str | None = None) -> dict[str, 
         raise ValueError(f"Binary '{name}' not found")
     if scope == "host" and not host:
         raise ValueError("moving to host scope requires --for-host")
+    _assert_exclusive_binary_source(data, name, entry, "move")
     current_binary_path = _resolve_entry_path(entry)
     target_binary_path = (
         _binary_root(scope, host) / Path(str(entry.get("target_name", name))).name
@@ -1595,16 +1671,27 @@ def move_binary(name: str, *, scope: str, host: str | None = None) -> dict[str, 
 def set_binary_enabled(
     name: str, enabled: bool | None = None, toggle: bool = False
 ) -> dict[str, Any]:
+    updated = set_binaries_enabled([name], enabled=enabled, toggle=toggle)
+    return updated[0]
+
+
+def set_binaries_enabled(
+    names: list[str], enabled: bool | None = None, toggle: bool = False
+) -> list[dict[str, Any]]:
     data = load_binaries_manifest()
     binaries = data.setdefault("binaries", {})
-    entry = binaries.get(name)
-    if not isinstance(entry, dict):
-        raise ValueError(f"Binary '{name}' not found")
-    current = bool(entry.get("enabled", True))
-    entry["enabled"] = (not current) if toggle else bool(enabled)
-    save_binaries_manifest(data)
-    return {"name": name, "enabled": bool(entry["enabled"])}
-
+    normalized = [validate_name_component(name, "binary name") for name in names]
+    missing = [name for name in normalized if not isinstance(binaries.get(name), dict)]
+    if missing:
+        raise ValueError(f"Binary not found: {', '.join(missing)}")
+    results: list[dict[str, Any]] = []
+    for name in normalized:
+        entry = binaries[name]
+        current = bool(entry.get("enabled", True))
+        entry["enabled"] = (not current) if toggle else bool(enabled)
+        results.append({"name": name, "enabled": bool(entry["enabled"])})
+    _save_binaries_manifest_transactional(data)
+    return results
 
 def sync_completion(name: str, *, write_stub: bool = False) -> dict[str, Any]:
     raise ValueError(

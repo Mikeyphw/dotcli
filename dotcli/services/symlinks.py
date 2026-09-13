@@ -11,6 +11,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Iterable
 
+from dotcli.asset_transactions import FilesystemTransaction, transaction_roots
 from dotcli.config_io import dump_json
 from dotcli.dotclirc_manager import load_dotclirc
 from dotcli.errors import ExternalServiceError, NotFoundError, ValidationError
@@ -215,6 +216,92 @@ def _tracking_payload(
         "links": sorted(records, key=lambda item: item["target"]),
     }
 
+
+def _lexists(path: Path) -> bool:
+    return path.exists() or path.is_symlink()
+
+
+def _load_all_tracking_records(
+    tracking_base: Path, active_host: str
+) -> dict[str, dict[str, dict[str, str]]]:
+    records: dict[str, dict[str, dict[str, str]]] = {}
+    if not tracking_base.exists():
+        return records
+    for tracking_file in sorted(tracking_base.glob("*_symlinks.json")):
+        host_name = tracking_file.name[: -len("_symlinks.json")]
+        if not host_name or host_name == active_host:
+            continue
+        records[host_name] = load_tracked_records(tracking_base, host_name)
+    return records
+
+
+def _target_has_other_owner(
+    target: Path,
+    record: dict[str, str],
+    other_records: dict[str, dict[str, dict[str, str]]],
+) -> bool:
+    target_key = str(target)
+    expected_source = record.get("source", "")
+    for host_records in other_records.values():
+        other = host_records.get(target_key)
+        if not other:
+            continue
+        if expected_source and other.get("source", "") != expected_source:
+            continue
+        if _target_matches_record(target, other):
+            return True
+    return False
+
+
+def _plan_target_conflicts(
+    plan: dict[str, list[SymlinkSpec]]
+) -> list[dict[str, str]]:
+    owners: dict[str, list[SymlinkSpec]] = {}
+    for specs in plan.values():
+        for spec in specs:
+            owners.setdefault(str(spec.target), []).append(spec)
+
+    conflicts: list[dict[str, str]] = []
+    for target, specs in owners.items():
+        source_keys = {str(spec.source) for spec in specs}
+        if len(source_keys) <= 1:
+            continue
+        hosts = ", ".join(sorted({spec.host for spec in specs}))
+        sources = ", ".join(sorted(source_keys))
+        conflicts.append(
+            {
+                "host": hosts,
+                "source": sources,
+                "target": target,
+                "error": (
+                    "Multiple selected symlink entries want the same target "
+                    "with different sources; split the selection or fix Dotclirc ownership."
+                ),
+            }
+        )
+    return conflicts
+
+
+def _symlink_transaction_paths(
+    *,
+    specs: list[SymlinkSpec],
+    previous: dict[str, dict[str, str]],
+    stale: list[str],
+    tracking_base: Path,
+    host_name: str,
+) -> list[Path]:
+    paths: list[Path] = [tracking_base, tracking_base / f"{host_name}_symlinks.json"]
+    for spec in specs:
+        paths.extend([spec.target, spec.target.parent])
+        if spec.file_type == "file" and spec.executable:
+            paths.append(spec.source)
+    for target_key in stale:
+        paths.extend([Path(target_key), Path(target_key).parent])
+        source = previous.get(target_key, {}).get("source", "")
+        if source:
+            paths.append(Path(source))
+    return transaction_roots(paths)
+
 def backup_existing_target(target_path: Path) -> Path:
     timestamp = datetime.now().strftime("%Y%m%d%H%M%S")
     backup_path = target_path.with_name(f"{target_path.name}.backup-{timestamp}")
@@ -296,7 +383,14 @@ def apply_symlink_plan(
     dry_run: bool = False,
     force: bool = False,
 ) -> dict[str, Any]:
-    """Reconcile desired symlinks against canonical ownership state."""
+    """Reconcile desired symlinks against canonical ownership state.
+
+    The planner is shared by live and dry-run paths.  Live application snapshots
+    every mutated target, tracking file, source chmod candidate, and created
+    parent sentinel before the first write.  A late failure therefore restores
+    files, symlinks, executable bits, tracking manifests, backups, and empty
+    parents to the pre-apply state.
+    """
     results: dict[str, Any] = {
         "created": [],
         "skipped": [],
@@ -307,8 +401,23 @@ def apply_symlink_plan(
         "ok": True,
     }
 
+    plan_conflicts = _plan_target_conflicts(plan)
+    if plan_conflicts:
+        results["errors"].extend(plan_conflicts)
+        for host_name in plan:
+            results["per_host"][host_name] = {
+                "created": [],
+                "skipped": [],
+                "removed": [],
+                "errors": plan_conflicts,
+                "applied": False,
+            }
+        results["ok"] = False
+        return results
+
     for host_name, specs in plan.items():
         previous = load_tracked_records(tracking_base, host_name)
+        other_records = _load_all_tracking_records(tracking_base, host_name)
         desired = {str(spec.target): spec for spec in specs}
         host_errors: list[dict[str, str]] = []
 
@@ -326,7 +435,7 @@ def apply_symlink_plan(
                 continue
 
             target_key = str(spec.target)
-            if spec.target.exists() or spec.target.is_symlink():
+            if _lexists(spec.target):
                 if spec.target.is_symlink():
                     try:
                         if spec.target.resolve() == spec.source.resolve():
@@ -360,7 +469,7 @@ def apply_symlink_plan(
         stale = sorted(set(previous) - set(desired))
         for target_key in stale:
             target = Path(target_key)
-            if not (target.exists() or target.is_symlink()):
+            if not _lexists(target):
                 continue
             record = previous[target_key]
             if not _target_matches_record(target, record):
@@ -419,7 +528,6 @@ def apply_symlink_plan(
             key: len(results[key])
             for key in ("created", "skipped", "removed", "backups")
         }
-        rollback: list[tuple[str, Path, str | None]] = []
         host_created: list[dict[str, str]] = []
         host_skipped: list[dict[str, str]] = []
         host_removed: list[dict[str, str]] = []
@@ -427,113 +535,101 @@ def apply_symlink_plan(
         desired_records: list[dict[str, str]] = []
 
         try:
-            for target_key in stale:
-                target = Path(target_key)
-                if not (target.exists() or target.is_symlink()):
-                    continue
-                record = previous[target_key]
-                old_source = record.get("source", "")
-                target.unlink()
-                rollback.append(("restore-link", target, old_source))
-                row = {"host": host_name, "target": target_key}
-                host_removed.append(row)
-                results["removed"].append(row)
-
-            for spec in specs:
-                source_str = str(spec.source)
-                target_str = str(spec.target)
-                record = previous.get(target_str)
-
-                # The source can disappear after preflight. Re-check immediately
-                # before every mutation so a broken link is never published.
-                error = _validate_source(spec)
-                if error:
-                    raise ExternalServiceError(error)
-
-                if spec.target.is_symlink():
-                    try:
-                        if spec.target.resolve() == spec.source.resolve():
-                            row = {
-                                "host": host_name,
-                                "source": source_str,
-                                "target": target_str,
-                                "reason": "already-linked",
-                            }
-                            host_skipped.append(row)
-                            results["skipped"].append(row)
-                            desired_records.append(_record_for_spec(spec))
-                            continue
-                    except OSError:
-                        pass
-
-                spec.target.parent.mkdir(parents=True, exist_ok=True)
-
-                if spec.target.exists() or spec.target.is_symlink():
-                    if record and _target_matches_record(spec.target, record):
-                        old_source = record.get("source", "")
-                        spec.target.unlink()
-                        rollback.append(("restore-link", spec.target, old_source))
+            with FilesystemTransaction(
+                _symlink_transaction_paths(
+                    specs=specs,
+                    previous=previous,
+                    stale=stale,
+                    tracking_base=tracking_base,
+                    host_name=host_name,
+                )
+            ) as transaction:
+                for target_key in stale:
+                    target = Path(target_key)
+                    if not _lexists(target):
+                        continue
+                    record = previous[target_key]
+                    row = {"host": host_name, "target": target_key}
+                    if _target_has_other_owner(target, record, other_records):
+                        row["reason"] = "released-shared-ownership"
                     else:
-                        backup_path = backup_existing_target(spec.target)
-                        rollback.append(("restore-backup", spec.target, str(backup_path)))
-                        backup_row = {
-                            "host": host_name,
-                            "target": target_str,
-                            "backup": str(backup_path),
-                        }
-                        host_backups.append(backup_row)
-                        results["backups"].append(backup_row)
+                        if target.is_dir() and not target.is_symlink():
+                            shutil.rmtree(target)
+                        else:
+                            target.unlink()
+                    host_removed.append(row)
+                    results["removed"].append(row)
 
-                spec.target.symlink_to(spec.source)
-                rollback.append(("unlink-created", spec.target, None))
-                if spec.file_type == "file" and spec.executable:
-                    original_mode = spec.source.stat().st_mode
-                    spec.source.chmod(
-                        original_mode
-                        | stat.S_IXUSR
-                        | stat.S_IXGRP
-                        | stat.S_IXOTH
-                    )
-                row = {
-                    "host": host_name,
-                    "source": source_str,
-                    "target": target_str,
-                }
-                host_created.append(row)
-                results["created"].append(row)
-                desired_records.append(_record_for_spec(spec))
+                for spec in specs:
+                    source_str = str(spec.source)
+                    target_str = str(spec.target)
+                    record = previous.get(target_str)
 
-            tracking_file = tracking_base / f"{host_name}_symlinks.json"
-            dump_json(tracking_file, _tracking_payload(host_name, desired_records))
+                    # The source can disappear after preflight. Re-check
+                    # immediately before every mutation so a broken link is
+                    # never published.
+                    error = _validate_source(spec)
+                    if error:
+                        raise ExternalServiceError(error)
+
+                    if spec.target.is_symlink():
+                        try:
+                            if spec.target.resolve() == spec.source.resolve():
+                                row = {
+                                    "host": host_name,
+                                    "source": source_str,
+                                    "target": target_str,
+                                    "reason": "already-linked",
+                                }
+                                host_skipped.append(row)
+                                results["skipped"].append(row)
+                                desired_records.append(_record_for_spec(spec))
+                                continue
+                        except OSError:
+                            pass
+
+                    spec.target.parent.mkdir(parents=True, exist_ok=True)
+
+                    if _lexists(spec.target):
+                        if record and _target_matches_record(spec.target, record):
+                            if spec.target.is_dir() and not spec.target.is_symlink():
+                                shutil.rmtree(spec.target)
+                            else:
+                                spec.target.unlink()
+                        else:
+                            backup_path = backup_existing_target(spec.target)
+                            backup_row = {
+                                "host": host_name,
+                                "target": target_str,
+                                "backup": str(backup_path),
+                            }
+                            host_backups.append(backup_row)
+                            results["backups"].append(backup_row)
+
+                    spec.target.symlink_to(spec.source)
+                    if spec.file_type == "file" and spec.executable:
+                        original_mode = spec.source.stat().st_mode
+                        spec.source.chmod(
+                            original_mode
+                            | stat.S_IXUSR
+                            | stat.S_IXGRP
+                            | stat.S_IXOTH
+                        )
+                    row = {
+                        "host": host_name,
+                        "source": source_str,
+                        "target": target_str,
+                    }
+                    host_created.append(row)
+                    results["created"].append(row)
+                    desired_records.append(_record_for_spec(spec))
+
+                tracking_file = tracking_base / f"{host_name}_symlinks.json"
+                dump_json(tracking_file, _tracking_payload(host_name, desired_records))
+                transaction.commit()
         except (OSError, ExternalServiceError) as exc:
             for key, length in global_lengths.items():
                 del results[key][length:]
-            for action, target, value in reversed(rollback):
-                try:
-                    if action == "unlink-created":
-                        if target.is_symlink():
-                            target.unlink()
-                    elif action == "restore-link":
-                        if target.exists() or target.is_symlink():
-                            if target.is_dir() and not target.is_symlink():
-                                shutil.rmtree(target)
-                            else:
-                                target.unlink()
-                        if value:
-                            target.parent.mkdir(parents=True, exist_ok=True)
-                            target.symlink_to(Path(value))
-                    elif action == "restore-backup" and value:
-                        backup = Path(value)
-                        if target.exists() or target.is_symlink():
-                            if target.is_dir() and not target.is_symlink():
-                                shutil.rmtree(target)
-                            else:
-                                target.unlink()
-                        if backup.exists() or backup.is_symlink():
-                            shutil.move(str(backup), str(target))
-                except OSError:
-                    pass
-
             error_row = {
                 "host": host_name,
                 "source": "",

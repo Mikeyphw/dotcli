@@ -405,7 +405,8 @@ def handle_completion_command(
     move_completion_fn,
     rename_completion_fn,
     set_completion_enabled_fn,
-    generate_managed_completion_fn,
+    set_completions_enabled_fn=None,
+    generate_managed_completion_fn=None,
     managed_completion_doctor_fn,
     completion_inventory_fn,
     checklist_options,
@@ -644,8 +645,11 @@ def handle_completion_command(
                 )
                 if item in mapping
             ]
-        for name in names:
-            set_completion_enabled_fn(name, toggle=True)
+        if set_completions_enabled_fn is not None:
+            set_completions_enabled_fn(names, toggle=True)
+        else:
+            for name in names:
+                set_completion_enabled_fn(name, toggle=True)
         console.print(f"[green]Toggled completions[/green] count={len(names)}")
         return None
     parser.print_help()
@@ -677,7 +681,8 @@ def handle_bin_command(
     move_binary_fn,
     rename_binary_fn,
     set_binary_enabled_fn,
-    backup_binary_fn,
+    set_binaries_enabled_fn=None,
+    backup_binary_fn=None,
     restore_binary_fn,
     binary_doctor_fn,
     inventory_rows_fn,
@@ -981,7 +986,10 @@ def handle_bin_command(
                 mapping[label] = row["name"]
             selected = run_fzf_multi(options, "Toggle binaries (TAB to select): ")
             names = [mapping[item] for item in selected if item in mapping]
-        updated = [set_binary_enabled_fn(name, toggle=True) for name in names]
+        if set_binaries_enabled_fn is not None:
+            updated = set_binaries_enabled_fn(names, toggle=True)
+        else:
+            updated = [set_binary_enabled_fn(name, toggle=True) for name in names]
         console.print(f"[green]Toggled binaries[/green] count={len(updated)}")
         return None
 

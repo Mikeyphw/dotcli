@@ -189,6 +189,17 @@ def set_binary_enabled(name: str, enabled: bool | None = None, toggle: bool = Fa
     )
 
 
+def set_binaries_enabled(
+    names: list[str], enabled: bool | None = None, toggle: bool = False
+):
+    return _map_legacy_errors(
+        legacy_bins.set_binaries_enabled,
+        [_require_name(name) for name in names],
+        enabled,
+        toggle,
+    )
+
+
 def sync_completion(name: str, *, write_stub: bool = False):
     return _map_legacy_errors(
         legacy_bins.sync_completion,

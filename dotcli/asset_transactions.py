@@ -60,6 +60,45 @@ class PathSnapshot:
         raise ValueError(f"Unknown snapshot kind: {self.kind}")
 
 
+def lexists(path: Path) -> bool:
+    """Return true for existing paths and dangling symlinks."""
+    return path.exists() or path.is_symlink()
+
+
+def topmost_missing_parent(path: Path) -> Path | None:
+    """Return the highest missing parent created when mutating *path*.
+
+    Snapshotting this path as ``absent`` lets rollback remove every directory
+    created below the nearest existing parent without snapshotting a whole home
+    directory.
+    """
+    current = Path(path).parent
+    missing: list[Path] = []
+    while current != current.parent and not lexists(current):
+        missing.append(current)
+        current = current.parent
+    if not missing:
+        return None
+    return missing[-1]
+
+
+def transaction_roots(paths: Iterable[Path]) -> list[Path]:
+    """Return paths plus created-parent sentinels suitable for rollback."""
+    roots: list[Path] = []
+    seen: set[str] = set()
+    for raw_path in paths:
+        path = Path(raw_path)
+        for candidate in (path, topmost_missing_parent(path)):
+            if candidate is None:
+                continue
+            key = str(candidate.absolute())
+            if key in seen:
+                continue
+            seen.add(key)
+            roots.append(candidate)
+    return roots
+
+
 def _remove_path(path: Path) -> None:
     if path.is_symlink() or path.is_file():
         path.unlink(missing_ok=True)

@@ -8,7 +8,7 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
-from .asset_transactions import FilesystemTransaction
+from .asset_transactions import FilesystemTransaction, transaction_roots
 from .config_io import dump_yaml, load_yaml
 from .config_validation import (
     format_config_error,
@@ -677,15 +677,29 @@ def move_completion(
 def set_completion_enabled(
     name: str, *, enabled: bool | None = None, toggle: bool = False
 ) -> dict[str, Any]:
-    data = load_completions_manifest()
-    entry = (data.setdefault("completions", {})).get(name)
-    if not isinstance(entry, dict):
-        raise ValueError(f"Completion '{name}' not found")
-    current = bool(entry.get("enabled", True))
-    entry["enabled"] = (not current) if toggle else bool(enabled)
-    save_completions_manifest(data)
-    return {"name": name, "enabled": bool(entry["enabled"])}
+    updated = set_completions_enabled([name], enabled=enabled, toggle=toggle)
+    return updated[0]
 
+
+def set_completions_enabled(
+    names: list[str], *, enabled: bool | None = None, toggle: bool = False
+) -> list[dict[str, Any]]:
+    data = load_completions_manifest()
+    completions = data.setdefault("completions", {})
+    normalized = [validate_name_component(name, "completion name") for name in names]
+    missing = [name for name in normalized if not isinstance(completions.get(name), dict)]
+    if missing:
+        raise ValueError(f"Completion not found: {', '.join(missing)}")
+    results: list[dict[str, Any]] = []
+    with FilesystemTransaction(transaction_roots([_completions_manifest_path()])) as transaction:
+        for name in normalized:
+            entry = completions[name]
+            current = bool(entry.get("enabled", True))
+            entry["enabled"] = (not current) if toggle else bool(enabled)
+            results.append({"name": name, "enabled": bool(entry["enabled"])})
+        save_completions_manifest(data)
+        transaction.commit()
+    return results
 
 def relink_completion(
     name: str,
