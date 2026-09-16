@@ -109,3 +109,22 @@ def rsync_exec(host: str, command, dry_run: bool = False, verbose: bool = False)
         ),
         "rsync exec",
     )
+
+
+def rsync_exec_result(host: str, command, dry_run: bool = False, verbose: bool = False):
+    return _map_legacy_errors(
+        legacy_rsync.rsync_exec_result,
+        _require_host(host),
+        _require_command(command),
+        dry_run,
+        verbose,
+    )
+
+
+def rsync_sync_result(host: str, dry_run: bool = False, verbose: bool = False):
+    return _map_legacy_errors(
+        legacy_rsync.rsync_sync_result,
+        _require_host(host),
+        dry_run,
+        verbose,
+    )

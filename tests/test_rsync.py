@@ -29,10 +29,23 @@ def test_termux_trigger_posts_wake_request_and_waits_for_ssh(mock_metadata, mock
     assert request.data == b"wake-ssh"
     assert request.get_method() == "POST"
     mock_run.assert_called_once_with(
-        ["ssh", "-o", "ConnectTimeout=2", "-o", "BatchMode=yes", "-p", "8022", "u@192.0.2.10", "date"],
-        capture_output=True,
+        [
+            "ssh",
+            "-o",
+            "ConnectTimeout=8",
+            "-o",
+            "ConnectionAttempts=1",
+            "-o",
+            "BatchMode=yes",
+            "-p",
+            "8022",
+            "u@192.0.2.10",
+            "date",
+        ],
         check=True,
-        timeout=5,
+        capture_output=True,
+        text=True,
+        timeout=12,
     )
 
 
@@ -68,7 +81,19 @@ def test_rsync_exec_wakes_named_termux_host_after_ssh_failure(mock_hosts, mock_r
 
     assert rsync.rsync_exec("termux", "dotcli git pull", verbose=False) is True
 
-    expected_cmd = ["ssh", "-p", "8022", "u@192.0.2.10", "dotcli git pull"]
+    expected_cmd = [
+        "ssh",
+        "-o",
+        "ConnectTimeout=8",
+        "-o",
+        "ConnectionAttempts=1",
+        "-o",
+        "BatchMode=yes",
+        "-p",
+        "8022",
+        "u@192.0.2.10",
+        "dotcli git pull",
+    ]
     assert mock_run.call_count == 2
     assert mock_run.call_args_list[0].args[0] == expected_cmd
     assert mock_run.call_args_list[1].args[0] == expected_cmd
@@ -96,7 +121,19 @@ def test_rsync_exec_wakes_named_termux_root_host_after_ssh_failure(mock_hosts, m
 
     assert rsync.rsync_exec("termux_root", "dotcli git pull", verbose=False) is True
 
-    expected_cmd = ["ssh", "-p", "8022", "root@192.0.2.10", "dotcli git pull"]
+    expected_cmd = [
+        "ssh",
+        "-o",
+        "ConnectTimeout=8",
+        "-o",
+        "ConnectionAttempts=1",
+        "-o",
+        "BatchMode=yes",
+        "-p",
+        "8022",
+        "root@192.0.2.10",
+        "dotcli git pull",
+    ]
     assert mock_run.call_count == 2
     assert mock_run.call_args_list[0].args[0] == expected_cmd
     assert mock_run.call_args_list[1].args[0] == expected_cmd
@@ -113,17 +150,26 @@ def test_named_termux_trigger_uses_send_command_without_wake_port(mock_metadata,
     mock_paths.return_value = [helper]
     mock_metadata.return_value = {"ip": "192.0.2.10", "user": "u", "port": 8022}
     mock_run.side_effect = [
-        MagicMock(stdout="✅ Trigger sent via SSH\n", stderr=""),
-        MagicMock(returncode=0),
+        MagicMock(stdout="remote ok\n", stderr="", returncode=0),
+        MagicMock(stdout="", stderr="", returncode=0),
     ]
 
     assert rsync.termux_trigger("termux", verbose=True) is True
 
-    assert mock_run.call_args_list[0].args[0] == [str(helper), "termux-wake-lock && sshd && exit 0"]
+    assert mock_run.call_args_list[0].args[0] == [
+        str(helper),
+        "--ip",
+        "192.0.2.10",
+        "--timeout",
+        "30",
+        "termux-wake-lock && sshd && exit 0",
+    ]
     assert mock_run.call_args_list[1].args[0] == [
         "ssh",
         "-o",
-        "ConnectTimeout=2",
+        "ConnectTimeout=8",
+        "-o",
+        "ConnectionAttempts=1",
         "-o",
         "BatchMode=yes",
         "-p",

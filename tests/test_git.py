@@ -125,7 +125,7 @@ def test_resolve_conflicts_dry_run_lists_conflicted_files(mock_run, mock_console
         check=True,
     )
     printed = " ".join(str(args[0]) for args, _ in mock_console.return_value.print.call_args_list)
-    assert "a.py, c.py" in printed
+    assert "UU a.py" in printed and "UU c.py" in printed
 
 
 @patch("dotcli.git.rsync_exec")
@@ -146,8 +146,8 @@ def test_git_push_main_explicit_hosts_continue_after_remote_failure(mock_push, m
     assert result.ok is False
     assert result.failures == ("termux",)
     assert mock_rsync_exec.call_args_list == [
-        call("termux", "zsh -lc '~/.local/bin/dotcli git pull'", dry_run=False, verbose=False),
-        call("newhost", "zsh -lc '~/.local/bin/dotcli git pull'", dry_run=False, verbose=False),
+        call("termux", "zsh -lc '/data/data/com.termux/files/home/.local/bin/dotcli git pull'", dry_run=False, verbose=False),
+        call("newhost", "zsh -lc '/home/alice/.local/bin/dotcli git pull'", dry_run=False, verbose=False),
     ]
 
 

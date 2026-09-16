@@ -3,23 +3,54 @@
 Git module for pushing and pulling the dotcli repo.
 """
 
-import subprocess
+from __future__ import annotations
+
+from dataclasses import dataclass
+import os
 import shlex
+import subprocess
 from pathlib import Path
-from .paths import DOTCLI_DIR, repository_root
-from .rsync import rsync_exec, is_chroot_host, get_hosts
-from .builder import get_host
+
 from rich.console import Console
 
+from .builder import get_host
 from .errors import ValidationError
+from .paths import DOTCLI_DIR, repository_root
 from .results import OperationResult
+from .rsync import get_host_metadata, get_hosts, is_chroot_host, rsync_exec
 
 DEFAULT_PUSH_MESSAGE = "dotcli update"
 REMOTE_DOTCLI_BIN = "~/.local/bin/dotcli"
 
 
+@dataclass(frozen=True)
+class ConflictEntry:
+    status: str
+    path: str
+
+
+UNMERGED_STATUSES = {"DD", "AU", "UD", "UA", "DU", "AA", "UU"}
+THEIRS_CHECKOUT_STATUSES = {"AU", "UA", "DU", "AA", "UU"}
+THEIRS_DELETE_STATUSES = {"UD", "DD"}
+
+
+def _remote_dotcli_binary_for_host(host: str) -> str:
+    metadata = get_host_metadata(host)
+    home = metadata.get("home")
+    if isinstance(home, str) and home.strip():
+        return f"{home.rstrip('/')}/.local/bin/dotcli"
+    return REMOTE_DOTCLI_BIN
+
+
 def _remote_dotcli_command(*args: str) -> str:
     dotcli_command = " ".join([REMOTE_DOTCLI_BIN, *(shlex.quote(arg) for arg in args)])
+    return f"zsh -lc {shlex.quote(dotcli_command)}"
+
+
+def _remote_dotcli_command_for_host(host: str, *args: str) -> str:
+    dotcli_bin = _remote_dotcli_binary_for_host(host)
+    bin_token = dotcli_bin if dotcli_bin.startswith("~/") else shlex.quote(dotcli_bin)
+    dotcli_command = " ".join([bin_token, *(shlex.quote(arg) for arg in args)])
     return f"zsh -lc {shlex.quote(dotcli_command)}"
 
 
@@ -151,9 +182,7 @@ def git_pull(dry_run=False, verbose=False):
         return True
 
     try:
-        result = subprocess.run(
-            cmd, cwd=repo_dir, check=True, capture_output=not verbose
-        )
+        subprocess.run(cmd, cwd=repo_dir, check=True, capture_output=not verbose)
         console.print("[green]Pulled changes from remote repository[/green]")
         return True
     except subprocess.CalledProcessError as e:
@@ -226,13 +255,14 @@ def git_push_main(args):
 
     successes = ["local"]
     failed_hosts: list[str] = []
+    warnings: list[str] = []
     if target_hosts:
         console = Console()
         for host in target_hosts:
             console.print(f"[blue]Running dotcli pull on {host}...[/blue]")
             if rsync_exec(
                 host,
-                _remote_dotcli_command("git", "pull"),
+                _remote_dotcli_command_for_host(host, "git", "pull"),
                 dry_run=args.dry_run,
                 verbose=args.verbose,
             ):
@@ -247,14 +277,18 @@ def git_push_main(args):
                 "Git push completed with remote propagation failures",
                 successes=successes,
                 failures=failed_hosts,
+                warnings=warnings,
             )
-    return OperationResult.success("Git push completed", successes=successes)
+    return OperationResult.success(
+        "Git push completed", successes=successes, warnings=warnings
+    )
 
 
 def git_pull_main(args):
     """Run requested remote pushes and then pull locally."""
     successes: list[str] = []
     failed_hosts: list[str] = []
+    warnings: list[str] = []
     if getattr(args, "all", False):
         console = Console()
         current_host = get_host()
@@ -264,7 +298,7 @@ def git_pull_main(args):
             console.print(f"[blue]Running dotcli push on {host}...[/blue]")
             if rsync_exec(
                 host,
-                _remote_dotcli_command("git", "push"),
+                _remote_dotcli_command_for_host(host, "git", "push"),
                 dry_run=args.dry_run,
                 verbose=args.verbose,
             ):
@@ -283,8 +317,11 @@ def git_pull_main(args):
             "Git pull completed with failures",
             successes=successes,
             failures=failed_hosts,
+            warnings=warnings,
         )
-    return OperationResult.success("Git pull completed", successes=successes)
+    return OperationResult.success(
+        "Git pull completed", successes=successes, warnings=warnings
+    )
 
 
 def git_status_main(args):
@@ -294,9 +331,62 @@ def git_status_main(args):
     return OperationResult.failure("Git status failed", failures=("local",))
 
 
+def _parse_conflicts(porcelain: str) -> list[ConflictEntry]:
+    entries: list[ConflictEntry] = []
+    for line in porcelain.splitlines():
+        if len(line) < 4:
+            continue
+        status = line[:2]
+        if status not in UNMERGED_STATUSES:
+            continue
+        path = line[3:]
+        if " -> " in path:
+            path = path.rsplit(" -> ", 1)[-1]
+        entries.append(ConflictEntry(status=status, path=path))
+    return entries
+
+
+def _git_state(repo_dir: Path) -> str:
+    git_dir = repo_dir / ".git"
+    if (git_dir / "rebase-merge").exists() or (git_dir / "rebase-apply").exists():
+        return "rebase"
+    if (git_dir / "CHERRY_PICK_HEAD").exists():
+        return "cherry-pick"
+    if (git_dir / "REVERT_HEAD").exists():
+        return "revert"
+    if (git_dir / "MERGE_HEAD").exists():
+        return "merge"
+    return "none"
+
+
+def _continue_command_for_state(state: str) -> list[str]:
+    if state == "rebase":
+        return ["git", "rebase", "--continue"]
+    if state == "cherry-pick":
+        return ["git", "cherry-pick", "--continue"]
+    if state == "revert":
+        return ["git", "revert", "--continue"]
+    return [
+        "git",
+        "commit",
+        "-m",
+        "Resolved merge conflicts by accepting incoming changes",
+    ]
+
+
+def _resolution_commands(entry: ConflictEntry) -> list[list[str]]:
+    if entry.status in THEIRS_DELETE_STATUSES:
+        return [["git", "rm", "--ignore-unmatch", "--", entry.path]]
+    if entry.status in THEIRS_CHECKOUT_STATUSES:
+        return [
+            ["git", "checkout", "--theirs", "--", entry.path],
+            ["git", "add", "--", entry.path],
+        ]
+    return []
+
 
 def resolve_conflicts(dry_run=False, verbose=False):
-    """Resolve merge conflicts by accepting incoming changes."""
+    """Resolve conflicts by accepting the incoming side with state-aware continuation."""
     console = Console()
     repo_dir = repository_root(require=True)
 
@@ -304,7 +394,6 @@ def resolve_conflicts(dry_run=False, verbose=False):
         console.print(f"[red]Error: DOTCLI directory {repo_dir} does not exist[/red]")
         return False
 
-    # Check for conflicted files
     try:
         status_result = subprocess.run(
             ["git", "status", "--porcelain"],
@@ -313,12 +402,7 @@ def resolve_conflicts(dry_run=False, verbose=False):
             text=True,
             check=True,
         )
-        unmerged_statuses = {"DD", "AU", "UD", "UA", "DU", "AA", "UU"}
-        conflicted_files = [
-            line[3:]
-            for line in status_result.stdout.splitlines()
-            if len(line) >= 4 and line[:2] in unmerged_statuses
-        ]
+        conflicted_files = _parse_conflicts(status_result.stdout)
     except subprocess.CalledProcessError as e:
         console.print(f"[red]Error checking git status: {e}[/red]")
         return False
@@ -327,50 +411,54 @@ def resolve_conflicts(dry_run=False, verbose=False):
         console.print("[green]No merge conflicts found[/green]")
         return True
 
+    state = _git_state(repo_dir)
     if dry_run:
-        console.print(f"Would resolve conflicts in: {', '.join(conflicted_files)}")
+        descriptions = ", ".join(f"{entry.status} {entry.path}" for entry in conflicted_files)
+        console.print(
+            f"Would resolve conflicts by accepting incoming changes during {state}: {descriptions}"
+        )
         return True
 
-    # Resolve conflicts by accepting incoming changes
-    for file in conflicted_files:
-        try:
-            subprocess.run(
-                ["git", "checkout", "--theirs", file],
-                cwd=repo_dir,
-                check=True,
-                capture_output=not verbose,
+    env = dict(os.environ)
+    env.setdefault("GIT_EDITOR", "true")
+    for entry in conflicted_files:
+        commands = _resolution_commands(entry)
+        if not commands:
+            console.print(
+                f"[red]Unsupported conflict status {entry.status} for {entry.path}[/red]"
             )
-            subprocess.run(
-                ["git", "add", file],
-                cwd=repo_dir,
-                check=True,
-                capture_output=not verbose,
-            )
-            if verbose:
-                console.print(
-                    f"[blue]Resolved conflict in {file} by accepting incoming changes[/blue]"
-                )
-        except subprocess.CalledProcessError as e:
-            console.print(f"[red]Error resolving conflict in {file}: {e}[/red]")
             return False
+        for command in commands:
+            try:
+                subprocess.run(
+                    command,
+                    cwd=repo_dir,
+                    check=True,
+                    capture_output=not verbose,
+                )
+                if verbose:
+                    console.print(f"[blue]Ran {' '.join(command)}[/blue]")
+            except subprocess.CalledProcessError as e:
+                console.print(
+                    f"[red]Error resolving {entry.status} conflict in {entry.path}: {e}[/red]"
+                )
+                return False
 
-    # Commit the resolved conflicts
     try:
+        continue_cmd = _continue_command_for_state(state)
         subprocess.run(
-            [
-                "git",
-                "commit",
-                "-m",
-                "Resolved merge conflicts by accepting incoming changes",
-            ],
+            continue_cmd,
             cwd=repo_dir,
             check=True,
             capture_output=not verbose,
+            env=env,
         )
-        console.print("[green]Merge conflicts resolved and committed[/green]")
+        console.print(
+            f"[green]Git conflicts resolved and {state} continuation completed[/green]"
+        )
         return True
     except subprocess.CalledProcessError as e:
-        console.print(f"[red]Error committing resolved conflicts: {e}[/red]")
+        console.print(f"[red]Error completing conflict resolution: {e}[/red]")
         return False
 
 

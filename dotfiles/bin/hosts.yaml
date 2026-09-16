@@ -39,7 +39,7 @@ mike_androidos:
   ssh_host: u0_a382@192.168.15.27
   chroot_path: /data/local/tmp/chrootubuntu/home/mike
 newhost:
-  enabled: true
+  enabled: false
   user: alice
   ip: 10.0.0.8
   port: 22
