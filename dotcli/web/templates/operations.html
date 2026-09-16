@@ -43,7 +43,7 @@
         <select name="host">
           <option value="">Current host</option>
           {% for row in state.hosts %}
-          <option value="{{ row.host }}">{{ row.host }}</option>
+          <option value="{{ row.host }}" {% if state.current_host == row.host %}selected{% endif %}>{{ row.host }}</option>
           {% endfor %}
         </select>
       </label>
@@ -97,7 +97,7 @@
 <section class="panel panel-inline">
   <div class="panel-header">
     <h2>Live log stream</h2>
-    <span id="stream-status" class="status-pill status-{{ stream_job.status }}">{{ stream_job.status }}</span>
+    <span id="stream-status" class="status-pill status-{{ stream_job.status }}" role="status" aria-live="polite">{{ stream_job.status }}</span>
   </div>
   <p class="muted">Streaming {{ stream_job.action }} for {{ stream_job.scope }}.</p>
   <div class="result-grid">
@@ -111,10 +111,19 @@
     </article>
     <article class="subpanel">
       <h3>Summary</h3>
-      <p class="muted" id="stream-summary">{{ stream_job.summary }}</p>
+      <p class="muted" id="stream-summary" role="status" aria-live="polite">{{ stream_job.summary }}</p>
+    </article>
+    <article class="subpanel">
+      <h3>Finished</h3>
+      <p class="muted" id="stream-finished-at">{{ stream_job.finished_at or "—" }}</p>
+    </article>
+    <article class="subpanel">
+      <h3>Duration</h3>
+      <p class="muted" id="stream-duration">{{ stream_job.duration_text or "—" }}</p>
     </article>
   </div>
-  <pre class="code-block stream-log" id="stream-log" data-stream-url="/operations/jobs/{{ stream_job.job_id }}/events">{% for line in stream_job.lines %}{{ line }}
+  <p id="stream-live-region" class="sr-only" role="status" aria-live="polite"></p>
+  <pre class="code-block stream-log" id="stream-log" data-stream-url="/operations/jobs/{{ stream_job.job_id }}/events" aria-label="Live operation log" aria-live="polite">{% for line in stream_job.lines %}{{ line }}
 {% endfor %}</pre>
 </section>
 {% endif %}

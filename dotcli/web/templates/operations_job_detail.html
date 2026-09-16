@@ -58,7 +58,7 @@
     <span>{{ job.lines|length }}</span>
   </div>
   {% if job.lines %}
-  <pre class="code-block">{% for line in job.lines %}{{ line }}
+  <pre class="code-block" aria-label="Persisted operation log">{% for line in job.lines %}{{ line }}
 {% endfor %}</pre>
   {% else %}
   <p class="muted">No streamed log output was captured for this job.</p>

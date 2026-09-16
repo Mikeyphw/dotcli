@@ -1,8 +1,7 @@
 (function () {
   function appendLine(container, line) {
     if (!container) return;
-    const text = String(line || "").trim();
-    if (!text) return;
+    const text = String(line === undefined || line === null ? "" : line);
     if (container.textContent && !container.textContent.endsWith("\n")) {
       container.textContent += "\n";
     }
@@ -11,10 +10,12 @@
   }
 
   function setStatus(status) {
+    const rendered = status || "running";
     const badge = document.getElementById("stream-status");
     if (!badge) return;
-    badge.textContent = status;
-    badge.className = "status-pill status-" + status;
+    badge.textContent = rendered;
+    badge.className = "status-pill status-" + rendered;
+    badge.setAttribute("aria-label", "Operation status: " + rendered);
   }
 
   function setSummary(summary) {
@@ -24,6 +25,28 @@
     }
   }
 
+  function setDuration(snapshot) {
+    const target = document.getElementById("stream-duration");
+    if (target && snapshot) {
+      target.textContent = snapshot.duration_text || "—";
+    }
+  }
+
+  function setFinishedAt(snapshot) {
+    const target = document.getElementById("stream-finished-at");
+    if (target && snapshot) {
+      target.textContent = snapshot.finished_at || "—";
+    }
+  }
+
+  function reconcileSnapshot(snapshot) {
+    if (!snapshot) return;
+    setStatus(snapshot.status || "running");
+    setSummary(snapshot.summary || "");
+    setDuration(snapshot);
+    setFinishedAt(snapshot);
+  }
+
   function bindOperationStream() {
     const container = document.getElementById("stream-log");
     if (!container) return;
@@ -31,6 +54,7 @@
     if (!streamUrl || typeof EventSource === "undefined") return;
 
     const source = new EventSource(streamUrl);
+    const liveRegion = document.getElementById("stream-live-region");
 
     source.addEventListener("snapshot", function (event) {
       const payload = JSON.parse(event.data);
@@ -38,8 +62,8 @@
       (payload.lines || []).forEach(function (line) {
         appendLine(container, line);
       });
-      setStatus(payload.status || "running");
-      setSummary(payload.summary || "");
+      reconcileSnapshot(payload);
+      if (liveRegion) liveRegion.textContent = "Operation stream connected.";
     });
 
     source.addEventListener("message", function (event) {
@@ -48,22 +72,30 @@
         appendLine(container, payload.line);
       } else if (payload.type === "done" || payload.type === "error") {
         const snapshot = payload.snapshot || {};
-        setStatus(snapshot.status || (payload.type === "error" ? "error" : "success"));
-        setSummary(snapshot.summary || payload.line || "");
-        if (payload.line) {
+        reconcileSnapshot(snapshot);
+        if (payload.line !== undefined && payload.line !== null) {
           appendLine(container, payload.line);
         }
+        if (liveRegion) {
+          liveRegion.textContent = snapshot.summary || payload.line || "Operation completed.";
+        }
+      } else if (payload.snapshot) {
+        reconcileSnapshot(payload.snapshot);
       }
     });
 
     source.addEventListener("end", function () {
+      if (liveRegion) liveRegion.textContent = "Operation stream finished.";
       source.close();
     });
 
     source.onerror = function () {
-      setStatus("error");
-      appendLine(container, "Stream connection dropped. Reload the page if the operation is still running.");
-      source.close();
+      // EventSource automatically retries and sends Last-Event-ID for recovery.
+      // A broken transport is not the same as a failed operation, so keep the
+      // operation status intact and surface the connection state separately.
+      if (liveRegion) {
+        liveRegion.textContent = "Stream connection interrupted; reconnecting with the last event cursor.";
+      }
     };
   }
 

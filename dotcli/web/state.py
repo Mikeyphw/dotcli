@@ -1326,6 +1326,47 @@ def _operation_capabilities() -> tuple[bool, bool, list[str], list[str]]:
     return git_available, rsync_available, hosts, diagnostics
 
 
+OPERATION_ACTIONS = {
+    "git-status",
+    "git-pull",
+    "git-push",
+    "git-resolve",
+    "rsync-sync",
+    "rsync-exec",
+}
+GIT_OPERATION_ACTIONS = {"git-status", "git-pull", "git-push", "git-resolve"}
+RSYNC_OPERATION_ACTIONS = {"rsync-sync", "rsync-exec"}
+
+
+def validate_operation_request(
+    action: str,
+    state: OperationsPageState,
+    *,
+    command: str | None = None,
+    hosts: list[str] | None = None,
+    all_hosts: bool = False,
+) -> None:
+    """Validate Web operation grammar and advertised capabilities before enqueueing.
+
+    The Web UI must fail fast before starting a background job when the form
+    action is unknown, a required capability is unavailable, or required command
+    fields are absent.  This keeps route validation in sync with the controls the
+    page advertises.
+    """
+    from dotcli.errors import ValidationError
+
+    normalized = str(action or "").strip().lower()
+    if normalized not in OPERATION_ACTIONS:
+        allowed = ", ".join(sorted(OPERATION_ACTIONS))
+        raise ValidationError(f"Unsupported operation action '{action}'. Allowed actions: {allowed}.")
+    if normalized in GIT_OPERATION_ACTIONS and not state.git_available:
+        raise ValidationError("Git operations are unavailable on this host.")
+    if normalized in RSYNC_OPERATION_ACTIONS and not state.rsync_available:
+        raise ValidationError("Rsync operations are unavailable on this host.")
+    if normalized == "rsync-exec" and not str(command or "").strip():
+        raise ValidationError("Remote command is required for rsync exec.")
+
+
 def load_operations_state(
     host: str | None = None,
     *,
@@ -1388,14 +1429,13 @@ def _capture_service_call(
                 self._pending += text
                 while "\n" in self._pending:
                     line, self._pending = self._pending.split("\n", 1)
-                    line = line.rstrip()
-                    if line:
+                    if line != "":
                         self.callback(line)
             return len(text)
 
         def flush(self) -> None:
-            if self.callback and self._pending.strip():
-                self.callback(self._pending.strip())
+            if self.callback and self._pending != "":
+                self.callback(self._pending)
                 self._pending = ""
 
         def render(self) -> str:
@@ -1454,12 +1494,19 @@ def _execute_operation_action(
 ) -> OperationsPageState:
     selected_hosts = [value for value in (hosts or []) if value]
     state = load_operations_state(host=host, selected_hosts=selected_hosts)
+    validate_operation_request(
+        action,
+        state,
+        command=command,
+        hosts=selected_hosts,
+        all_hosts=all_hosts,
+    )
     normalized = str(action or "").strip().lower()
     available_hosts = [row.host for row in state.hosts]
 
     def _emit(line: str) -> None:
-        if emit and str(line).strip():
-            emit(str(line).strip())
+        if emit and str(line) != "":
+            emit(str(line))
 
     if all_hosts:
         target_hosts = available_hosts

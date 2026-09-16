@@ -1,10 +1,10 @@
 {
-  "name": "dotcli_ov09_web_backend_operation_model_v1",
+  "name": "dotcli_ov10_web_frontend_ux_v1",
   "target": "dotcli",
-  "description": "Overlay 9 of 11: web backend operation model and SSE correctness.",
+  "description": "Overlay 10 of 11: web routes/templates/frontend UX and accessibility fixes.",
   "commit": {
     "enabled": true,
     "strategy": "single",
-    "message": "fix(dotcli): harden web operations and SSE state"
+    "message": "fix(dotcli): repair web frontend operation UX"
   }
 }

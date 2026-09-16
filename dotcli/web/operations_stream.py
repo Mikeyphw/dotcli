@@ -66,7 +66,7 @@ def redact_sensitive_text(value: object) -> str:
 
 
 def _bounded_line(value: object) -> str:
-    rendered = redact_sensitive_text(value).rstrip()
+    rendered = redact_sensitive_text(value)
     if len(rendered) > MAX_LINE_CHARS:
         return rendered[:MAX_LINE_CHARS] + "…[truncated]"
     return rendered
@@ -431,7 +431,7 @@ class OperationStreamManager:
 
         def emit(line: str) -> None:
             rendered = _bounded_line(line)
-            if not rendered:
+            if rendered == "":
                 return
             payload = json.dumps({"type": "line", "line": rendered})
             with self._conditions[job.job_id]:

@@ -3,6 +3,7 @@
 
 <section class="panel panel-inline">
   <form class="toolbar" method="get" action="/hosts">
+    <input type="hidden" name="host" value="{{ state.current_host }}">
     <label class="field field-grow">
       <span>Search</span>
       <input type="text" name="search" value="{{ state.search }}" placeholder="host, user, IP">
@@ -26,7 +27,7 @@
     </label>
     <div class="actions toolbar-actions">
       <button class="button button-primary" type="submit">Apply filters</button>
-      <a class="button button-secondary" href="/hosts">Reset</a>
+      <a class="button button-secondary" href="/hosts?host={{ state.current_host|urlencode }}">Reset</a>
     </div>
   </form>
 </section>

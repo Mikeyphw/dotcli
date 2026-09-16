@@ -47,29 +47,28 @@
     <span>{{ state.source_rows|length }}</span>
   </div>
   <div class="table-wrap">
-    <div class="table-wrap">
     <table class="table">
-    <thead>
-      <tr>
-        <th>Order</th>
-        <th>Phase</th>
-        <th>Category</th>
-        <th>Logical name</th>
-        <th>Target</th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for row in state.source_rows %}
-      <tr>
-        <td>{{ row.order }}</td>
-        <td>{{ row.phase }}</td>
-        <td>{{ row.category }}</td>
-        <td><code>{{ row.logical_name }}</code></td>
-        <td><code>{{ row.target }}</code></td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
+      <thead>
+        <tr>
+          <th>Order</th>
+          <th>Phase</th>
+          <th>Category</th>
+          <th>Logical name</th>
+          <th>Target</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in state.source_rows %}
+        <tr>
+          <td>{{ row.order }}</td>
+          <td>{{ row.phase }}</td>
+          <td>{{ row.category }}</td>
+          <td><code>{{ row.logical_name }}</code></td>
+          <td><code>{{ row.target }}</code></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
   </div>
 </section>
 
@@ -78,32 +77,33 @@
     <h2>Managed tools</h2>
     <span>{{ state.tools|length }}</span>
   </div>
-  <table class="table">
-    <thead>
-      <tr>
-        <th>Name</th>
-        <th>Phase</th>
-        <th>Order</th>
-        <th>Enabled</th>
-        <th>Available</th>
-        <th>Active</th>
-        <th>Description</th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for row in state.tools %}
-      <tr>
-        <td>{{ row.name }}</td>
-        <td>{{ row.phase }}</td>
-        <td>{{ row.order }}</td>
-        <td>{{ "yes" if row.enabled else "no" }}</td>
-        <td>{{ "yes" if row.available else "no" }}</td>
-        <td>{{ "yes" if row.active_for_host else "no" }}</td>
-        <td>{{ row.description }}</td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Phase</th>
+          <th>Order</th>
+          <th>Enabled</th>
+          <th>Available</th>
+          <th>Active</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in state.tools %}
+        <tr>
+          <td>{{ row.name }}</td>
+          <td>{{ row.phase }}</td>
+          <td>{{ row.order }}</td>
+          <td>{{ "yes" if row.enabled else "no" }}</td>
+          <td>{{ "yes" if row.available else "no" }}</td>
+          <td>{{ "yes" if row.active_for_host else "no" }}</td>
+          <td>{{ row.description }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
   </div>
 </section>
 

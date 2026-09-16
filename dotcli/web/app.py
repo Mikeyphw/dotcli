@@ -2,8 +2,10 @@
 
 import os
 import secrets
+import time
 from dataclasses import replace
 from pathlib import Path
+from urllib.parse import urlencode
 
 from dotcli.version import get_version
 
@@ -21,7 +23,7 @@ CSRF_COOKIE_NAME = "dotcli_csrf_token"
 def create_app():
     try:
         from fastapi import FastAPI, HTTPException, Request
-        from fastapi.responses import HTMLResponse, StreamingResponse
+        from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
         from fastapi.staticfiles import StaticFiles
         from fastapi.templating import Jinja2Templates
     except (
@@ -55,6 +57,7 @@ def create_app():
         load_tools_state,
         load_zsh_state,
         run_operation_action,
+        validate_operation_request,
     )
 
     package_dir = Path(__file__).resolve().parent
@@ -77,6 +80,56 @@ def create_app():
         {"label": "Operations", "href": "/operations"},
         {"label": "Diagnostics", "href": "/diagnostics"},
     ]
+
+    _flash_states: dict[str, dict[str, object]] = {}
+    _FLASH_TTL_SECONDS = 600.0
+
+    def _navigation_query_suffix(request: FastAPIRequest) -> str:
+        params: dict[str, str] = {}
+        for key in ("host", "context"):
+            value = str(request.query_params.get(key) or "").strip()
+            if value:
+                params[key] = value
+        return f"?{urlencode(params)}" if params else ""
+
+    def _prune_flash_states() -> None:
+        now = time.time()
+        expired = [
+            token
+            for token, payload in _flash_states.items()
+            if float(payload.get("expires_at", 0.0)) <= now
+        ]
+        for token in expired:
+            _flash_states.pop(token, None)
+
+    def _store_flash(kind: str, **payload: object) -> str:
+        _prune_flash_states()
+        token = secrets.token_urlsafe(18)
+        _flash_states[token] = {
+            "kind": kind,
+            "expires_at": time.time() + _FLASH_TTL_SECONDS,
+            **payload,
+        }
+        return token
+
+    def _load_flash(token: str | None, kind: str) -> dict[str, object] | None:
+        rendered = str(token or "").strip()
+        if not rendered:
+            return None
+        _prune_flash_states()
+        payload = _flash_states.get(rendered)
+        if not payload or payload.get("kind") != kind:
+            return None
+        return payload
+
+    def _redirect(path: str, **params: object) -> RedirectResponse:
+        query = {
+            key: str(value)
+            for key, value in params.items()
+            if value is not None and str(value) != ""
+        }
+        target = f"{path}?{urlencode(query)}" if query else path
+        return RedirectResponse(target, status_code=303)
 
     def _csrf_token_for(request: FastAPIRequest) -> str:
         existing = request.cookies.get(CSRF_COOKIE_NAME)
@@ -111,6 +164,7 @@ def create_app():
         page_context = {
             "request": request,
             "nav_items": nav_items,
+            "nav_query_suffix": _navigation_query_suffix(request),
             "csrf_token": _csrf_token_for(request),
             **context,
         }
@@ -494,8 +548,18 @@ def create_app():
 
     @app.get("/symlinks", response_class=HTMLResponse)
     def symlinks(
-        request: FastAPIRequest, host: str | None = None, all_hosts: bool = False
+        request: FastAPIRequest,
+        host: str | None = None,
+        all_hosts: bool = False,
+        flash: str | None = None,
     ):
+        flashed = _load_flash(flash, "symlinks")
+        if flashed and "state" in flashed:
+            return _render_symlinks_page(
+                request,
+                flashed["state"],
+                error_state=flashed.get("error_state"),
+            )
         state = load_symlinks_state(host=host, all_hosts=all_hosts)
         error_state = (
             build_error_state(
@@ -520,7 +584,13 @@ def create_app():
             if state.error
             else None
         )
-        return _render_symlinks_page(request, state, error_state=error_state)
+        flash = _store_flash("symlinks", state=state, error_state=error_state)
+        return _redirect(
+            "/symlinks",
+            flash=flash,
+            host=host,
+            all_hosts="1" if all_hosts else None,
+        )
 
     @app.post("/symlinks/apply", response_class=HTMLResponse)
     async def symlinks_apply(request: FastAPIRequest):
@@ -552,26 +622,38 @@ def create_app():
                 plan_digest=plan_digest,
                 require_preview=True,
             )
+            error_state = (
+                build_error_state(
+                    RuntimeError(state.error),
+                    path="/symlinks/apply",
+                    detail=state.error,
+                )
+                if state.error
+                else None
+            )
         except ValidationError as exc:
             state = load_symlinks_state(host=host, all_hosts=all_hosts)
             error_state = build_error_state(exc, path="/symlinks/apply")
-            return _render_symlinks_page(
-                request, state, error_state=error_state
-            )
-        error_state = (
-            build_error_state(
-                RuntimeError(state.error), path="/symlinks/apply", detail=state.error
-            )
-            if state.error
-            else None
+            return _render_symlinks_page(request, state, error_state=error_state)
+
+        flash = _store_flash("symlinks", state=state, error_state=error_state)
+        return _redirect(
+            "/symlinks",
+            flash=flash,
+            host=host,
+            all_hosts="1" if all_hosts else None,
         )
-        return _render_symlinks_page(request, state, error_state=error_state)
 
     @app.get("/zsh", response_class=HTMLResponse)
     def zsh_page(
         request: FastAPIRequest, host: str | None = None, context: str | None = None
     ):
         state = load_zsh_state(host=host, context=context)
+        error_state = (
+            build_error_state(RuntimeError(state.error), path="/zsh", detail=state.error)
+            if state.error
+            else None
+        )
         return render(
             request,
             "zsh.html",
@@ -580,13 +662,8 @@ def create_app():
             state=state,
             page_feedback=_zsh_feedback(state) if not state.error else None,
             active_path="/zsh",
-            error_state=(
-                build_error_state(
-                    RuntimeError(state.error), path="/zsh", detail=state.error
-                )
-                if state.error
-                else None
-            ),
+            error_state=error_state,
+            status_code=error_state.status_code if error_state is not None else 200,
         )
 
     @app.get("/shell-assets", response_class=HTMLResponse)
@@ -676,8 +753,24 @@ def create_app():
 
     @app.get("/operations", response_class=HTMLResponse)
     def operations_page(
-        request: FastAPIRequest, host: str | None = None, job_id: str | None = None
+        request: FastAPIRequest,
+        host: str | None = None,
+        job_id: str | None = None,
+        flash: str | None = None,
     ):
+        flashed = _load_flash(flash, "operations")
+        if flashed and "state" in flashed:
+            state = flashed["state"]
+            stream_job = flashed.get("stream_job")
+            selected_job_id = str(flashed.get("selected_job_id") or job_id or "") or None
+            return _render_operations_page(
+                request,
+                state,
+                error_state=getattr(state, "error_state", None),
+                stream_job=stream_job,
+                selected_job_id=selected_job_id,
+            )
+
         state = load_operations_state(host=host)
         stream_job = stream_manager.get_job(job_id) if job_id else None
         if stream_job and stream_job.result_state:
@@ -705,11 +798,23 @@ def create_app():
         stream = _is_truthy(form.get("stream"))
         selected_hosts = hosts if hosts else ([host] if host else [])
 
+        state = load_operations_state(host=host, selected_hosts=selected_hosts)
+        try:
+            validate_operation_request(
+                action,
+                state,
+                command=command,
+                hosts=hosts,
+                all_hosts=all_hosts,
+            )
+        except ValidationError as exc:
+            error_state = build_error_state(exc, path="/operations/run")
+            return _render_operations_page(request, state, error_state=error_state)
+
         requires_confirmation = (
             not dry_run and str(action or "").strip().lower() != "git-status"
         )
         if requires_confirmation and not confirm_live:
-            state = load_operations_state(host=host, selected_hosts=selected_hosts)
             error_state = build_error_state(
                 ValidationError(
                     "Live operations require confirmation. Leave dry-run enabled or tick the confirmation checkbox before running changes."
@@ -728,8 +833,19 @@ def create_app():
                 dry_run=dry_run,
                 verbose=verbose,
             )
-            state = load_operations_state(host=host, selected_hosts=selected_hosts)
-            return _render_operations_page(request, state, stream_job=job.snapshot())
+            snapshot = job.snapshot()
+            flash = _store_flash(
+                "operations",
+                state=state,
+                stream_job=snapshot,
+                selected_job_id=snapshot.get("job_id"),
+            )
+            return _redirect(
+                "/operations",
+                job_id=snapshot.get("job_id"),
+                flash=flash,
+                host=host,
+            )
 
         state = run_operation_action(
             action,
@@ -740,7 +856,8 @@ def create_app():
             dry_run=dry_run,
             verbose=verbose,
         )
-        return _render_operations_page(request, state, error_state=state.error_state)
+        flash = _store_flash("operations", state=state)
+        return _redirect("/operations", flash=flash, host=host)
 
     @app.get("/operations/jobs/{job_id}/events")
     def operations_stream_events(request: FastAPIRequest, job_id: str):
@@ -773,12 +890,13 @@ def create_app():
         state = job.result_state or load_operations_state(
             selected_hosts=list(job.selected_hosts)
         )
-        return _render_operations_page(
-            request,
-            state,
+        flash = _store_flash(
+            "operations",
+            state=state,
             stream_job=job.snapshot(),
             selected_job_id=job_id,
         )
+        return _redirect("/operations", job_id=job_id, flash=flash)
 
     @app.get("/operations/jobs/{job_id}", response_class=HTMLResponse)
     def operations_job_detail(request: FastAPIRequest, job_id: str):
