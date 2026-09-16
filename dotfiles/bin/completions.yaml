@@ -12,7 +12,7 @@ completions:
     - bash
     - archive
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: 7zip-wine.sh
     host: mike_550XDA
   7zz:
@@ -28,7 +28,7 @@ completions:
     - unknown
     - archive
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: 7zz
     host: mike_550XDA
   MergePagesUrls.py:
@@ -43,7 +43,7 @@ completions:
     - termux
     - python
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: MergePagesUrls.py
     host: termux
   adb-install.sh:
@@ -59,7 +59,7 @@ completions:
     - bash
     - termux
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: adb-install.sh
     host: mike_550XDA
   alien.sh:
@@ -74,7 +74,7 @@ completions:
     - termux
     - bash
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: alien.sh
     host: termux
   analyze_videos.sh:
@@ -89,7 +89,7 @@ completions:
     - python
     - media
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: analyze_videos.sh
   aoe3_civ.py:
     enabled: true
@@ -103,7 +103,7 @@ completions:
     - mike_550XDA
     - python
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: aoe3_civ.py
     host: mike_550XDA
   aoe3_civ.sh:
@@ -118,7 +118,7 @@ completions:
     - mike_550XDA
     - bash
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: aoe3_civ.sh
     host: mike_550XDA
   apply_diff:
@@ -133,7 +133,7 @@ completions:
     - python
     - git
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: apply_diff
   apt:
     enabled: true
@@ -148,7 +148,7 @@ completions:
     - bash
     - package-manager
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: apt
     host: mike_550XDA
   apt-get:
@@ -164,7 +164,7 @@ completions:
     - bash
     - package-manager
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: apt-get
     host: mike_550XDA
   apt-wrapper:
@@ -179,7 +179,7 @@ completions:
     - mike_550XDA
     - bash
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: apt-wrapper
     host: mike_550XDA
   awesome-zsh-server:
@@ -191,7 +191,7 @@ completions:
     description: Completion for awesome-zsh-server
     tags: []
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: awesome-zsh-server
   backup.py:
     enabled: true
@@ -206,7 +206,7 @@ completions:
     - python
     - sync
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: backup.py
     host: termux
   bbit:
@@ -221,7 +221,7 @@ completions:
     - mike_550XDA
     - python
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: bbit
     host: mike_550XDA
   bind-mount:
@@ -236,7 +236,7 @@ completions:
     - termux
     - bash
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: bind-mount
     host: termux
   blackbox_clean_invalid:
@@ -251,7 +251,7 @@ completions:
     - mike_550XDA
     - python
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: blackbox_clean_invalid
     host: mike_550XDA
   bleachbit.sh:
@@ -266,7 +266,7 @@ completions:
     - mike_550XDA
     - bash
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: bleachbit.sh
     host: mike_550XDA
   brew:
@@ -281,7 +281,7 @@ completions:
     - mike_550XDA
     - bash
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: brew
     host: mike_550XDA
   build_sv:
@@ -296,7 +296,7 @@ completions:
     - mike_550XDA
     - zsh
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: build_sv
     host: mike_550XDA
   cam_cutter:
@@ -312,7 +312,7 @@ completions:
     - python
     - media
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: cam_cutter
     host: mike_550XDA
   cb2f:
@@ -326,7 +326,7 @@ completions:
     - common
     - python
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_cb2f_v1
     binary: cb2f
   cedt:
     enabled: true
@@ -339,7 +339,7 @@ completions:
     - common
     - python
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: cedt
   check-in-use.sh:
     enabled: true
@@ -353,7 +353,7 @@ completions:
     - termux
     - bash
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: check-in-use.sh
     host: termux
   chext:
@@ -367,7 +367,7 @@ completions:
     - common
     - bash
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: chext
   chroot-send:
     enabled: true
@@ -382,7 +382,7 @@ completions:
     - python
     - termux
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: chroot-send
     host: mike_550XDA
   chroot_manjaro:
@@ -398,7 +398,7 @@ completions:
     - zsh
     - termux
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: chroot_manjaro
     host: mike_550XDA
   chrootctl:
@@ -422,7 +422,7 @@ completions:
     - termux
     - python
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: chthm
     host: termux
   cleanSims3Cache:
@@ -437,7 +437,7 @@ completions:
     - mike_550XDA
     - bash
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: cleanSims3Cache
     host: mike_550XDA
   clearCache.py:
@@ -452,7 +452,7 @@ completions:
     - termux
     - python
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: clearCache.py
     host: termux
   clearSVmods:
@@ -467,7 +467,7 @@ completions:
     - mike_550XDA
     - python
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: clearSVmods
     host: mike_550XDA
   code-cleanup:
@@ -481,7 +481,7 @@ completions:
     - common
     - python
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: code-cleanup
   comics-dl:
     enabled: true
@@ -494,7 +494,7 @@ completions:
     - common
     - python
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: comics-dl
   compare_and_move_mp4:
     enabled: true
@@ -509,7 +509,7 @@ completions:
     - bash
     - media
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: compare_and_move_mp4
     host: mike_550XDA
   completion__app:
@@ -825,7 +825,7 @@ completions:
     - common
     - bash
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: count
   cp2rc:
     enabled: true
@@ -839,7 +839,7 @@ completions:
     - termux
     - python
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: cp2rc
     host: termux
   cpcode:
@@ -853,7 +853,7 @@ completions:
     - common
     - python
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: cpcode
   create_desktop_entries.sh:
     enabled: true
@@ -867,7 +867,7 @@ completions:
     - mike_550XDA
     - bash
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: create_desktop_entries.sh
     host: mike_550XDA
   cut_tilesheet:
@@ -881,7 +881,7 @@ completions:
     - common
     - python
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: cut_tilesheet
   delCache:
     enabled: true
@@ -895,7 +895,7 @@ completions:
     - mike_550XDA
     - bash
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: delCache
     host: mike_550XDA
   delCache.py:
@@ -910,7 +910,7 @@ completions:
     - mike_550XDA
     - python
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: delCache.py
     host: mike_550XDA
   dotenv:
@@ -925,7 +925,7 @@ completions:
     - mike_550XDA
     - python
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: dotenv
     host: mike_550XDA
   dotsync-zsh-init.zsh:
@@ -940,7 +940,7 @@ completions:
     - zsh
     - sync
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: dotsync-zsh-init.zsh
   dotsync_hook.sh:
     enabled: true
@@ -954,7 +954,7 @@ completions:
     - zsh
     - sync
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: dotsync_hook.sh
   download_scrcpy:
     enabled: true
@@ -968,7 +968,7 @@ completions:
     - mike_550XDA
     - bash
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: download_scrcpy
     host: mike_550XDA
   dtf_check_and_run.zsh:
@@ -982,7 +982,7 @@ completions:
     - common
     - zsh
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: dtf_check_and_run.zsh
   encode.py:
     enabled: true
@@ -996,7 +996,7 @@ completions:
     - python
     aliases:
     - encode
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: encode.py
   encode2.py:
     enabled: true
@@ -1009,7 +1009,7 @@ completions:
     - common
     - python
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: encode2.py
   encryptor.py:
     enabled: true
@@ -1023,7 +1023,7 @@ completions:
     - python
     - crypto
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: encryptor.py
   extractPageUrls.py:
     enabled: true
@@ -1038,7 +1038,7 @@ completions:
     - python
     - archive
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: extractPageUrls.py
     host: termux
   f2py:
@@ -1053,7 +1053,7 @@ completions:
     - mike_550XDA
     - python
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: f2py
     host: mike_550XDA
   filterUrlInfo.py:
@@ -1068,7 +1068,7 @@ completions:
     - termux
     - python
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: filterUrlInfo.py
     host: termux
   flask:
@@ -1083,7 +1083,7 @@ completions:
     - mike_550XDA
     - python
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: flask
     host: mike_550XDA
   flatpak:
@@ -1098,7 +1098,7 @@ completions:
     - mike_550XDA
     - bash
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: flatpak
     host: mike_550XDA
   getDownloadMoveFolder.sh:
@@ -1113,7 +1113,7 @@ completions:
     - termux
     - bash
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: getDownloadMoveFolder.sh
     host: termux
   getUpdateableModules.sh:
@@ -1128,7 +1128,7 @@ completions:
     - termux
     - bash
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: getUpdateableModules.sh
     host: termux
   git_modules:
@@ -1144,7 +1144,7 @@ completions:
     - bash
     - git
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: git_modules
     host: mike_550XDA
   git_update:
@@ -1159,7 +1159,7 @@ completions:
     - zsh
     - git
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: git_update
   gitssh:
     enabled: true
@@ -1175,7 +1175,7 @@ completions:
     - git
     - network
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: gitssh
     host: termux
   grant_permission.sh:
@@ -1190,7 +1190,7 @@ completions:
     - termux
     - bash
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: grant_permission.sh
     host: termux
   hairCheck:
@@ -1205,7 +1205,7 @@ completions:
     - mike_550XDA
     - bash
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: hairCheck
     host: mike_550XDA
   ipconfig:
@@ -1220,7 +1220,7 @@ completions:
     - termux
     - bash
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: ipconfig
     host: termux
   jsonManager.py:
@@ -1235,7 +1235,7 @@ completions:
     - termux
     - python
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: jsonManager.py
     host: termux
   l:
@@ -1249,7 +1249,7 @@ completions:
     - common
     - zsh
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: l
   launch-termux-x11.sh:
     enabled: true
@@ -1263,7 +1263,7 @@ completions:
     - termux
     - bash
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: launch-termux-x11.sh
     host: termux
   link_docs:
@@ -1278,7 +1278,7 @@ completions:
     - mike_550XDA
     - python
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: link_docs
     host: mike_550XDA
   lint_runner:
@@ -1292,7 +1292,7 @@ completions:
     - common
     - bash
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: lint_runner
   macfinder:
     enabled: true
@@ -1306,7 +1306,7 @@ completions:
     - termux
     - bash
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: macfinder
     host: termux
   macfinder.php:
@@ -1321,7 +1321,7 @@ completions:
     - termux
     - php
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: macfinder.php
     host: termux
   merge.py:
@@ -1336,7 +1336,7 @@ completions:
     - termux
     - python
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: merge.py
     host: termux
   mike_550XDA__completion__apply_and_verify:
@@ -1368,7 +1368,7 @@ completions:
     - bash
     - archive
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: mike_550XDA__zip_code
     host: mike_550XDA
   mobile_ssh:
@@ -1380,7 +1380,7 @@ completions:
     description: Completion for mobile_ssh
     tags: []
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: mobile_ssh
     host: mike_550XDA
   modSwitch.py:
@@ -1395,7 +1395,7 @@ completions:
     - mike_550XDA
     - python
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: modSwitch.py
     host: mike_550XDA
   modSwitch.sh:
@@ -1410,7 +1410,7 @@ completions:
     - mike_550XDA
     - bash
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: modSwitch.sh
     host: mike_550XDA
   move-to-symlink:
@@ -1425,7 +1425,7 @@ completions:
     - python
     - symlink
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: move-to-symlink
   moveDownload.sh:
     enabled: true
@@ -1439,7 +1439,7 @@ completions:
     - termux
     - bash
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: moveDownload.sh
     host: termux
   nala:
@@ -1454,7 +1454,7 @@ completions:
     - mike_550XDA
     - bash
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: nala
     host: mike_550XDA
   newDesktopEntry:
@@ -1469,7 +1469,7 @@ completions:
     - mike_550XDA
     - bash
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: newDesktopEntry
     host: mike_550XDA
   newScript:
@@ -1483,7 +1483,7 @@ completions:
     - common
     - bash
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: newScript
   normalizer:
     enabled: true
@@ -1497,7 +1497,7 @@ completions:
     - mike_550XDA
     - python
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: normalizer
     host: mike_550XDA
   numpy-config:
@@ -1512,7 +1512,7 @@ completions:
     - mike_550XDA
     - python
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: numpy-config
     host: mike_550XDA
   nvim:
@@ -1527,7 +1527,7 @@ completions:
     - termux
     - python
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: nvim
     host: termux
   omp-set-theme:
@@ -1541,7 +1541,7 @@ completions:
     - common
     - zsh
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: omp-set-theme
   omp-theme:
     enabled: true
@@ -1554,7 +1554,7 @@ completions:
     - common
     - python
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: omp-theme
   openapp:
     enabled: true
@@ -1568,7 +1568,7 @@ completions:
     - termux
     - bash
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: openapp
     host: termux
   pack_repo:
@@ -1583,7 +1583,7 @@ completions:
     - python
     - archive
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: pack_repo
   patch2git:
     enabled: true
@@ -1599,7 +1599,7 @@ completions:
     aliases:
     - tar2git
     - zip2git
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: patch2git
   pkg_wrapper:
     enabled: true
@@ -1613,7 +1613,7 @@ completions:
     - mike_550XDA
     - bash
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: pkg_wrapper
     host: mike_550XDA
   post-http:
@@ -1628,7 +1628,7 @@ completions:
     - zsh
     - network
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: post-http
   pyrsa-decrypt:
     enabled: true
@@ -1643,7 +1643,7 @@ completions:
     - python
     - crypto
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: pyrsa-decrypt
     host: mike_550XDA
   pyrsa-encrypt:
@@ -1659,7 +1659,7 @@ completions:
     - python
     - crypto
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: pyrsa-encrypt
     host: mike_550XDA
   pyrsa-keygen:
@@ -1674,7 +1674,7 @@ completions:
     - mike_550XDA
     - python
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: pyrsa-keygen
     host: mike_550XDA
   pyrsa-priv2pub:
@@ -1689,7 +1689,7 @@ completions:
     - mike_550XDA
     - python
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: pyrsa-priv2pub
     host: mike_550XDA
   pyrsa-sign:
@@ -1704,7 +1704,7 @@ completions:
     - mike_550XDA
     - python
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: pyrsa-sign
     host: mike_550XDA
   pyrsa-verify:
@@ -1719,7 +1719,7 @@ completions:
     - mike_550XDA
     - python
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: pyrsa-verify
     host: mike_550XDA
   rc-grab.py:
@@ -1734,7 +1734,7 @@ completions:
     - python
     aliases:
     - rc-grab
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_rc_grab_v1
     binary: rc-grab.py
   rc_fd:
     enabled: true
@@ -1748,7 +1748,7 @@ completions:
     - python
     aliases:
     - rcsearch.py
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: rc_fd
   rclone-webdav-servers.sh:
     enabled: true
@@ -1763,7 +1763,7 @@ completions:
     - bash
     - network
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: rclone-webdav-servers.sh
     host: mike_550XDA
   rcloneGitUpdate.sh:
@@ -1780,7 +1780,7 @@ completions:
     - git
     - network
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: rcloneGitUpdate.sh
     host: termux
   rclone_mount.sh:
@@ -1796,7 +1796,7 @@ completions:
     - bash
     - network
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: rclone_mount.sh
     host: termux
   rcw:
@@ -1823,7 +1823,7 @@ completions:
     - common
     - python
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: ren_style
   rename_videos_with_date:
     enabled: true
@@ -1838,7 +1838,7 @@ completions:
     - bash
     - media
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: rename_videos_with_date
     host: mike_550XDA
   repln:
@@ -1850,7 +1850,7 @@ completions:
     description: Completion for repln
     tags: []
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: repln
   repo-clean:
     enabled: true
@@ -1864,7 +1864,7 @@ completions:
     - bash
     - cleanup
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: repo-clean
   rplc-git:
     enabled: true
@@ -1878,7 +1878,7 @@ completions:
     - python
     - git
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: rplc-git
   rscp:
     enabled: true
@@ -1891,8 +1891,9 @@ completions:
     - common
     - python
     - sync
-    aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    aliases:
+    - rsy
+    generated_by: dotcli_ov06_rscp_v1
     binary: rscp
   runBottle:
     enabled: true
@@ -1906,7 +1907,7 @@ completions:
     - mike_550XDA
     - bash
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: runBottle
     host: mike_550XDA
   runWithWine:
@@ -1921,7 +1922,7 @@ completions:
     - mike_550XDA
     - bash
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: runWithWine
     host: mike_550XDA
   s3rc:
@@ -1936,7 +1937,7 @@ completions:
     - mike_550XDA
     - unknown
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: s3rc
     host: mike_550XDA
   sanitize_videos.sh:
@@ -1952,7 +1953,7 @@ completions:
     - python
     - media
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: sanitize_videos.sh
     host: mike_550XDA
   scrcpyw:
@@ -1967,7 +1968,7 @@ completions:
     - mike_550XDA
     - python
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: scrcpyw
     host: mike_550XDA
   sdmount.sh:
@@ -1982,7 +1983,7 @@ completions:
     - termux
     - bash
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: sdmount.sh
     host: termux
   send_command:
@@ -1996,7 +1997,7 @@ completions:
     - common
     - bash
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: send_command
   set_wallpaper.sh:
     enabled: true
@@ -2010,7 +2011,7 @@ completions:
     - mike_550XDA
     - bash
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: set_wallpaper.sh
     host: mike_550XDA
   snap:
@@ -2025,7 +2026,7 @@ completions:
     - mike_550XDA
     - bash
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: snap
     host: mike_550XDA
   sortDownloads.sh:
@@ -2040,7 +2041,7 @@ completions:
     - mike_550XDA
     - bash
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: sortDownloads.sh
     host: mike_550XDA
   sshhelper:
@@ -2056,7 +2057,7 @@ completions:
     - network
     aliases:
     - ssh_helper.py
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: sshhelper
   start-ubuntu:
     enabled: true
@@ -2071,7 +2072,7 @@ completions:
     - zsh
     - archive
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: start-ubuntu
     host: termux
   startubuntu.zsh:
@@ -2087,8 +2088,8 @@ completions:
     - zsh
     - archive
     aliases:
-    - ./startubuntu.zsh
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    - startubuntu
+    generated_by: dotcli_ov06_startubuntu_v1
     binary: startubuntu.zsh
     host: termux
   sv_watcher.py:
@@ -2103,7 +2104,7 @@ completions:
     - mike_550XDA
     - python
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: sv_watcher.py
     host: mike_550XDA
   tabulate:
@@ -2118,7 +2119,7 @@ completions:
     - mike_550XDA
     - python
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: tabulate
     host: mike_550XDA
   termux-x11.sh:
@@ -2133,7 +2134,7 @@ completions:
     - termux
     - bash
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: termux-x11.sh
     host: termux
   termux__completion__rclone:
@@ -2163,7 +2164,7 @@ completions:
     - common
     - bash
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: topg
   update_system.py:
     enabled: true
@@ -2177,7 +2178,7 @@ completions:
     - mike_550XDA
     - python
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: update_system.py
     host: mike_550XDA
   update_system.sh:
@@ -2192,7 +2193,7 @@ completions:
     - mike_550XDA
     - bash
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: update_system.sh
     host: mike_550XDA
   wallblur:
@@ -2204,7 +2205,7 @@ completions:
     description: Completion for wallblur
     tags: []
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: wallblur
   watch_Downloads:
     enabled: true
@@ -2218,7 +2219,7 @@ completions:
     - mike_550XDA
     - bash
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: watch_Downloads
     host: mike_550XDA
   wineRunnersManager:
@@ -2233,7 +2234,7 @@ completions:
     - mike_550XDA
     - bash
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: wineRunnersManager
     host: mike_550XDA
   xml.sh:
@@ -2248,7 +2249,7 @@ completions:
     - mike_550XDA
     - bash
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: xml.sh
     host: mike_550XDA
   yt-dlp:
@@ -2278,7 +2279,7 @@ completions:
     - bash
     - media
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: yt-dlp_updater
     host: termux
   yt-dpl_updater:
@@ -2293,7 +2294,7 @@ completions:
     - bash
     - media
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: yt-dpl_updater
   yz:
     enabled: true
@@ -2306,7 +2307,7 @@ completions:
     - common
     - zsh
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: yz
   zip_code:
     enabled: true
@@ -2320,7 +2321,7 @@ completions:
     - python
     - archive
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: zip_code
   zrun:
     enabled: true
@@ -2333,5 +2334,5 @@ completions:
     - common
     - python
     aliases: []
-    generated_by: dotcli_ov40_completion_tmpdir_hardening_v7
+    generated_by: dotcli_ov06_generic_fzf_v1
     binary: zrun

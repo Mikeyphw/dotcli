@@ -338,17 +338,22 @@ def _write_completion_stub(path: Path, command_name: str) -> None:
 
 
 def _completion_status(
-    name: str, entry: dict[str, Any], binary_path: Path
+    name: str,
+    entry: dict[str, Any],
+    binary_path: Path,
+    *,
+    paired: dict[str, Any] | None = None,
 ) -> tuple[str, Path | None]:
     target_name = str(entry.get("target_name") or binary_path.name)
     scope = str(entry.get("scope", "common"))
     host = str(entry.get("host", "") or "")
-    paired = find_completion_for_binary(
-        name,
-        target_name=target_name,
-        scope=scope,
-        host=host or None,
-    )
+    if paired is None:
+        paired = find_completion_for_binary(
+            name,
+            target_name=target_name,
+            scope=scope,
+            host=host or None,
+        )
     default_root = _completion_root(scope, host or None)
     candidates = _scan_completion_candidates(default_root, target_name)
     if paired:
@@ -361,6 +366,46 @@ def _completion_status(
     if candidates:
         return "orphaned", candidates[0]
     return "missing", None
+
+
+def _completion_index(
+    rows: list[dict[str, Any]],
+) -> tuple[dict[tuple[str, str, str], dict[str, Any]], dict[tuple[str, str, str], dict[str, Any]]]:
+    by_binary: dict[tuple[str, str, str], dict[str, Any]] = {}
+    by_target: dict[tuple[str, str, str], dict[str, Any]] = {}
+    for row in rows:
+        scope = str(row.get("scope", "common"))
+        host = str(row.get("host", "") or "")
+        binary = str(row.get("binary", "") or "")
+        target = str(row.get("target_name", "") or "")
+        if binary:
+            by_binary.setdefault((scope, host, binary), row)
+        if target:
+            by_target.setdefault((scope, host, target), row)
+    return by_binary, by_target
+
+
+def _indexed_completion_for_binary(
+    name: str,
+    *,
+    target_name: str,
+    scope: str,
+    host: str,
+    completion_index: tuple[
+        dict[tuple[str, str, str], dict[str, Any]],
+        dict[tuple[str, str, str], dict[str, Any]],
+    ]
+    | None,
+) -> dict[str, Any] | None:
+    if completion_index is None:
+        return find_completion_for_binary(
+            name,
+            target_name=target_name,
+            scope=scope,
+            host=host or None,
+        )
+    by_binary, by_target = completion_index
+    return by_binary.get((scope, host, name)) or by_target.get((scope, host, target_name))
 
 
 def _completion_only_row(
@@ -824,18 +869,31 @@ def restore_binary(name: str, backup_path: Path | None = None) -> dict[str, Any]
 
 
 def _entry_row(
-    name: str, entry: dict[str, Any], *, include_git_status: bool = False
+    name: str,
+    entry: dict[str, Any],
+    *,
+    include_git_status: bool = False,
+    completion_index: tuple[
+        dict[tuple[str, str, str], dict[str, Any]],
+        dict[tuple[str, str, str], dict[str, Any]],
+    ]
+    | None = None,
 ) -> dict[str, Any]:
     if _asset_kind(entry) == "completion_only":
         return _completion_only_row(name, entry, include_git_status=include_git_status)
     binary_path = _resolve_entry_path(entry)
     target_name = str(entry.get("target_name") or binary_path.name)
-    completion_status, completion_path = _completion_status(name, entry, binary_path)
-    paired = find_completion_for_binary(
+    scope = str(entry.get("scope", "common"))
+    host = str(entry.get("host", "") or "")
+    paired = _indexed_completion_for_binary(
         name,
         target_name=target_name,
-        scope=str(entry.get("scope", "common")),
-        host=str(entry.get("host", "") or "") or None,
+        scope=scope,
+        host=host,
+        completion_index=completion_index,
+    )
+    completion_status, completion_path = _completion_status(
+        name, entry, binary_path, paired=paired
     )
     executable = binary_path.exists() and os.access(binary_path, os.X_OK)
     interpreter = str(entry.get("interpreter", "")).strip() or _infer_interpreter(
@@ -889,8 +947,14 @@ def binary_rows(
     include_git_status: bool = False,
 ) -> list[dict[str, Any]]:
     data = load_binaries_manifest()
+    completion_index = _completion_index(managed_completion_rows())
     rows = [
-        _entry_row(name, entry, include_git_status=include_git_status)
+        _entry_row(
+            name,
+            entry,
+            include_git_status=include_git_status,
+            completion_index=completion_index,
+        )
         for name, entry in sorted(
             (data.get("binaries", {}) or {}).items(), key=_entry_name_sort_key
         )
@@ -1706,8 +1770,19 @@ def generate_completion(name: str) -> dict[str, Any]:
     return generate_managed_completion(completion_name)
 
 
+def _has_shebang(path: Path) -> bool:
+    try:
+        first_line = path.open("r", encoding="utf-8", errors="ignore").readline()
+    except OSError:
+        return False
+    return first_line.startswith("#!")
+
+
 def binary_doctor(name: str | None = None) -> list[dict[str, Any]]:
-    rows = binary_rows(include_git_status=True)
+    # Doctor should validate manifest/runtime viability without invoking git once
+    # per row. Git status is a presentation concern and made `/binaries` hang on
+    # slow Termux worktrees.
+    rows = binary_rows(include_git_status=False)
     if name:
         rows = [row for row in rows if row["name"] == name]
         if not rows:
@@ -1716,13 +1791,24 @@ def binary_doctor(name: str | None = None) -> list[dict[str, Any]]:
     duplicates = {row["name"] for row in inventory_rows(kind="shadow-map")}
     for row in rows:
         problems: list[str] = []
+        path = row.get("path")
         if row["asset_kind"] == "binary" and not row["exists"]:
             problems.append("missing binary file")
         if row["kind"] in {"script", "wrapper"} and not row["executable"]:
             if row["asset_kind"] == "binary":
                 problems.append("binary is not executable")
+        if (
+            row["asset_kind"] == "binary"
+            and row["kind"] in {"script", "wrapper"}
+            and row["exists"]
+            and isinstance(path, Path)
+            and not _has_shebang(path)
+        ):
+            problems.append("script entry is missing first-line shebang")
         if row["completion_enabled"] and row["completion_status"] == "missing":
             problems.append("completion metadata exists but file is missing")
+        if row["completion_name"] and not row["completion_enabled"]:
+            problems.append("binary references a disabled completion")
         if row["name"] in duplicates:
             problems.append("command shadows or is shadowed by another managed entry")
         issues.append(
@@ -1733,7 +1819,7 @@ def binary_doctor(name: str | None = None) -> list[dict[str, Any]]:
                 "host": row["host"],
                 "exists": row["exists"],
                 "completion_status": row["completion_status"],
-                "git_status": row["git_status"],
+                "git_status": row.get("git_status", ""),
                 "problems": problems,
             }
         )

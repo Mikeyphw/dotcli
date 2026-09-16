@@ -1830,6 +1830,8 @@ binaries:
     asset_kind: binary
     language: python
     completion_name: rscp
+    aliases:
+    - rsy
   runBottle:
     enabled: true
     scope: host
@@ -2059,7 +2061,7 @@ binaries:
     asset_kind: binary
     language: zsh
     aliases:
-    - ./startubuntu.zsh
+    - startubuntu
     completion_name: startubuntu.zsh
   sv_watcher.py:
     enabled: true

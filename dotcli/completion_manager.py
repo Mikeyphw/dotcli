@@ -9,6 +9,12 @@ from pathlib import Path
 from typing import Any
 
 from .asset_transactions import FilesystemTransaction, transaction_roots
+from .completion_renderers import (
+    LEGACY_GENERIC_RENDERER_IDS,
+    registered_renderer_ids,
+    render_completion,
+    renderer_id_for_entry,
+)
 from .config_io import dump_yaml, load_yaml
 from .config_validation import (
     format_config_error,
@@ -773,17 +779,25 @@ def relink_completion(
 
 def generate_completion(name: str) -> dict[str, Any]:
     info = show_completion(name)
-    entry = info["entry"]
+    entry = dict(info["entry"])
     generated_by = str(entry.get("generated_by", "")).strip()
     if not generated_by:
         raise ValueError(f"Completion '{name}' does not define generated_by")
     path = _resolve_entry_path(entry)
     _ensure_parent(path)
-    result = subprocess.run(
-        generated_by, shell=True, text=True, capture_output=True, check=True
-    )
-    path.write_text(result.stdout, encoding="utf-8")
-    return {"name": name, "path": path}
+    renderer_ids = registered_renderer_ids()
+    if generated_by in renderer_ids or generated_by in LEGACY_GENERIC_RENDERER_IDS:
+        rendered = render_completion(name, entry)
+    elif renderer_id_for_entry(entry, name) in renderer_ids:
+        rendered = render_completion(name, entry)
+    else:
+        result = subprocess.run(
+            generated_by, shell=True, text=True, capture_output=True, check=True
+        )
+        rendered = result.stdout
+    path.write_text(rendered, encoding="utf-8")
+    _invalidate_completion_caches()
+    return {"name": name, "path": path, "renderer": renderer_id_for_entry(entry, name)}
 
 
 def edit_completion_targets(name: str) -> list[Path]:
@@ -845,14 +859,41 @@ def completion_doctor(
         if not rows:
             raise ValueError(f"Completion '{name}' not found")
     issues: list[dict[str, Any]] = []
+    seen_compdef_targets: dict[tuple[str, str, str], str] = {}
+    renderer_ids = registered_renderer_ids()
     for row in rows:
         problems: list[str] = []
+        entry = dict(row.get("entry", {}) or {})
         if not row["exists"]:
             problems.append("missing completion file")
         if row["exists"] and not row["compdef_targets"]:
             problems.append("missing #compdef header")
         if row["target_name"] not in row["compdef_targets"]:
             problems.append("compdef header does not include target_name")
+        if row["kind"] != "zsh" and row["path"].name.startswith("_"):
+            problems.append("zsh-style source filename used by non-zsh completion")
+        generated_by = str(entry.get("generated_by", "") or "").strip()
+        if generated_by:
+            if generated_by not in renderer_ids and generated_by not in LEGACY_GENERIC_RENDERER_IDS:
+                problems.append("generated_by is not a registered renderer id")
+        if row["exists"]:
+            expected_text = render_completion(row["name"], entry) if generated_by else ""
+            if expected_text:
+                try:
+                    live_text = Path(row["path"]).read_text(encoding="utf-8")
+                except OSError:
+                    live_text = ""
+                if live_text != expected_text:
+                    problems.append("generated completion file is stale")
+        for target in row["compdef_targets"]:
+            key = (row["scope"], row["host"], target)
+            previous = seen_compdef_targets.get(key)
+            if previous is not None and previous != row["name"]:
+                problems.append(
+                    f"duplicate #compdef target '{target}' also owned by {previous}"
+                )
+            else:
+                seen_compdef_targets[key] = row["name"]
         issues.append(
             {
                 "name": row["name"],
