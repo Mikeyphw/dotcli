@@ -6,8 +6,9 @@ STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/dotcli/sdmount"
 mkdir -p "$STATE_DIR"
 usage(){ echo "Usage: $0 SOURCE folder | $0 --umount folder"; }
 validate_folder(){ case "${1:-}" in ''|.|..|*/*|*\\*) echo "folder must be exactly one path component" >&2; return 2;; esac; }
+sq(){ local value=${1//\'/\'\\\'\'}; printf "'%s'" "$value"; }
 root_cmd(){ su -M -c "$1"; }
-is_mountpoint(){ root_cmd "busybox mountpoint -q '$1'" >/dev/null 2>&1; }
+is_mountpoint(){ root_cmd "busybox mountpoint -q $(sq "$1")" >/dev/null 2>&1; }
 mount_id(){ local p="$1"; p=${p//\\/\\134}; p=${p// /\\040}; p=${p//$'\t'/\\011}; p=${p//$'\n'/\\012}; awk -v p="$p" '$5 == p {print $1; exit}' /proc/self/mountinfo 2>/dev/null || true; }
 state_file_for(){ local identity; identity=$(printf '%s' "$1" | sha256sum | awk '{print substr($1,1,24)}'); printf '%s/%s.state\n' "$STATE_DIR" "$identity"; }
 mount_paths(){
@@ -15,16 +16,16 @@ mount_paths(){
  command -v su >/dev/null || { echo "su required" >&2; return 127; }
  state_file=$(state_file_for "$folder")
  [[ ! -e "$state_file" ]] || { echo "Dotcli ownership state already exists for $folder; unmount/reconcile first" >&2; return 1; }
- cleanup(){ local i; for ((i=${#owned[@]}-1;i>=0;i--)); do root_cmd "busybox umount '${owned[i]}'" >/dev/null 2>&1 || true; done; for ((i=${#made[@]}-1;i>=0;i--)); do root_cmd "rmdir '${made[i]}'" >/dev/null 2>&1 || true; done; rm -f -- "${state_tmp:-}"; }
+ cleanup(){ local i; for ((i=${#owned[@]}-1;i>=0;i--)); do root_cmd "busybox umount $(sq "${owned[i]}")" >/dev/null 2>&1 || true; done; for ((i=${#made[@]}-1;i>=0;i--)); do root_cmd "rmdir $(sq "${made[i]}")" >/dev/null 2>&1 || true; done; rm -f -- "${state_tmp:-}"; }
  trap cleanup ERR INT TERM
  for base in "${BASE_PATHS[@]}"; do
    target="$base/$folder"
    is_mountpoint "$target" && { echo "refusing pre-existing mount: $target" >&2; return 1; }
-   if [[ ! -d "$target" ]]; then root_cmd "mkdir -p '$target'"; made+=("$target"); fi
-   root_cmd "mount --bind '$source' '$target'"; owned+=("$target")
+   if [[ ! -d "$target" ]]; then root_cmd "mkdir -p $(sq "$target")"; made+=("$target"); fi
+   root_cmd "mount --bind $(sq "$source") $(sq "$target")"; owned+=("$target")
    id=$(mount_id "$target"); [[ -n "$id" ]] || { echo "could not verify mount identity for $target" >&2; return 1; }
    records+=("$target"$'\t'"$id")
-   root_cmd "chmod 0771 '$target'"
+   root_cmd "chmod 0771 $(sq "$target")"
    printf '%s Mounted %s -> %s\n' "$(date)" "$source" "$target" >> "$LOG_FILE" 2>/dev/null || true
  done
  state_tmp="$state_file.tmp.$$"
@@ -56,7 +57,7 @@ umount_paths(){
      if [[ -z "$current_id" || "$current_id" != "$expected_id" ]]; then
        echo "Refusing to unmount replacement/unowned mount: $target" >&2; rc=1; continue
      fi
-     if root_cmd "busybox umount '$target'"; then root_cmd "rmdir '$target'" >/dev/null 2>&1 || true; else echo "Failed to unmount $target" >&2; rc=1; fi
+     if root_cmd "busybox umount $(sq "$target")"; then root_cmd "rmdir $(sq "$target")" >/dev/null 2>&1 || true; else echo "Failed to unmount $target" >&2; rc=1; fi
    fi
  done
  [[ $rc -eq 0 ]] && rm -f -- "$state_file"

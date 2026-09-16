@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 import json
 
 def atomic_write_text(path, text):

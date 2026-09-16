@@ -9,10 +9,10 @@ binaries:
     interpreter: /bin/bash
     backup: {}
     tags:
-    - host
-    - mike_550XDA
-    - bash
-    - archive
+      - host
+      - mike_550XDA
+      - bash
+      - archive
     host: mike_550XDA
     asset_kind: binary
     language: bash
@@ -27,10 +27,10 @@ binaries:
     interpreter: ''
     backup: {}
     tags:
-    - host
-    - mike_550XDA
-    - unknown
-    - archive
+      - host
+      - mike_550XDA
+      - unknown
+      - archive
     host: mike_550XDA
     asset_kind: binary
     language: unknown
@@ -45,9 +45,9 @@ binaries:
     interpreter: python3
     backup: {}
     tags:
-    - host
-    - termux
-    - python
+      - host
+      - termux
+      - python
     host: termux
     asset_kind: binary
     language: python
@@ -62,10 +62,10 @@ binaries:
     interpreter: /bin/bash
     backup: {}
     tags:
-    - host
-    - mike_550XDA
-    - bash
-    - termux
+      - host
+      - mike_550XDA
+      - bash
+      - termux
     host: mike_550XDA
     asset_kind: binary
     language: bash
@@ -80,9 +80,9 @@ binaries:
     interpreter: /data/data/com.termux/files/usr/bin/env bash
     backup: {}
     tags:
-    - host
-    - termux
-    - bash
+      - host
+      - termux
+      - bash
     host: termux
     asset_kind: binary
     language: bash
@@ -97,9 +97,9 @@ binaries:
     interpreter: /usr/bin/env python3
     backup: {}
     tags:
-    - common
-    - python
-    - media
+      - common
+      - python
+      - media
     asset_kind: binary
     language: python
     completion_name: analyze_videos.sh
@@ -113,9 +113,9 @@ binaries:
     interpreter: /usr/bin/env python3
     backup: {}
     tags:
-    - host
-    - mike_550XDA
-    - python
+      - host
+      - mike_550XDA
+      - python
     host: mike_550XDA
     asset_kind: binary
     language: python
@@ -130,9 +130,9 @@ binaries:
     interpreter: /bin/bash
     backup: {}
     tags:
-    - host
-    - mike_550XDA
-    - bash
+      - host
+      - mike_550XDA
+      - bash
     host: mike_550XDA
     asset_kind: binary
     language: bash
@@ -147,9 +147,9 @@ binaries:
     interpreter: /usr/bin/env python3
     backup: {}
     tags:
-    - common
-    - python
-    - git
+      - common
+      - python
+      - git
     asset_kind: binary
     language: python
     completion_name: apply_diff
@@ -158,15 +158,16 @@ binaries:
     scope: host
     source_path: mike_550XDA/bin/apt-wrapper
     target_name: apt
-    description: Host (mike_550XDA) apt compatibility entrypoint backed by apt-wrapper
+    description: Host (mike_550XDA) apt compatibility entrypoint backed by 
+      apt-wrapper
     kind: script
     interpreter: /usr/bin/env bash
     backup: {}
     tags:
-    - host
-    - mike_550XDA
-    - bash
-    - package-manager
+      - host
+      - mike_550XDA
+      - bash
+      - package-manager
     host: mike_550XDA
     asset_kind: binary
     language: bash
@@ -176,15 +177,16 @@ binaries:
     scope: host
     source_path: mike_550XDA/bin/apt-wrapper
     target_name: apt-get
-    description: Host (mike_550XDA) apt-get compatibility entrypoint backed by apt-wrapper
+    description: Host (mike_550XDA) apt-get compatibility entrypoint backed by 
+      apt-wrapper
     kind: script
     interpreter: /usr/bin/env bash
     backup: {}
     tags:
-    - host
-    - mike_550XDA
-    - bash
-    - package-manager
+      - host
+      - mike_550XDA
+      - bash
+      - package-manager
     host: mike_550XDA
     asset_kind: binary
     language: bash
@@ -199,9 +201,9 @@ binaries:
     interpreter: /usr/bin/env bash
     backup: {}
     tags:
-    - host
-    - mike_550XDA
-    - bash
+      - host
+      - mike_550XDA
+      - bash
     host: mike_550XDA
     asset_kind: binary
     language: bash
@@ -229,10 +231,10 @@ binaries:
     interpreter: /usr/bin/env python3
     backup: {}
     tags:
-    - host
-    - termux
-    - python
-    - sync
+      - host
+      - termux
+      - python
+      - sync
     host: termux
     asset_kind: binary
     language: python
@@ -247,9 +249,9 @@ binaries:
     interpreter: /usr/bin/env python3
     backup: {}
     tags:
-    - host
-    - mike_550XDA
-    - python
+      - host
+      - mike_550XDA
+      - python
     host: mike_550XDA
     asset_kind: binary
     language: python
@@ -264,9 +266,9 @@ binaries:
     interpreter: /data/data/com.termux/files/usr/bin/bash
     backup: {}
     tags:
-    - host
-    - termux
-    - bash
+      - host
+      - termux
+      - bash
     host: termux
     asset_kind: binary
     language: bash
@@ -281,9 +283,9 @@ binaries:
     interpreter: /usr/bin/env python3
     backup: {}
     tags:
-    - host
-    - mike_550XDA
-    - python
+      - host
+      - mike_550XDA
+      - python
     asset_kind: binary
     language: python
     host: mike_550XDA
@@ -298,9 +300,9 @@ binaries:
     interpreter: /bin/bash
     backup: {}
     tags:
-    - host
-    - mike_550XDA
-    - bash
+      - host
+      - mike_550XDA
+      - bash
     host: mike_550XDA
     asset_kind: binary
     language: bash
@@ -315,9 +317,9 @@ binaries:
     interpreter: /bin/bash
     backup: {}
     tags:
-    - host
-    - mike_550XDA
-    - bash
+      - host
+      - mike_550XDA
+      - bash
     host: mike_550XDA
     asset_kind: binary
     language: bash
@@ -332,9 +334,9 @@ binaries:
     interpreter: /usr/bin/env zsh
     backup: {}
     tags:
-    - host
-    - mike_550XDA
-    - zsh
+      - host
+      - mike_550XDA
+      - zsh
     host: mike_550XDA
     asset_kind: binary
     language: zsh
@@ -349,10 +351,10 @@ binaries:
     interpreter: /usr/bin/env python3
     backup: {}
     tags:
-    - host
-    - mike_550XDA
-    - python
-    - media
+      - host
+      - mike_550XDA
+      - python
+      - media
     host: mike_550XDA
     asset_kind: binary
     language: python
@@ -367,8 +369,8 @@ binaries:
     interpreter: /usr/bin/env python3
     backup: {}
     tags:
-    - common
-    - python
+      - common
+      - python
     asset_kind: binary
     language: python
     completion_name: cb2f
@@ -382,8 +384,8 @@ binaries:
     interpreter: /usr/bin/env python3
     backup: {}
     tags:
-    - common
-    - python
+      - common
+      - python
     asset_kind: binary
     language: python
     completion_name: cedt
@@ -397,9 +399,9 @@ binaries:
     interpreter: /bin/bash
     backup: {}
     tags:
-    - host
-    - termux
-    - bash
+      - host
+      - termux
+      - bash
     host: termux
     asset_kind: binary
     language: bash
@@ -414,9 +416,9 @@ binaries:
     interpreter: /data/data/com.termux/files/usr/bin/bash
     backup: {}
     tags:
-    - host
-    - termux
-    - bash
+      - host
+      - termux
+      - bash
     host: termux
     asset_kind: binary
     language: bash
@@ -431,8 +433,8 @@ binaries:
     interpreter: /usr/bin/env bash
     backup: {}
     tags:
-    - common
-    - bash
+      - common
+      - bash
     asset_kind: binary
     language: bash
     completion_name: chext
@@ -446,10 +448,10 @@ binaries:
     interpreter: /usr/bin/env python3
     backup: {}
     tags:
-    - host
-    - mike_550XDA
-    - python
-    - termux
+      - host
+      - mike_550XDA
+      - python
+      - termux
     asset_kind: binary
     language: python
     host: mike_550XDA
@@ -464,10 +466,10 @@ binaries:
     interpreter: /bin/zsh
     backup: {}
     tags:
-    - host
-    - mike_550XDA
-    - zsh
-    - termux
+      - host
+      - mike_550XDA
+      - zsh
+      - termux
     host: mike_550XDA
     asset_kind: binary
     language: zsh
@@ -482,9 +484,9 @@ binaries:
     interpreter: /data/data/com.termux/files/usr/bin/env python3
     backup: {}
     tags:
-    - host
-    - termux
-    - python
+      - host
+      - termux
+      - python
     host: termux
     asset_kind: binary
     language: python
@@ -499,9 +501,9 @@ binaries:
     interpreter: /bin/bash
     backup: {}
     tags:
-    - host
-    - mike_550XDA
-    - bash
+      - host
+      - mike_550XDA
+      - bash
     host: mike_550XDA
     asset_kind: binary
     language: bash
@@ -516,9 +518,9 @@ binaries:
     interpreter: python3
     backup: {}
     tags:
-    - host
-    - termux
-    - python
+      - host
+      - termux
+      - python
     host: termux
     asset_kind: binary
     language: python
@@ -533,9 +535,9 @@ binaries:
     interpreter: /usr/bin/env python3
     backup: {}
     tags:
-    - host
-    - mike_550XDA
-    - python
+      - host
+      - mike_550XDA
+      - python
     host: mike_550XDA
     asset_kind: binary
     language: python
@@ -550,8 +552,8 @@ binaries:
     interpreter: /usr/bin/env python3
     backup: {}
     tags:
-    - common
-    - python
+      - common
+      - python
     asset_kind: binary
     language: python
     completion_name: code-cleanup
@@ -565,8 +567,8 @@ binaries:
     interpreter: /usr/bin/env python3
     backup: {}
     tags:
-    - common
-    - python
+      - common
+      - python
     asset_kind: binary
     language: python
     completion_name: comics-dl
@@ -580,10 +582,10 @@ binaries:
     interpreter: /bin/bash
     backup: {}
     tags:
-    - host
-    - mike_550XDA
-    - bash
-    - media
+      - host
+      - mike_550XDA
+      - bash
+      - media
     host: mike_550XDA
     asset_kind: binary
     language: bash
@@ -598,8 +600,8 @@ binaries:
     interpreter: /usr/bin/env bash
     backup: {}
     tags:
-    - common
-    - bash
+      - common
+      - bash
     asset_kind: binary
     language: bash
     completion_name: count
@@ -613,9 +615,9 @@ binaries:
     interpreter: /usr/bin/env python3
     backup: {}
     tags:
-    - host
-    - termux
-    - python
+      - host
+      - termux
+      - python
     host: termux
     asset_kind: binary
     language: python
@@ -630,8 +632,8 @@ binaries:
     interpreter: /usr/bin/env python3
     backup: {}
     tags:
-    - common
-    - python
+      - common
+      - python
     asset_kind: binary
     language: python
     completion_name: cpcode
@@ -645,9 +647,9 @@ binaries:
     interpreter: /bin/bash
     backup: {}
     tags:
-    - host
-    - mike_550XDA
-    - bash
+      - host
+      - mike_550XDA
+      - bash
     host: mike_550XDA
     asset_kind: binary
     language: bash
@@ -662,8 +664,8 @@ binaries:
     interpreter: /usr/bin/env python3
     backup: {}
     tags:
-    - common
-    - python
+      - common
+      - python
     asset_kind: binary
     language: python
     completion_name: cut_tilesheet
@@ -677,9 +679,9 @@ binaries:
     interpreter: /bin/bash
     backup: {}
     tags:
-    - host
-    - mike_550XDA
-    - bash
+      - host
+      - mike_550XDA
+      - bash
     host: mike_550XDA
     asset_kind: binary
     language: bash
@@ -694,9 +696,9 @@ binaries:
     interpreter: python3
     backup: {}
     tags:
-    - host
-    - mike_550XDA
-    - python
+      - host
+      - mike_550XDA
+      - python
     host: mike_550XDA
     asset_kind: binary
     language: python
@@ -711,9 +713,9 @@ binaries:
     interpreter: /usr/bin/python3
     backup: {}
     tags:
-    - host
-    - mike_550XDA
-    - python
+      - host
+      - mike_550XDA
+      - python
     host: mike_550XDA
     asset_kind: binary
     language: python
@@ -728,9 +730,9 @@ binaries:
     interpreter: /usr/bin/env zsh
     backup: {}
     tags:
-    - common
-    - zsh
-    - sync
+      - common
+      - zsh
+      - sync
     asset_kind: binary
     language: zsh
     completion_name: dotsync-zsh-init.zsh
@@ -744,9 +746,9 @@ binaries:
     interpreter: /usr/bin/env zsh
     backup: {}
     tags:
-    - common
-    - zsh
-    - sync
+      - common
+      - zsh
+      - sync
     asset_kind: binary
     language: zsh
     completion_name: dotsync_hook.sh
@@ -760,13 +762,17 @@ binaries:
     interpreter: /bin/bash
     backup: {}
     tags:
-    - host
-    - mike_550XDA
-    - bash
+      - host
+      - mike_550XDA
+      - bash
     host: mike_550XDA
     asset_kind: binary
     language: bash
     completion_name: download_scrcpy
+    requires_commands:
+      - curl
+      - jq
+      - tar
   dtf_check_and_run.zsh:
     enabled: true
     scope: common
@@ -777,8 +783,8 @@ binaries:
     interpreter: /usr/bin/env zsh
     backup: {}
     tags:
-    - common
-    - zsh
+      - common
+      - zsh
     asset_kind: binary
     language: zsh
     completion_name: dtf_check_and_run.zsh
@@ -792,12 +798,12 @@ binaries:
     interpreter: /usr/bin/env python3
     backup: {}
     tags:
-    - common
-    - python
+      - common
+      - python
     asset_kind: binary
     language: python
     aliases:
-    - encode
+      - encode
     completion_name: encode.py
   encode2.py:
     enabled: true
@@ -809,8 +815,8 @@ binaries:
     interpreter: /usr/bin/env python3
     backup: {}
     tags:
-    - common
-    - python
+      - common
+      - python
     asset_kind: binary
     language: python
     completion_name: encode2.py
@@ -824,9 +830,9 @@ binaries:
     interpreter: /usr/bin/env python3
     backup: {}
     tags:
-    - common
-    - python
-    - crypto
+      - common
+      - python
+      - crypto
     asset_kind: binary
     language: python
     completion_name: encryptor.py
@@ -840,10 +846,10 @@ binaries:
     interpreter: python3
     backup: {}
     tags:
-    - host
-    - termux
-    - python
-    - archive
+      - host
+      - termux
+      - python
+      - archive
     host: termux
     asset_kind: binary
     language: python
@@ -858,9 +864,9 @@ binaries:
     interpreter: /usr/bin/python3
     backup: {}
     tags:
-    - host
-    - mike_550XDA
-    - python
+      - host
+      - mike_550XDA
+      - python
     host: mike_550XDA
     asset_kind: binary
     language: python
@@ -875,9 +881,9 @@ binaries:
     interpreter: python3
     backup: {}
     tags:
-    - host
-    - termux
-    - python
+      - host
+      - termux
+      - python
     host: termux
     asset_kind: binary
     language: python
@@ -892,9 +898,9 @@ binaries:
     interpreter: /usr/bin/python3
     backup: {}
     tags:
-    - host
-    - mike_550XDA
-    - python
+      - host
+      - mike_550XDA
+      - python
     host: mike_550XDA
     asset_kind: binary
     language: python
@@ -909,9 +915,9 @@ binaries:
     interpreter: /bin/bash
     backup: {}
     tags:
-    - host
-    - mike_550XDA
-    - bash
+      - host
+      - mike_550XDA
+      - bash
     host: mike_550XDA
     asset_kind: binary
     language: bash
@@ -926,9 +932,9 @@ binaries:
     interpreter: /data/data/com.termux/files/usr/bin/bash
     backup: {}
     tags:
-    - host
-    - termux
-    - bash
+      - host
+      - termux
+      - bash
     host: termux
     asset_kind: binary
     language: bash
@@ -943,9 +949,9 @@ binaries:
     interpreter: /data/data/com.termux/files/usr/bin/bash
     backup: {}
     tags:
-    - host
-    - termux
-    - bash
+      - host
+      - termux
+      - bash
     host: termux
     asset_kind: binary
     language: bash
@@ -960,10 +966,10 @@ binaries:
     interpreter: /bin/bash
     backup: {}
     tags:
-    - host
-    - mike_550XDA
-    - bash
-    - git
+      - host
+      - mike_550XDA
+      - bash
+      - git
     host: mike_550XDA
     asset_kind: binary
     language: bash
@@ -978,9 +984,9 @@ binaries:
     interpreter: /usr/bin/env zsh
     backup: {}
     tags:
-    - common
-    - zsh
-    - git
+      - common
+      - zsh
+      - git
     asset_kind: binary
     language: zsh
     completion_name: git_update
@@ -994,11 +1000,11 @@ binaries:
     interpreter: /data/data/com.termux/files/usr/bin/env bash
     backup: {}
     tags:
-    - host
-    - termux
-    - bash
-    - git
-    - network
+      - host
+      - termux
+      - bash
+      - git
+      - network
     host: termux
     asset_kind: binary
     language: bash
@@ -1013,9 +1019,9 @@ binaries:
     interpreter: /data/data/com.termux/files/usr/bin/bash
     backup: {}
     tags:
-    - host
-    - termux
-    - bash
+      - host
+      - termux
+      - bash
     host: termux
     asset_kind: binary
     language: bash
@@ -1030,14 +1036,14 @@ binaries:
     interpreter: /bin/bash
     backup: {}
     tags:
-    - host
-    - mike_550XDA
-    - bash
+      - host
+      - mike_550XDA
+      - bash
     host: mike_550XDA
     asset_kind: binary
     language: bash
     requires_commands:
-    - hair-check-core
+      - hair-check-core
     completion_name: hairCheck
   ipconfig:
     enabled: true
@@ -1049,9 +1055,9 @@ binaries:
     interpreter: /data/data/com.termux/files/usr/bin/env bash
     backup: {}
     tags:
-    - host
-    - termux
-    - bash
+      - host
+      - termux
+      - bash
     host: termux
     asset_kind: binary
     language: bash
@@ -1066,9 +1072,9 @@ binaries:
     interpreter: python3
     backup: {}
     tags:
-    - host
-    - termux
-    - python
+      - host
+      - termux
+      - python
     host: termux
     asset_kind: binary
     language: python
@@ -1083,8 +1089,8 @@ binaries:
     interpreter: /usr/bin/env zsh
     backup: {}
     tags:
-    - common
-    - zsh
+      - common
+      - zsh
     asset_kind: binary
     language: zsh
     completion_name: l
@@ -1098,9 +1104,9 @@ binaries:
     interpreter: /data/data/com.termux/files/usr/bin/bash
     backup: {}
     tags:
-    - host
-    - termux
-    - bash
+      - host
+      - termux
+      - bash
     host: termux
     asset_kind: binary
     language: bash
@@ -1115,9 +1121,9 @@ binaries:
     interpreter: /usr/bin/env python3
     backup: {}
     tags:
-    - host
-    - mike_550XDA
-    - python
+      - host
+      - mike_550XDA
+      - python
     host: mike_550XDA
     asset_kind: binary
     language: python
@@ -1132,8 +1138,8 @@ binaries:
     interpreter: /usr/bin/env bash
     backup: {}
     tags:
-    - common
-    - bash
+      - common
+      - bash
     asset_kind: binary
     language: bash
     completion_name: lint_runner
@@ -1147,9 +1153,9 @@ binaries:
     interpreter: /data/data/com.termux/files/usr/bin/env bash
     backup: {}
     tags:
-    - host
-    - termux
-    - bash
+      - host
+      - termux
+      - bash
     host: termux
     asset_kind: binary
     language: bash
@@ -1164,9 +1170,9 @@ binaries:
     interpreter: php
     backup: {}
     tags:
-    - host
-    - termux
-    - php
+      - host
+      - termux
+      - php
     host: termux
     asset_kind: binary
     language: php
@@ -1181,9 +1187,9 @@ binaries:
     interpreter: /data/data/com.termux/files/usr/bin/env python3
     backup: {}
     tags:
-    - host
-    - termux
-    - python
+      - host
+      - termux
+      - python
     host: termux
     asset_kind: binary
     language: python
@@ -1198,10 +1204,10 @@ binaries:
     interpreter: /usr/bin/env bash
     backup: {}
     tags:
-    - host
-    - mike_550XDA
-    - bash
-    - archive
+      - host
+      - mike_550XDA
+      - bash
+      - archive
     host: mike_550XDA
     asset_kind: binary
     language: bash
@@ -1230,9 +1236,9 @@ binaries:
     interpreter: /usr/bin/env python3
     backup: {}
     tags:
-    - host
-    - mike_550XDA
-    - python
+      - host
+      - mike_550XDA
+      - python
     host: mike_550XDA
     asset_kind: binary
     language: python
@@ -1247,9 +1253,9 @@ binaries:
     interpreter: /bin/bash
     backup: {}
     tags:
-    - host
-    - mike_550XDA
-    - bash
+      - host
+      - mike_550XDA
+      - bash
     host: mike_550XDA
     asset_kind: binary
     language: bash
@@ -1264,16 +1270,16 @@ binaries:
     interpreter: /usr/bin/env python3
     backup: {}
     tags:
-    - common
-    - python
-    - symlink
+      - common
+      - python
+      - symlink
     asset_kind: binary
     language: python
     requires_commands_by_mode:
       rsync:
-      - rsync
+        - rsync
       tar:
-      - tar
+        - tar
     completion_name: move-to-symlink
   moveDownload.sh:
     enabled: true
@@ -1285,9 +1291,9 @@ binaries:
     interpreter: /data/data/com.termux/files/usr/bin/bash
     backup: {}
     tags:
-    - host
-    - termux
-    - bash
+      - host
+      - termux
+      - bash
     host: termux
     asset_kind: binary
     language: bash
@@ -1302,9 +1308,9 @@ binaries:
     interpreter: /bin/bash
     backup: {}
     tags:
-    - host
-    - mike_550XDA
-    - bash
+      - host
+      - mike_550XDA
+      - bash
     host: mike_550XDA
     asset_kind: binary
     language: bash
@@ -1319,9 +1325,9 @@ binaries:
     interpreter: /bin/bash
     backup: {}
     tags:
-    - host
-    - mike_550XDA
-    - bash
+      - host
+      - mike_550XDA
+      - bash
     host: mike_550XDA
     asset_kind: binary
     language: bash
@@ -1336,8 +1342,8 @@ binaries:
     interpreter: /usr/bin/env bash
     backup: {}
     tags:
-    - common
-    - bash
+      - common
+      - bash
     asset_kind: binary
     language: bash
     completion_name: newScript
@@ -1351,9 +1357,9 @@ binaries:
     interpreter: /home/mike/.local/share/pipx/venvs/requests/bin/python
     backup: {}
     tags:
-    - host
-    - mike_550XDA
-    - python
+      - host
+      - mike_550XDA
+      - python
     host: mike_550XDA
     asset_kind: binary
     language: python
@@ -1368,9 +1374,9 @@ binaries:
     interpreter: /usr/bin/python3
     backup: {}
     tags:
-    - host
-    - mike_550XDA
-    - python
+      - host
+      - mike_550XDA
+      - python
     host: mike_550XDA
     asset_kind: binary
     language: python
@@ -1385,9 +1391,9 @@ binaries:
     interpreter: /data/data/com.termux/files/usr/bin/python
     backup: {}
     tags:
-    - host
-    - termux
-    - python
+      - host
+      - termux
+      - python
     host: termux
     asset_kind: binary
     language: python
@@ -1402,8 +1408,8 @@ binaries:
     interpreter: /usr/bin/env zsh
     backup: {}
     tags:
-    - common
-    - zsh
+      - common
+      - zsh
     asset_kind: binary
     language: zsh
     completion_name: omp-set-theme
@@ -1417,8 +1423,8 @@ binaries:
     interpreter: /usr/bin/env python3
     backup: {}
     tags:
-    - common
-    - python
+      - common
+      - python
     asset_kind: binary
     language: python
     completion_name: omp-theme
@@ -1432,9 +1438,9 @@ binaries:
     interpreter: /data/data/com.termux/files/usr/bin/env bash
     backup: {}
     tags:
-    - host
-    - termux
-    - bash
+      - host
+      - termux
+      - bash
     host: termux
     asset_kind: binary
     language: bash
@@ -1449,9 +1455,9 @@ binaries:
     interpreter: ''
     backup: {}
     tags:
-    - common
-    - unknown
-    - git
+      - common
+      - unknown
+      - git
     asset_kind: binary
     language: unknown
     disabled_reason: unified diff is not an executable binary
@@ -1465,9 +1471,9 @@ binaries:
     interpreter: /usr/bin/env python3
     backup: {}
     tags:
-    - common
-    - python
-    - archive
+      - common
+      - python
+      - archive
     asset_kind: binary
     language: python
     completion_name: pack_repo
@@ -1481,14 +1487,14 @@ binaries:
     interpreter: /usr/bin/env python3
     backup: {}
     tags:
-    - common
-    - python
-    - git
+      - common
+      - python
+      - git
     asset_kind: binary
     language: python
     aliases:
-    - tar2git
-    - zip2git
+      - tar2git
+      - zip2git
     completion_name: patch2git
   pkg_wrapper:
     enabled: true
@@ -1500,9 +1506,9 @@ binaries:
     interpreter: /bin/bash
     backup: {}
     tags:
-    - host
-    - mike_550XDA
-    - bash
+      - host
+      - mike_550XDA
+      - bash
     host: mike_550XDA
     asset_kind: binary
     language: bash
@@ -1517,9 +1523,9 @@ binaries:
     interpreter: /usr/bin/env zsh
     backup: {}
     tags:
-    - common
-    - zsh
-    - network
+      - common
+      - zsh
+      - network
     asset_kind: binary
     language: zsh
     completion_name: post-http
@@ -1533,10 +1539,10 @@ binaries:
     interpreter: /usr/bin/python3
     backup: {}
     tags:
-    - host
-    - mike_550XDA
-    - python
-    - crypto
+      - host
+      - mike_550XDA
+      - python
+      - crypto
     host: mike_550XDA
     asset_kind: binary
     language: python
@@ -1551,10 +1557,10 @@ binaries:
     interpreter: /usr/bin/python3
     backup: {}
     tags:
-    - host
-    - mike_550XDA
-    - python
-    - crypto
+      - host
+      - mike_550XDA
+      - python
+      - crypto
     host: mike_550XDA
     asset_kind: binary
     language: python
@@ -1569,9 +1575,9 @@ binaries:
     interpreter: /usr/bin/python3
     backup: {}
     tags:
-    - host
-    - mike_550XDA
-    - python
+      - host
+      - mike_550XDA
+      - python
     host: mike_550XDA
     asset_kind: binary
     language: python
@@ -1586,9 +1592,9 @@ binaries:
     interpreter: /usr/bin/python3
     backup: {}
     tags:
-    - host
-    - mike_550XDA
-    - python
+      - host
+      - mike_550XDA
+      - python
     host: mike_550XDA
     asset_kind: binary
     language: python
@@ -1603,9 +1609,9 @@ binaries:
     interpreter: /usr/bin/python3
     backup: {}
     tags:
-    - host
-    - mike_550XDA
-    - python
+      - host
+      - mike_550XDA
+      - python
     host: mike_550XDA
     asset_kind: binary
     language: python
@@ -1620,9 +1626,9 @@ binaries:
     interpreter: /usr/bin/python3
     backup: {}
     tags:
-    - host
-    - mike_550XDA
-    - python
+      - host
+      - mike_550XDA
+      - python
     host: mike_550XDA
     asset_kind: binary
     language: python
@@ -1637,17 +1643,17 @@ binaries:
     interpreter: /usr/bin/env python3
     backup: {}
     tags:
-    - common
-    - python
+      - common
+      - python
     asset_kind: binary
     language: python
     aliases:
-    - rc-grab
+      - rc-grab
     completion_name: rc-grab.py
     requires_python:
-    - tqdm
+      - tqdm
     requires_commands:
-    - rclone
+      - rclone
   rc_fd:
     enabled: true
     scope: common
@@ -1658,12 +1664,12 @@ binaries:
     interpreter: /usr/bin/env python
     backup: {}
     tags:
-    - common
-    - python
+      - common
+      - python
     asset_kind: binary
     language: python
     aliases:
-    - rcsearch.py
+      - rcsearch.py
     completion_name: rc_fd
   rclone-webdav-servers.sh:
     enabled: true
@@ -1675,10 +1681,10 @@ binaries:
     interpreter: /bin/bash
     backup: {}
     tags:
-    - host
-    - mike_550XDA
-    - bash
-    - network
+      - host
+      - mike_550XDA
+      - bash
+      - network
     host: mike_550XDA
     asset_kind: binary
     language: bash
@@ -1693,11 +1699,11 @@ binaries:
     interpreter: /data/data/com.termux/files/usr/bin/bash
     backup: {}
     tags:
-    - host
-    - termux
-    - bash
-    - git
-    - network
+      - host
+      - termux
+      - bash
+      - git
+      - network
     host: termux
     asset_kind: binary
     language: bash
@@ -1712,14 +1718,18 @@ binaries:
     interpreter: /data/data/com.termux/files/usr/bin/bash
     backup: {}
     tags:
-    - host
-    - termux
-    - bash
-    - network
+      - host
+      - termux
+      - bash
+      - network
     host: termux
     asset_kind: binary
     language: bash
     completion_name: rclone_mount.sh
+    requires_commands:
+      - rclone
+      - su
+      - mountpoint
   rcw:
     enabled: false
     scope: common
@@ -1730,8 +1740,8 @@ binaries:
     interpreter: /bin/bash
     backup: {}
     tags:
-    - common
-    - bash
+      - common
+      - bash
     asset_kind: binary
     language: bash
     completion_name: rcw
@@ -1746,8 +1756,8 @@ binaries:
     interpreter: /usr/bin/env python3
     backup: {}
     tags:
-    - common
-    - python
+      - common
+      - python
     asset_kind: binary
     language: python
     completion_name: ren_style
@@ -1761,10 +1771,10 @@ binaries:
     interpreter: /bin/bash
     backup: {}
     tags:
-    - host
-    - mike_550XDA
-    - bash
-    - media
+      - host
+      - mike_550XDA
+      - bash
+      - media
     host: mike_550XDA
     asset_kind: binary
     language: bash
@@ -1792,9 +1802,9 @@ binaries:
     interpreter: /usr/bin/env bash
     backup: {}
     tags:
-    - common
-    - bash
-    - cleanup
+      - common
+      - bash
+      - cleanup
     asset_kind: binary
     language: bash
     completion_name: repo-clean
@@ -1808,9 +1818,9 @@ binaries:
     interpreter: /usr/bin/env python3
     backup: {}
     tags:
-    - common
-    - python
-    - git
+      - common
+      - python
+      - git
     asset_kind: binary
     language: python
     completion_name: rplc-git
@@ -1824,14 +1834,14 @@ binaries:
     interpreter: /usr/bin/env python3
     backup: {}
     tags:
-    - common
-    - python
-    - sync
+      - common
+      - python
+      - sync
     asset_kind: binary
     language: python
     completion_name: rscp
     aliases:
-    - rsy
+      - rsy
   runBottle:
     enabled: true
     scope: host
@@ -1842,9 +1852,9 @@ binaries:
     interpreter: /bin/bash
     backup: {}
     tags:
-    - host
-    - mike_550XDA
-    - bash
+      - host
+      - mike_550XDA
+      - bash
     host: mike_550XDA
     asset_kind: binary
     language: bash
@@ -1859,9 +1869,9 @@ binaries:
     interpreter: /bin/bash
     backup: {}
     tags:
-    - host
-    - mike_550XDA
-    - bash
+      - host
+      - mike_550XDA
+      - bash
     host: mike_550XDA
     asset_kind: binary
     language: bash
@@ -1876,9 +1886,9 @@ binaries:
     interpreter: ''
     backup: {}
     tags:
-    - host
-    - mike_550XDA
-    - unknown
+      - host
+      - mike_550XDA
+      - unknown
     host: mike_550XDA
     asset_kind: binary
     language: unknown
@@ -1893,10 +1903,10 @@ binaries:
     interpreter: /usr/bin/env python3
     backup: {}
     tags:
-    - host
-    - mike_550XDA
-    - python
-    - media
+      - host
+      - mike_550XDA
+      - python
+      - media
     host: mike_550XDA
     asset_kind: binary
     language: python
@@ -1911,9 +1921,9 @@ binaries:
     interpreter: /usr/bin/env python3
     backup: {}
     tags:
-    - host
-    - mike_550XDA
-    - python
+      - host
+      - mike_550XDA
+      - python
     host: mike_550XDA
     asset_kind: binary
     language: python
@@ -1928,13 +1938,18 @@ binaries:
     interpreter: /data/data/com.termux/files/usr/bin/bash
     backup: {}
     tags:
-    - host
-    - termux
-    - bash
+      - host
+      - termux
+      - bash
     host: termux
     asset_kind: binary
     language: bash
     completion_name: sdmount.sh
+    requires_commands:
+      - su
+      - busybox
+      - sha256sum
+      - awk
   send_command:
     enabled: true
     scope: common
@@ -1945,8 +1960,8 @@ binaries:
     interpreter: /usr/bin/env bash
     backup: {}
     tags:
-    - common
-    - bash
+      - common
+      - bash
     asset_kind: binary
     language: bash
     completion_name: send_command
@@ -1960,9 +1975,9 @@ binaries:
     interpreter: /bin/bash
     backup: {}
     tags:
-    - host
-    - mike_550XDA
-    - bash
+      - host
+      - mike_550XDA
+      - bash
     host: mike_550XDA
     asset_kind: binary
     language: bash
@@ -1977,9 +1992,9 @@ binaries:
     interpreter: /bin/bash
     backup: {}
     tags:
-    - host
-    - mike_550XDA
-    - bash
+      - host
+      - mike_550XDA
+      - bash
     host: mike_550XDA
     asset_kind: binary
     language: bash
@@ -1994,9 +2009,9 @@ binaries:
     interpreter: /bin/bash
     backup: {}
     tags:
-    - host
-    - mike_550XDA
-    - bash
+      - host
+      - mike_550XDA
+      - bash
     host: mike_550XDA
     asset_kind: binary
     language: bash
@@ -2011,20 +2026,20 @@ binaries:
     interpreter: /usr/bin/env python3
     backup: {}
     tags:
-    - common
-    - python
-    - network
+      - common
+      - python
+      - network
     asset_kind: binary
     language: python
     aliases:
-    - ssh_helper.py
+      - ssh_helper.py
     completion_name: sshhelper
     requires_commands:
-    - ssh
-    - scp
+      - ssh
+      - rsync
     optional_commands:
-    - fzf
-    - pv
+      - fzf
+      - ssh-copy-id
   start-ubuntu:
     enabled: true
     scope: host
@@ -2035,10 +2050,10 @@ binaries:
     interpreter: /data/data/com.termux/files/usr/bin/env zsh
     backup: {}
     tags:
-    - host
-    - termux
-    - zsh
-    - archive
+      - host
+      - termux
+      - zsh
+      - archive
     host: termux
     asset_kind: binary
     language: zsh
@@ -2053,16 +2068,19 @@ binaries:
     interpreter: /data/data/com.termux/files/usr/bin/env zsh
     backup: {}
     tags:
-    - host
-    - termux
-    - zsh
-    - archive
+      - host
+      - termux
+      - zsh
+      - archive
     host: termux
     asset_kind: binary
     language: zsh
     aliases:
-    - startubuntu
+      - startubuntu
     completion_name: startubuntu.zsh
+    requires_commands:
+      - sudo
+      - busybox
   sv_watcher.py:
     enabled: true
     scope: host
@@ -2073,9 +2091,9 @@ binaries:
     interpreter: /usr/bin/env python3
     backup: {}
     tags:
-    - host
-    - mike_550XDA
-    - python
+      - host
+      - mike_550XDA
+      - python
     host: mike_550XDA
     asset_kind: binary
     language: python
@@ -2090,9 +2108,9 @@ binaries:
     interpreter: /usr/bin/python3
     backup: {}
     tags:
-    - host
-    - mike_550XDA
-    - python
+      - host
+      - mike_550XDA
+      - python
     host: mike_550XDA
     asset_kind: binary
     language: python
@@ -2107,9 +2125,9 @@ binaries:
     interpreter: ''
     backup: {}
     tags:
-    - host
-    - mike_550XDA
-    - unknown
+      - host
+      - mike_550XDA
+      - unknown
     host: mike_550XDA
     asset_kind: binary
     language: unknown
@@ -2124,9 +2142,9 @@ binaries:
     interpreter: ''
     backup: {}
     tags:
-    - host
-    - mike_550XDA
-    - unknown
+      - host
+      - mike_550XDA
+      - unknown
     host: mike_550XDA
     asset_kind: binary
     language: unknown
@@ -2141,9 +2159,9 @@ binaries:
     interpreter: /data/data/com.termux/files/usr/bin/bash
     backup: {}
     tags:
-    - host
-    - termux
-    - bash
+      - host
+      - termux
+      - bash
     host: termux
     asset_kind: binary
     language: bash
@@ -2153,20 +2171,20 @@ binaries:
     scope: host
     source_path: termux/bin/encode.py
     target_name: encode.py
-    description: Legacy desktop-only encoder retained as source but not deployable
-      on Termux
+    description: Legacy desktop-only encoder retained as source but not 
+      deployable on Termux
     kind: script
     interpreter: python3
     backup: {}
     tags:
-    - host
-    - termux
-    - python
+      - host
+      - termux
+      - python
     host: termux
     asset_kind: binary
     language: python
-    disabled_reason: requires desktop Flatpak/GameMode HandBrake and is incompatible
-      with Termux
+    disabled_reason: requires desktop Flatpak/GameMode HandBrake and is 
+      incompatible with Termux
   termux__yt-dlp:
     enabled: true
     scope: host
@@ -2177,10 +2195,10 @@ binaries:
     interpreter: /data/data/com.termux/files/usr/bin/env python3
     backup: {}
     tags:
-    - host
-    - termux
-    - python
-    - media
+      - host
+      - termux
+      - python
+      - media
     host: termux
     asset_kind: binary
     language: zipapp
@@ -2194,8 +2212,8 @@ binaries:
     interpreter: /usr/bin/env bash
     backup: {}
     tags:
-    - common
-    - bash
+      - common
+      - bash
     asset_kind: binary
     language: bash
     completion_name: topg
@@ -2209,9 +2227,9 @@ binaries:
     interpreter: /usr/bin/env python3
     backup: {}
     tags:
-    - host
-    - mike_550XDA
-    - python
+      - host
+      - mike_550XDA
+      - python
     host: mike_550XDA
     asset_kind: binary
     language: python
@@ -2226,9 +2244,9 @@ binaries:
     interpreter: /bin/bash
     backup: {}
     tags:
-    - host
-    - mike_550XDA
-    - bash
+      - host
+      - mike_550XDA
+      - bash
     host: mike_550XDA
     asset_kind: binary
     language: bash
@@ -2256,9 +2274,9 @@ binaries:
     interpreter: /bin/bash
     backup: {}
     tags:
-    - host
-    - mike_550XDA
-    - bash
+      - host
+      - mike_550XDA
+      - bash
     host: mike_550XDA
     asset_kind: binary
     language: bash
@@ -2273,9 +2291,9 @@ binaries:
     interpreter: /bin/bash
     backup: {}
     tags:
-    - host
-    - mike_550XDA
-    - bash
+      - host
+      - mike_550XDA
+      - bash
     host: mike_550XDA
     asset_kind: binary
     language: bash
@@ -2290,9 +2308,9 @@ binaries:
     interpreter: /bin/bash
     backup: {}
     tags:
-    - host
-    - mike_550XDA
-    - bash
+      - host
+      - mike_550XDA
+      - bash
     host: mike_550XDA
     asset_kind: binary
     language: bash
@@ -2307,9 +2325,9 @@ binaries:
     interpreter: /usr/bin/env python3
     backup: {}
     tags:
-    - common
-    - python
-    - media
+      - common
+      - python
+      - media
     asset_kind: binary
     language: zipapp
     completion_name: yt-dlp
@@ -2323,10 +2341,10 @@ binaries:
     interpreter: /data/data/com.termux/files/usr/bin/bash
     backup: {}
     tags:
-    - host
-    - termux
-    - bash
-    - media
+      - host
+      - termux
+      - bash
+      - media
     host: termux
     asset_kind: binary
     language: bash
@@ -2341,9 +2359,9 @@ binaries:
     interpreter: /usr/bin/env bash
     backup: {}
     tags:
-    - common
-    - bash
-    - media
+      - common
+      - bash
+      - media
     asset_kind: binary
     language: bash
     completion_name: yt-dpl_updater
@@ -2357,8 +2375,8 @@ binaries:
     interpreter: /usr/bin/env zsh
     backup: {}
     tags:
-    - common
-    - zsh
+      - common
+      - zsh
     asset_kind: binary
     language: zsh
     completion_name: yz
@@ -2372,9 +2390,9 @@ binaries:
     interpreter: /usr/bin/env python3
     backup: {}
     tags:
-    - common
-    - python
-    - archive
+      - common
+      - python
+      - archive
     asset_kind: binary
     language: python
     completion_name: zip_code
@@ -2388,8 +2406,8 @@ binaries:
     interpreter: /usr/bin/env python3
     backup: {}
     tags:
-    - common
-    - python
+      - common
+      - python
     asset_kind: binary
     language: python
     completion_name: zrun

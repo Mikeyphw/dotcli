@@ -99,6 +99,47 @@ def source_is_probably_binary(path: Path) -> bool:
         return False
 
 
+def executable_payload_files(source: Path) -> list[Path]:
+    """Return regular files under a directory mapping that must run from PATH."""
+    if source.is_file():
+        return [source]
+    if not source.is_dir():
+        return []
+    files: list[Path] = []
+    for path in sorted(source.rglob("*")):
+        if not path.is_file() or path.is_symlink():
+            continue
+        if path.name.startswith(".") or path.suffix.lower() in {".md", ".markdown", ".txt"}:
+            continue
+        files.append(path)
+    return files
+
+
+def target_is_path_directory(target_path: Path) -> bool:
+    return ".local" in target_path.parts and "bin" in target_path.parts
+
+
+def executable_payload_problems(source: Path) -> list[str]:
+    problems: list[str] = []
+    for path in executable_payload_files(source):
+        if source_is_probably_binary(path):
+            continue
+        if not source_has_shebang(path):
+            problems.append(f"{path} is missing first-line shebang")
+    return problems
+
+
+def normalize_executable_payload(source: Path) -> list[Path]:
+    """Ensure directory-mapped PATH payload children keep execute bits."""
+    changed: list[Path] = []
+    for path in executable_payload_files(source):
+        if not os.access(path, os.X_OK):
+            original_mode = path.stat().st_mode
+            path.chmod(original_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+            changed.append(path)
+    return changed
+
+
 def entry_for_host(entry: dict[str, Any], host_name: str) -> bool:
     only_hosts = set(entry.get("only_hosts", []) or [])
     exclude_hosts = set(
@@ -126,11 +167,7 @@ def show_executable_hint(
 ) -> bool:
     if bool(entry.get("executable")):
         return True
-    return (
-        ".local" in target_path.parts
-        and "bin" in target_path.parts
-        and source.is_file()
-    )
+    return target_is_path_directory(target_path) and (source.is_file() or source.is_dir())
 
 
 def load_tracked_records(
@@ -204,6 +241,10 @@ def _validate_source(spec: SymlinkSpec) -> str | None:
         return f"Expected directory symlink source: {source}"
     if spec.file_type != "dir" and source.is_dir():
         return f"Expected file symlink source: {source}"
+    if spec.file_type == "dir" and target_is_path_directory(spec.target):
+        problems = executable_payload_problems(source)
+        if problems:
+            return "Invalid executable directory payload: " + "; ".join(problems)
     return None
 
 
@@ -295,6 +336,8 @@ def _symlink_transaction_paths(
         paths.extend([spec.target, spec.target.parent])
         if spec.file_type == "file" and spec.executable:
             paths.append(spec.source)
+        if spec.file_type == "dir" and target_is_path_directory(spec.target):
+            paths.extend(executable_payload_files(spec.source))
     for target_key in stale:
         paths.extend([Path(target_key), Path(target_key).parent])
         source = previous.get(target_key, {}).get("source", "")
@@ -605,6 +648,9 @@ def apply_symlink_plan(
                             }
                             host_backups.append(backup_row)
                             results["backups"].append(backup_row)
+
+                    if spec.file_type == "dir" and target_is_path_directory(spec.target):
+                        normalize_executable_payload(spec.source)
 
                     spec.target.symlink_to(spec.source)
                     if spec.file_type == "file" and spec.executable:

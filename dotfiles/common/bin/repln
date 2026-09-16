@@ -1,5 +1,5 @@
-# repln - transactional copy/verify/replace helper
 #!/usr/bin/env python3
+# repln - transactional copy/verify/replace helper
 from __future__ import annotations
 
 import argparse

@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from . import completion_manager as completions
+from .capabilities import manifest_capability_drift, missing_capabilities
 from .asset_transactions import FilesystemTransaction, transaction_roots
 from .config_io import dump_yaml, load_yaml
 from .config_validation import format_config_error, validate_binaries_config
@@ -1809,6 +1810,10 @@ def binary_doctor(name: str | None = None) -> list[dict[str, Any]]:
             problems.append("completion metadata exists but file is missing")
         if row["completion_name"] and not row["completion_enabled"]:
             problems.append("binary references a disabled completion")
+        if row["asset_kind"] == "binary" and row.get("enabled", True):
+            entry = row.get("entry", {}) if isinstance(row.get("entry", {}), dict) else {}
+            problems.extend(missing_capabilities(row["name"], entry))
+            problems.extend(manifest_capability_drift(row["name"], entry))
         if row["name"] in duplicates:
             problems.append("command shadows or is shadowed by another managed entry")
         issues.append(

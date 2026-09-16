@@ -1,3 +1,4 @@
+#!/usr/bin/env php
 <?php
   //$mac_address = "FC:FB:FB:01:FA:21";
   $mac_address = readline("Mac Address: ");

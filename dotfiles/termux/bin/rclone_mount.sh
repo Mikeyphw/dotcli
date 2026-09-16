@@ -11,6 +11,7 @@ SAFE_REMOTE=$(printf '%s' "$REMOTE" | tr -c 'A-Za-z0-9_.-' '_')
 STATE_FILE="$STATE_DIR/$SAFE_REMOTE.state"
 MOUNT_POINTS=("/mnt/runtime/full/emulated/0/$REMOTE" "/mnt/runtime/default/emulated/0/$REMOTE" "/mnt/runtime/read/emulated/0/$REMOTE" "/mnt/runtime/write/emulated/0/$REMOTE")
 mkdir -p "$STATE_DIR"
+sq(){ local value=${1//\'/\'\\\'\'}; printf "'%s'" "$value"; }
 su_mount(){ su -M -c "$1"; }
 is_mp(){ mountpoint -q "$1" 2>/dev/null; }
 check_remote_exists() {
@@ -34,9 +35,9 @@ cleanup_owned(){
   source "$STATE_FILE"
   local rc=0 mp
   for mp in ${OWNED_BINDS:-}; do
-    if is_mp "$mp" && ! su_mount "umount '$mp'"; then echo "Failed to unmount owned bind: $mp" >&2; rc=1; fi
+    if is_mp "$mp" && ! su_mount "umount $(sq "$mp")"; then echo "Failed to unmount owned bind: $mp" >&2; rc=1; fi
   done
-  if [[ "${OWNED_MAIN:-0}" == 1 ]] && is_mp "$CLOUD_DIR" && ! su_mount "umount '$CLOUD_DIR'"; then
+  if [[ "${OWNED_MAIN:-0}" == 1 ]] && is_mp "$CLOUD_DIR" && ! su_mount "umount $(sq "$CLOUD_DIR")"; then
     echo "Failed to unmount owned rclone mount: $CLOUD_DIR" >&2; rc=1
   fi
   if [[ -n "${RCLONE_PID:-}" ]] && kill -0 "$RCLONE_PID" 2>/dev/null && ! kill "$RCLONE_PID" 2>/dev/null; then
@@ -49,7 +50,7 @@ if [[ "${2:-}" == --umount || "${2:-}" == -u ]]; then cleanup_owned; exit $?; fi
 [[ ! -f "$STATE_FILE" ]] || { echo "Dotcli state already exists for $REMOTE; unmount first" >&2; exit 1; }
 check_remote_exists
 ! is_mp "$CLOUD_DIR" || { echo "$CLOUD_DIR already mounted by another invocation" >&2; exit 1; }
-su_mount "mkdir -p '$CLOUD_DIR'"
+su_mount "mkdir -p $(sq "$CLOUD_DIR")"
 "$RCLONE_BIN" mount "$REMOTE:" "$CLOUD_DIR" --config "$RCLONE_CONF" --allow-other --vfs-cache-mode full --daemon-timeout 20s &
 RCLONE_PID=$!
 ready=0
@@ -62,16 +63,16 @@ done
 owned_binds=()
 rollback(){
   local mp
-  for mp in "${owned_binds[@]}"; do is_mp "$mp" && su_mount "umount '$mp'" || true; done
-  is_mp "$CLOUD_DIR" && su_mount "umount '$CLOUD_DIR'" || true
+  for mp in "${owned_binds[@]}"; do is_mp "$mp" && su_mount "umount $(sq "$mp")" || true; done
+  is_mp "$CLOUD_DIR" && su_mount "umount $(sq "$CLOUD_DIR")" || true
   kill "$RCLONE_PID" 2>/dev/null || true
   rm -f "$STATE_FILE"
 }
 trap rollback ERR INT TERM
 for mp in "${MOUNT_POINTS[@]}"; do
   ! is_mp "$mp" || { echo "Refusing to replace pre-existing mount: $mp" >&2; false; }
-  su_mount "mkdir -p '$mp'"
-  su_mount "mount --bind '$CLOUD_DIR' '$mp'"
+  su_mount "mkdir -p $(sq "$mp")"
+  su_mount "mount --bind $(sq "$CLOUD_DIR") $(sq "$mp")"
   owned_binds+=("$mp")
 done
 {

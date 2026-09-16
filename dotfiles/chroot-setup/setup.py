@@ -10,6 +10,7 @@ import json
 import tempfile
 import atexit
 import shlex
+import secrets
 from pathlib import Path
 
 CONFIG_FILE = Path(__file__).parent / "config.json"
@@ -81,7 +82,7 @@ def load_or_create_config():
         "chroot_dir": "/data/local/tmp/chrootubuntu",
         "rootfs_url": "https://cdimage.ubuntu.com/ubuntu-base/releases/22.04/release/ubuntu-base-22.04-base-arm64.tar.gz",
         "username": "droidmaster",
-        "password": "1234",
+        "password_env": "DOTCLI_CHROOT_PASSWORD",
         "packages": "nano vim net-tools sudo git locales tzdata",
         "timezone": "America/Sao_Paulo",
         "desktop": "ask"  # ask interactively each run
@@ -97,6 +98,39 @@ def load_or_create_config():
         print(f"[+] Created default config.json at {CONFIG_FILE}")
 
     return config
+
+
+def resolve_initial_password(config: dict, credential_dir: Path) -> str:
+    """Return a non-committed password for the initial chroot user.
+
+    Preferred path: set the environment variable named by password_env. If it is
+    absent, generate a one-time password and write it to a local 0600 recovery
+    file outside the repository payload. Repository-default plaintext passwords
+    are rejected unless the operator explicitly opts into legacy compatibility.
+    """
+    legacy_password = str(config.get("password", "") or "")
+    if legacy_password and os.environ.get("DOTCLI_ALLOW_PLAINTEXT_CHROOT_PASSWORD") != "1":
+        raise RuntimeError(
+            "config.json contains a plaintext chroot password; move it to "
+            f"${config.get('password_env', 'DOTCLI_CHROOT_PASSWORD')} or set "
+            "DOTCLI_ALLOW_PLAINTEXT_CHROOT_PASSWORD=1 for one legacy run"
+        )
+    if legacy_password:
+        return legacy_password
+
+    env_name = str(config.get("password_env", "DOTCLI_CHROOT_PASSWORD") or "DOTCLI_CHROOT_PASSWORD")
+    env_password = os.environ.get(env_name)
+    if env_password:
+        return env_password
+
+    generated = secrets.token_urlsafe(24)
+    credential_dir.mkdir(parents=True, exist_ok=True)
+    credential_file = credential_dir / "initial-user-password.txt"
+    fd = os.open(credential_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(generated + "\n")
+    print(f"[!] Generated one-time chroot password at {credential_file}; rotate after first login.")
+    return generated
 
 def choose_desktop():
     """Interactive prompt to choose DE."""
@@ -227,7 +261,8 @@ def main():
     # Build chroot commands with shell-safe literals from config.
     package_args = " ".join(shlex.quote(part) for part in shlex.split(str(config["packages"])))
     username_q = shlex.quote(str(config["username"]))
-    password_line_q = shlex.quote(f"{config['username']}:{config['password']}")
+    initial_password = resolve_initial_password(config, parent_dir / f".{chroot_dir.name}.credentials")
+    password_line_q = shlex.quote(f"{config['username']}:{initial_password}")
     sudo_line_q = shlex.quote(f"{config['username']} ALL=(ALL:ALL) ALL")
     timezone_q = shlex.quote(str(config["timezone"]))
     desktop_q = shlex.quote(str(desktop))
@@ -277,12 +312,12 @@ echo "[✓] Chroot setup complete."
 
     # Execute inside chroot (via QEMU if needed)
     if platform.machine() == "x86_64" and not binfmt_registered():
-        chroot_cmd = f"sudo chroot {shlex.quote(str(chroot_dir))} /usr/bin/qemu-aarch64-static /bin/bash -c {shlex.quote(chroot_script)}"
+        chroot_cmd = f"chroot {shlex.quote(str(chroot_dir))} /usr/bin/qemu-aarch64-static /bin/bash -c {shlex.quote(chroot_script)}"
     else:
-        chroot_cmd = f"sudo chroot {shlex.quote(str(chroot_dir))} /bin/bash -c {shlex.quote(chroot_script)}"
+        chroot_cmd = f"chroot {shlex.quote(str(chroot_dir))} /bin/bash -c {shlex.quote(chroot_script)}"
 
     print("\n[+] Starting chroot configuration...")
-    run(chroot_cmd)
+    root_run(chroot_cmd)
 
     # Cleanup only mounts created by this invocation. The atexit handler also covers failures.
     print("[+] Unmounting invocation-owned chroot mounts...")
