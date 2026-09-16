@@ -22,11 +22,20 @@ def _remote_binding_allowed() -> bool:
     }
 
 
+def _remote_auth_token_configured() -> bool:
+    return bool(os.environ.get("DOTCLI_WEB_AUTH_TOKEN", "").strip())
+
+
 def ensure_localhost_binding(host: str) -> None:
     normalized = str(host or "").strip().lower()
     if normalized in _LOCAL_BIND_HOSTS:
         return
     if _remote_binding_allowed():
+        if not _remote_auth_token_configured():
+            raise ValidationError(
+                "Remote Web UI binding requires DOTCLI_WEB_AUTH_TOKEN in addition to "
+                "DOTCLI_WEB_ALLOW_REMOTE=1 so mutation and remote-command surfaces are not exposed unauthenticated."
+            )
         return
     raise ValidationError(
         "Web UI binds to localhost only by default. Use 127.0.0.1, ::1, or localhost, "

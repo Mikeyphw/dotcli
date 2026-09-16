@@ -1,5 +1,6 @@
 """FastAPI application factory for the dotcli web UI."""
 
+import os
 import secrets
 from dataclasses import replace
 from pathlib import Path
@@ -123,7 +124,21 @@ def create_app():
     def _is_truthy(value: object) -> bool:
         return str(value or "").lower() in {"1", "true", "on", "yes"}
 
+    def _validate_web_auth(request: FastAPIRequest) -> None:
+        expected = os.environ.get("DOTCLI_WEB_AUTH_TOKEN", "").strip()
+        if not expected:
+            return
+        bearer = str(request.headers.get("authorization") or "")
+        submitted = str(request.headers.get("x-dotcli-web-token") or "").strip()
+        if bearer.lower().startswith("bearer "):
+            submitted = bearer[7:].strip()
+        if not secrets.compare_digest(submitted, expected):
+            raise ValidationError(
+                "Web mutation requires a valid DOTCLI_WEB_AUTH_TOKEN header."
+            )
+
     async def _validate_csrf(request: FastAPIRequest) -> None:
+        _validate_web_auth(request)
         form = await request.form()
         submitted = str(form.get("csrf_token") or "").strip()
         expected = str(
@@ -742,6 +757,28 @@ def create_app():
             else stream_manager.event_stream(job_id)
         )
         return StreamingResponse(stream, media_type="text/event-stream")
+
+    @app.post("/operations/jobs/{job_id}/cancel", response_class=HTMLResponse)
+    async def operations_cancel_job(request: FastAPIRequest, job_id: str):
+        await _validate_csrf(request)
+        job = stream_manager.cancel_job(job_id)
+        if job is None:
+            error_state = build_error_state(
+                ValidationError("Job not found."),
+                path=f"/operations/jobs/{job_id}/cancel",
+                detail=f"No persisted operation job matched id '{job_id}'.",
+            )
+            state = load_operations_state()
+            return _render_operations_page(request, state, error_state=error_state)
+        state = job.result_state or load_operations_state(
+            selected_hosts=list(job.selected_hosts)
+        )
+        return _render_operations_page(
+            request,
+            state,
+            stream_job=job.snapshot(),
+            selected_job_id=job_id,
+        )
 
     @app.get("/operations/jobs/{job_id}", response_class=HTMLResponse)
     def operations_job_detail(request: FastAPIRequest, job_id: str):

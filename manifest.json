@@ -1,0 +1,10 @@
+{
+  "name": "dotcli_ov09_web_backend_operation_model_v1",
+  "target": "dotcli",
+  "description": "Overlay 9 of 11: web backend operation model and SSE correctness.",
+  "commit": {
+    "enabled": true,
+    "strategy": "single",
+    "message": "fix(dotcli): harden web operations and SSE state"
+  }
+}

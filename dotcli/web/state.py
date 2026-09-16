@@ -6,6 +6,7 @@ from dataclasses import asdict, dataclass, field
 import hashlib
 import json
 import math
+import re
 from pathlib import Path
 import shutil
 import threading
@@ -186,6 +187,22 @@ class ActionResultState:
     @property
     def success_count(self) -> int:
         return sum(1 for entry in self.entries if entry.ok)
+
+
+_SECRET_PATTERNS = (
+    re.compile(r"(?i)(password|passwd|token|secret|api[_-]?key)(\s*[=:]\s*)([^\s&;]+)"),
+    re.compile(r"(?i)(bearer\s+)([a-z0-9._~+/=-]{8,})"),
+)
+
+
+def _redact_sensitive_text(value: object) -> str:
+    text = str(value)
+    for pattern in _SECRET_PATTERNS:
+        if pattern.pattern.lower().startswith("(?i)(bearer"):
+            text = pattern.sub(r"\1[redacted]", text)
+        else:
+            text = pattern.sub(r"\1\2[redacted]", text)
+    return text
 
 
 def _coerce_positive_int(value: Any, default: int) -> int:
@@ -1313,21 +1330,23 @@ def load_operations_state(
     host: str | None = None,
     *,
     selected_hosts: list[str] | None = None,
+    probe_reachability: bool = False,
 ) -> OperationsPageState:
     current_host, _ = resolve_runtime(host=host)
     hosts = []
     git_available, rsync_available, operation_hosts, diagnostics = _operation_capabilities()
     for item in operation_hosts:
-        try:
-            online = bool(rsync_service.is_host_online(item))
-        except DotcliError as exc:
+        if probe_reachability:
+            try:
+                online = bool(rsync_service.is_host_online(item))
+            except DotcliError as exc:
+                online = False
+                diagnostics.append(str(exc))
+            reachable = "online" if online else "offline"
+        else:
             online = False
-            diagnostics.append(str(exc))
-        hosts.append(
-            OperationHostRow(
-                host=item, online=online, reachable="online" if online else "offline"
-            )
-        )
+            reachable = "not probed"
+        hosts.append(OperationHostRow(host=item, online=online, reachable=reachable))
     if not diagnostics:
         diagnostics.append(
             "Operations are available through the shared git and rsync services."
@@ -1387,7 +1406,7 @@ def _capture_service_call(
     try:
         with contextlib.redirect_stdout(writer), contextlib.redirect_stderr(writer):
             result = func(*args, **kwargs)
-        output = writer.render()
+        output = _redact_sensitive_text(writer.render())
         if not output:
             output = (
                 "Completed successfully."
@@ -1398,7 +1417,7 @@ def _capture_service_call(
                 emit(output)
         return bool(result is not False), output
     except DotcliError as exc:
-        message = str(exc)
+        message = _redact_sensitive_text(exc)
         if emit:
             emit(message)
         return False, message
@@ -1463,7 +1482,7 @@ def _execute_operation_action(
             ok,
             dry_run,
             entries,
-            [],
+            ["local"],
             _summarize_operation(entries),
         )
     elif normalized == "git-pull":
@@ -1473,7 +1492,7 @@ def _execute_operation_action(
         )
         entries = [OperationResultEntry(target="local", ok=ok, output=output)]
         result = OperationActionResult(
-            "git pull", "local", ok, dry_run, entries, [], _summarize_operation(entries)
+            "git pull", "local", ok, dry_run, entries, ["local"], _summarize_operation(entries)
         )
     elif normalized == "git-push":
         _emit("Starting git push on local repository...")
@@ -1481,12 +1500,12 @@ def _execute_operation_action(
             git_service.git_push,
             dry_run=dry_run,
             verbose=verbose,
-            auto_add=True,
+            auto_add=False,
             emit=emit,
         )
         entries = [OperationResultEntry(target="local", ok=ok, output=output)]
         result = OperationActionResult(
-            "git push", "local", ok, dry_run, entries, [], _summarize_operation(entries)
+            "git push", "local", ok, dry_run, entries, ["local"], _summarize_operation(entries)
         )
     elif normalized == "git-resolve":
         _emit("Starting git resolve on local repository...")
@@ -1500,7 +1519,7 @@ def _execute_operation_action(
             ok,
             dry_run,
             entries,
-            [],
+            ["local"],
             _summarize_operation(entries),
         )
     elif normalized in {"rsync-sync", "rsync-exec"}:
@@ -1560,7 +1579,7 @@ def _execute_operation_action(
                         OperationResultEntry(target=target_host, ok=ok, output=output)
                     )
                 else:
-                    _emit(f"Starting rsync exec for {target_host}: {rendered}")
+                    _emit(f"Starting rsync exec for {target_host}: {_redact_sensitive_text(rendered)}")
                     ok, output = _capture_service_call(
                         rsync_service.rsync_exec,
                         target_host,

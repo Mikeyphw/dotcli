@@ -115,6 +115,19 @@ def test_ensure_localhost_binding_rejects_remote_without_override(monkeypatch):
         raise AssertionError("expected localhost-only validation failure")
 
 
-def test_ensure_localhost_binding_allows_remote_with_override(monkeypatch):
+def test_ensure_localhost_binding_requires_token_for_remote_override(monkeypatch):
     monkeypatch.setenv("DOTCLI_WEB_ALLOW_REMOTE", "1")
+    monkeypatch.delenv("DOTCLI_WEB_AUTH_TOKEN", raising=False)
+
+    try:
+        ensure_localhost_binding("0.0.0.0")
+    except ValidationError as exc:
+        assert "DOTCLI_WEB_AUTH_TOKEN" in str(exc)
+    else:
+        raise AssertionError("expected remote binding to require an auth token")
+
+
+def test_ensure_localhost_binding_allows_remote_with_override_and_token(monkeypatch):
+    monkeypatch.setenv("DOTCLI_WEB_ALLOW_REMOTE", "1")
+    monkeypatch.setenv("DOTCLI_WEB_AUTH_TOKEN", "dev-token")
     ensure_localhost_binding("0.0.0.0")
