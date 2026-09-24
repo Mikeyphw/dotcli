@@ -1,7 +1,7 @@
 [project]
-kind = "python"
 run_module = "dotcli"
-default_target = "dotcli"
+runner = "python"
+platform = "cli"
 
 [execution]
 environment = "native-termux"
@@ -33,9 +33,10 @@ disable_network = false
 fresh_dist = true
 
 [targets.dotcli]
-type = "python"
 root = "."
 execution_environment = "native-termux"
+runner = "python"
+platform = "cli"
 
 [targets.dotcli.validation]
 python_safe = true
@@ -51,3 +52,6 @@ PIP_EXTRA_INDEX_URL = "https://termux-user-repository.github.io/pypi/"
 # pydantic-core/Rust from the upstream source distribution.
 PIP_PREFER_BINARY = "1"
 PIP_ONLY_BINARY = "pydantic-core"
+
+[workspace]
+default_target = "dotcli"
