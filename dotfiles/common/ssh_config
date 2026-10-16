@@ -7,3 +7,21 @@ Host pc
     HostName 192.168.15.15
     User mike
     Port 22
+
+Host mom
+    HostName 192.168.15.7
+    Port 8022
+    User Mike
+    IdentityFile ~/.ssh/mom_termux_ed25519
+    IdentitiesOnly yes
+    ServerAliveInterval 30
+    ServerAliveCountMax 3
+
+Host tablet
+    HostName 192.168.15.13
+    Port 8022
+    User Mike
+    IdentityFile ~/.ssh/devtool_tablet
+    IdentitiesOnly yes
+    ServerAliveInterval 30
+    ServerAliveCountMax 3

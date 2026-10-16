@@ -20,12 +20,25 @@ def fail(message: str, code: int = 1) -> int:
     return code
 
 
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="pack_repo",
-        description="Create a timestamped tar.gz archive from a git repository.",
+        description=(
+            "Pack one git repository, or selected repositories "
+            "under a parent directory into one archive."
+        ),
     )
-    parser.add_argument("repo_dir", type=Path, help="Repository directory to pack")
+    parser.add_argument(
+        "repo_dir",
+        type=Path,
+        help="Repository, or parent directory containing repositories",
+    )
+    parser.add_argument(
+        "repos",
+        nargs="*",
+        help="Repos under repo_dir to pack together",
+    )
     parser.add_argument(
         "-o",
         "--output-dir",
@@ -36,10 +49,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--include-git",
         action="store_true",
-        help="Include the repository's .git directory in the archive",
+        help="Include each repository's .git directory",
     )
     return parser.parse_args()
-
 
 def run_git(repo_dir: Path, *args: str) -> str:
     result = subprocess.run(
@@ -65,6 +77,38 @@ def resolve_repo_root(repo_dir: Path) -> tuple[Path, Path]:
     git_dir = Path(run_git(repo_dir, "rev-parse", "--absolute-git-dir")).resolve()
     return repo_root, git_dir
 
+
+
+def selected_repo_dirs(base_dir: Path, selections: list[str]) -> list[Path]:
+    base_dir = base_dir.expanduser().resolve()
+
+    if not base_dir.exists():
+        raise FileNotFoundError(f"parent path does not exist: {base_dir}")
+    if not base_dir.is_dir():
+        raise NotADirectoryError(f"parent path is not a directory: {base_dir}")
+
+    result = []
+
+    for name in selections:
+        rel = Path(name)
+
+        if rel.is_absolute():
+            raise ValueError(
+                f"selected repo must be relative to parent directory: {name}"
+            )
+
+        candidate = (base_dir / rel).resolve()
+
+        try:
+            candidate.relative_to(base_dir)
+        except ValueError:
+            raise ValueError(
+                f"selected repo escapes parent directory: {name}"
+            ) from None
+
+        result.append(candidate)
+
+    return result
 
 def timestamp() -> str:
     return datetime.now().strftime("%Y%m%d-%H%M%S-%f")
@@ -137,20 +181,168 @@ def build_archive(repo_root: Path, git_dir: Path, output_dir: Path, include_git:
     return final_path
 
 
+
+def build_combined_archive(
+    base_dir: Path,
+    repos: list[tuple[Path, Path]],
+    output_dir: Path,
+    include_git: bool,
+) -> Path:
+    bundle_name = f"{base_dir.name}-selected"
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    archive_name = f"{bundle_name}-{timestamp()}.tar.gz"
+    final_path = output_dir / archive_name
+
+    prepared = []
+
+    # Resolve/list every repo before creating anything.
+    for repo_root, git_dir in repos:
+        try:
+            prefix = repo_root.relative_to(base_dir)
+        except ValueError:
+            raise ValueError(
+                f"repository is outside parent directory: {repo_root}"
+            ) from None
+
+        if prefix == Path("."):
+            prefix = Path(repo_root.name)
+
+        prepared.append(
+            (
+                repo_root,
+                git_dir,
+                prefix,
+                archive_members(repo_root),
+            )
+        )
+
+    with tempfile.NamedTemporaryFile(
+        mode="wb",
+        suffix=".tar.gz",
+        prefix=f".{bundle_name}-",
+        dir=output_dir,
+        delete=False,
+    ) as temp_file:
+        temp_path = Path(temp_file.name)
+
+    try:
+        with tarfile.open(temp_path, mode="w:gz") as tar:
+            for repo_root, git_dir, prefix, members in prepared:
+                # Add the repo directory itself, without recursively
+                # archiving everything.
+                tar.add(
+                    repo_root,
+                    arcname=prefix.as_posix(),
+                    recursive=False,
+                )
+
+                for rel_path in members:
+                    abs_path = repo_root / rel_path
+
+                    if not abs_path.exists() and not abs_path.is_symlink():
+                        continue
+
+                    tar.add(
+                        abs_path,
+                        arcname=(prefix / rel_path).as_posix(),
+                        recursive=False,
+                    )
+
+                if include_git:
+                    tar.add(
+                        git_dir,
+                        arcname=(prefix / ".git").as_posix(),
+                        recursive=True,
+                    )
+
+        # Verify before publishing.
+        with tarfile.open(temp_path, mode="r:gz") as check:
+            check.getmembers()
+
+        os.replace(temp_path, final_path)
+
+        removed = remove_previous_archives(
+            output_dir,
+            bundle_name,
+            keep=final_path,
+        )
+
+        if removed:
+            print(f"removed {removed} older archive(s)")
+
+    except Exception:
+        if temp_path.exists():
+            temp_path.unlink()
+        raise
+
+    return final_path
+
+
+
 def main() -> int:
     args = parse_args()
+
     try:
-        repo_root, git_dir = resolve_repo_root(args.repo_dir)
         output_dir = args.output_dir.expanduser()
-        archive_path = build_archive(repo_root, git_dir, output_dir, args.include_git)
-    except (FileNotFoundError, NotADirectoryError, RuntimeError) as exc:
+
+        # Original mode: pack one repo exactly as before.
+        if not args.repos:
+            repo_root, git_dir = resolve_repo_root(args.repo_dir)
+
+            archive_path = build_archive(
+                repo_root,
+                git_dir,
+                output_dir,
+                args.include_git,
+            )
+
+        # New mode: parent itself need not be a repo.
+        else:
+            base_dir = args.repo_dir.expanduser().resolve()
+            requested = selected_repo_dirs(base_dir, args.repos)
+
+            repos = []
+            seen = set()
+
+            for repo_dir in requested:
+                repo_root, git_dir = resolve_repo_root(repo_dir)
+
+                try:
+                    repo_root.relative_to(base_dir)
+                except ValueError:
+                    raise ValueError(
+                        f"selected repository is outside "
+                        f"parent directory: {repo_dir}"
+                    ) from None
+
+                if repo_root in seen:
+                    continue
+
+                seen.add(repo_root)
+                repos.append((repo_root, git_dir))
+
+            archive_path = build_combined_archive(
+                base_dir,
+                repos,
+                output_dir,
+                args.include_git,
+            )
+
+    except (
+        FileNotFoundError,
+        NotADirectoryError,
+        RuntimeError,
+        ValueError,
+    ) as exc:
         return fail(str(exc))
+
     except KeyboardInterrupt:
         return fail("interrupted")
 
     print(f"created {archive_path.name}")
     return 0
-
 
 if __name__ == "__main__":
     raise SystemExit(main())
