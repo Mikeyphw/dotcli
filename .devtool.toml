@@ -55,3 +55,43 @@ PIP_ONLY_BINARY = "pydantic-core"
 
 [workspace]
 default_target = "dotcli"
+
+[targets.dotcli.jobs.ci-source]
+runner = "command"
+command = ["python3", "scripts/devtool_actions_contract.py"]
+inputs = [".devtool.toml", "scripts/devtool_actions_contract.py", ".github/workflows/*.yml"]
+outputs = []
+[targets.dotcli.jobs.ci-source.metadata]
+read_only = true
+
+[targets.dotcli.jobs.ci-tests]
+runner = "command"
+command = ["python3", "-m", "pytest", "-q", "tests"]
+inputs = [".devtool.toml", "scripts/devtool_actions_contract.py", ".github/workflows/*.yml"]
+outputs = []
+[targets.dotcli.jobs.ci-tests.metadata]
+read_only = true
+
+[targets.dotcli.workflows]
+ci-preflight = [
+  { id = "source", ref = "job:ci-source", depends_on = [] },
+]
+ci-local = [
+  { id = "source", ref = "job:ci-source", depends_on = [] },
+  { id = "tests", ref = "job:ci-tests", depends_on = ["source"] },
+]
+
+
+[wrapper]
+schema = 2
+default_command = "ci-preflight"
+
+[wrapper.commands.ci-preflight]
+description = "Read-only Python packaging and CI preflight"
+workflow = "ci-preflight"
+target = "dotcli"
+
+[wrapper.commands.ci-local]
+description = "Run project pytest suite with EXO DAG evidence"
+workflow = "ci-local"
+target = "dotcli"
