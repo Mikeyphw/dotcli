@@ -1542,7 +1542,7 @@ def render_zsh(
         pending_writes[output_dir / "current.zsh"] = current_body
         pending_writes[output_dir / "zshrc"] = current_body
         with FilesystemTransaction(
-            transaction_roots([output_dir, *pending_writes, *stale_paths])
+            transaction_roots([*pending_writes, *stale_paths])
         ) as transaction:
             output_dir.mkdir(parents=True, exist_ok=True)
             for stale in stale_paths:
@@ -2669,7 +2669,7 @@ def normalize_sources(write_filename_prefixes: bool = False) -> list[dict[str, A
             destination = source.with_name(new_name)
             new_key = Path(name).with_name(new_name).as_posix()
             rename_plans.append((host_name, mapping, name, new_key, source, destination))
-            transaction_roots.append(scope_root)
+            transaction_roots.extend([source, destination])
             change["new_logical_name"] = new_key
 
     sources = {source.absolute() for *_, source, _ in rename_plans}
@@ -2682,10 +2682,11 @@ def normalize_sources(write_filename_prefixes: bool = False) -> list[dict[str, A
         if (destination.exists() or destination.is_symlink()) and absolute not in sources:
             raise ValueError(f"source normalization would overwrite existing file: {destination}")
 
-    with FilesystemTransaction(transaction_roots) as tx:
+    staging = [(source, source.with_name(f".{source.name}.dotcli-{uuid.uuid4().hex}.tmp"), destination)
+               for _, _, _, _, source, destination in rename_plans]
+    with FilesystemTransaction([*transaction_roots, *(temp for _, temp, _ in staging)]) as tx:
         staged: list[tuple[Path, Path]] = []
-        for _, _, _, _, source, destination in rename_plans:
-            temp = source.with_name(f".{source.name}.dotcli-{uuid.uuid4().hex}.tmp")
+        for source, temp, destination in staging:
             source.rename(temp)
             staged.append((temp, destination))
         for temp, destination in staged:

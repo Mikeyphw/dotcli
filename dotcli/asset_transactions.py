@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import errno
 import os
 import shutil
 import stat
@@ -48,7 +49,8 @@ class PathSnapshot:
             path.symlink_to(self.link_target)
             return
         if self.kind == "file":
-            path.write_bytes(self.data)
+            with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as stream:
+                stream.write(self.data)
             os.chmod(path, self.mode)
             return
         if self.kind == "directory":
@@ -83,20 +85,8 @@ def topmost_missing_parent(path: Path) -> Path | None:
 
 
 def transaction_roots(paths: Iterable[Path]) -> list[Path]:
-    """Return paths plus created-parent sentinels suitable for rollback."""
-    roots: list[Path] = []
-    seen: set[str] = set()
-    for raw_path in paths:
-        path = Path(raw_path)
-        for candidate in (path, topmost_missing_parent(path)):
-            if candidate is None:
-                continue
-            key = str(candidate.absolute())
-            if key in seen:
-                continue
-            seen.add(key)
-            roots.append(candidate)
-    return roots
+    """Return exact mutation paths, not recursively captured parent sentinels."""
+    return list(dict.fromkeys(Path(os.path.abspath(path)) for path in paths))
 
 
 def _remove_path(path: Path) -> None:
@@ -111,31 +101,69 @@ class FilesystemTransaction:
     """Rollback a bounded set of filesystem roots unless explicitly committed."""
 
     def __init__(self, paths: Iterable[Path]) -> None:
-        unique: list[Path] = []
-        seen: set[str] = set()
-        for raw_path in paths:
-            path = Path(raw_path)
-            key = str(path.absolute())
-            if key in seen:
-                continue
-            seen.add(key)
-            unique.append(path)
-        self._paths = unique
+        self._paths = transaction_roots(paths)
         self._snapshots: list[tuple[Path, PathSnapshot]] = []
+        self._missing_parents: set[Path] = set()
+        self._moves: dict[Path, Path] = {}
         self._committed = False
 
     def __enter__(self) -> "FilesystemTransaction":
-        self._snapshots = [
-            (path, PathSnapshot.capture(path)) for path in self._paths
-        ]
+        for path in self._paths:
+            if path == path.parent or (
+                path.is_dir() and not path.is_symlink()
+                and path.resolve() in {Path.home().resolve(), Path(path.anchor)}
+            ):
+                raise ValueError(f"Refusing unbounded transaction root: {path}")
+            parent = path.parent
+            while parent != parent.parent and not lexists(parent):
+                self._missing_parents.add(parent)
+                parent = parent.parent
+        self._snapshots = [(path, PathSnapshot.capture(path)) for path in self._paths]
         return self
+
+    def move_aside(self, source: Path, destination: Path) -> None:
+        """Move a captured object to a distinct, unused same-directory backup.
+
+        Rollback renames the original back rather than reconstructing it or
+        removing a directory containing unrelated siblings.
+        """
+        source = Path(os.path.abspath(source))
+        destination = Path(os.path.abspath(destination))
+        if (source not in self._paths or source in self._moves
+                or source.parent != destination.parent or lexists(destination)):
+            raise ValueError(f"Invalid transaction backup: {destination}")
+        os.rename(source, destination)
+        self._moves[source] = destination
 
     def commit(self) -> None:
         self._committed = True
 
     def rollback(self) -> None:
+        failures: list[str] = []
         for path, snapshot in reversed(self._snapshots):
-            snapshot.restore(path)
+            try:
+                if path in self._moves:
+                    backup = self._moves[path]
+                    if not lexists(backup):
+                        raise OSError(f"Original backup missing: {backup}")
+                    _remove_path(path)
+                    os.rename(backup, path)
+                elif PathSnapshot.capture(path) != snapshot:
+                    snapshot.restore(path)
+            except (OSError, ValueError) as exc:
+                failures.append(f"{path}: {exc}")
+        # A parent may now contain files unrelated to this transaction. Never
+        # recursively delete it. Empty parents are the only cleanup targets.
+        for parent in sorted(self._missing_parents, key=lambda p: len(p.parts), reverse=True):
+            try:
+                parent.rmdir()
+            except FileNotFoundError:
+                pass
+            except OSError as exc:
+                if exc.errno not in {errno.ENOTEMPTY, errno.EEXIST}:
+                    failures.append(f"{parent}: {exc}")
+        if failures:
+            raise OSError("Transaction rollback incomplete: " + "; ".join(failures))
 
     def __exit__(self, exc_type, exc, tb) -> bool:
         if exc_type is not None or not self._committed:

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import http.client
+import re
 import shlex
 import subprocess
 import time
@@ -178,17 +179,23 @@ def _should_attempt_wake(exc: subprocess.CalledProcessError) -> bool:
     return any(marker in text for marker in CONNECTIVITY_FAILURE_MARKERS)
 
 
+def _validated_ssh_target(value: str) -> str:
+    if not re.fullmatch(r"(?:[A-Za-z0-9_][A-Za-z0-9_.-]*@)?(?:[A-Za-z0-9_][A-Za-z0-9_.-]*|\[[0-9a-fA-F:]+\]|[0-9a-fA-F:]+)", value) or value.startswith("-"):
+        raise ValidationError("Invalid SSH destination; expected a host, address or user@host.")
+    return value
+
+
 def _ssh_host_for(metadata: dict[str, object]) -> str | None:
     ssh_host = metadata.get("ssh_host")
     if isinstance(ssh_host, str) and ssh_host:
-        return ssh_host
+        return _validated_ssh_target(ssh_host)
     user = metadata.get("user")
     ip = metadata.get("ip")
     if isinstance(ip, str) and ip:
         host_part = ip
         if isinstance(user, str) and user:
             host_part = f"{user}@{host_part}"
-        return host_part
+        return _validated_ssh_target(host_part)
     return None
 
 
@@ -457,14 +464,14 @@ def rsync_sync_result(host, dry_run=False, verbose=False) -> TransportResult:
     port = metadata.get("port")
     if isinstance(port, int):
         ssh_parts.extend(["-p", str(port)])
-    cmd = ["rsync", "-avz", "--delete", "-e", shlex.join(ssh_parts)]
+    cmd = ["rsync", "-avz", "-e", shlex.join(ssh_parts)]
     if is_termux_host(host):
         cmd.extend(["--no-owner", "--no-group"])
     if dry_run:
         cmd.append("--dry-run")
     if verbose or dry_run:
         cmd.append("--verbose")
-    cmd.extend([str(DOTFILES_DIR) + "/", remote_path])
+    cmd.extend(["--", str(DOTFILES_DIR) + "/", remote_path])
 
     if verbose or dry_run:
         console.print(f"Running: {' '.join(cmd)}")

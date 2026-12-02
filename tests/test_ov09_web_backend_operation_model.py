@@ -211,7 +211,7 @@ def test_ov09_history_redacts_and_bounds_persisted_jobs(monkeypatch, tmp_path):
     assert "[redacted]" in rendered
 
 
-def test_ov09_operation_cancel_marks_running_job_terminal(monkeypatch, tmp_path):
+def test_ov09_operation_cancel_requests_nonterminal_transition(monkeypatch, tmp_path):
     monkeypatch.setattr(
         "dotcli.web.operations_stream.OPERATIONS_HISTORY_PATH",
         tmp_path / "history.json",
@@ -232,6 +232,34 @@ def test_ov09_operation_cancel_marks_running_job_terminal(monkeypatch, tmp_path)
     cancelled = manager.cancel_job("cancel-me")
 
     assert cancelled is job
-    assert job.status == "cancelled"
+    assert job.status == "cancel-requested"
     assert job.cancel_requested is True
+    assert job.completed_at is None
+
+
+def test_stabilization_cancel_retains_mutation_guard_until_worker_stops(monkeypatch, tmp_path):
+    monkeypatch.setattr("dotcli.web.operations_stream.OPERATIONS_HISTORY_PATH", tmp_path / "history.json")
+    manager = OperationStreamManager()
+    started, release = threading.Event(), threading.Event()
+
+    def runner(emit):
+        started.set()
+        assert release.wait(5)
+        return _success_state()
+
+    job = manager.start_job(action="rsync-sync", scope="alpha", dry_run=False, selected_hosts=["alpha"], runner=runner)
+    try:
+        assert started.wait(2)
+        manager.cancel_job(job.job_id)
+        assert job.completed_at is None
+        assert job.status == "cancel-requested"
+        with pytest.raises(ValidationError, match="already running"):
+            manager.start_job(action="rsync-exec", scope="alpha", dry_run=False, selected_hosts=["alpha"], runner=lambda emit: _success_state())
+    finally:
+        release.set()
+    deadline = time.monotonic() + 5
+    while job.completed_at is None and time.monotonic() < deadline:
+        time.sleep(0.01)
     assert job.completed_at is not None
+    assert job.status == "success"
+    assert "ran to completion" in job.summary

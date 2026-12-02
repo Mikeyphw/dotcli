@@ -55,7 +55,7 @@ def test_production_binary_manifest_validator_accepts_capability_metadata() -> N
     from dotcli.bin_manager import load_binaries_manifest
     data = load_binaries_manifest(ROOT / "dotfiles/bin/binaries.yaml")
     assert data["binaries"]["move-to-symlink"]["requires_commands_by_mode"]["rsync"] == ["rsync"]
-    assert data["binaries"]["sshhelper"]["optional_commands"] == ["fzf", "pv"]
+    assert data["binaries"]["sshhelper"]["optional_commands"] == ["fzf", "ssh-copy-id"]
 
 def test_package_install_smoke_is_part_of_configured_regression() -> None:
     packaging = text("tests/test_ov03_04_results_packaging.py")

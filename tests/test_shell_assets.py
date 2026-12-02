@@ -201,3 +201,19 @@ def test_secret_prompt_rejects_empty_passphrase(tmp_path, monkeypatch):
 
     with pytest.raises(ValueError, match="prompt was empty"):
         shell_assets.add_shell_asset("env", "API_TOKEN", value="super-secret", secret=True)
+
+
+def test_stabilization_secret_preview_and_private_output(tmp_path, monkeypatch):
+    _patch_paths(monkeypatch, tmp_path)
+    monkeypatch.setenv(shell_assets.SECRET_KEY_ENV, "test-passphrase")
+    shell_assets.add_shell_asset("env", "API_TOKEN", value="private-fixture-token", secret=True)
+    preview = shell_assets.render_shell_assets("host1", "user", write=False)
+    assert "private-fixture-token" not in repr(preview)
+    result = shell_assets.render_shell_assets("host1", "user", write=True)
+    path = tmp_path / "generated-assets" / "host1" / "user" / "common-exports.sh"
+    assert "private-fixture-token" in path.read_text()
+    assert path.stat().st_mode & 0o777 == 0o600
+    assert "private-fixture-token" not in repr(result)
+    path.chmod(0o644)
+    shell_assets.render_shell_assets("host1", "user", write=True)
+    assert path.stat().st_mode & 0o777 == 0o600

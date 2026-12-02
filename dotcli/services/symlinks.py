@@ -331,30 +331,30 @@ def _symlink_transaction_paths(
     tracking_base: Path,
     host_name: str,
 ) -> list[Path]:
-    paths: list[Path] = [tracking_base, tracking_base / f"{host_name}_symlinks.json"]
+    paths: list[Path] = [tracking_base / f"{host_name}_symlinks.json"]
     for spec in specs:
-        paths.extend([spec.target, spec.target.parent])
+        paths.append(spec.target)
         if spec.file_type == "file" and spec.executable:
-            paths.append(spec.source)
+            paths.append(spec.source.resolve())
         if spec.file_type == "dir" and target_is_path_directory(spec.target):
             paths.extend(executable_payload_files(spec.source))
     for target_key in stale:
-        paths.extend([Path(target_key), Path(target_key).parent])
-        source = previous.get(target_key, {}).get("source", "")
-        if source:
-            paths.append(Path(source))
+        paths.append(Path(target_key))
     return transaction_roots(paths)
 
-def backup_existing_target(target_path: Path) -> Path:
+def backup_existing_target(target_path: Path, *, transaction: FilesystemTransaction | None = None) -> Path:
     timestamp = datetime.now().strftime("%Y%m%d%H%M%S")
     backup_path = target_path.with_name(f"{target_path.name}.backup-{timestamp}")
     counter = 1
-    while backup_path.exists():
+    while _lexists(backup_path):
         backup_path = target_path.with_name(
             f"{target_path.name}.backup-{timestamp}-{counter}"
         )
         counter += 1
-    shutil.move(str(target_path), str(backup_path))
+    if transaction is None:
+        shutil.move(str(target_path), str(backup_path))
+    else:
+        transaction.move_aside(target_path, backup_path)
     return backup_path
 
 
@@ -640,7 +640,7 @@ def apply_symlink_plan(
                             else:
                                 spec.target.unlink()
                         else:
-                            backup_path = backup_existing_target(spec.target)
+                            backup_path = backup_existing_target(spec.target, transaction=transaction)
                             backup_row = {
                                 "host": host_name,
                                 "target": target_str,
@@ -673,7 +673,7 @@ def apply_symlink_plan(
                 tracking_file = tracking_base / f"{host_name}_symlinks.json"
                 dump_json(tracking_file, _tracking_payload(host_name, desired_records))
                 transaction.commit()
-        except (OSError, ExternalServiceError) as exc:
+        except (OSError, ValueError, ExternalServiceError) as exc:
             for key, length in global_lengths.items():
                 del results[key][length:]
             error_row = {

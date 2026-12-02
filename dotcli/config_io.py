@@ -109,7 +109,7 @@ def _fsync_directory(path: Path) -> None:
         os.close(fd)
 
 
-def atomic_write_text(path: Path, text: str) -> None:
+def atomic_write_text(path: Path, text: str, *, mode: int | None = None) -> None:
     """Atomically publish text using a unique same-directory temporary file."""
     destination = Path(path)
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -126,7 +126,9 @@ def atomic_write_text(path: Path, text: str) -> None:
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:
             _write_text_and_sync(handle, text)
-        if previous_mode is not None:
+        if mode is not None:
+            os.chmod(temp_path, mode)
+        elif previous_mode is not None:
             os.chmod(temp_path, previous_mode)
         os.replace(temp_path, destination)
         _fsync_directory(destination.parent)
@@ -180,13 +182,16 @@ def load_json5(path: Path) -> dict[str, Any]:
     return dict(_ensure_mapping(data, path))
 
 
-def _backup_legacy_file(path: Path) -> Path:
+def _backup_legacy_file(path: Path, *, transaction: FilesystemTransaction | None = None) -> Path:
     backup_path = path.with_name(f"{path.name}.migrated.bak")
     counter = 1
-    while backup_path.exists():
+    while backup_path.exists() or backup_path.is_symlink():
         backup_path = path.with_name(f"{path.name}.migrated.{counter}.bak")
         counter += 1
-    shutil.move(str(path), str(backup_path))
+    if transaction is None:
+        shutil.move(str(path), str(backup_path))
+    else:
+        transaction.move_aside(path, backup_path)
     return backup_path
 
 
@@ -203,15 +208,13 @@ def migrate_legacy_config(
             data = load_json(legacy_path)
         if validator is not None:
             validator(data, legacy_path)
-        # Migration mutates two paths: the new YAML authority and the old legacy
-        # file, which is moved to a sibling backup name.  Snapshot the legacy
-        # directory as well so a failure after the move cannot leave both the
-        # published YAML and a stray backup while the legacy authority vanishes.
+        # Capture only the two authorities; the transaction records the exact
+        # sibling backup rename and restores it without touching other files.
         with FilesystemTransaction(
-            transaction_roots([yaml_path, legacy_path, legacy_path.parent])
+            transaction_roots([yaml_path, legacy_path])
         ) as transaction:
             dump_yaml(yaml_path, data)
-            _backup_legacy_file(legacy_path)
+            _backup_legacy_file(legacy_path, transaction=transaction)
             transaction.commit()
         return load_yaml(yaml_path)
     return {}

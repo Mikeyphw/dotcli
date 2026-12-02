@@ -131,3 +131,21 @@ def test_ensure_localhost_binding_allows_remote_with_override_and_token(monkeypa
     monkeypatch.setenv("DOTCLI_WEB_ALLOW_REMOTE", "1")
     monkeypatch.setenv("DOTCLI_WEB_AUTH_TOKEN", "dev-token")
     ensure_localhost_binding("0.0.0.0")
+
+
+def test_stabilization_auth_covers_reads_and_streams(monkeypatch):
+    from fastapi.testclient import TestClient
+    from dotcli.web.app import create_app
+
+    monkeypatch.setenv("DOTCLI_WEB_AUTH_TOKEN", "fixture-token")
+    with TestClient(create_app()) as client:
+        for path in ("/", "/operations", "/operations/jobs/missing/events", "/openapi.json"):
+            response = client.get(path)
+            assert response.status_code == 401
+            assert response.headers["cache-control"] == "no-store"
+        assert client.get("/openapi.json", auth=("dotcli", "fixture-token")).status_code == 200
+        assert client.get("/openapi.json", headers={"Authorization": "Bearer fixture-token"}).status_code == 200
+        assert client.get("/openapi.json", headers={"X-Dotcli-Web-Token": "fixture-token"}).status_code == 200
+        monkeypatch.delenv("DOTCLI_WEB_AUTH_TOKEN")
+        monkeypatch.setenv("DOTCLI_WEB_ALLOW_REMOTE", "1")
+        assert client.get("/openapi.json").status_code == 401

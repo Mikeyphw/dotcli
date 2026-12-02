@@ -568,7 +568,7 @@ def add_completion(
     transaction_paths = [
         _completions_manifest_path(),
         _binaries_manifest_path(),
-        _completion_root(scope, host),
+        completion_path,
     ]
     try:
         with FilesystemTransaction(transaction_paths) as transaction:
@@ -594,7 +594,7 @@ def remove_completion(name: str) -> dict[str, Any]:
     _detach_binary_link(binaries_data, data, completion_name=name)
     try:
         with FilesystemTransaction(
-            [path.parent, _completions_manifest_path(), _binaries_manifest_path()]
+            [path, _completions_manifest_path(), _binaries_manifest_path()]
         ) as transaction:
             if _lexists(path):
                 path.unlink()
@@ -628,7 +628,7 @@ def rename_completion(name: str, new_name: str) -> dict[str, Any]:
             binary_entry["completion_name"] = new_name
     try:
         with FilesystemTransaction(
-            [path.parent, _completions_manifest_path(), _binaries_manifest_path()]
+            [path, _completions_manifest_path(), _binaries_manifest_path()]
         ) as transaction:
             completions.pop(name, None)
             completions[new_name] = entry
@@ -657,11 +657,9 @@ def move_completion(
     )
     if path != target and _lexists(target):
         raise ValueError(f"Completion destination already exists: {target}")
-    old_root = path.parent
-    new_root = target.parent
     try:
         with FilesystemTransaction(
-            [old_root, new_root, _completions_manifest_path()]
+            [path, target, _completions_manifest_path()]
         ) as transaction:
             _ensure_parent(target)
             if _lexists(path) and path != target:
@@ -744,8 +742,8 @@ def relink_completion(
         else:
             entry.pop("binary", None)
     transaction_paths = [
-        old_path.parent,
-        new_path.parent,
+        old_path,
+        new_path,
         _completions_manifest_path(),
         _binaries_manifest_path(),
     ]

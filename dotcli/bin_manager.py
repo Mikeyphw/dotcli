@@ -709,17 +709,17 @@ def _restore_transaction_paths(
     for entry in (current_entry, restored_entry):
         if isinstance(entry, dict) and _asset_kind(entry) != "completion_only":
             try:
-                paths.append(_resolve_entry_path(entry).parent)
+                paths.append(_resolve_entry_path(entry))
             except ValueError:
                 pass
     for entry in current_completions.values():
         if isinstance(entry, dict):
             try:
-                paths.append(completions._resolve_entry_path(entry).parent)
+                paths.append(completions._resolve_entry_path(entry))
             except ValueError:
                 pass
     if isinstance(restored_completion, dict):
-        paths.append(completions._resolve_entry_path(restored_completion).parent)
+        paths.append(completions._resolve_entry_path(restored_completion))
     return paths
 
 
@@ -1337,12 +1337,12 @@ def add_binary(
     binaries[name] = entry
 
     transaction_paths = [
-        binary_path.parent,
+        binary_path,
         _default_binaries_manifest_path(),
         Path(completions.completions_file()),
     ]
     if completion_path is not None:
-        transaction_paths.append(completion_path.parent)
+        transaction_paths.append(completion_path)
     try:
         with FilesystemTransaction(transaction_paths) as transaction:
             _write_script_template(binary_path, interpreter=interpreter)
@@ -1497,9 +1497,9 @@ def remove_binary(name: str) -> dict[str, Any]:
         Path(completions.completions_file()),
     ]
     if binary_path is not None:
-        transaction_paths.extend([binary_path, binary_path.parent])
+        transaction_paths.append(binary_path)
     if completion_path is not None:
-        transaction_paths.extend([completion_path, completion_path.parent])
+        transaction_paths.append(completion_path)
     try:
         with FilesystemTransaction(transaction_roots(transaction_paths)) as transaction:
             if (
@@ -1582,15 +1582,15 @@ def rename_binary(name: str, new_name: str) -> dict[str, Any]:
     if not isinstance(entry, dict):
         raise ValueError(f"Binary '{name}' disappeared after backup")
     transaction_paths = [
-        binary_path.parent,
-        new_binary_path.parent,
+        binary_path,
+        new_binary_path,
         _default_binaries_manifest_path(),
         Path(completions.completions_file()),
     ]
     if completion_path is not None:
-        transaction_paths.append(completion_path.parent)
+        transaction_paths.append(completion_path)
     if new_completion_path is not None:
-        transaction_paths.append(new_completion_path.parent)
+        transaction_paths.append(new_completion_path)
     try:
         with FilesystemTransaction(transaction_paths) as transaction:
             if _lexists(binary_path) and binary_path != new_binary_path:
@@ -1679,15 +1679,15 @@ def move_binary(name: str, *, scope: str, host: str | None = None) -> dict[str, 
     if not isinstance(entry, dict):
         raise ValueError(f"Binary '{name}' disappeared after backup")
     transaction_paths = [
-        current_binary_path.parent,
-        target_binary_path.parent,
+        current_binary_path,
+        target_binary_path,
         _default_binaries_manifest_path(),
         Path(completions.completions_file()),
     ]
     if completion_path is not None:
-        transaction_paths.append(completion_path.parent)
+        transaction_paths.append(completion_path)
     if target_completion_path is not None:
-        transaction_paths.append(target_completion_path.parent)
+        transaction_paths.append(target_completion_path)
     try:
         with FilesystemTransaction(transaction_paths) as transaction:
             _ensure_target_parent(target_binary_path)
