@@ -11,7 +11,7 @@ Host pc
 Host mom
     HostName 192.168.15.7
     Port 8022
-    User Mike
+    User u0_a291
     IdentityFile ~/.ssh/mom_termux_ed25519
     IdentitiesOnly yes
     ServerAliveInterval 30
