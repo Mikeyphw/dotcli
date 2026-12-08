@@ -1,5 +1,7 @@
 """FastAPI application factory for the dotcli web UI."""
 
+import base64
+import binascii
 import os
 import secrets
 import time
@@ -23,7 +25,7 @@ CSRF_COOKIE_NAME = "dotcli_csrf_token"
 def create_app():
     try:
         from fastapi import FastAPI, HTTPException, Request
-        from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
+        from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse, PlainTextResponse
         from fastapi.staticfiles import StaticFiles
         from fastapi.templating import Jinja2Templates
     except (
@@ -178,21 +180,37 @@ def create_app():
     def _is_truthy(value: object) -> bool:
         return str(value or "").lower() in {"1", "true", "on", "yes"}
 
-    def _validate_web_auth(request: FastAPIRequest) -> None:
+    def _web_authenticated(request: FastAPIRequest) -> bool:
         expected = os.environ.get("DOTCLI_WEB_AUTH_TOKEN", "").strip()
         if not expected:
-            return
-        bearer = str(request.headers.get("authorization") or "")
+            return not _is_truthy(os.environ.get("DOTCLI_WEB_ALLOW_REMOTE"))
+        authorization = str(request.headers.get("authorization") or "")
         submitted = str(request.headers.get("x-dotcli-web-token") or "").strip()
-        if bearer.lower().startswith("bearer "):
-            submitted = bearer[7:].strip()
-        if not secrets.compare_digest(submitted, expected):
-            raise ValidationError(
-                "Web mutation requires a valid DOTCLI_WEB_AUTH_TOKEN header."
+        if authorization.lower().startswith("bearer "):
+            submitted = authorization[7:].strip()
+        elif authorization.lower().startswith("basic "):
+            try:
+                credentials = base64.b64decode(authorization[6:], validate=True).decode("utf-8")
+                username, separator, submitted = credentials.partition(":")
+                if username != "dotcli" or not separator:
+                    return False
+            except (ValueError, UnicodeError, binascii.Error):
+                return False
+        return secrets.compare_digest(submitted.encode("utf-8"), expected.encode("utf-8"))
+
+    @app.middleware("http")
+    async def require_web_auth(request: FastAPIRequest, call_next):
+        if not _web_authenticated(request):
+            return PlainTextResponse(
+                "DotCLI authentication required.", status_code=401,
+                headers={"WWW-Authenticate": 'Basic realm="DotCLI"', "Cache-Control": "no-store"},
             )
+        response = await call_next(request)
+        if os.environ.get("DOTCLI_WEB_AUTH_TOKEN", "").strip():
+            response.headers["Cache-Control"] = "no-store"
+        return response
 
     async def _validate_csrf(request: FastAPIRequest) -> None:
-        _validate_web_auth(request)
         form = await request.form()
         submitted = str(form.get("csrf_token") or "").strip()
         expected = str(

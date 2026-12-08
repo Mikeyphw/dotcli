@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """
 Symlinks module for dotfile build system.
 
@@ -11,16 +10,15 @@ import argparse
 from pathlib import Path
 from typing import Any
 
+from rich import box
 from rich.console import Console
 from rich.panel import Panel
-from rich import box
 from rich.table import Table
 
 from .config_validation import format_config_error
 from .dotclirc_manager import dotclirc_fragments_exist
 from .errors import NotFoundError, ValidationError
 from .host_resolution import get_host
-from .results import OperationResult
 from .paths import (
     DOTFILES_DIR,
     HOME_DIR,
@@ -28,6 +26,7 @@ from .paths import (
     legacy_config_files,
     tracking_dir,
 )
+from .results import OperationResult
 from .services.symlinks import (
     apply_symlink_plan,
     entry_for_host,
@@ -151,12 +150,9 @@ def _prepare_target_path(
 
     is_managed_target = str(target_path) in managed_targets
     if is_managed_target:
-        if target_path.is_dir() and not target_path.is_symlink():
-            import shutil
-
-            shutil.rmtree(target_path)
-        else:
-            target_path.unlink()
+        if not target_path.is_symlink():
+            return False, f"Refusing to remove non-symlink managed target {target_str} without identity proof."
+        target_path.unlink()
         return True, None
 
     if not force:

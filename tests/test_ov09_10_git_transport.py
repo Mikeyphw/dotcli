@@ -93,6 +93,12 @@ def test_ssh_host_and_explicit_port_are_used_for_execution_and_probe():
     }
     assert rsync._ssh_command_for(metadata, "id") == [
         "ssh",
+        "-o",
+        "ConnectTimeout=8",
+        "-o",
+        "ConnectionAttempts=1",
+        "-o",
+        "BatchMode=yes",
         "-p",
         "8022",
         "termux-alias",
@@ -101,7 +107,9 @@ def test_ssh_host_and_explicit_port_are_used_for_execution_and_probe():
     assert rsync._ssh_test_cmd(metadata) == [
         "ssh",
         "-o",
-        "ConnectTimeout=2",
+        "ConnectTimeout=8",
+        "-o",
+        "ConnectionAttempts=1",
         "-o",
         "BatchMode=yes",
         "-p",
@@ -125,7 +133,7 @@ def test_rsync_sync_honors_port_with_ssh_host(mock_hosts, mock_run):
     assert rsync.rsync_sync("remote", dry_run=True) is True
     cmd = mock_run.call_args.args[0]
     transport = cmd[cmd.index("-e") + 1]
-    assert transport == "ssh -p 8022"
+    assert transport == "ssh -o ConnectTimeout=8 -o ConnectionAttempts=1 -o BatchMode=yes -p 8022"
     assert cmd[-1] == "remote-alias:~/.dotfiles"
 
 
@@ -213,4 +221,19 @@ def test_chroot_rsync_targets_configured_chroot_filesystem(mock_hosts, mock_run)
     assert cmd[-1] == (
         "android:/data/local/tmp/chrootubuntu/home/mike/.dotfiles"
     )
-    assert cmd[cmd.index("-e") + 1] == "ssh -p 8022"
+    assert cmd[cmd.index("-e") + 1] == "ssh -o ConnectTimeout=8 -o ConnectionAttempts=1 -o BatchMode=yes -p 8022"
+
+
+@patch("dotcli.rsync.subprocess.run")
+@patch("dotcli.rsync._load_hosts_config")
+def test_stabilization_rsync_is_non_deleting_and_rejects_option_destination(mock_hosts, mock_run):
+    mock_hosts.return_value = {"remote": {"enabled": True, "ssh_host": "remote-alias"}}
+    assert rsync.rsync_sync("remote", dry_run=True)
+    cmd = mock_run.call_args.args[0]
+    assert "--delete" not in cmd
+    assert cmd[-3] == "--"
+    mock_run.reset_mock()
+    mock_hosts.return_value["remote"]["ssh_host"] = "-oProxyCommand=unexpected"
+    with pytest.raises(ValidationError, match="Invalid SSH destination"):
+        rsync.rsync_sync("remote", dry_run=True)
+    mock_run.assert_not_called()

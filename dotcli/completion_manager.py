@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import os
+import os as _os
 import re
 import shutil
 import subprocess
@@ -15,15 +15,22 @@ from .completion_renderers import (
     render_completion,
     renderer_id_for_entry,
 )
-from .config_io import dump_yaml, load_yaml
+from .config_io import atomic_write_text, dump_yaml, load_yaml
 from .config_validation import (
     format_config_error,
     validate_binaries_config,
     validate_completions_config,
 )
+from .errors import ManifestValueError
 from .host_resolution import get_host
 from .invariants import confined_path, validate_host_id, validate_name_component
-from .paths import DOTCLI_DIR, DOTFILES_DIR, binaries_file, completions_file
+from .paths import DOTCLI_DIR as _DOTCLI_DIR
+from .paths import DOTFILES_DIR, binaries_file, completions_file
+
+# Preserve established module-level imports for existing callers.
+DOTCLI_DIR = _DOTCLI_DIR
+os = _os
+
 
 DEFAULT_COMPLETION_KINDS = ["zsh", "bash", "fish", "generated"]
 COMPDEF_RE = re.compile(r"^\s*#compdef\s+(.+?)\s*$")
@@ -151,9 +158,9 @@ def _validate_binary_link(
     binary_entry = binaries.get(binary)
     completion_entry = completions.get(completion_name)
     if not isinstance(binary_entry, dict):
-        raise ValueError(f"Binary '{binary}' not found")
+        raise ManifestValueError(f"Binary '{binary}' not found")
     if not isinstance(completion_entry, dict):
-        raise ValueError(f"Completion '{completion_name}' not found")
+        raise ManifestValueError(f"Completion '{completion_name}' not found")
     existing_completion = str(binary_entry.get("completion_name", "") or "")
     if existing_completion and existing_completion != completion_name:
         raise ValueError(
@@ -215,8 +222,8 @@ def _write_completion_stub(
         return
     _ensure_parent(path)
     compdef_names = [command_name, *(aliases or [])]
-    path.write_text(
-        "\n".join(
+    atomic_write_text(
+        path, "\n".join(
             [
                 f"#compdef {' '.join(compdef_names)}",
                 "",
@@ -228,7 +235,7 @@ def _write_completion_stub(
                 "",
             ]
         ),
-        encoding="utf-8",
+        create_only=True, new_mode=0o666,
     )
 
 
@@ -290,8 +297,8 @@ def migrate_legacy_completion_assets() -> None:
             validate_completions_config(completions_data, completions_path)
         except (OSError, RuntimeError, TypeError, ValueError):
             completions_data = _empty_manifest()
-    binaries = dict((binaries_data.get("binaries", {}) or {}))
-    completions = dict((completions_data.get("completions", {}) or {}))
+    binaries = dict(binaries_data.get("binaries", {}) or {})
+    completions = dict(completions_data.get("completions", {}) or {})
     changed = False
 
     def merge_candidate(completion_name: str, candidate: dict[str, Any]) -> None:
@@ -302,7 +309,7 @@ def migrate_legacy_completion_assets() -> None:
             changed = True
             return
         if not isinstance(existing, dict):
-            raise ValueError(
+            raise ManifestValueError(
                 f"Legacy completion migration collision for '{completion_name}'"
             )
         if _completion_semantics(existing) != _completion_semantics(candidate):
@@ -568,7 +575,7 @@ def add_completion(
     transaction_paths = [
         _completions_manifest_path(),
         _binaries_manifest_path(),
-        _completion_root(scope, host),
+        completion_path,
     ]
     try:
         with FilesystemTransaction(transaction_paths) as transaction:
@@ -594,7 +601,7 @@ def remove_completion(name: str) -> dict[str, Any]:
     _detach_binary_link(binaries_data, data, completion_name=name)
     try:
         with FilesystemTransaction(
-            [path.parent, _completions_manifest_path(), _binaries_manifest_path()]
+            [path, _completions_manifest_path(), _binaries_manifest_path()]
         ) as transaction:
             if _lexists(path):
                 path.unlink()
@@ -628,7 +635,7 @@ def rename_completion(name: str, new_name: str) -> dict[str, Any]:
             binary_entry["completion_name"] = new_name
     try:
         with FilesystemTransaction(
-            [path.parent, _completions_manifest_path(), _binaries_manifest_path()]
+            [path, _completions_manifest_path(), _binaries_manifest_path()]
         ) as transaction:
             completions.pop(name, None)
             completions[new_name] = entry
@@ -657,11 +664,9 @@ def move_completion(
     )
     if path != target and _lexists(target):
         raise ValueError(f"Completion destination already exists: {target}")
-    old_root = path.parent
-    new_root = target.parent
     try:
         with FilesystemTransaction(
-            [old_root, new_root, _completions_manifest_path()]
+            [path, target, _completions_manifest_path()]
         ) as transaction:
             _ensure_parent(target)
             if _lexists(path) and path != target:
@@ -718,7 +723,7 @@ def relink_completion(
     data = load_completions_manifest()
     entry = (data.setdefault("completions", {})).get(name)
     if not isinstance(entry, dict):
-        raise ValueError(f"Completion '{name}' not found")
+        raise ManifestValueError(f"Completion '{name}' not found")
     old_path = _resolve_entry_path(entry)
     next_scope = scope or str(entry.get("scope", "common"))
     next_host = host if next_scope == "host" else None
@@ -744,8 +749,8 @@ def relink_completion(
         else:
             entry.pop("binary", None)
     transaction_paths = [
-        old_path.parent,
-        new_path.parent,
+        old_path,
+        new_path,
         _completions_manifest_path(),
         _binaries_manifest_path(),
     ]
@@ -786,16 +791,14 @@ def generate_completion(name: str) -> dict[str, Any]:
     path = _resolve_entry_path(entry)
     _ensure_parent(path)
     renderer_ids = registered_renderer_ids()
-    if generated_by in renderer_ids or generated_by in LEGACY_GENERIC_RENDERER_IDS:
-        rendered = render_completion(name, entry)
-    elif renderer_id_for_entry(entry, name) in renderer_ids:
+    if generated_by in renderer_ids or generated_by in LEGACY_GENERIC_RENDERER_IDS or renderer_id_for_entry(entry, name) in renderer_ids:
         rendered = render_completion(name, entry)
     else:
         result = subprocess.run(
             generated_by, shell=True, text=True, capture_output=True, check=True
         )
         rendered = result.stdout
-    path.write_text(rendered, encoding="utf-8")
+    atomic_write_text(path, rendered, new_mode=0o666)
     _invalidate_completion_caches()
     return {"name": name, "path": path, "renderer": renderer_id_for_entry(entry, name)}
 
@@ -873,9 +876,8 @@ def completion_doctor(
         if row["kind"] != "zsh" and row["path"].name.startswith("_"):
             problems.append("zsh-style source filename used by non-zsh completion")
         generated_by = str(entry.get("generated_by", "") or "").strip()
-        if generated_by:
-            if generated_by not in renderer_ids and generated_by not in LEGACY_GENERIC_RENDERER_IDS:
-                problems.append("generated_by is not a registered renderer id")
+        if (generated_by) and (generated_by not in renderer_ids and generated_by not in LEGACY_GENERIC_RENDERER_IDS):
+            problems.append("generated_by is not a registered renderer id")
         if row["exists"]:
             expected_text = render_completion(row["name"], entry) if generated_by else ""
             if expected_text:

@@ -1,0 +1,525 @@
+{
+  "roadmap": "DOTCLI_ENVIRONMENT_PLATFORM_V1",
+  "baseline": {
+    "commit": "8b36e0a21b397fd9d48e708031399cb99b798523",
+    "tree": "bc8e2220c2a700d61c0bc05253e53e0b75f56f42"
+  },
+  "milestones": [
+    {
+      "id": "M01",
+      "batch": "A",
+      "title": "Precise mutation boundaries",
+      "implementation": "implemented",
+      "acceptance": "not_accepted",
+      "promises": [
+        "Exact leaf snapshots and protected roots; no recursive directory rollback",
+        "Explicit missing-parent cleanup and inode-preserving directory backup moves",
+        "Exact host scaffold, fragment, Zsh composite and generated-shell mutation boundaries",
+        "Nested transaction failure restoration and refusal to erase unrelated directory content"
+      ],
+      "regressions": [
+        "tests/test_m01_precise_mutation_boundaries.py",
+        "tests/test_ov04_transactional_mutation_engine.py",
+        "tests/test_ov05_06_dry_run_host_transaction.py",
+        "tests/test_ov21_22_zsh_cli_completion.py"
+      ]
+    },
+    {
+      "id": "M02",
+      "batch": "A",
+      "title": "Filesystem integrity",
+      "implementation": "implemented",
+      "acceptance": "not_accepted",
+      "promises": [
+        "Metadata-aware exact-leaf snapshots and rollback, with hard-link safety and explicit capability refusals",
+        "Directory-bound atomic publication of configuration, generated stubs, shell files, encrypted stores and binary backup payloads",
+        "Parent identity, no-clobber activation and destination readback, preserving detected competing writes",
+        "Backup identity and metadata verification before commit and rollback; no recursive parent restoration"
+      ],
+      "regressions": [
+        "tests/test_m02_filesystem_integrity.py",
+        "tests/test_ov02_atomic_persistence.py",
+        "tests/test_ov04_transactional_mutation_engine.py",
+        "tests/test_ov13_14_binary_completion_transactions.py",
+        "tests/test_ov15_16_service_secret_contracts.py",
+        "tests/test_zsh.py"
+      ],
+      "limitations": [
+        "Cross-process locking and crash-durable recovery belong to M03/M04; no adversarial existing-leaf compare-and-swap guarantee",
+        "ctime is not restorable; unavailable xattrs and directory fsync are capability-specific; atime readback may itself update atime",
+        "Historical backup payloads cannot supply metadata never recorded"
+      ]
+    },
+    {
+      "id": "M03",
+      "batch": "A",
+      "title": "Persistent transactions",
+      "implementation": "not_started",
+      "acceptance": "not_accepted"
+    },
+    {
+      "id": "M04",
+      "batch": "A",
+      "title": "Resource locking",
+      "implementation": "not_started",
+      "acceptance": "not_accepted"
+    },
+    {
+      "id": "M05",
+      "batch": "A",
+      "title": "Transaction qualification",
+      "implementation": "not_started",
+      "acceptance": "not_accepted"
+    },
+    {
+      "id": "M06",
+      "batch": "B",
+      "title": "Cancellation correctness",
+      "implementation": "partial",
+      "acceptance": "not_accepted"
+    },
+    {
+      "id": "M07",
+      "batch": "B",
+      "title": "Shared execution coordinator",
+      "implementation": "not_started",
+      "acceptance": "not_accepted"
+    },
+    {
+      "id": "M08",
+      "batch": "B",
+      "title": "Subprocess supervision",
+      "implementation": "not_started",
+      "acceptance": "not_accepted"
+    },
+    {
+      "id": "M09",
+      "batch": "B",
+      "title": "Persistent operation history",
+      "implementation": "not_started",
+      "acceptance": "not_accepted"
+    },
+    {
+      "id": "M10",
+      "batch": "B",
+      "title": "Execution contract",
+      "implementation": "not_started",
+      "acceptance": "not_accepted"
+    },
+    {
+      "id": "M11",
+      "batch": "C",
+      "title": "Plaintext secret containment",
+      "implementation": "partial",
+      "acceptance": "not_accepted"
+    },
+    {
+      "id": "M12",
+      "batch": "C",
+      "title": "Secret storage v2",
+      "implementation": "not_started",
+      "acceptance": "not_accepted"
+    },
+    {
+      "id": "M13",
+      "batch": "C",
+      "title": "Web authentication",
+      "implementation": "partial",
+      "acceptance": "not_accepted"
+    },
+    {
+      "id": "M14",
+      "batch": "C",
+      "title": "Web security hardening",
+      "implementation": "not_started",
+      "acceptance": "not_accepted"
+    },
+    {
+      "id": "M15",
+      "batch": "C",
+      "title": "Security qualification",
+      "implementation": "not_started",
+      "acceptance": "not_accepted"
+    },
+    {
+      "id": "M16",
+      "batch": "D",
+      "title": "Explicit runtime context",
+      "implementation": "not_started",
+      "acceptance": "not_accepted"
+    },
+    {
+      "id": "M17",
+      "batch": "D",
+      "title": "Namespaced state storage",
+      "implementation": "not_started",
+      "acceptance": "not_accepted"
+    },
+    {
+      "id": "M18",
+      "batch": "D",
+      "title": "Configuration schemas",
+      "implementation": "not_started",
+      "acceptance": "not_accepted"
+    },
+    {
+      "id": "M19",
+      "batch": "D",
+      "title": "Configuration concurrency",
+      "implementation": "not_started",
+      "acceptance": "not_accepted"
+    },
+    {
+      "id": "M20",
+      "batch": "D",
+      "title": "Effective configuration inspector",
+      "implementation": "not_started",
+      "acceptance": "not_accepted"
+    },
+    {
+      "id": "M21",
+      "batch": "E",
+      "title": "Desired-state engine",
+      "implementation": "not_started",
+      "acceptance": "not_accepted"
+    },
+    {
+      "id": "M22",
+      "batch": "E",
+      "title": "Unified plan and diff",
+      "implementation": "not_started",
+      "acceptance": "not_accepted"
+    },
+    {
+      "id": "M23",
+      "batch": "E",
+      "title": "Transactional builder",
+      "implementation": "not_started",
+      "acceptance": "not_accepted"
+    },
+    {
+      "id": "M24",
+      "batch": "E",
+      "title": "Deployment reconciliation",
+      "implementation": "not_started",
+      "acceptance": "not_accepted"
+    },
+    {
+      "id": "M25",
+      "batch": "E",
+      "title": "Deployment verification",
+      "implementation": "not_started",
+      "acceptance": "not_accepted"
+    },
+    {
+      "id": "M26",
+      "batch": "F",
+      "title": "Git correctness",
+      "implementation": "not_started",
+      "acceptance": "not_accepted"
+    },
+    {
+      "id": "M27",
+      "batch": "F",
+      "title": "Git recovery",
+      "implementation": "not_started",
+      "acceptance": "not_accepted"
+    },
+    {
+      "id": "M28",
+      "batch": "F",
+      "title": "SSH transport",
+      "implementation": "not_started",
+      "acceptance": "not_accepted"
+    },
+    {
+      "id": "M29",
+      "batch": "F",
+      "title": "Safe rsync engine",
+      "implementation": "partial",
+      "acceptance": "not_accepted"
+    },
+    {
+      "id": "M30",
+      "batch": "F",
+      "title": "Multi-host synchronization",
+      "implementation": "not_started",
+      "acceptance": "not_accepted"
+    },
+    {
+      "id": "M31",
+      "batch": "G",
+      "title": "Unified dependency authority",
+      "implementation": "not_started",
+      "acceptance": "not_accepted"
+    },
+    {
+      "id": "M32",
+      "batch": "G",
+      "title": "Platform dependency resolution",
+      "implementation": "not_started",
+      "acceptance": "not_accepted"
+    },
+    {
+      "id": "M33",
+      "batch": "G",
+      "title": "Atomic installation and upgrades",
+      "implementation": "partial",
+      "acceptance": "not_accepted"
+    },
+    {
+      "id": "M34",
+      "batch": "G",
+      "title": "Installation ownership",
+      "implementation": "not_started",
+      "acceptance": "not_accepted"
+    },
+    {
+      "id": "M35",
+      "batch": "G",
+      "title": "Reproducible distributions",
+      "implementation": "not_started",
+      "acceptance": "not_accepted"
+    },
+    {
+      "id": "M36",
+      "batch": "H",
+      "title": "Host profiles",
+      "implementation": "not_started",
+      "acceptance": "not_accepted"
+    },
+    {
+      "id": "M37",
+      "batch": "H",
+      "title": "Capability detection",
+      "implementation": "not_started",
+      "acceptance": "not_accepted"
+    },
+    {
+      "id": "M38",
+      "batch": "H",
+      "title": "Declarative packages",
+      "implementation": "not_started",
+      "acceptance": "not_accepted"
+    },
+    {
+      "id": "M39",
+      "batch": "H",
+      "title": "Host provisioning",
+      "implementation": "not_started",
+      "acceptance": "not_accepted"
+    },
+    {
+      "id": "M40",
+      "batch": "H",
+      "title": "Host lifecycle",
+      "implementation": "not_started",
+      "acceptance": "not_accepted"
+    },
+    {
+      "id": "M41",
+      "batch": "I",
+      "title": "Startup profiling",
+      "implementation": "not_started",
+      "acceptance": "not_accepted"
+    },
+    {
+      "id": "M42",
+      "batch": "I",
+      "title": "Plugin dependency engine",
+      "implementation": "not_started",
+      "acceptance": "not_accepted"
+    },
+    {
+      "id": "M43",
+      "batch": "I",
+      "title": "Startup optimization",
+      "implementation": "not_started",
+      "acceptance": "not_accepted"
+    },
+    {
+      "id": "M44",
+      "batch": "I",
+      "title": "Shell recovery",
+      "implementation": "not_started",
+      "acceptance": "not_accepted"
+    },
+    {
+      "id": "M45",
+      "batch": "I",
+      "title": "Shell configuration intelligence",
+      "implementation": "not_started",
+      "acceptance": "not_accepted"
+    },
+    {
+      "id": "M46",
+      "batch": "J",
+      "title": "Unified asset manifest",
+      "implementation": "not_started",
+      "acceptance": "not_accepted"
+    },
+    {
+      "id": "M47",
+      "batch": "J",
+      "title": "Binary compatibility",
+      "implementation": "not_started",
+      "acceptance": "not_accepted"
+    },
+    {
+      "id": "M48",
+      "batch": "J",
+      "title": "Verified asset acquisition",
+      "implementation": "not_started",
+      "acceptance": "not_accepted"
+    },
+    {
+      "id": "M49",
+      "batch": "J",
+      "title": "Managed script intelligence",
+      "implementation": "not_started",
+      "acceptance": "not_accepted"
+    },
+    {
+      "id": "M50",
+      "batch": "J",
+      "title": "Asset lifecycle",
+      "implementation": "not_started",
+      "acceptance": "not_accepted"
+    },
+    {
+      "id": "M51",
+      "batch": "K",
+      "title": "Dashboard",
+      "implementation": "not_started",
+      "acceptance": "not_accepted"
+    },
+    {
+      "id": "M52",
+      "batch": "K",
+      "title": "Configuration editors",
+      "implementation": "not_started",
+      "acceptance": "not_accepted"
+    },
+    {
+      "id": "M53",
+      "batch": "K",
+      "title": "Visual deployment planning",
+      "implementation": "not_started",
+      "acceptance": "not_accepted"
+    },
+    {
+      "id": "M54",
+      "batch": "K",
+      "title": "Operation center",
+      "implementation": "not_started",
+      "acceptance": "not_accepted"
+    },
+    {
+      "id": "M55",
+      "batch": "K",
+      "title": "Mobile and usability",
+      "implementation": "not_started",
+      "acceptance": "not_accepted"
+    },
+    {
+      "id": "M56",
+      "batch": "L",
+      "title": "CLI architecture consolidation",
+      "implementation": "not_started",
+      "acceptance": "not_accepted"
+    },
+    {
+      "id": "M57",
+      "batch": "L",
+      "title": "Architecture decomposition",
+      "implementation": "not_started",
+      "acceptance": "not_accepted"
+    },
+    {
+      "id": "M58",
+      "batch": "L",
+      "title": "Devtool integration",
+      "implementation": "not_started",
+      "acceptance": "not_accepted"
+    },
+    {
+      "id": "M59",
+      "batch": "L",
+      "title": "Cross-platform qualification",
+      "implementation": "not_started",
+      "acceptance": "not_accepted"
+    },
+    {
+      "id": "M60",
+      "batch": "L",
+      "title": "Final integration seal",
+      "implementation": "not_started",
+      "acceptance": "not_accepted"
+    }
+  ],
+  "stabilization": [
+    {
+      "id": "HF01",
+      "milestone": "M01",
+      "promise": "Bound symlink and managed asset rollback to exact paths",
+      "acceptance": "not_accepted"
+    },
+    {
+      "id": "HF02",
+      "milestone": "M06",
+      "promise": "Keep mutation guard until active worker finishes; report cancellation accurately",
+      "acceptance": "not_accepted"
+    },
+    {
+      "id": "HF03",
+      "milestone": "M11",
+      "promise": "Redact render results and protect generated secret files",
+      "acceptance": "not_accepted"
+    },
+    {
+      "id": "HF04",
+      "milestone": "M13",
+      "promise": "Require configured token on all HTTP routes",
+      "acceptance": "not_accepted"
+    },
+    {
+      "id": "HF05",
+      "milestone": "M29",
+      "promise": "Disable implicit rsync deletion and reject option-like SSH destinations",
+      "acceptance": "not_accepted"
+    },
+    {
+      "id": "HF06",
+      "milestone": "M33",
+      "promise": "Preserve owned environments during forced replacement and refuse unsafe paths",
+      "acceptance": "not_accepted"
+    },
+    {
+      "id": "HF06-T01",
+      "milestone": "M33",
+      "related_milestones": [
+        "M01"
+      ],
+      "promise": "Use atomic no-replace shim publication on Android without mandatory hard links; surface captured installer diagnostics; preserve mandatory rollback inode and sibling checks and capability-specific hard-link qualification.",
+      "acceptance": "not_accepted",
+      "corrects": "HF06"
+    },
+    {
+      "id": "HF01-T02",
+      "milestone": "M01",
+      "promise": "Recognize missing Python hard-link API, preserve mandatory inode and sibling rollback checks, and fail on unexpected hard-link errors.",
+      "acceptance": "not_accepted",
+      "corrects": "HF06-T01"
+    }
+  ],
+  "qualification": "Source regressions are independent of native artifact, hosted, device and release acceptance.",
+  "stabilization_native_receipt": {
+    "head": "c13f5d3ad1c8aba358328232361c64a93e9eb5e0",
+    "tree": "4fa77df65195469ed9544f0d936a1c467686a0aa",
+    "session": "45c6b59507ca4b2cbc22a01d16e7ff6d",
+    "native_validation": "PASS",
+    "remote_verified": false,
+    "device_qualified": false,
+    "release_qualified": false
+  }
+}

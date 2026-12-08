@@ -1,14 +1,19 @@
 from __future__ import annotations
 
-import os
+import errno
 import stat
+import sys
 from pathlib import Path
 
 import pytest
 
 from dotcli import bin_manager, completion_manager, config_io
 from dotcli.services import symlinks
-from dotcli.services.symlinks import SymlinkSpec, apply_symlink_plan, load_tracked_records
+from dotcli.services.symlinks import (
+    SymlinkSpec,
+    apply_symlink_plan,
+    load_tracked_records,
+)
 
 
 def _patch_bin_paths(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> tuple[Path, Path, Path]:
@@ -64,7 +69,7 @@ def test_legacy_config_migration_rolls_back_when_backup_fails(tmp_path, monkeypa
     legacy_payload = '{"host1":{"enabled":true}}'
     legacy_path.write_text(legacy_payload, encoding="utf-8")
 
-    def fail_backup(path: Path) -> Path:
+    def fail_backup(path: Path, *, transaction=None) -> Path:
         raise OSError("backup failed after yaml write")
 
     monkeypatch.setattr(config_io, "_backup_legacy_file", fail_backup)
@@ -288,9 +293,9 @@ def test_render_zsh_rolls_back_context_batch_when_final_write_fails(tmp_path, mo
     (generated / "zshrc").write_text("old-zshrc\n", encoding="utf-8")
 
     monkeypatch.setattr(zsh, "config_file", lambda: config)
-    monkeypatch.setattr(zsh, "legacy_config_files", lambda: [])
+    monkeypatch.setattr(zsh, "legacy_config_files", list)
     monkeypatch.setattr(zsh, "hosts_file", lambda: hosts)
-    monkeypatch.setattr(zsh, "legacy_hosts_files", lambda: [])
+    monkeypatch.setattr(zsh, "legacy_hosts_files", list)
     monkeypatch.setattr(zsh, "zsh_plugins_file", lambda: plugins)
     monkeypatch.setattr(zsh, "generated_shell_dir", lambda: generated)
     monkeypatch.setattr(zsh, "generated_shell_file", lambda name: generated / name)
@@ -302,14 +307,17 @@ def test_render_zsh_rolls_back_context_batch_when_final_write_fails(tmp_path, mo
     monkeypatch.setattr(shell_assets, "aliases_file", lambda: tmp_path / "aliases.yaml")
     monkeypatch.setattr(shell_assets, "functions_file", lambda: tmp_path / "functions.yaml")
 
-    original_write_text = Path.write_text
+    assets = tmp_path / "assets"
+    monkeypatch.setattr(shell_assets, "generated_shell_assets_dir", lambda: assets)
+    original_write_text = zsh.atomic_write_text
 
-    def fail_zshrc_write(path: Path, data: str, *args: object, **kwargs: object) -> int:
+    def fail_zshrc_write(path: Path, data: str, *args: object, **kwargs: object) -> None:
         if path.name == "zshrc":
+            (generated / "unrelated.txt").write_text("keep")
             raise OSError("final zsh dispatch write failed")
-        return original_write_text(path, data, *args, **kwargs)
+        original_write_text(path, data, *args, **kwargs)
 
-    monkeypatch.setattr(Path, "write_text", fail_zshrc_write)
+    monkeypatch.setattr(zsh, "atomic_write_text", fail_zshrc_write)
 
     with pytest.raises(OSError, match="final zsh dispatch"):
         zsh.render_zsh("testhost", dry_run=False)
@@ -317,3 +325,85 @@ def test_render_zsh_rolls_back_context_batch_when_final_write_fails(tmp_path, mo
     assert (generated / "current.zsh").read_text(encoding="utf-8") == "old-current\n"
     assert (generated / "zshrc").read_text(encoding="utf-8") == "old-zshrc\n"
     assert not (generated / "ctx-user.zsh").exists()
+    assert not assets.exists()
+    assert (generated / "unrelated.txt").read_text() == "keep"
+
+
+def _require_hardlink_fixture(alias: Path, target: Path) -> None:
+    """Skip only the extra hard-link assertion when the API is unavailable."""
+    try:
+        alias.hardlink_to(target)
+    except NotImplementedError:
+        # Python 3.13+ pathlib.UnsupportedOperation is a NotImplementedError,
+        # not OSError. Android builds can omit os.link altogether.
+        pytest.skip("Python runtime does not implement hard links; inode-and-siblings regression remains mandatory")
+    except OSError as exc:
+        is_android = sys.platform == "android" or "/com.termux/" in sys.executable
+        if is_android and exc.errno in (errno.EACCES, errno.EPERM, errno.EOPNOTSUPP, errno.ENOSYS):
+            pytest.skip(f"Android filesystem denies hardlink fixture (errno {exc.errno}); inode-and-siblings regression remains mandatory")
+        raise
+
+
+def test_hardlink_fixture_missing_python_api(tmp_path, monkeypatch):
+    # pathlib.UnsupportedOperation was added in Python 3.13; older versions
+    # use NotImplementedError. Exercise the exact exception when available.
+    import pathlib
+
+    unavailable = getattr(pathlib, "UnsupportedOperation", NotImplementedError)
+
+    def unavailable_hardlink(self, target):
+        raise unavailable("hardlink_to unsupported on this system")
+
+    monkeypatch.setattr(Path, "hardlink_to", unavailable_hardlink)
+    with pytest.raises(pytest.skip.Exception, match="does not implement hard links"):
+        _require_hardlink_fixture(tmp_path / "alias", tmp_path / "target")
+
+
+@pytest.mark.parametrize("failure_errno", [errno.EIO, errno.ENOENT, errno.EEXIST])
+def test_hardlink_fixture_unexpected_errors_are_not_skipped(tmp_path, monkeypatch, failure_errno):
+    def failed_hardlink(self, target):
+        raise OSError(failure_errno, "unexpected failure")
+
+    monkeypatch.setattr(Path, "hardlink_to", failed_hardlink)
+    with pytest.raises(OSError) as caught:
+        _require_hardlink_fixture(tmp_path / "alias", tmp_path / "target")
+    assert caught.value.errno == failure_errno
+
+
+@pytest.mark.parametrize("with_hardlink", [False, True], ids=["inode-and-siblings", "hardlink-identity"])
+def test_failed_symlink_apply_preserves_unrelated_files_and_original_inode(tmp_path, monkeypatch, with_hardlink):
+    import socket
+
+    source = tmp_path / "source"
+    source.write_text("new")
+    home = tmp_path / "home"
+    home.mkdir()
+    target = home / "profile"
+    target.write_text("original")
+    alias = home / "hardlink"
+    if with_hardlink:
+        _require_hardlink_fixture(alias, target)
+    original = target.stat().st_ino
+    spec = SymlinkSpec("host", "common", "profile", source, target, "file", False, False)
+
+    def fail_dump(path, data):
+        (home / "unrelated-new").write_text("keep")
+        raise OSError("injected failure")
+
+    monkeypatch.setattr(symlinks, "dump_json", fail_dump)
+    # AF_UNIX paths are bounded to 108 bytes on Linux, and Android temp
+    # roots are much longer than the ordinary hosted /tmp path.
+    monkeypatch.chdir(home)
+    with socket.socket(socket.AF_UNIX) as sock:
+        sock.bind("socket")
+        result = apply_symlink_plan({"host": [spec]}, tracking_base=tmp_path / "tracking", dry_run=False, force=True)
+        assert not result["ok"]
+        assert "injected failure" in result["errors"][0]["error"]
+        assert target.read_text() == "original"
+        assert target.stat().st_ino == original
+        if with_hardlink:
+            assert alias.stat().st_ino == original
+            assert alias.read_text() == "original"
+        assert (home / "unrelated-new").read_text() == "keep"
+        assert stat.S_ISSOCK((home / "socket").stat().st_mode)
+        assert not list(home.glob("profile.backup-*"))

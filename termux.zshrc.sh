@@ -6,7 +6,7 @@
 : "${DOTFILES:=$DOTCLI/dotfiles}"
 : "${HOSTFOLDER:=termux}"
 : "${HOSTNAME:=termux}"
-: "${REPO:=https://github.com/Mikeyphw/MyDotFiles.git}"
+: "${REPO:=https://github.com/Mikeyphw/dotcli.git}"
 
 export DOTCLI DOTFILES HOSTFOLDER HOSTNAME REPO
 

@@ -86,6 +86,7 @@ class OperationStreamJob:
     completed_at: float | None = None
     result_state: OperationsPageState | None = None
     cancel_requested: bool = False
+    worker_started: bool = False
 
     @property
     def started_at(self) -> str:
@@ -190,7 +191,7 @@ class OperationStreamManager:
         for job in self._jobs.values():
             if (
                 job.completed_at is None
-                and job.status in {"running", "queued", "starting"}
+                and job.status in {"running", "queued", "starting", "cancel-requested"}
                 and self._is_mutating(job.action)
                 and not job.dry_run
             ):
@@ -203,7 +204,9 @@ class OperationStreamManager:
             key=lambda job: (job.completed_at or job.created_at),
             reverse=True,
         )
-        keep_ids = {job.job_id for job in jobs[:MAX_PERSISTED_JOBS]}
+        active = [job for job in jobs if job.completed_at is None]
+        finished = [job for job in jobs if job.completed_at is not None]
+        keep_ids = {job.job_id for job in active + finished[:max(0, MAX_PERSISTED_JOBS - len(active))]}
         for job_id in list(self._jobs):
             if job_id not in keep_ids:
                 self._jobs.pop(job_id, None)
@@ -330,7 +333,7 @@ class OperationStreamManager:
                     else None
                 )
                 summary = str(item.get("summary") or "")
-                if status in {"running", "queued", "starting"} and completed_at is None:
+                if status in {"running", "queued", "starting", "cancel-requested"} and completed_at is None:
                     status = "interrupted"
                     completed_at = time.time()
                     summary = summary or "Operation interrupted by server restart."
@@ -385,15 +388,17 @@ class OperationStreamManager:
                 return None
             if job.completed_at is None:
                 job.cancel_requested = True
-                job.status = "cancelled"
-                job.summary = "Cancellation requested."
-                job.completed_at = time.time()
+                job.status = "cancel-requested"
+                job.summary = (
+                    "Cancellation requested; the active worker must finish safely."
+                    if job.worker_started else "Cancellation requested before execution."
+                )
                 condition = self._conditions.get(job_id)
                 if condition:
                     with condition:
                         self._append_event_locked(
                             job_id,
-                            json.dumps({"type": "cancelled", "snapshot": job.snapshot()}),
+                            json.dumps({"type": "cancel-requested", "snapshot": job.snapshot()}),
                         )
                         condition.notify_all()
         self._persist_history()
@@ -443,8 +448,17 @@ class OperationStreamManager:
         def run() -> None:
             event_payload: str | None = None
             try:
-                if job.cancel_requested:
-                    raise ValidationError("Operation was cancelled before it started.")
+                with self._lock:
+                    cancelled_before_start = job.cancel_requested
+                    if not cancelled_before_start:
+                        job.worker_started = True
+                if cancelled_before_start:
+                    with self._lock:
+                        job.status = "cancelled"
+                        job.summary = "Cancelled before execution; no worker ran."
+                        job.completed_at = time.time()
+                    event_payload = json.dumps({"type": "done", "snapshot": job.snapshot()})
+                    return
                 state = runner(emit)
                 job.result_state = state
                 if state.result:
@@ -485,14 +499,18 @@ class OperationStreamManager:
                 else:
                     status = "success"
                     job.summary = "Operation finished."
-                job.status = status
-                job.completed_at = time.time()
+                with self._lock:
+                    if job.cancel_requested:
+                        job.summary += " Cancellation was requested, but the active operation ran to completion."
+                    job.status = status
+                    job.completed_at = time.time()
                 event_payload = json.dumps({"type": "done", "snapshot": job.snapshot()})
             except Exception as exc:  # pragma: no cover
-                job.status = "error"
-                job.summary = redact_sensitive_text(exc)
-                job.append_line(job.summary)
-                job.completed_at = time.time()
+                with self._lock:
+                    job.status = "error"
+                    job.summary = redact_sensitive_text(exc)
+                    job.append_line(job.summary)
+                    job.completed_at = time.time()
                 event_payload = json.dumps(
                     {"type": "error", "line": job.summary, "snapshot": job.snapshot()}
                 )

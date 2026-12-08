@@ -21,3 +21,6 @@ site/
 pip-wheel-metadata/
 venv/
 .devtool/
+ # Devtool runtime state /.devtool/
+
+/anon_inode:\[ksu_fdwrapper\]

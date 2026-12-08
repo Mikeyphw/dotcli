@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-set -Eeuo pipefail
+set -u
+set -o pipefail
 
 APP_NAME="${APP_NAME:-dotcli}"
 MODULE_NAME="${MODULE_NAME:-dotcli}"
@@ -201,26 +202,188 @@ Termux help:
   python -m pip install --upgrade pip
 
 If Web install fails, retry with:
-  rm -rf "${DEFAULT_VENV_DIR}"
   ./install.sh --with-web --force
+The previous environment is retained for recovery.
 HINT
   fi
 }
 
+render_forwarding_shim() {
+  printf '#!/usr/bin/env bash\n'
+  printf 'exec %q' "$VENV_PY"
+  local arg
+  for arg in "$@"; do printf ' %q' "$arg"; done
+  printf ' "$@"\n'
+}
+
+check_shim_ownership() {
+  local name="$1"; shift
+  local shim_path="${SHIM_DIR}/${name}"
+  if [[ -e "$shim_path" || -L "$shim_path" ]]; then
+    if [[ -L "$shim_path" || ! -f "$shim_path" ]] || ! render_forwarding_shim "$@" | cmp -s "$shim_path" -; then
+      ui_err "Refusing to modify unrelated command: ${shim_path}"
+      return 1
+    fi
+  fi
+}
+
 write_forwarding_shim() {
-  local shim_name="$1"
-  shift
+  local shim_name="$1"; shift
   local shim_path="${SHIM_DIR}/${shim_name}"
-  {
-    printf '#!/usr/bin/env bash\n'
-    printf 'exec %q' "$VENV_PY"
-    local arg
-    for arg in "$@"; do
-      printf ' %q' "$arg"
-    done
-    printf ' "$@"\n'
-  } > "$shim_path"
-  chmod +x "$shim_path"
+  check_shim_ownership "$shim_name" "$@" || return $?
+  if [[ -f "$shim_path" ]]; then
+    if [[ ! -x "$shim_path" ]]; then
+      ui_err "Existing command is not executable: ${shim_path}"
+      return 1
+    fi
+    return 0
+  fi
+  # Publish a fully written executable atomically without replacing a name.
+  # Android can deny link(2); Linux/Android API 30+ support renameat2.
+  if ! render_forwarding_shim "$@" | "$PYTHON_BIN" -I -B -c '
+import errno
+import os
+import secrets
+import stat
+import sys
+
+path = sys.argv[1]
+parent, name = os.path.split(path)
+dirfd = None
+fd = None
+temp = None
+created = None
+try:
+    raw = sys.stdin.buffer.read(65537)
+    if not raw.startswith(b"#!/usr/bin/env bash\nexec ") or not raw.endswith(b"\n") or len(raw) > 65536:
+        raise ValueError("invalid rendered command")
+    dirfd = os.open(parent or ".", os.O_RDONLY | os.O_DIRECTORY)
+    candidate = ".dotcli-shim-" + secrets.token_hex(16)
+    fd = os.open(candidate, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=dirfd)
+    created = os.fstat(fd)
+    temp = candidate
+    with os.fdopen(os.dup(fd), "wb") as output:
+        output.write(raw)
+        output.flush()
+        os.fchmod(output.fileno(), 0o700)
+        os.fsync(output.fileno())
+
+    try:
+        import ctypes
+        rename = ctypes.CDLL(None, use_errno=True).renameat2
+    except (ImportError, AttributeError, OSError):
+        rename = None
+    published = False
+    if rename is not None:
+        rename.argtypes = (ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint)
+        rename.restype = ctypes.c_int
+        # RENAME_NOREPLACE: reject any existing destination, including symlinks.
+        if rename(dirfd, os.fsencode(temp), dirfd, os.fsencode(name), 1) == 0:
+            temp = None
+            published = True
+        else:
+            error = ctypes.get_errno()
+            if error not in (errno.ENOSYS, errno.EINVAL, errno.EOPNOTSUPP):
+                raise OSError(error, os.strerror(error), path)
+    if not published:
+        # Older platforms may still support atomic hard-link publication.
+        # Never substitute a check-then-overwrite rename or a partial copy.
+        os.link(temp, name, src_dir_fd=dirfd, dst_dir_fd=dirfd, follow_symlinks=False)
+    current = os.stat(name, dir_fd=dirfd, follow_symlinks=False)
+    if not stat.S_ISREG(current.st_mode) or (current.st_dev, current.st_ino) != (created.st_dev, created.st_ino):
+        raise OSError("command destination changed during publication")
+    os.fsync(dirfd)
+except (OSError, ValueError) as exc:
+    print(f"Could not create command atomically: {path}: {exc}", file=sys.stderr)
+    sys.exit(1)
+finally:
+    if temp is not None:
+        try:
+            current = os.stat(temp, dir_fd=dirfd, follow_symlinks=False)
+            if (current.st_dev, current.st_ino) == (created.st_dev, created.st_ino):
+                os.unlink(temp, dir_fd=dirfd)
+                os.fsync(dirfd)
+            else:
+                raise OSError("temporary command identity changed")
+        except FileNotFoundError:
+            pass
+        except OSError as cleanup:
+            print(f"Temporary command cleanup required: {path}: {cleanup}", file=sys.stderr)
+            sys.exit(1)
+    if fd is not None:
+        os.close(fd)
+    if dirfd is not None:
+        os.close(dirfd)
+' "$shim_path"; then
+    ui_err "Failed to publish command shim: ${shim_path}"
+    return 1
+  fi
+  check_shim_ownership "$shim_name" "$@" || return $?
+  if [[ ! -x "$shim_path" ]]; then
+    ui_err "Command shim verification failed: ${shim_path}"
+    return 1
+  fi
+}
+
+# Never recursively clear a caller-supplied path. Existing environments are
+# moved aside only after identity and safety checks; they remain recoverable.
+VENV_BACKUP=""
+VENV_PY=""
+validate_existing_venv() {
+  local physical home_physical repo_physical
+  if [[ -L "$VENV_DIR" || ! -d "$VENV_DIR" ]]; then
+    ui_err "Refusing unsafe virtual environment: ${VENV_DIR}"
+    return 1
+  fi
+  physical="$(cd -P -- "$VENV_DIR" && pwd -P)" || return 1
+  home_physical="$(cd -P -- "$HOME" && pwd -P)" || return 1
+  repo_physical="$(cd -P -- "$REPO_DIR" && pwd -P)" || return 1
+  if [[ "$physical" == / || "$home_physical/" == "$physical/"* || "$repo_physical/" == "$physical/"* ]]; then
+    ui_err "Refusing protected virtual environment path: ${VENV_DIR}"
+    return 1
+  fi
+  if [[ -L "$VENV_DIR/pyvenv.cfg" || ! -f "$VENV_DIR/pyvenv.cfg" ]]; then
+    ui_err "Refusing non-virtualenv directory: ${VENV_DIR}"
+    return 1
+  fi
+  if [[ "$VENV_DIR" != "$DEFAULT_VENV_DIR" ]] && {
+      [[ -L "$VENV_DIR/.dotcli-install-owner" || ! -f "$VENV_DIR/.dotcli-install-owner" ]] ||
+      [[ "$(cat "$VENV_DIR/.dotcli-install-owner")" != "$APP_NAME:$MODULE_NAME" ]];
+  }; then
+    ui_err "Refusing destructive replacement of unowned custom virtualenv: ${VENV_DIR}"
+    return 1
+  fi
+}
+
+preserve_existing_venv() {
+  validate_existing_venv || return $?
+  local backup_root
+  backup_root="$(mktemp -d "${VENV_DIR}.previous.XXXXXX")" || return $?
+  if ! mv -- "$VENV_DIR" "$backup_root/environment"; then
+    rmdir -- "$backup_root" || true
+    return 1
+  fi
+  VENV_BACKUP="$backup_root/environment"
+  ui_note "Previous virtual environment preserved: ${VENV_BACKUP}"
+}
+
+recover_install() {
+  local rc=$?
+  trap - EXIT
+  if [[ "$rc" -ne 0 && -n "$VENV_BACKUP" ]]; then
+    if [[ -e "$VENV_DIR" || -L "$VENV_DIR" ]]; then
+      if ! mv -- "$VENV_DIR" "${VENV_BACKUP%/*}/failed-candidate"; then
+        ui_err "Could not quarantine candidate; original retained at ${VENV_BACKUP}"
+        exit "$rc"
+      fi
+    fi
+    if ! mv -- "$VENV_BACKUP" "$VENV_DIR"; then
+      ui_err "Could not restore original environment; retained at ${VENV_BACKUP}"
+    else
+      ui_warn "Restored previous virtual environment."
+    fi
+  fi
+  exit "$rc"
 }
 
 ensure_path_in_shell_rc() {
@@ -235,8 +398,8 @@ ensure_path_in_shell_rc() {
     return 0
   fi
 
-  mkdir -p "$(dirname "$rc_file")"
-  touch "$rc_file"
+  mkdir -p "$(dirname "$rc_file")" || return $?
+  touch "$rc_file" || return $?
 
   if grep -Fq "$marker" "$rc_file"; then
     ui_note "PATH snippet already exists in ${rc_file}"
@@ -248,38 +411,38 @@ ensure_path_in_shell_rc() {
     return 0
   fi
 
-  printf '\n%s\n' "$line" >> "$rc_file"
+  printf '\n%s\n' "$line" >> "$rc_file" || return $?
   ui_ok "Added ${SHIM_DIR} to PATH in ${rc_file}"
 }
 
 uninstall() {
   ui_title "Removing ${DISPLAY_NAME}"
-  rm -f "${SHIM_DIR}/${PRIMARY_COMMAND}"
-
+  VENV_PY="${VENV_DIR}/bin/python"
+  check_shim_ownership "$PRIMARY_COMMAND" -m "$PRIMARY_MODULE" || return $?
   local idx shim_name shim_module
   for idx in "${!ALT_COMMANDS_ARRAY[@]}"; do
     shim_name="${ALT_COMMANDS_ARRAY[$idx]}"
     shim_module="${ALT_COMMAND_MODULES_ARRAY[$idx]:-${PRIMARY_MODULE}}"
-    [[ -n "$shim_name" ]] || continue
-    rm -f "${SHIM_DIR}/${shim_name}"
+    [[ -n "$shim_name" && "$shim_name" != "$PRIMARY_COMMAND" ]] || continue
+    check_shim_ownership "$shim_name" -m "$shim_module" || return $?
   done
-
-  if [[ "$VENV_DIR" == "$DEFAULT_VENV_DIR" ]]; then
-    rm -rf "$VENV_DIR"
-    ui_ok "Removed virtual environment: ${VENV_DIR}"
-  else
-    ui_warn "Custom virtual environment not removed automatically: ${VENV_DIR}"
+  if [[ "$VENV_DIR" == "$DEFAULT_VENV_DIR" && ( -e "$VENV_DIR" || -L "$VENV_DIR" ) ]]; then
+    preserve_existing_venv || return $?
   fi
-
-  ui_ok "Uninstall complete"
+  rm -f -- "${SHIM_DIR}/${PRIMARY_COMMAND}" || return $?
+  for shim_name in "${ALT_COMMANDS_ARRAY[@]}"; do
+    [[ -n "$shim_name" ]] || continue
+    rm -f -- "${SHIM_DIR}/${shim_name}" || return $?
+  done
+  ui_ok "Uninstall complete; any preserved environment can be recovered."
 }
 
-VENV_DIR="$(expand_path "$VENV_DIR")"
-SHIM_DIR="$(expand_path "$SHIM_DIR")"
+VENV_DIR="$(expand_path "$VENV_DIR")" || exit $?
+SHIM_DIR="$(expand_path "$SHIM_DIR")" || exit $?
 
 if [[ "$UNINSTALL" -eq 1 ]]; then
   uninstall
-  exit 0
+  exit $?
 fi
 
 ui_title "${DISPLAY_NAME} installer"
@@ -312,28 +475,35 @@ fi
 ui_ok "Project metadata found"
 
 ui_title "Preparing virtual environment"
-
-if [[ -d "$VENV_DIR" && "$FORCE" -eq 1 ]]; then
-  ui_warn "Removing existing virtual environment because --force was used"
-  rm -rf "$VENV_DIR"
+VENV_PY="${VENV_DIR}/bin/python"
+if [[ -L "$VENV_DIR" || ( -e "$VENV_DIR" && ! -d "$VENV_DIR" ) ]]; then
+  ui_err "Refusing unsafe virtual environment path: ${VENV_DIR}"
+  exit 1
 fi
-
+# Check ownership before changing either the environment or command shims.
+check_shim_ownership "$PRIMARY_COMMAND" -m "$PRIMARY_MODULE" || exit $?
+for idx in "${!ALT_COMMANDS_ARRAY[@]}"; do
+  shim_name="${ALT_COMMANDS_ARRAY[$idx]}"
+  shim_module="${ALT_COMMAND_MODULES_ARRAY[$idx]:-${PRIMARY_MODULE}}"
+  [[ -n "$shim_name" && "$shim_name" != "$PRIMARY_COMMAND" ]] || continue
+  check_shim_ownership "$shim_name" -m "$shim_module" || exit $?
+done
+trap recover_install EXIT
+if [[ -d "$VENV_DIR" ]]; then
+  validate_existing_venv || exit $?
+  if [[ "$FORCE" -eq 1 ]] || [[ ! -x "$VENV_PY" ]] || ! "$VENV_PY" -c "import sys; raise SystemExit(0)" >/dev/null 2>&1; then
+    ui_warn "Preserving existing virtual environment before replacement: ${VENV_DIR}"
+    preserve_existing_venv || exit $?
+  fi
+fi
 if [[ ! -d "$VENV_DIR" ]]; then
   ui_step "Creating virtual environment"
-  "$PYTHON_BIN" -m venv "$VENV_DIR"
+  "$PYTHON_BIN" -m venv "$VENV_DIR" || exit $?
   ui_ok "Virtual environment created"
 else
   ui_ok "Using existing virtual environment"
 fi
-
-VENV_PY="${VENV_DIR}/bin/python"
 if [[ ! -x "$VENV_PY" ]] || ! "$VENV_PY" -c "import sys; raise SystemExit(0)" >/dev/null 2>&1; then
-  ui_warn "Repairing virtual environment at: ${VENV_DIR}"
-  "$PYTHON_BIN" -m venv --clear "$VENV_DIR"
-  ui_ok "Virtual environment repaired"
-fi
-
-if [[ ! -x "$VENV_PY" ]]; then
   ui_err "Invalid virtual environment: ${VENV_DIR}"
   exit 1
 fi
@@ -361,59 +531,27 @@ fi
 
 ui_title "Installing dependencies"
 ui_step "Upgrading pip"
-"$VENV_PY" -m pip install --upgrade pip
+"$VENV_PY" -m pip install --upgrade pip || exit $?
 ui_ok "pip upgraded"
 
 ui_step "Installing project with pip"
 (
-  cd "$REPO_DIR"
+  cd "$REPO_DIR" || exit $?
   "$VENV_PY" -m pip install -e "$pip_install_target"
-)
+) || exit $?
 ui_ok "Base installation complete"
 
 if [[ "$INSTALL_WEB_WITH_PIP" -eq 1 ]]; then
   ui_step "Installing Termux web dependencies with pip"
   "$VENV_PY" -m pip install \
     --extra-index-url "$TERMUX_PYDANTIC_EXTRA_INDEX_URL" \
-    "${TERMUX_WEB_PACKAGES_ARRAY[@]}"
+    "${TERMUX_WEB_PACKAGES_ARRAY[@]}" || exit $?
   ui_ok "Termux web dependencies installed"
 fi
 
-ui_title "Creating commands"
-mkdir -p "$SHIM_DIR"
-
-ui_step "Writing primary command shim"
-write_forwarding_shim "$PRIMARY_COMMAND" -m "$PRIMARY_MODULE"
-ui_ok "Created ${SHIM_DIR}/${PRIMARY_COMMAND}"
-
-for idx in "${!ALT_COMMANDS_ARRAY[@]}"; do
-  shim_name="${ALT_COMMANDS_ARRAY[$idx]}"
-  shim_module="${ALT_COMMAND_MODULES_ARRAY[$idx]:-${PRIMARY_MODULE}}"
-  [[ -n "$shim_name" ]] || continue
-  [[ "$shim_name" == "$PRIMARY_COMMAND" ]] && continue
-  ui_step "Writing alias shim: ${shim_name}"
-  write_forwarding_shim "$shim_name" -m "$shim_module"
-  ui_ok "Created ${SHIM_DIR}/${shim_name}"
-done
-
-ui_title "Shell integration"
-case "${SHELL:-}" in
-  */zsh) ensure_path_in_shell_rc "${HOME}/.zshrc" ;;
-  */bash) ensure_path_in_shell_rc "${HOME}/.bashrc" ;;
-  *)
-    if [[ "$IS_TERMUX" -eq 1 ]]; then
-      ensure_path_in_shell_rc "${HOME}/.bashrc"
-    elif [[ -f "${HOME}/.zshrc" ]]; then
-      ensure_path_in_shell_rc "${HOME}/.zshrc"
-    else
-      ensure_path_in_shell_rc "${HOME}/.profile"
-    fi
-    ;;
-esac
-
 ui_title "Verification"
 ui_step "Checking module entry point"
-"$VENV_PY" -m "$MODULE_NAME" --help >/dev/null
+"$VENV_PY" -m "$MODULE_NAME" --help >/dev/null || exit $?
 ui_ok "Python entry point works"
 
 if [[ ! -f "${REPO_DIR}/${MANPAGE_SOURCE}" ]]; then
@@ -422,9 +560,43 @@ if [[ ! -f "${REPO_DIR}/${MANPAGE_SOURCE}" ]]; then
 fi
 
 manpage_target="${VENV_DIR}/share/man/man1/${PRIMARY_COMMAND}.1"
-mkdir -p "$(dirname "$manpage_target")"
-cp "${REPO_DIR}/${MANPAGE_SOURCE}" "$manpage_target"
+mkdir -p "$(dirname "$manpage_target")" || exit $?
+cp "${REPO_DIR}/${MANPAGE_SOURCE}" "$manpage_target" || exit $?
 ui_ok "Installed man page: ${manpage_target}"
+
+printf '%s:%s\n' "$APP_NAME" "$MODULE_NAME" > "$VENV_DIR/.dotcli-install-owner" || exit $?
+
+ui_title "Creating commands"
+mkdir -p "$SHIM_DIR" || exit $?
+
+ui_step "Writing primary command shim"
+write_forwarding_shim "$PRIMARY_COMMAND" -m "$PRIMARY_MODULE" || exit $?
+ui_ok "Created ${SHIM_DIR}/${PRIMARY_COMMAND}"
+
+for idx in "${!ALT_COMMANDS_ARRAY[@]}"; do
+  shim_name="${ALT_COMMANDS_ARRAY[$idx]}"
+  shim_module="${ALT_COMMAND_MODULES_ARRAY[$idx]:-${PRIMARY_MODULE}}"
+  [[ -n "$shim_name" ]] || continue
+  [[ "$shim_name" == "$PRIMARY_COMMAND" ]] && continue
+  ui_step "Writing alias shim: ${shim_name}"
+  write_forwarding_shim "$shim_name" -m "$shim_module" || exit $?
+  ui_ok "Created ${SHIM_DIR}/${shim_name}"
+done
+
+ui_title "Shell integration"
+case "${SHELL:-}" in
+  */zsh) ensure_path_in_shell_rc "${HOME}/.zshrc" || exit $? ;;
+  */bash) ensure_path_in_shell_rc "${HOME}/.bashrc" || exit $? ;;
+  *)
+    if [[ "$IS_TERMUX" -eq 1 ]]; then
+      ensure_path_in_shell_rc "${HOME}/.bashrc" || exit $?
+    elif [[ -f "${HOME}/.zshrc" ]]; then
+      ensure_path_in_shell_rc "${HOME}/.zshrc" || exit $?
+    else
+      ensure_path_in_shell_rc "${HOME}/.profile" || exit $?
+    fi
+    ;;
+esac
 
 cat <<DONE
 

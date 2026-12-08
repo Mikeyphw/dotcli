@@ -1,6 +1,6 @@
 # Host-specific shell state preserved from the previous handwritten ~/.zshrc.
 
-export REPO="${REPO:-git@github.com:Mikeyphw/MyDotFiles.git}"
+export REPO="${REPO:-git@github.com:Mikeyphw/dotcli.git}"
 export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-/opt/playwright-browsers}"
 export ZIP2GIT_REPO="${ZIP2GIT_REPO:-$HOME/Documents/Projects/Mike_SVMods}"
 export SVMODS="${SVMODS:-/media/mike/HomeII/Games/gog/stardew-valley/game/Mods}"

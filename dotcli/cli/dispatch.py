@@ -8,8 +8,9 @@ from pathlib import Path
 from typing import Any
 
 from rich.console import Console
-from rich.table import Table
+from rich.table import Table as _Table
 
+from dotcli.asset_transactions import FilesystemTransaction
 from dotcli.cli.presenters import (
     print_cancelled,
     print_success,
@@ -23,7 +24,6 @@ from dotcli.cli.presenters import (
     render_host_metadata,
     render_host_scaffold_result,
     render_issue_list,
-    render_key_value_table,
     render_registered_hosts,
     render_shell_asset_details,
     render_shell_asset_doctor,
@@ -37,25 +37,38 @@ from dotcli.cli.presenters import (
     render_zinit_why,
     render_zsh_render_outputs,
 )
+from dotcli.cli.presenters import (
+    render_key_value_table as _render_key_value_table,
+)
+from dotcli.cli.symlinks import (
+    apply_cli_symlink_plan,
+    plan_cli_symlinks,
+    render_cli_symlink_info,
+    render_cli_symlink_result,
+)
 from dotcli.dotclirc_manager import (
     dotclirc_dir,
     dotclirc_fragments_exist,
-    load_dotclirc,
     remove_dotclirc_host_fragment,
     save_dotclirc,
     save_dotclirc_fragment,
     split_dotclirc,
 )
+from dotcli.dotclirc_manager import (
+    load_dotclirc as _load_dotclirc,
+)
+from dotcli.errors import NotFoundError
 from dotcli.paths import (
     DOTFILES_DIR,
     config_file,
-    generated_shell_dir,
     legacy_config_files,
     zsh_plugins_file,
 )
-from dotcli.errors import NotFoundError
-from dotcli.asset_transactions import FilesystemTransaction
-from dotcli.results import OperationResult, operation_exit_code
+from dotcli.paths import (
+    generated_shell_dir as _generated_shell_dir,
+)
+from dotcli.results import OperationResult as _OperationResult
+from dotcli.results import operation_exit_code
 from dotcli.services.hosts import (
     load_hosts_manifest,
     metadata_from_values,
@@ -64,12 +77,14 @@ from dotcli.services.hosts import (
     remove_host,
     write_hosts_manifest,
 )
-from dotcli.cli.symlinks import (
-    apply_cli_symlink_plan,
-    plan_cli_symlinks,
-    render_cli_symlink_info,
-    render_cli_symlink_result,
-)
+
+# Preserve established module-level imports for existing callers.
+OperationResult = _OperationResult
+Table = _Table
+generated_shell_dir = _generated_shell_dir
+load_dotclirc = _load_dotclirc
+render_key_value_table = _render_key_value_table
+
 
 DOCTOR_FAILURE_EXIT = 5
 
@@ -310,7 +325,7 @@ def handle_host_info_command(
                 metadata = loaded_metadata
             else:
                 metadata_status = "No metadata found for this host"
-        except Exception:
+        except (OSError, RuntimeError, TypeError, ValueError, AttributeError):
             metadata_status = "Error reading hosts.yaml"
     else:
         metadata_status = "hosts.yaml not found"
@@ -1205,7 +1220,7 @@ def set_zsh_mode_and_render(
 ) -> dict[str, object]:
     """Commit mode + generated runtime as one rollback-capable operation."""
     with FilesystemTransaction(
-        [Path(zsh_plugins_file()), Path(generated_shell_dir())]
+        [Path(zsh_plugins_file())], collect_nested=True
     ) as transaction:
         result = set_mode_fn(mode)
         render_zsh_fn(host_name, dry_run=False, context=context_name)
@@ -1619,7 +1634,7 @@ def handle_zsh_command(
                     guarded(
                         completion_doctor_fn,
                         getattr(args, "host", None) or host_name,
-                        getattr(args, "context"),
+                        args.context,
                     )
                 )
             else:

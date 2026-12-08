@@ -8,12 +8,13 @@ and restores them if any later step fails.
 from __future__ import annotations
 
 import os
-import shutil
-import tempfile
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any
 
+from dotcli.asset_transactions import FilesystemTransaction
+from dotcli.config_validation import validate_dotclirc_config, validate_hosts_config
 from dotcli.dotclirc_manager import (
     dotclirc_dir,
     dotclirc_fragments_exist,
@@ -22,7 +23,13 @@ from dotcli.dotclirc_manager import (
     save_dotclirc_fragment,
 )
 from dotcli.errors import NotFoundError, ValidationError
+from dotcli.invariants import validate_host_id, validate_host_identities
 from dotcli.read_only_config import load_dotclirc_read_only, load_mapping_read_only
+from dotcli.services.dotclirc import (
+    dotclirc_host_file,
+    fragment_mutation_paths,
+    single_fragment_mutation_paths,
+)
 from dotcli.services.hosts import (
     metadata_from_values,
     plan_host_scaffold,
@@ -30,8 +37,6 @@ from dotcli.services.hosts import (
     remove_host,
     write_hosts_manifest,
 )
-from dotcli.config_validation import validate_dotclirc_config, validate_hosts_config
-from dotcli.invariants import validate_host_id, validate_host_identities
 
 
 @dataclass(frozen=True)
@@ -45,69 +50,6 @@ class HostLifecyclePlan:
     updated_dotclirc: dict[str, Any]
     scaffold: dict[str, list[Path]] | None = None
     changed: bool = True
-
-
-@dataclass
-class _TreeSnapshot:
-    path: Path
-    existed: bool
-    was_dir: bool
-    backup: Path | None
-
-
-class _RollbackSet:
-    def __init__(self, root: Path) -> None:
-        self._temp = Path(tempfile.mkdtemp(prefix=".dotcli-host-rollback-", dir=root))
-        self._snapshots: list[_TreeSnapshot] = []
-        self._closed = False
-
-    def capture(self, path: Path) -> None:
-        target = Path(path)
-        existed = target.exists() or target.is_symlink()
-        was_dir = target.is_dir() and not target.is_symlink()
-        backup: Path | None = None
-        if existed:
-            backup = self._temp / f"snapshot-{len(self._snapshots)}"
-            if was_dir:
-                shutil.copytree(target, backup, symlinks=True, copy_function=shutil.copy2)
-            else:
-                backup.parent.mkdir(parents=True, exist_ok=True)
-                if target.is_symlink():
-                    backup.symlink_to(os.readlink(target))
-                else:
-                    shutil.copy2(target, backup)
-        self._snapshots.append(_TreeSnapshot(target, existed, was_dir, backup))
-
-    @staticmethod
-    def _remove(path: Path) -> None:
-        if path.is_symlink() or path.is_file():
-            path.unlink(missing_ok=True)
-        elif path.is_dir():
-            shutil.rmtree(path)
-
-    def rollback(self) -> None:
-        for snapshot in reversed(self._snapshots):
-            self._remove(snapshot.path)
-            if not snapshot.existed or snapshot.backup is None:
-                continue
-            snapshot.path.parent.mkdir(parents=True, exist_ok=True)
-            if snapshot.was_dir:
-                shutil.copytree(
-                    snapshot.backup,
-                    snapshot.path,
-                    symlinks=True,
-                    copy_function=shutil.copy2,
-                )
-            elif snapshot.backup.is_symlink():
-                snapshot.path.symlink_to(os.readlink(snapshot.backup))
-            else:
-                shutil.copy2(snapshot.backup, snapshot.path)
-
-    def close(self) -> None:
-        if self._closed:
-            return
-        shutil.rmtree(self._temp, ignore_errors=True)
-        self._closed = True
 
 
 def _copy_dotclirc(config: Mapping[str, Any]) -> dict[str, Any]:
@@ -358,14 +300,6 @@ def _preflight_parent(path: Path) -> None:
         raise ValidationError(f"Parent is not writable for {path}: {probe}")
 
 
-def _capture_transaction_roots(plan: HostLifecyclePlan, rollback: _RollbackSet) -> None:
-    rollback.capture(plan.hosts_path)
-    rollback.capture(plan.config_path)
-    rollback.capture(dotclirc_dir(plan.config_path))
-    if plan.action == "add":
-        rollback.capture(plan.host_root)
-
-
 def apply_host_add(plan: HostLifecyclePlan, *, force: bool = False) -> Path:
     if plan.action != "add":
         raise ValidationError("Host lifecycle plan is not an add plan")
@@ -373,30 +307,18 @@ def apply_host_add(plan: HostLifecyclePlan, *, force: bool = False) -> Path:
     _preflight_parent(plan.config_path)
     _preflight_parent(plan.host_root)
 
-    rollback_root = plan.hosts_path.parent
-    rollback_root.mkdir(parents=True, exist_ok=True)
-    rollback = _RollbackSet(rollback_root)
-    _capture_transaction_roots(plan, rollback)
-    try:
+    target = dotclirc_host_file(plan.host, plan.config_path)
+    config_paths = single_fragment_mutation_paths(plan.updated_dotclirc, plan.config_path, target)
+    with FilesystemTransaction([plan.hosts_path, *config_paths], collect_nested=True) as transaction:
         write_hosts_manifest(plan.hosts_path, plan.updated_hosts)
         fragment = save_dotclirc_fragment(
-            plan.updated_dotclirc,
-            "host",
-            plan.host,
-            plan.config_path,
+            plan.updated_dotclirc, "host", plan.host, plan.config_path,
         )
         plan_host_scaffold(
-            plan.host,
-            dotfiles_dir=plan.host_root.parent,
-            metadata=plan.updated_hosts.get(plan.host, {}),
-            force=force,
-            dry_run=False,
+            plan.host, dotfiles_dir=plan.host_root.parent,
+            metadata=plan.updated_hosts.get(plan.host, {}), force=force, dry_run=False,
         )
-    except BaseException:
-        rollback.rollback()
-        raise
-    finally:
-        rollback.close()
+        transaction.commit()
     return fragment
 
 
@@ -408,28 +330,20 @@ def apply_host_remove(plan: HostLifecyclePlan) -> Path:
     _preflight_parent(plan.hosts_path)
     _preflight_parent(plan.config_path)
 
-    rollback_root = plan.hosts_path.parent
-    rollback_root.mkdir(parents=True, exist_ok=True)
-    rollback = _RollbackSet(rollback_root)
-    _capture_transaction_roots(plan, rollback)
-    try:
+    target = dotclirc_host_file(plan.host, plan.config_path)
+    fragmented = dotclirc_fragments_exist(plan.config_path)
+    config_paths = [target] if fragmented else fragment_mutation_paths(plan.updated_dotclirc, plan.config_path)
+    with FilesystemTransaction([plan.hosts_path, *config_paths], collect_nested=True) as transaction:
         write_hosts_manifest(plan.hosts_path, plan.updated_hosts)
-        if dotclirc_fragments_exist(plan.config_path):
+        if fragmented:
             try:
                 removed = remove_dotclirc_host_fragment(plan.host, plan.config_path)
             except FileNotFoundError:
-                # Recover a pre-existing partial state: if the host registration
-                # exists but its fragment is already absent, removal still
-                # converges both authorities to the requested absent state.
-                removed = dotclirc_dir(plan.config_path) / "hosts" / f"{plan.host}.yaml"
+                removed = target
         else:
             save_dotclirc(plan.updated_dotclirc, plan.config_path)
-            removed = dotclirc_dir(plan.config_path) / "hosts" / f"{plan.host}.yaml"
-    except BaseException:
-        rollback.rollback()
-        raise
-    finally:
-        rollback.close()
+            removed = target
+        transaction.commit()
     return removed
 
 

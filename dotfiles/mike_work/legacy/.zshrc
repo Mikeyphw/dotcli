@@ -12,7 +12,7 @@ _zlog "start"
 : "${DOTFILES:=$DOTCLI/dotfiles}"
 : "${HOSTFOLDER:=mike_work}"
 : "${HOSTNAME:=mike_work}"
-: "${REPO:=git@github.com:Mikeyphw/MyDotFiles.git}"
+: "${REPO:=git@github.com:Mikeyphw/dotcli.git}"
 
 export EDITOR DOTCLI DOTFILES HOSTFOLDER REPO
 
