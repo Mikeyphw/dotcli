@@ -7,12 +7,16 @@ import re
 import shlex
 import subprocess
 import sys
-import tempfile
 from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
-from .asset_transactions import FilesystemTransaction, transaction_roots
+from .asset_transactions import (
+    FilesystemTransaction,
+    mark_mutation_conflict,
+    transaction_roots,
+    verify_mutation_parent,
+)
 from .config_io import atomic_write_text, dump_yaml, dump_yaml_to_stream, load_yaml
 from .config_validation import (
     format_config_error,
@@ -21,6 +25,7 @@ from .config_validation import (
     validate_env_secrets_config,
     validate_functions_config,
 )
+from .filesystem_integrity import PublicationConflict, publish_file
 from .host_resolution import get_host
 from .invariants import validate_context_id, validate_host_id
 from .paths import (
@@ -35,7 +40,7 @@ from .paths import (
 SECRET_KEY_ENV = "DOTCLI_SECRET_KEY"
 SECRET_NAME_RE = re.compile(
     r"(secret|token|password|passwd|api[_-]?key|private[_-]?key|access[_-]?key|auth)",
-    re.I,
+    re.IGNORECASE,
 )
 SHELL_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 FUNCTION_START_RE = re.compile(r"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*\(\)\s*\{\s*$")
@@ -165,13 +170,15 @@ def load_env_secrets(path: Path | None = None) -> dict[str, str]:
         raise ValueError(f"Failed to decrypt {target}: invalid UTF-8 plaintext") from exc
     data = load_yaml_from_string(plaintext)
     validate_env_secrets_config(data, target)
-    secrets = dict((data.get("secrets", {}) or {}))
+    secrets = dict(data.get("secrets", {}) or {})
     return {str(key): str(value) for key, value in secrets.items()}
 
 
 def save_env_secrets(secrets: dict[str, str], path: Path | None = None) -> None:
     target = path or env_secrets_file()
     _ensure_secret_passphrase(target, operation="encrypt")
+    if target.is_symlink():
+        raise ValueError(f"Refusing symlink secret store: {target}")
     if target.exists():
         # Never overwrite an encrypted store that the active key cannot decrypt.
         load_env_secrets(target)
@@ -179,41 +186,25 @@ def save_env_secrets(secrets: dict[str, str], path: Path | None = None) -> None:
     validate_env_secrets_config(data, target)
     buffer = io.StringIO()
     dump_yaml_to_stream(data, buffer)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    fd, temp_name = tempfile.mkstemp(
-        prefix=f".{target.name}.", suffix=".tmp", dir=str(target.parent)
-    )
-    os.close(fd)
-    temp_path = Path(temp_name)
-    try:
+    witness = verify_mutation_parent(target)
+
+    def encrypt(fd: int) -> None:
         result = subprocess.run(
-            [
-                "openssl",
-                "enc",
-                "-aes-256-cbc",
-                "-pbkdf2",
-                "-salt",
-                "-pass",
-                f"env:{SECRET_KEY_ENV}",
-                "-out",
-                str(temp_path),
-            ],
-            check=False,
-            input=buffer.getvalue(),
-            capture_output=True,
-            text=True,
+            ["openssl", "enc", "-aes-256-cbc", "-pbkdf2", "-salt", "-pass",
+             f"env:{SECRET_KEY_ENV}"],
+            check=False, input=buffer.getvalue().encode("utf-8"),
+            stdout=fd, stderr=subprocess.PIPE,
         )
         if result.returncode != 0:
-            raise ValueError(
-                f"Failed to encrypt {target}: "
-                f"{result.stderr.strip() or 'openssl error'}"
-            )
-        os.chmod(temp_path, 0o600)
-        with temp_path.open("rb") as handle:
-            os.fsync(handle.fileno())
-        os.replace(temp_path, target)
-    except BaseException:
-        temp_path.unlink(missing_ok=True)
+            diagnostic = result.stderr.decode("utf-8", errors="replace") if isinstance(result.stderr, bytes) else result.stderr
+            raise ValueError(f"Failed to encrypt {target}: {diagnostic.strip() or 'openssl error'}")
+        if os.fstat(fd).st_size == 0:
+            raise ValueError(f"Failed to encrypt {target}: empty ciphertext")
+
+    try:
+        publish_file(target, encrypt, mode=0o600, witness=witness)
+    except PublicationConflict as exc:
+        mark_mutation_conflict(exc.path)
         raise
 
 
@@ -238,7 +229,7 @@ def _load_secret_store_for_mutation() -> dict[str, str]:
 def load_yaml_from_string(text: str) -> dict[str, Any]:
     from .config_io import _yaml  # type: ignore[attr-defined]
 
-    data = _yaml.load(io.StringIO(text))  # noqa: SLF001
+    data = _yaml.load(io.StringIO(text))
     if data is None:
         return {}
     if not isinstance(data, dict):
@@ -276,9 +267,7 @@ def _host_matches(entry: dict[str, Any], host: str) -> bool:
     scope = str(entry.get("scope", "common"))
     if scope == PC_COMMON_SCOPE and host in TERMUX_HOSTS:
         return False
-    if scope == "host" and str(entry.get("host", "") or "") != host:
-        return False
-    return True
+    return not (scope == "host" and str(entry.get("host", "") or "") != host)
 
 
 def _context_matches(entry: dict[str, Any], context: str) -> bool:
@@ -286,9 +275,7 @@ def _context_matches(entry: dict[str, Any], context: str) -> bool:
     exclude_contexts = set(entry.get("exclude_contexts", []) or [])
     if only_contexts and context not in only_contexts:
         return False
-    if context in exclude_contexts:
-        return False
-    return True
+    return context not in exclude_contexts
 
 
 def _entry_matches(entry: dict[str, Any], host: str, context: str) -> bool:
@@ -1120,7 +1107,7 @@ def migrate_shell_assets() -> dict[str, Any]:
         save_functions_manifest(functions_data)
         for path, content in planned_rewrites.items():
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(content, encoding="utf-8")
+            atomic_write_text(path, content)
         transaction.commit()
 
     return {"imported": imported, "changed_files": list(planned_rewrites)}

@@ -4,8 +4,8 @@ import argparse
 import sys
 from dataclasses import dataclass
 
-from dotcli.version import get_version
 from dotcli.invariants import HOST_KIND_VALUES, WAKE_METHOD_VALUES
+from dotcli.version import get_version
 
 from ..completion_manager import DEFAULT_COMPLETION_KINDS
 
@@ -56,6 +56,12 @@ class RichArgumentParser(argparse.ArgumentParser):
         # brackets in the full usage formatter, not in action invocations.
         if action.option_strings:
             formatter = self._get_formatter()
+            # Python 3.14 argparse can color individual tokens. The custom
+            # presenter assembles and pads semantic text, so use a plain
+            # formatter here without changing parser or process color policy.
+            set_color = getattr(formatter, "_set_color", None)
+            if callable(set_color):
+                set_color(False)
             return formatter._format_action_invocation(action)
         return self._positional_invocation(action)
 
@@ -143,7 +149,7 @@ def build_parser() -> ParserBundle:
     subparsers = parser.add_subparsers(dest="command", help="Available commands")
 
     # Host-info subcommand
-    host_info_parser = subparsers.add_parser(
+    subparsers.add_parser(
         "host-info",
         help="Show current hostname, host folder, and metadata from hosts.yaml",
     )
@@ -1498,7 +1504,7 @@ def build_parser() -> ParserBundle:
     )
 
     # Symlinks info subcommand
-    symlinks_info_parser = symlinks_subparsers.add_parser(
+    symlinks_subparsers.add_parser(
         "info", help="Show current created symlinks and their status"
     )
 

@@ -11,6 +11,7 @@ from rich.console import Console
 
 from dotcli import builder
 from dotcli.cli import host_command
+from dotcli.config_validation import validate_hosts_config
 from dotcli.read_only_config import load_dotclirc_read_only, load_mapping_read_only
 from dotcli.services import host_lifecycle
 from dotcli.services.host_lifecycle import (
@@ -20,7 +21,6 @@ from dotcli.services.host_lifecycle import (
     plan_host_add,
     plan_host_remove,
 )
-from dotcli.config_validation import validate_hosts_config
 
 
 def _tree_snapshot(root: Path) -> dict[str, tuple[str, bytes | str]]:
@@ -173,7 +173,7 @@ def test_builder_dry_run_skips_legacy_state_migration(
     monkeypatch.setattr(builder, "generate_sourcing_sh", lambda *a, **k: None)
     monkeypatch.setattr(builder, "common_dir", lambda: dotfiles / "common")
     monkeypatch.setattr(builder, "host_dir", lambda host: dotfiles / host)
-    monkeypatch.setattr(builder, "_tracked_input_paths", lambda: {})
+    monkeypatch.setattr(builder, "_tracked_input_paths", dict)
     monkeypatch.setattr(builder, "config_file", lambda: tmp_path / "dotclirc.yaml")
 
     import dotcli.zsh as zsh_module
@@ -263,7 +263,7 @@ def test_apply_dry_run_keeps_all_legacy_inputs_byte_identical(
     monkeypatch.setattr(builder, "_selected_host", lambda value=None: "host1")
     monkeypatch.setattr(builder, "common_dir", lambda: common)
     monkeypatch.setattr(builder, "host_dir", lambda host: dotfiles / host)
-    monkeypatch.setattr(builder, "_tracked_input_paths", lambda: {})
+    monkeypatch.setattr(builder, "_tracked_input_paths", dict)
     monkeypatch.setattr(
         builder,
         "scan_files",
@@ -459,17 +459,18 @@ def test_host_add_rolls_back_partial_scaffold_failure(
 ) -> None:
     dotfiles, _, _, plan = _add_plan(tmp_path)
     before = _tree_snapshot(tmp_path)
-    real = host_lifecycle.plan_host_scaffold
+    from dotcli.services import hosts as hosts_service
+    real = hosts_service.atomic_write_text
+    calls = 0
 
-    def fail_scaffold(host: str, **kwargs):
-        if kwargs.get("dry_run"):
-            return real(host, **kwargs)
-        root = Path(kwargs["dotfiles_dir"]) / host
-        root.mkdir(parents=True, exist_ok=True)
-        (root / "partial.txt").write_text("partial", encoding="utf-8")
-        raise OSError("scaffold failed")
+    def fail_scaffold(path, content):
+        nonlocal calls
+        real(path, content)
+        calls += 1
+        if calls == 2:
+            raise OSError("scaffold failed")
 
-    monkeypatch.setattr(host_lifecycle, "plan_host_scaffold", fail_scaffold)
+    monkeypatch.setattr(hosts_service, "atomic_write_text", fail_scaffold)
     with pytest.raises(OSError, match="scaffold failed"):
         apply_host_add(plan)
 

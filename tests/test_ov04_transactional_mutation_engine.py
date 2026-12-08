@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import errno
-import os
 import stat
 import sys
 from pathlib import Path
@@ -10,7 +9,11 @@ import pytest
 
 from dotcli import bin_manager, completion_manager, config_io
 from dotcli.services import symlinks
-from dotcli.services.symlinks import SymlinkSpec, apply_symlink_plan, load_tracked_records
+from dotcli.services.symlinks import (
+    SymlinkSpec,
+    apply_symlink_plan,
+    load_tracked_records,
+)
 
 
 def _patch_bin_paths(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> tuple[Path, Path, Path]:
@@ -290,9 +293,9 @@ def test_render_zsh_rolls_back_context_batch_when_final_write_fails(tmp_path, mo
     (generated / "zshrc").write_text("old-zshrc\n", encoding="utf-8")
 
     monkeypatch.setattr(zsh, "config_file", lambda: config)
-    monkeypatch.setattr(zsh, "legacy_config_files", lambda: [])
+    monkeypatch.setattr(zsh, "legacy_config_files", list)
     monkeypatch.setattr(zsh, "hosts_file", lambda: hosts)
-    monkeypatch.setattr(zsh, "legacy_hosts_files", lambda: [])
+    monkeypatch.setattr(zsh, "legacy_hosts_files", list)
     monkeypatch.setattr(zsh, "zsh_plugins_file", lambda: plugins)
     monkeypatch.setattr(zsh, "generated_shell_dir", lambda: generated)
     monkeypatch.setattr(zsh, "generated_shell_file", lambda name: generated / name)
@@ -304,14 +307,17 @@ def test_render_zsh_rolls_back_context_batch_when_final_write_fails(tmp_path, mo
     monkeypatch.setattr(shell_assets, "aliases_file", lambda: tmp_path / "aliases.yaml")
     monkeypatch.setattr(shell_assets, "functions_file", lambda: tmp_path / "functions.yaml")
 
-    original_write_text = Path.write_text
+    assets = tmp_path / "assets"
+    monkeypatch.setattr(shell_assets, "generated_shell_assets_dir", lambda: assets)
+    original_write_text = zsh.atomic_write_text
 
-    def fail_zshrc_write(path: Path, data: str, *args: object, **kwargs: object) -> int:
+    def fail_zshrc_write(path: Path, data: str, *args: object, **kwargs: object) -> None:
         if path.name == "zshrc":
+            (generated / "unrelated.txt").write_text("keep")
             raise OSError("final zsh dispatch write failed")
-        return original_write_text(path, data, *args, **kwargs)
+        original_write_text(path, data, *args, **kwargs)
 
-    monkeypatch.setattr(Path, "write_text", fail_zshrc_write)
+    monkeypatch.setattr(zsh, "atomic_write_text", fail_zshrc_write)
 
     with pytest.raises(OSError, match="final zsh dispatch"):
         zsh.render_zsh("testhost", dry_run=False)
@@ -319,6 +325,8 @@ def test_render_zsh_rolls_back_context_batch_when_final_write_fails(tmp_path, mo
     assert (generated / "current.zsh").read_text(encoding="utf-8") == "old-current\n"
     assert (generated / "zshrc").read_text(encoding="utf-8") == "old-zshrc\n"
     assert not (generated / "ctx-user.zsh").exists()
+    assert not assets.exists()
+    assert (generated / "unrelated.txt").read_text() == "keep"
 
 
 def _require_hardlink_fixture(alias: Path, target: Path) -> None:

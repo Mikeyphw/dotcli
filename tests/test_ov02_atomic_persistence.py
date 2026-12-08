@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 
 import pytest
@@ -76,7 +75,7 @@ def test_replace_failure_leaves_existing_file_byte_identical(
     before = b'{"old": true}\n'
     target.write_bytes(before)
 
-    def fail_replace(src, dst) -> None:
+    def fail_replace(src, dst, **kwargs) -> None:
         raise OSError("replace failed")
 
     monkeypatch.setattr(config_io.os, "replace", fail_replace)

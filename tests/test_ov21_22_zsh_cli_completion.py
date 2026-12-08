@@ -155,7 +155,7 @@ def test_ov21_completion_doctor_scope_reaches_domain_handler():
         resolve_runtime=lambda host, context: {"host": host, "context": context},
         managed_completion_rows_fn=noop,
         render_table=noop,
-        completion_names_fn=lambda: [],
+        completion_names_fn=list,
         pick_or_prompt_name=noop,
         guarded=lambda fn, *a, **k: fn(*a, **k),
         show_completion_fn=noop,
@@ -198,7 +198,10 @@ def test_ov22_mode_set_rolls_back_manifest_and_runtime_on_render_failure(tmp_pat
         return {"mode": mode}
 
     def render(host, *, dry_run=False, context=None):
-        current.write_text("new runtime\n", encoding="utf-8")
+        from dotcli.asset_transactions import FilesystemTransaction
+        with FilesystemTransaction([current]) as transaction:
+            current.write_text("new runtime\n", encoding="utf-8")
+            transaction.commit()
         raise RuntimeError("render failed")
 
     with pytest.raises(RuntimeError, match="render failed"):
@@ -311,8 +314,16 @@ def test_ov22_symlink_verbose_renderer_shows_source_target_and_action():
     assert "/repo/file -> /home/file" in output
 
 
-def test_ov22_rich_help_honors_suppress_metavar_and_choices(monkeypatch):
+@pytest.mark.parametrize("force_color", [False, True])
+def test_ov22_rich_help_honors_suppress_metavar_and_choices(monkeypatch, force_color):
     monkeypatch.delenv("TERMUX_VERSION", raising=False)
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    monkeypatch.delenv("PYTHON_COLORS", raising=False)
+    monkeypatch.setenv("TERM", "xterm-256color")
+    if force_color:
+        monkeypatch.setenv("FORCE_COLOR", "1")
+    else:
+        monkeypatch.delenv("FORCE_COLOR", raising=False)
     parser = RichArgumentParser(prog="demo")
     sub = parser.add_subparsers(dest="command")
     sub.add_parser("visible", help="Visible command")
@@ -327,6 +338,57 @@ def test_ov22_rich_help_honors_suppress_metavar_and_choices(monkeypatch):
     assert "==SUPPRESS==" not in text
     assert "--secret" not in text
     assert "--mode MODE" in text
+    assert "\x1b[" not in text
+
+
+def test_ov22_custom_help_disables_formatter_color_locally(monkeypatch):
+    """Exercise the 3.14 formatter contract on older Python runtimes too."""
+    monkeypatch.delenv("TERMUX_VERSION", raising=False)
+    monkeypatch.setenv("FORCE_COLOR", "1")
+    parser = RichArgumentParser(prog="demo")
+    parser.add_argument("--mode", metavar="MODE")
+    original = parser._get_formatter
+    calls = []
+
+    class ColoredFormatter:
+        def __init__(self):
+            self.color = True
+            self.base = original()
+
+        def _set_color(self, color):
+            self.color = color
+            set_base_color = getattr(self.base, "_set_color", None)
+            if callable(set_base_color):
+                set_base_color(color)
+            calls.append(color)
+
+        def _format_action_invocation(self, action):
+            if self.color:
+                return "\x1b[1;36m--mode\x1b[0m \x1b[1;33mMODE\x1b[0m"
+            return self.base._format_action_invocation(action)
+
+    monkeypatch.setattr(parser, "_get_formatter", ColoredFormatter)
+    stream = StringIO()
+    parser.print_help(file=stream)
+    assert calls == [False, False]
+    assert stream.getvalue().count("--mode MODE") == 2
+    assert "\x1b[" not in stream.getvalue()
+    assert parser._get_formatter().color is True
+    import os
+
+    assert os.environ["FORCE_COLOR"] == "1"
+
+
+def test_ov22_plain_termux_help_still_delegates(monkeypatch):
+    monkeypatch.setenv("TERMUX_VERSION", "test")
+    parser = RichArgumentParser(prog="demo")
+    stream = StringIO()
+    calls = []
+    monkeypatch.setattr(
+        argparse.ArgumentParser, "print_help", lambda self, file=None: calls.append(file)
+    )
+    parser.print_help(file=stream)
+    assert calls == [stream]
 
 
 def test_ov22_host_info_termux_label_is_unique():

@@ -2,34 +2,61 @@ from __future__ import annotations
 
 import os
 import re
-import shlex
+import shlex as _shlex
 import shutil
 import stat
 import subprocess
 import uuid
 from copy import deepcopy
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from . import completion_manager as completions
+from .asset_transactions import (
+    FilesystemTransaction,
+    PathSnapshot,
+    mark_mutation_conflict,
+    transaction_roots,
+    verify_mutation_parent,
+)
 from .capabilities import manifest_capability_drift, missing_capabilities
-from .asset_transactions import FilesystemTransaction, transaction_roots
-from .config_io import dump_yaml, load_yaml
-from .config_validation import format_config_error, validate_binaries_config
 from .completion_manager import (
     add_completion,
-    completion_doctor as completion_asset_doctor,
-    completion_inventory,
-    completion_rows as managed_completion_rows,
     edit_completion_targets,
     find_completion_for_binary,
-    generate_completion as generate_managed_completion,
-    move_completion,
     remove_completion,
-    rename_completion,
-    relink_completion,
-    set_completion_enabled,
+)
+from .completion_manager import (
+    completion_inventory as _completion_inventory,
+)
+from .completion_manager import (
+    completion_rows as managed_completion_rows,
+)
+from .completion_manager import (
+    generate_completion as generate_managed_completion,
+)
+from .completion_manager import (
+    move_completion as _move_completion,
+)
+from .completion_manager import (
+    relink_completion as _relink_completion,
+)
+from .completion_manager import (
+    rename_completion as _rename_completion,
+)
+from .completion_manager import (
+    set_completion_enabled as _set_completion_enabled,
+)
+from .config_io import atomic_write_text, dump_yaml, load_yaml
+from .config_validation import format_config_error, validate_binaries_config
+from .errors import ManifestValueError
+from .filesystem_integrity import (
+    BoundDirectory,
+    PublicationConflict,
+    publish_file,
+    publish_symlink,
 )
 from .host_resolution import get_host
 from .invariants import (
@@ -38,7 +65,21 @@ from .invariants import (
     validate_host_id,
     validate_name_component,
 )
-from .paths import DOTCLI_DIR, DOTFILES_DIR, HOME_DIR, backup_dir, binaries_file
+from .paths import DOTCLI_DIR, DOTFILES_DIR, backup_dir, binaries_file
+from .paths import HOME_DIR as _HOME_DIR
+
+# Preserve established module-level imports for existing callers.
+HOME_DIR = _HOME_DIR
+completion_inventory = _completion_inventory
+move_completion = _move_completion
+relink_completion = _relink_completion
+rename_completion = _rename_completion
+set_completion_enabled = _set_completion_enabled
+shlex = _shlex
+
+
+# Keep the historical public alias used by callers.
+completion_asset_doctor = completions.completion_doctor
 
 DEFAULT_INTERPRETERS = [
     "bash",
@@ -311,18 +352,15 @@ def _write_script_template(path: Path, interpreter: str = "") -> None:
         content = "#!/usr/bin/env php\n<?php\n"
     else:
         content = "#!/usr/bin/env bash\n\n"
-    _ensure_target_parent(path)
-    path.write_text(content, encoding="utf-8")
-    current_mode = path.stat().st_mode
-    path.chmod(current_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+    atomic_write_text(path, content, create_only=True, new_mode=0o666, add_execute=True)
 
 
 def _write_completion_stub(path: Path, command_name: str) -> None:
     if path.exists():
         return
     _ensure_target_parent(path)
-    path.write_text(
-        "\n".join(
+    atomic_write_text(
+        path, "\n".join(
             [
                 f"#compdef {command_name}",
                 "",
@@ -334,7 +372,7 @@ def _write_completion_stub(path: Path, command_name: str) -> None:
                 "",
             ]
         ),
-        encoding="utf-8",
+        create_only=True, new_mode=0o666,
     )
 
 
@@ -497,7 +535,7 @@ def _assert_exclusive_binary_source(
 
 
 def _preflight_binary_sources(data: dict[str, Any]) -> None:
-    for name, entry in (data.get("binaries", {}) or {}).items():
+    for entry in (data.get("binaries", {}) or {}).values():
         if not isinstance(entry, dict):
             continue
         source_key = _entry_source_key(entry)
@@ -515,11 +553,36 @@ def _save_binaries_manifest_transactional(
         transaction.commit()
 
 
+def _publish_snapshot(snapshot: PathSnapshot, destination: Path, *, create_only=False) -> None:
+    witness = verify_mutation_parent(destination)
+    if snapshot.metadata is None:
+        raise ValueError(f"Missing backup metadata: {destination}")
+    try:
+        if snapshot.kind == "file":
+            def write(fd: int) -> None:
+                with os.fdopen(os.dup(fd), "wb") as stream:
+                    stream.write(snapshot.data)
+            publish_file(destination, write, metadata=snapshot.metadata,
+                         restore_times=True, restore=True, witness=witness,
+                         create_only=create_only)
+        elif snapshot.kind == "symlink":
+            publish_symlink(destination, snapshot.link_target, snapshot.metadata,
+                            witness, create_only=create_only)
+        else:
+            raise ValueError(f"Unsupported backup object: {destination}")
+    except PublicationConflict as exc:
+        mark_mutation_conflict(exc.path)
+        raise
+    observed = PathSnapshot.capture(destination, move_only=True)
+    if (observed.kind, observed.data, observed.link_target, observed.metadata) != (
+            snapshot.kind, snapshot.data, snapshot.link_target, snapshot.metadata):
+        raise OSError(f"Backup readback differs: {destination}")
+
+
 def _safe_copy(path: Path, destination: Path) -> None:
-    if not _lexists(path):
-        return
-    _ensure_target_parent(destination)
-    shutil.copy2(path, destination, follow_symlinks=False)
+    snapshot = PathSnapshot.capture(path, move_only=True)
+    if snapshot.kind != "absent":
+        _publish_snapshot(snapshot, destination, create_only=True)
 
 
 def _asset_descriptor(path: Path) -> dict[str, Any]:
@@ -549,26 +612,28 @@ def _backup_asset(path: Path, destination: Path) -> dict[str, Any]:
 def _restore_asset(
     destination: Path, backup_payload: Path, descriptor: dict[str, Any]
 ) -> None:
-    if _lexists(destination):
-        destination.unlink()
     kind = str(descriptor.get("kind", ""))
+    witness = verify_mutation_parent(destination)
     if kind == "absent":
+        if _lexists(destination):
+            with BoundDirectory(witness) as parent:
+                parent.remove(destination.name)
         return
-    destination.parent.mkdir(parents=True, exist_ok=True)
+    snapshot = PathSnapshot.capture(backup_payload, move_only=True)
+    if snapshot.kind != kind or snapshot.metadata is None:
+        raise ValueError(f"Backup payload type differs: {backup_payload}")
     if kind == "symlink":
-        link_target = str(descriptor.get("link_target", ""))
-        if not link_target:
-            raise ValueError("Backup symlink metadata is missing link_target")
-        destination.symlink_to(link_target)
-        return
-    if kind == "file":
-        if not backup_payload.is_file():
-            raise ValueError(f"Backup payload is missing: {backup_payload}")
-        shutil.copy2(backup_payload, destination)
-        mode = int(descriptor.get("mode", stat.S_IMODE(destination.stat().st_mode)))
-        os.chmod(destination, mode)
-        return
-    raise ValueError(f"Unsupported backup asset kind: {kind or '<missing>'}")
+        if snapshot.link_target != descriptor.get("link_target"):
+            raise ValueError("Backup symlink payload differs from metadata")
+    elif kind != "file":
+        raise ValueError(f"Unsupported backup asset kind: {kind or '<missing>'}")
+    # Legacy backups record mode separately; their original timestamps and
+    # ownership cannot be inferred beyond the existing payload metadata.
+    mode = int(descriptor.get("mode", snapshot.mode))
+    if not 0 <= mode <= 0o7777:
+        raise ValueError("Invalid backup mode")
+    snapshot = replace(snapshot, mode=mode, metadata=replace(snapshot.metadata, mode=mode))
+    _publish_snapshot(snapshot, destination)
 
 
 def _new_backup_path(name: str) -> tuple[str, Path]:
@@ -623,7 +688,7 @@ def backup_binary(name: str, *, include_git_safety: bool = False) -> dict[str, A
     binaries_data = load_binaries_manifest()
     entry = deepcopy(binaries_data.setdefault("binaries", {}).get(name))
     if not isinstance(entry, dict):
-        raise ValueError(f"Binary '{name}' not found")
+        raise ManifestValueError(f"Binary '{name}' not found")
     completion_name = str(entry.get("completion_name", "") or "")
     completions_data = completions.load_completions_manifest()
     completion_entry = deepcopy(
@@ -732,7 +797,7 @@ def restore_binary(name: str, backup_path: Path | None = None) -> dict[str, Any]
         raise ValueError(f"Backup metadata is missing for '{name}'")
     metadata = load_yaml(metadata_path)
     if not isinstance(metadata, dict):
-        raise ValueError("Backup metadata must be a mapping")
+        raise ManifestValueError("Backup metadata must be a mapping")
     backup_name = str(metadata.get("name", "") or "")
     if backup_name != name:
         raise ValueError(
@@ -747,12 +812,12 @@ def restore_binary(name: str, backup_path: Path | None = None) -> dict[str, Any]
         raise ValueError("Backup is missing binaries.yaml")
     binaries_snapshot = load_yaml(binaries_snapshot_path)
     if not isinstance(binaries_snapshot, dict):
-        raise ValueError("Backup binaries manifest is invalid")
+        raise ManifestValueError("Backup binaries manifest is invalid")
     restored_entry = deepcopy(
         (binaries_snapshot.get("binaries", {}) or {}).get(name)
     )
     if not isinstance(restored_entry, dict):
-        raise ValueError(f"Backup does not contain binary '{name}'")
+        raise ManifestValueError(f"Backup does not contain binary '{name}'")
 
     completion_name = str(restored_entry.get("completion_name", "") or "")
     restored_completion: dict[str, Any] | None = None
@@ -781,7 +846,7 @@ def restore_binary(name: str, backup_path: Path | None = None) -> dict[str, Any]
     if not isinstance(binary_descriptor, dict) or not isinstance(
         completion_descriptor, dict
     ):
-        raise ValueError("Backup asset metadata is incomplete")
+        raise ManifestValueError("Backup asset metadata is incomplete")
     if binary_descriptor.get("kind") == "file" and not (
         source_backup / "assets" / "binary"
     ).is_file():
@@ -818,9 +883,8 @@ def restore_binary(name: str, backup_path: Path | None = None) -> dict[str, Any]
         with FilesystemTransaction(transaction_paths) as transaction:
             if isinstance(current_entry, dict) and _asset_kind(current_entry) != "completion_only":
                 current_path = _resolve_entry_path(current_entry)
-                if target_binary_path is None or current_path != target_binary_path:
-                    if _lexists(current_path):
-                        current_path.unlink()
+                if (target_binary_path is None or current_path != target_binary_path) and (_lexists(current_path)):
+                    current_path.unlink()
             for current_name, current_completion in list(completion_entries.items()):
                 if not isinstance(current_completion, dict):
                     continue
@@ -1464,7 +1528,7 @@ def remove_binary(name: str) -> dict[str, Any]:
     binaries = data.setdefault("binaries", {})
     entry = deepcopy(binaries.get(name))
     if not isinstance(entry, dict):
-        raise ValueError(f"Binary '{name}' not found")
+        raise ManifestValueError(f"Binary '{name}' not found")
     source_key = _entry_source_key(entry)
     shared_source_owners = _binary_source_owners(data, source_key, excluding=name)
 
@@ -1474,7 +1538,7 @@ def remove_binary(name: str) -> dict[str, Any]:
     binaries = data.setdefault("binaries", {})
     entry = deepcopy(binaries.get(name))
     if not isinstance(entry, dict):
-        raise ValueError(f"Binary '{name}' disappeared after backup")
+        raise ManifestValueError(f"Binary '{name}' disappeared after backup")
     source_key = _entry_source_key(entry)
     shared_source_owners = _binary_source_owners(data, source_key, excluding=name)
     completions_data = completions.load_completions_manifest()
@@ -1534,7 +1598,7 @@ def rename_binary(name: str, new_name: str) -> dict[str, Any]:
     binaries = data.setdefault("binaries", {})
     entry = deepcopy(binaries.get(name))
     if not isinstance(entry, dict):
-        raise ValueError(f"Binary '{name}' not found")
+        raise ManifestValueError(f"Binary '{name}' not found")
     if new_name in binaries:
         raise ValueError(f"Binary '{new_name}' already exists")
     _assert_exclusive_binary_source(data, name, entry, "rename")
@@ -1580,7 +1644,7 @@ def rename_binary(name: str, new_name: str) -> dict[str, Any]:
     entry = deepcopy(binaries.get(name))
     completions_data = completions.load_completions_manifest()
     if not isinstance(entry, dict):
-        raise ValueError(f"Binary '{name}' disappeared after backup")
+        raise ManifestValueError(f"Binary '{name}' disappeared after backup")
     transaction_paths = [
         binary_path,
         new_binary_path,
@@ -1634,7 +1698,7 @@ def move_binary(name: str, *, scope: str, host: str | None = None) -> dict[str, 
     binaries = data.setdefault("binaries", {})
     entry = deepcopy(binaries.get(name))
     if not isinstance(entry, dict):
-        raise ValueError(f"Binary '{name}' not found")
+        raise ManifestValueError(f"Binary '{name}' not found")
     if scope == "host" and not host:
         raise ValueError("moving to host scope requires --for-host")
     _assert_exclusive_binary_source(data, name, entry, "move")
@@ -1677,7 +1741,7 @@ def move_binary(name: str, *, scope: str, host: str | None = None) -> dict[str, 
     entry = deepcopy(binaries.get(name))
     completions_data = completions.load_completions_manifest()
     if not isinstance(entry, dict):
-        raise ValueError(f"Binary '{name}' disappeared after backup")
+        raise ManifestValueError(f"Binary '{name}' disappeared after backup")
     transaction_paths = [
         current_binary_path,
         target_binary_path,
@@ -1795,9 +1859,8 @@ def binary_doctor(name: str | None = None) -> list[dict[str, Any]]:
         path = row.get("path")
         if row["asset_kind"] == "binary" and not row["exists"]:
             problems.append("missing binary file")
-        if row["kind"] in {"script", "wrapper"} and not row["executable"]:
-            if row["asset_kind"] == "binary":
-                problems.append("binary is not executable")
+        if (row["kind"] in {"script", "wrapper"} and not row["executable"]) and (row["asset_kind"] == "binary"):
+            problems.append("binary is not executable")
         if (
             row["asset_kind"] == "binary"
             and row["kind"] in {"script", "wrapper"}

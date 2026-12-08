@@ -5,14 +5,18 @@ Pure, reusable config loading/writing logic shared by CLI and future TUI.
 
 from __future__ import annotations
 
-import os
-import shutil
-import tempfile
-from dataclasses import dataclass
+from collections.abc import Iterable, MutableMapping
 from pathlib import Path
-from typing import Any, Iterable, MutableMapping
+from typing import Any
 
-from dotcli.config_io import dump_yaml, load_json, load_json5, load_yaml
+from dotcli.asset_transactions import FilesystemTransaction
+from dotcli.config_io import (
+    _backup_legacy_file,
+    dump_yaml,
+    load_json,
+    load_json5,
+    load_yaml,
+)
 from dotcli.config_validation import format_config_error, validate_dotclirc_config
 from dotcli.errors import NotFoundError, ValidationError
 from dotcli.invariants import validate_host_id
@@ -130,16 +134,6 @@ def _load_monolith(path: Path) -> dict[str, Any]:
         raise _validation_error(exc, path) from exc
 
 
-def _backup_legacy(path: Path) -> Path:
-    backup = path.with_name(f"{path.name}.migrated.bak")
-    index = 1
-    while backup.exists():
-        backup = path.with_name(f"{path.name}.migrated.{index}.bak")
-        index += 1
-    shutil.move(str(path), str(backup))
-    return backup
-
-
 def _migrate_legacy_dotclirc(
     config_path: Path, legacy_paths: Iterable[Path]
 ) -> dict[str, Any]:
@@ -152,13 +146,10 @@ def _migrate_legacy_dotclirc(
             data = _normalize_legacy_shape(raw)
             # Validation happens before either canonical publication or archival.
             _validate(data, legacy)
-            dump_yaml(config_path, data)
-            try:
-                _backup_legacy(legacy)
-            except OSError:
-                # Canonical data is durable; preserve the legacy source if its
-                # archival rename cannot be completed.
-                pass
+            with FilesystemTransaction([config_path, legacy]) as transaction:
+                dump_yaml(config_path, data)
+                _backup_legacy_file(legacy, transaction=transaction)
+                transaction.commit()
             return data
         except ValidationError:
             raise
@@ -216,82 +207,27 @@ def load_dotclirc(
     return _migrate_legacy_dotclirc(config_path, _legacy_paths(legacy_paths))
 
 
-@dataclass
-class _Snapshot:
-    path: Path
-    existed: bool
-    was_dir: bool
-    backup: Path | None
+def fragment_mutation_paths(config: MappingLike, config_path: Path) -> list[Path]:
+    """Exact authorities affected by a complete split write."""
+    _validate(config, dotclirc_dir(config_path))
+    desired = [dotclirc_host_file(name, config_path) for name in (config.get("hosts", {}) or {})]
+    existing = list(dotclirc_hosts_dir(config_path).glob("*.yaml"))
+    return [config_path, dotclirc_common_file(config_path), *desired, *existing]
 
 
-class _Transaction:
-    """Rollback the monolith and fragment tree as one logical write."""
-
-    def __init__(self, config_path: Path) -> None:
-        config_path.parent.mkdir(parents=True, exist_ok=True)
-        self._temp = Path(
-            tempfile.mkdtemp(prefix=".dotclirc-transaction-", dir=config_path.parent)
-        )
-        self._snapshots: list[_Snapshot] = []
-        self.capture(config_path)
-        self.capture(dotclirc_dir(config_path))
-
-    def capture(self, path: Path) -> None:
-        target = Path(path)
-        existed = target.exists() or target.is_symlink()
-        was_dir = target.is_dir() and not target.is_symlink()
-        backup: Path | None = None
-        if existed:
-            backup = self._temp / f"snapshot-{len(self._snapshots)}"
-            if was_dir:
-                shutil.copytree(
-                    target,
-                    backup,
-                    symlinks=True,
-                    copy_function=shutil.copy2,
-                )
-            elif target.is_symlink():
-                backup.symlink_to(os.readlink(target))
-            else:
-                shutil.copy2(target, backup)
-        self._snapshots.append(_Snapshot(target, existed, was_dir, backup))
-
-    @staticmethod
-    def _remove(path: Path) -> None:
-        if path.is_symlink() or path.is_file():
-            path.unlink(missing_ok=True)
-        elif path.is_dir():
-            shutil.rmtree(path)
-
-    def rollback(self) -> None:
-        for snap in reversed(self._snapshots):
-            self._remove(snap.path)
-            if not snap.existed or snap.backup is None:
-                continue
-            snap.path.parent.mkdir(parents=True, exist_ok=True)
-            if snap.was_dir:
-                shutil.copytree(
-                    snap.backup,
-                    snap.path,
-                    symlinks=True,
-                    copy_function=shutil.copy2,
-                )
-            elif snap.backup.is_symlink():
-                snap.path.symlink_to(os.readlink(snap.backup))
-            else:
-                shutil.copy2(snap.backup, snap.path)
-
-    def close(self) -> None:
-        shutil.rmtree(self._temp, ignore_errors=True)
+def single_fragment_mutation_paths(config: MappingLike, config_path: Path, target: Path) -> list[Path]:
+    if not dotclirc_fragments_exist(config_path) and config_path.exists():
+        return fragment_mutation_paths(config, config_path)
+    return [target]
 
 
-def _write_all_fragments(config: MappingLike, config_path: Path) -> list[Path]:
+def _write_all_fragments(config: MappingLike, config_path: Path, *, mutation_paths: list[Path]) -> list[Path]:
     _validate(config, dotclirc_dir(config_path))
     common_target = dotclirc_common_file(config_path)
     hosts_dir = dotclirc_hosts_dir(config_path)
     desired_hosts = {
         str(name)
-        for name in ((config.get("hosts", {}) or {}).keys())
+        for name in (config.get("hosts", {}) or {})
     }
 
     dump_yaml(common_target, config.get("common", {}) or {})
@@ -304,25 +240,20 @@ def _write_all_fragments(config: MappingLike, config_path: Path) -> list[Path]:
         )
         written.append(target)
 
-    if hosts_dir.exists():
-        for stale in sorted(hosts_dir.glob("*.yaml")):
-            if stale.stem not in desired_hosts:
-                stale.unlink()
+    for stale in sorted(set(mutation_paths)):
+        if stale.parent == hosts_dir and stale.suffix == ".yaml" and stale.stem not in desired_hosts:
+            stale.unlink(missing_ok=True)
     return written
 
 
 def save_dotclirc(config: MappingLike, path: Path | None = None) -> list[Path]:
     """Write a complete split Dotclirc transaction and remove stale authority."""
     config_path = Path(path or config_file())
-    transaction = _Transaction(config_path)
-    try:
-        written = _write_all_fragments(config, config_path)
+    mutation_paths = fragment_mutation_paths(config, config_path)
+    with FilesystemTransaction(mutation_paths) as transaction:
+        written = _write_all_fragments(config, config_path, mutation_paths=mutation_paths)
         config_path.unlink(missing_ok=True)
-    except BaseException:
-        transaction.rollback()
-        raise
-    finally:
-        transaction.close()
+        transaction.commit()
     return written
 
 
@@ -350,18 +281,15 @@ def save_dotclirc_fragment(
     else:
         raise ValidationError("scope must be 'common' or 'host'")
 
-    transaction = _Transaction(config_path)
-    try:
-        if not dotclirc_fragments_exist(config_path) and config_path.exists():
-            _write_all_fragments(config, config_path)
+    migration = not dotclirc_fragments_exist(config_path) and config_path.exists()
+    mutation_paths = fragment_mutation_paths(config, config_path) if migration else [target]
+    with FilesystemTransaction(mutation_paths) as transaction:
+        if migration:
+            _write_all_fragments(config, config_path, mutation_paths=mutation_paths)
             config_path.unlink(missing_ok=True)
         else:
             dump_yaml(target, data)
-    except BaseException:
-        transaction.rollback()
-        raise
-    finally:
-        transaction.close()
+        transaction.commit()
     return target
 
 

@@ -9,15 +9,46 @@
       "id": "M01",
       "batch": "A",
       "title": "Precise mutation boundaries",
-      "implementation": "partial",
-      "acceptance": "not_accepted"
+      "implementation": "implemented",
+      "acceptance": "not_accepted",
+      "promises": [
+        "Exact leaf snapshots and protected roots; no recursive directory rollback",
+        "Explicit missing-parent cleanup and inode-preserving directory backup moves",
+        "Exact host scaffold, fragment, Zsh composite and generated-shell mutation boundaries",
+        "Nested transaction failure restoration and refusal to erase unrelated directory content"
+      ],
+      "regressions": [
+        "tests/test_m01_precise_mutation_boundaries.py",
+        "tests/test_ov04_transactional_mutation_engine.py",
+        "tests/test_ov05_06_dry_run_host_transaction.py",
+        "tests/test_ov21_22_zsh_cli_completion.py"
+      ]
     },
     {
       "id": "M02",
       "batch": "A",
       "title": "Filesystem integrity",
-      "implementation": "not_started",
-      "acceptance": "not_accepted"
+      "implementation": "implemented",
+      "acceptance": "not_accepted",
+      "promises": [
+        "Metadata-aware exact-leaf snapshots and rollback, with hard-link safety and explicit capability refusals",
+        "Directory-bound atomic publication of configuration, generated stubs, shell files, encrypted stores and binary backup payloads",
+        "Parent identity, no-clobber activation and destination readback, preserving detected competing writes",
+        "Backup identity and metadata verification before commit and rollback; no recursive parent restoration"
+      ],
+      "regressions": [
+        "tests/test_m02_filesystem_integrity.py",
+        "tests/test_ov02_atomic_persistence.py",
+        "tests/test_ov04_transactional_mutation_engine.py",
+        "tests/test_ov13_14_binary_completion_transactions.py",
+        "tests/test_ov15_16_service_secret_contracts.py",
+        "tests/test_zsh.py"
+      ],
+      "limitations": [
+        "Cross-process locking and crash-durable recovery belong to M03/M04; no adversarial existing-leaf compare-and-swap guarantee",
+        "ctime is not restorable; unavailable xattrs and directory fsync are capability-specific; atime readback may itself update atime",
+        "Historical backup payloads cannot supply metadata never recorded"
+      ]
     },
     {
       "id": "M03",
@@ -481,5 +512,14 @@
       "corrects": "HF06-T01"
     }
   ],
-  "qualification": "Source regressions are independent of native artifact, hosted, device and release acceptance."
+  "qualification": "Source regressions are independent of native artifact, hosted, device and release acceptance.",
+  "stabilization_native_receipt": {
+    "head": "c13f5d3ad1c8aba358328232361c64a93e9eb5e0",
+    "tree": "4fa77df65195469ed9544f0d936a1c467686a0aa",
+    "session": "45c6b59507ca4b2cbc22a01d16e7ff6d",
+    "native_validation": "PASS",
+    "remote_verified": false,
+    "device_qualified": false,
+    "release_qualified": false
+  }
 }

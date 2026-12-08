@@ -6,15 +6,22 @@ import json
 import os
 import shutil
 import stat
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
-from dotcli.asset_transactions import FilesystemTransaction, transaction_roots
+from dotcli.asset_transactions import (
+    FilesystemTransaction,
+    mark_mutation_conflict,
+    transaction_roots,
+    verify_mutation_parent,
+)
 from dotcli.config_io import dump_json
 from dotcli.dotclirc_manager import load_dotclirc
 from dotcli.errors import ExternalServiceError, NotFoundError, ValidationError
+from dotcli.filesystem_integrity import BoundDirectory, identity, sync_directory
 from dotcli.invariants import (
     configured_host_names,
     enabled_host_names,
@@ -147,9 +154,7 @@ def entry_for_host(entry: dict[str, Any], host_name: str) -> bool:
     )
     if only_hosts and host_name not in only_hosts:
         return False
-    if host_name in exclude_hosts:
-        return False
-    return True
+    return host_name not in exclude_hosts
 
 
 def is_executable_target(entry: dict[str, Any], source: Path) -> bool:
@@ -585,7 +590,8 @@ def apply_symlink_plan(
                     stale=stale,
                     tracking_base=tracking_base,
                     host_name=host_name,
-                )
+                ),
+                move_only=[spec.target for spec in specs],
             ) as transaction:
                 for target_key in stale:
                     target = Path(target_key)
@@ -596,10 +602,10 @@ def apply_symlink_plan(
                     if _target_has_other_owner(target, record, other_records):
                         row["reason"] = "released-shared-ownership"
                     else:
-                        if target.is_dir() and not target.is_symlink():
-                            shutil.rmtree(target)
-                        else:
-                            target.unlink()
+                        if not _target_matches_record(target, record):
+                            raise ExternalServiceError(f"Stale target identity changed: {target}")
+                        with BoundDirectory(verify_mutation_parent(target)) as parent:
+                            parent.remove(target.name)
                     host_removed.append(row)
                     results["removed"].append(row)
 
@@ -631,14 +637,15 @@ def apply_symlink_plan(
                         except OSError:
                             pass
 
+                    witness = verify_mutation_parent(spec.target)
+                    witness.verify()
                     spec.target.parent.mkdir(parents=True, exist_ok=True)
+                    witness.verify()
 
                     if _lexists(spec.target):
                         if record and _target_matches_record(spec.target, record):
-                            if spec.target.is_dir() and not spec.target.is_symlink():
-                                shutil.rmtree(spec.target)
-                            else:
-                                spec.target.unlink()
+                            with BoundDirectory(witness) as parent:
+                                parent.remove(spec.target.name)
                         else:
                             backup_path = backup_existing_target(spec.target, transaction=transaction)
                             backup_row = {
@@ -652,7 +659,25 @@ def apply_symlink_plan(
                     if spec.file_type == "dir" and target_is_path_directory(spec.target):
                         normalize_executable_payload(spec.source)
 
-                    spec.target.symlink_to(spec.source)
+                    expected_source = identity(spec.source.stat())
+                    with BoundDirectory(witness) as parent:
+                        # Retain Path.symlink_to's established failure-injection
+                        # surface while confining the final operation to the fd.
+                        anchored = Path(f"/proc/self/fd/{parent.fd}")
+                        try:
+                            if anchored.is_dir():
+                                (anchored / spec.target.name).symlink_to(spec.source)
+                            else:
+                                os.symlink(spec.source, spec.target.name, dir_fd=parent.fd)
+                        except FileExistsError:
+                            mark_mutation_conflict(spec.target)
+                            raise
+                        sync_directory(parent.fd)
+                        parent.verify()
+                    if (not spec.target.is_symlink()
+                            or identity(spec.target.stat()) != expected_source
+                            or identity(spec.source.stat()) != expected_source):
+                        raise ExternalServiceError(f"Published symlink destination changed: {spec.target}")
                     if spec.file_type == "file" and spec.executable:
                         original_mode = spec.source.stat().st_mode
                         spec.source.chmod(

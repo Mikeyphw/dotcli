@@ -4,35 +4,49 @@ Zsh/Zinit helpers backed by YAML manifests.
 
 from __future__ import annotations
 
-from copy import deepcopy
-from fnmatch import fnmatch
 import hashlib
 import os
-from pathlib import Path
 import re
 import shlex
 import subprocess
 import uuid
+from copy import deepcopy
+from fnmatch import fnmatch
+from pathlib import Path
 from typing import Any
 
 from rich.console import Console
 
-from .builder import _entry_for_host, _infer_order, _infer_phase
+from .asset_transactions import FilesystemTransaction, transaction_roots
 from .bin_manager import (
     DEFAULT_COMPLETION_KINDS,
     DEFAULT_INTERPRETERS,
     binary_names,
     binary_tags,
 )
+from .builder import _entry_for_host, _infer_order, _infer_phase
 from .completion_manager import completion_names
-from .shell_assets import (
-    alias_rows,
-    env_rows,
-    function_rows,
-    render_shell_assets,
-    shell_asset_names,
-    shell_asset_tags,
+from .config_io import (
+    atomic_write_text,
+    dump_yaml,
+    load_validated_yaml_with_legacy_migration,
+    load_yaml,
 )
+from .config_validation import (
+    ZSH_PHASES as _ZSH_PHASES,
+)
+from .config_validation import (
+    format_config_error,
+    validate_hosts_config,
+    validate_tools_config,
+    validate_zsh_plugins_config,
+)
+from .config_validation import (
+    validate_dotclirc_config as _validate_dotclirc_config,
+)
+from .dotclirc_manager import dotclirc_dir as _dotclirc_dir
+from .dotclirc_manager import load_dotclirc, save_dotclirc_fragment
+from .errors import ManifestValueError
 from .host_resolution import get_host
 from .invariants import (
     configured_host_names,
@@ -45,32 +59,38 @@ from .invariants import (
     validate_name_component,
     validate_plugin_id,
 )
-from .config_io import dump_yaml, load_yaml, load_validated_yaml_with_legacy_migration
-from .asset_transactions import FilesystemTransaction, transaction_roots
-from .dotclirc_manager import dotclirc_dir, load_dotclirc, save_dotclirc_fragment
-from .config_validation import (
-    ZSH_PHASES,
-    format_config_error,
-    validate_dotclirc_config,
-    validate_hosts_config,
-    validate_tools_config,
-    validate_zsh_plugins_config,
+from .paths import (
+    DOTCLI_DIR as _DOTCLI_DIR,
 )
 from .paths import (
+    DOTFILES_DIR,
     config_file,
+    generated_shell_assets_dir,
     generated_shell_dir,
     generated_shell_file,
     hosts_file,
-    legacy_hosts_files,
     legacy_config_files,
-    DOTCLI_DIR,
+    legacy_hosts_files,
     repository_root,
-    DOTFILES_DIR,
     tools_file,
-    generated_shell_assets_dir,
     zsh_plugins_file,
     zshrc_file,
 )
+from .shell_assets import (
+    alias_rows,
+    env_rows,
+    function_rows,
+    render_shell_assets,
+    shell_asset_names,
+    shell_asset_tags,
+)
+
+# Preserve established module-level imports for existing callers.
+DOTCLI_DIR = _DOTCLI_DIR
+ZSH_PHASES = _ZSH_PHASES
+dotclirc_dir = _dotclirc_dir
+validate_dotclirc_config = _validate_dotclirc_config
+
 
 console = Console()
 
@@ -208,15 +228,7 @@ def _empty_tools_manifest() -> dict[str, Any]:
                 "detect": {"command": "oh-my-posh"},
                 "init": {
                     "mode": "raw",
-                    "raw": "\n".join(
-                        [
-                            'omp_cfg="$OMP_THEMES_DIR/$OMP_THEME"',
-                            'if [[ -f "$omp_cfg" ]]; then',
-                            '  smart_eval oh-my-posh init zsh --config "$omp_cfg"',
-                            "fi",
-                            "unset omp_cfg",
-                        ]
-                    ),
+                    "raw": 'omp_cfg="$OMP_THEMES_DIR/$OMP_THEME"\nif [[ -f "$omp_cfg" ]]; then\n  smart_eval oh-my-posh init zsh --config "$omp_cfg"\nfi\nunset omp_cfg',
                     "use_smartcache": True,
                 },
             },
@@ -257,7 +269,13 @@ def _empty_tools_manifest() -> dict[str, Any]:
                 "init": {
                     "mode": "export",
                     "exports": {
-                        "FZF_DEFAULT_OPTS": "$FZF_DEFAULT_OPTS \\\n  --color=fg:#F8F8F2,bg:#161925,hl:#BD93F9 \\\n  --color=fg+:#F8F8F2,bg+:#232634,hl+:#8BE9FD \\\n  --color=info:#FFB86C,prompt:#FF79C6,spinner:#BD93F9 \\\n  --color=pointer:#FF5555,marker:#50FA7B,header:#6272A4 \\\n  --color=border:#44475A,gutter:-1 \\\n  --height=40% --layout=reverse --border"
+                        "FZF_DEFAULT_OPTS": """$FZF_DEFAULT_OPTS \\
+  --color=fg:#F8F8F2,bg:#161925,hl:#BD93F9 \\
+  --color=fg+:#F8F8F2,bg+:#232634,hl+:#8BE9FD \\
+  --color=info:#FFB86C,prompt:#FF79C6,spinner:#BD93F9 \\
+  --color=pointer:#FF5555,marker:#50FA7B,header:#6272A4 \\
+  --color=border:#44475A,gutter:-1 \\
+  --height=40% --layout=reverse --border"""
                     },
                 },
             },
@@ -292,9 +310,7 @@ def _context_matches(entry: dict[str, Any], context: str) -> bool:
     exclude_contexts = set(entry.get("exclude_contexts", []) or [])
     if only_contexts and context not in only_contexts:
         return False
-    if context in exclude_contexts:
-        return False
-    return True
+    return context not in exclude_contexts
 
 
 def _entry_matches(entry: dict[str, Any], host: str, context: str) -> bool:
@@ -302,9 +318,7 @@ def _entry_matches(entry: dict[str, Any], host: str, context: str) -> bool:
         return False
     if not _context_matches(entry, context):
         return False
-    if not _host_matches(entry, host):
-        return False
-    return True
+    return _host_matches(entry, host)
 
 
 def _normalize_context_name(value: str) -> str:
@@ -518,7 +532,7 @@ def _set_scoped_enabled(
 def _groups(data: dict[str, Any]) -> dict[str, Any]:
     groups = data.setdefault("groups", {})
     if not isinstance(groups, dict):
-        raise ValueError("zsh plugin manifest groups must be a mapping")
+        raise ManifestValueError("zsh plugin manifest groups must be a mapping")
     return groups
 
 
@@ -553,14 +567,7 @@ def _plugin_detected(plugin: dict[str, Any], host: str | None = None) -> bool:
         if not which(command.strip()):
             return False
     files = detect.get("files", []) or []
-    if files and not any(
-        isinstance(file_name, str)
-        and file_name.strip()
-        and _expand_detect_path(file_name.strip(), host).exists()
-        for file_name in files
-    ):
-        return False
-    return True
+    return not (files and not any(isinstance(file_name, str) and file_name.strip() and _expand_detect_path(file_name.strip(), host).exists() for file_name in files))
 
 
 def _plugin_env_matches(plugin: dict[str, Any], host: str | None = None) -> bool:
@@ -801,10 +808,12 @@ def render_zinit_plugins(
         ]
         body = "\n".join(header + grouped[phase]).rstrip() + "\n"
         rendered[phase] = body
-        if not dry_run:
-            out = generated_shell_file(f"{phase}.zsh")
-            out.parent.mkdir(parents=True, exist_ok=True)
-            out.write_text(body, encoding="utf-8")
+    if not dry_run:
+        targets = {generated_shell_file(f"{phase}.zsh"): body for phase, body in rendered.items()}
+        with FilesystemTransaction(targets) as transaction:
+            for out, body in targets.items():
+                atomic_write_text(out, body)
+            transaction.commit()
     return rendered
 
 
@@ -1361,7 +1370,7 @@ def sync_tool_init(host: str | None = None, context: str | None = None) -> Path:
         ]
     )
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(body, encoding="utf-8")
+    atomic_write_text(target, body, new_mode=0o666)
     return target
 
 
@@ -1371,6 +1380,17 @@ def tool_rows(host: str | None = None, context: str = "user") -> list[dict[str, 
 
 
 def render_zsh(
+    host: str, dry_run: bool = False, context: str | None = None
+) -> dict[str, str]:
+    if dry_run:
+        return _render_zsh_impl(host, dry_run=True, context=context)
+    with FilesystemTransaction([], collect_nested=True) as transaction:
+        outputs = _render_zsh_impl(host, dry_run=False, context=context)
+        transaction.commit()
+    return outputs
+
+
+def _render_zsh_impl(
     host: str, dry_run: bool = False, context: str | None = None
 ) -> dict[str, str]:
     hosts = _load_hosts_config()
@@ -1548,7 +1568,7 @@ def render_zsh(
             for stale in stale_paths:
                 stale.unlink(missing_ok=True)
             for target, body_text in pending_writes.items():
-                target.write_text(body_text, encoding="utf-8")
+                atomic_write_text(target, body_text)
             transaction.commit()
     return outputs
 
@@ -2197,7 +2217,7 @@ def add_plugin(
     group_entry = _ensure_group(groups, group, phase=phase if group not in groups else None)
     plugins = group_entry.setdefault("plugins", [])
     if not isinstance(plugins, list):
-        raise ValueError(f"Group '{group}' has invalid plugin list")
+        raise ManifestValueError(f"Group '{group}' has invalid plugin list")
     if any(isinstance(item, dict) and item.get("plugin") == plugin_name for item in plugins):
         raise ValueError(f"Plugin '{plugin_name}' already exists in group '{group}'")
     # Manifest validation rejects duplicate identities across all groups, but fail before mutation too.
@@ -2377,7 +2397,7 @@ def remove_group(
             candidates = [name for name in groups if name != group_name]
             if not candidates:
                 raise ValueError("cannot remove the default group without a replacement")
-            replacement_default = sorted(candidates)[0]
+            replacement_default = min(candidates)
         if replacement_default not in groups or replacement_default == group_name:
             raise ValueError("replacement default group must name another existing group")
         data["default_group"] = replacement_default
@@ -2469,7 +2489,7 @@ def group_why(host: str, context: str, group_name: str | None = None) -> dict[st
     groups = _groups(manifest)
     group = groups.get(group_name)
     if not isinstance(group, dict):
-        raise ValueError(f"Group '{group_name}' not found")
+        raise ManifestValueError(f"Group '{group_name}' not found")
     plugins = [row for row in plugin_rows(host, context) if row["group"] == group_name]
     return {
         "group": group_name,
@@ -2574,7 +2594,7 @@ def _find_source_entry(
     common = config.get("common", {}) or {}
     entry = common.get(logical_name)
     if not isinstance(entry, dict):
-        raise ValueError(f"Source '{logical_name}' not found in common scope")
+        raise ManifestValueError(f"Source '{logical_name}' not found in common scope")
     return entry, logical_name
 
 
@@ -2644,7 +2664,7 @@ def normalize_sources(write_filename_prefixes: bool = False) -> list[dict[str, A
             scopes.append((host_name, host_entry.setdefault("files", {})))
 
     rename_plans: list[tuple[str | None, dict[str, Any], str, str, Path, Path]] = []
-    transaction_roots: list[Path] = [config_file(), dotclirc_dir(config_file())]
+    transaction_roots: list[Path] = []
     for host_name, mapping in scopes:
         items = [(name, entry) for name, entry in mapping.items() if isinstance(entry, dict) and entry.get("category") == "sourcing"]
         items.sort(key=lambda item: _infer_order(item[1], item[0]))
@@ -2684,7 +2704,7 @@ def normalize_sources(write_filename_prefixes: bool = False) -> list[dict[str, A
 
     staging = [(source, source.with_name(f".{source.name}.dotcli-{uuid.uuid4().hex}.tmp"), destination)
                for _, _, _, _, source, destination in rename_plans]
-    with FilesystemTransaction([*transaction_roots, *(temp for _, temp, _ in staging)]) as tx:
+    with FilesystemTransaction([*transaction_roots, *(temp for _, temp, _ in staging)], collect_nested=True) as tx:
         staged: list[tuple[Path, Path]] = []
         for source, temp, destination in staging:
             source.rename(temp)
@@ -2747,7 +2767,7 @@ def set_tool_enabled(
     tools = data.setdefault("tools", {})
     tool = tools.get(name)
     if not isinstance(tool, dict):
-        raise ValueError(f"Tool '{name}' not found")
+        raise ManifestValueError(f"Tool '{name}' not found")
     _set_scoped_enabled(tool, enabled=enabled, toggle=toggle, host=host, context=context)
     save_tools_manifest(data)
     return {"name": name}
@@ -2801,7 +2821,8 @@ def hook_status(path: Path | None = None) -> dict[str, Any]:
     target = path or zshrc_file()
     if not target.exists():
         return {"status": "missing", "path": target, "installed": False}
-    content = target.read_text(encoding="utf-8")
+    destination = target.resolve(strict=True) if target.is_symlink() else target
+    content = destination.read_text(encoding="utf-8")
     parsed = _hook_blocks(content)
     if parsed["malformed"]:
         return {"status": "malformed", "path": target, "installed": False}
@@ -2825,14 +2846,14 @@ def hook_status(path: Path | None = None) -> dict[str, Any]:
 
 def install_hook(path: Path | None = None) -> dict[str, Any]:
     target = path or zshrc_file()
-    content = target.read_text(encoding="utf-8") if target.exists() else ""
+    destination = target.resolve(strict=True) if target.is_symlink() else target
+    content = destination.read_text(encoding="utf-8") if destination.exists() else ""
     prefix = _strip_valid_hook_blocks(content)
     managed = _managed_hook_body()
     new_content = "\n".join(part for part in (prefix, managed) if part)
     if not new_content.endswith("\n"):
         new_content += "\n"
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(new_content, encoding="utf-8")
+    atomic_write_text(destination, new_content, new_mode=0o666)
     return hook_status(target)
 
 
@@ -2840,7 +2861,8 @@ def remove_hook(path: Path | None = None) -> dict[str, Any]:
     target = path or zshrc_file()
     if not target.exists():
         return {"status": "missing", "path": target, "removed": False}
-    content = target.read_text(encoding="utf-8")
+    destination = target.resolve(strict=True) if target.is_symlink() else target
+    content = destination.read_text(encoding="utf-8")
     parsed = _hook_blocks(content)
     if parsed["malformed"]:
         raise ValueError(
@@ -2851,12 +2873,13 @@ def remove_hook(path: Path | None = None) -> dict[str, Any]:
     new_content = _strip_valid_hook_blocks(content)
     if new_content:
         new_content += "\n"
-    target.write_text(new_content, encoding="utf-8")
+    atomic_write_text(destination, new_content, new_mode=0o666)
     return {"status": "removed", "path": target, "removed": True}
 
 
 def _parser_subcommands(*path: str) -> list[str]:
     import argparse
+
     from .cli.parser import build_parser
 
     parser = build_parser().parser
@@ -2894,244 +2917,240 @@ def completion_install_path() -> Path:
     return Path.home() / ".completions" / "common" / "_dotcli"
 
 def completion_script() -> str:
-    return "\n".join(
-        [
-            "#compdef dotcli",
-            "_dotcli_use_fzf() {",
-            "  emulate -L zsh",
-            '  local style=""',
-            "  zstyle -s ':completion:*:dotcli:*' use-fzf style || style=\"\"",
-            '  if [[ -n "${DOTCLI_COMPLETION_FZF:-}" ]]; then',
-            "    (( $+commands[fzf] ))",
-            "    return",
-            "  fi",
-            '  case "$style" in',
-            "    1|yes|true|on)",
-            "      (( $+commands[fzf] ))",
-            "      return",
-            "      ;;",
-            "  esac",
-            "  return 1",
-            "}",
-            "_dotcli_selected_value() {",
-            "  emulate -L zsh",
-            '  local short="$1" long="$2" i',
-            "  for (( i = 2; i <= ${#words[@]}; ++i )); do",
-            '    if [[ "${words[i]}" == "$short" || "${words[i]}" == "$long" ]]; then',
-            '      print -r -- "${words[i+1]:-}"',
-            "      return",
-            "    fi",
-            '    if [[ "${words[i]}" == ${long}=* ]]; then',
-            '      print -r -- "${words[i]#*=}"',
-            "      return",
-            "    fi",
-            "  done",
-            "}",
-            "_dotcli_fetch_candidates() {",
-            "  emulate -L zsh",
-            '  local context="${1:-}"',
-            "  shift",
-            "  local selected_host selected_context",
-            '  selected_host=$(_dotcli_selected_value -H --for-host)',
-            '  selected_context=$(_dotcli_selected_value -C --context)',
-            '  local -a cmd=(command dotcli zsh completion candidates "$context")',
-            '  [[ -n "$selected_host" ]] && cmd+=(--for-host "$selected_host")',
-            '  [[ -n "$selected_context" ]] && cmd+=(--runtime-context "$selected_context")',
-            '  cmd+=("$@")',
-            '  "${cmd[@]}" 2>/dev/null',
-            "}",
-            "_dotcli_complete_candidates() {",
-            "  emulate -L zsh",
-            '  local context="${1:-}"',
-            "  shift",
-            "  local -a candidates",
-            '  candidates=("${(@f)$(_dotcli_fetch_candidates "$context" "$@")}")',
-            "  (( ${#candidates[@]} )) || return 1",
-            "  if _dotcli_use_fzf && (( ${#candidates[@]} > 1 )); then",
-            '    case "$context" in',
-            "      hosts|plugins|groups) ;;",
-            '      *) compadd -Q -- "${candidates[@]}"; return 0 ;;',
-            "    esac",
-            "    local picked",
-            '    picked=$(printf \'%s\\n\' "${candidates[@]}" | fzf --prompt="dotcli ${context}> " --select-1 --exit-0) || return 1',
-            '    [[ -n "$picked" ]] || return 1',
-            '    compadd -Q -- "$picked"',
-            "    return 0",
-            "  fi",
-            '  compadd -Q -- "${candidates[@]}"',
-            "}",
-            "_dotcli() {",
-            "  emulate -L zsh",
-            '  local cmd="${words[2]:-}" sub="${words[3]:-}" action="${words[4]:-}" prev="${words[CURRENT-1]:-}"',
-            '  case "$prev" in',
-            "    -H|--for-host)",
-            "      _dotcli_complete_candidates hosts",
-            "      return",
-            "      ;;",
-            "    -C|--context)",
-            "      _dotcli_complete_candidates runtime_contexts",
-            "      return",
-            "      ;;",
-            "    -g|--group)",
-            "      _dotcli_complete_candidates groups",
-            "      return",
-            "      ;;",
-            "    --phase)",
-            "      _dotcli_complete_candidates phases",
-            "      return",
-            "      ;;",
-            "    --scope|--to)",
-            "      _dotcli_complete_candidates bin_scopes",
-            "      return",
-            "      ;;",
-            "    --kind)",
-            "      _dotcli_complete_candidates kinds",
-            "      return",
-            "      ;;",
-            "    --wake-method)",
-            "      _dotcli_complete_candidates wake_methods",
-            "      return",
-            "      ;;",
-            "    --home|--chroot-path)",
-            "      _files -/",
-            "      return",
-            "      ;;",
-            "  esac",
-            "  if (( CURRENT == 2 )); then",
-            "    _dotcli_complete_candidates commands",
-            "    return",
-            "  fi",
-            "  if (( CURRENT == 3 )); then",
-            '    case "$cmd" in',
-            "      host) _dotcli_complete_candidates host_commands; return ;;",
-            "      generate|apply) return ;;",
-            "      symlinks) compadd -Q -- info create; return ;;",
-            "      rsync) compadd -Q -- sync exec; return ;;",
-            "      git) compadd -Q -- push pull status resolve; return ;;",
-            "      zsh) _dotcli_complete_candidates zsh_commands; return ;;",
-            "      tool) _dotcli_complete_candidates tool_commands; return ;;",
-            "      bin) _dotcli_complete_candidates bin_commands; return ;;",
-            "      completion) _dotcli_complete_candidates completion_commands; return ;;",
-            "      alias) _dotcli_complete_candidates alias_commands; return ;;",
-            "      env) _dotcli_complete_candidates env_commands; return ;;",
-            "      function) _dotcli_complete_candidates function_commands; return ;;",
-            "    esac",
-            "  fi",
-            "  if (( CURRENT == 4 )); then",
-            '    case "$cmd:$sub" in',
-            "      host:show|host:remove|host:edit)",
-            "        _dotcli_complete_candidates managed_hosts",
-            "        return",
-            "        ;;",
-            "      zsh:completion)",
-            "        _dotcli_complete_candidates zsh_completion_commands",
-            "        return",
-            "        ;;",
-            "      zsh:zinit)",
-            "        _dotcli_complete_candidates zsh_zinit_commands",
-            "        return",
-            "        ;;",
-            "      zsh:plugins)",
-            "        _dotcli_complete_candidates zsh_plugin_commands",
-            "        return",
-            "        ;;",
-            "      zsh:groups)",
-            "        _dotcli_complete_candidates zsh_group_commands",
-            "        return",
-            "        ;;",
-            "      zsh:startup)",
-            "        _dotcli_complete_candidates zsh_startup_commands",
-            "        return",
-            "        ;;",
-            "      zsh:sources)",
-            "        _dotcli_complete_candidates zsh_sources_commands",
-            "        return",
-            "        ;;",
-            "      zsh:mode)",
-            "        _dotcli_complete_candidates zsh_mode_commands",
-            "        return",
-            "        ;;",
-            "      tool:list|tool:doctor|tool:checklist)",
-            "        return",
-            "        ;;",
-            "      tool:show|tool:remove|tool:enable|tool:disable|tool:toggle|tool:install|tool:uninstall|tool:update)",
-            "        _dotcli_complete_candidates tools",
-            "        return",
-            "        ;;",
-            "      completion:list|completion:doctor|completion:inventory|completion:checklist)",
-            "        return",
-            "        ;;",
-            "      completion:show|completion:edit|completion:remove|completion:rename|completion:move|completion:enable|completion:disable|completion:toggle|completion:generate)",
-            "        _dotcli_complete_candidates completions",
-            "        return",
-            "        ;;",
-            "      bin:list|bin:doctor|bin:inventory|bin:orphaned|bin:checklist|bin:shadow-map)",
-            "        return",
-            "        ;;",
-            "      bin:show|bin:edit|bin:remove|bin:rename|bin:move|bin:enable|bin:disable|bin:toggle|bin:backup|bin:restore)",
-            "        _dotcli_complete_candidates binaries",
-            "        return",
-            "        ;;",
-            "      alias:list|alias:doctor|alias:inventory|alias:checklist|env:list|env:doctor|env:inventory|env:checklist|function:list|function:doctor|function:inventory|function:checklist)",
-            "        return",
-            "        ;;",
-            "      alias:show|alias:remove|alias:rename|alias:move|alias:enable|alias:disable|alias:toggle)",
-            "        _dotcli_complete_candidates aliases",
-            "        return",
-            "        ;;",
-            "      env:show|env:remove|env:rename|env:move|env:enable|env:disable|env:toggle)",
-            "        _dotcli_complete_candidates env_names",
-            "        return",
-            "        ;;",
-            "      function:show|function:remove|function:rename|function:move|function:enable|function:disable|function:toggle)",
-            "        _dotcli_complete_candidates functions",
-            "        return",
-            "        ;;",
-            "    esac",
-            "  fi",
-            '  case "$cmd:$sub:$action" in',
-            "    zsh:sources:why|zsh:sources:order|zsh:sources:phase|zsh:sources:move)",
-            "      if (( CURRENT == 5 )); then",
-            "        _dotcli_complete_candidates source_names",
-            "        return",
-            "      fi",
-            "      ;;",
-            "    zsh:zinit:why)",
-            "      if (( CURRENT == 5 )); then",
-            "        _dotcli_complete_candidates plugins",
-            "        return",
-            "      fi",
-            "      ;;",
-            "    zsh:plugins:enable|zsh:plugins:disable|zsh:plugins:toggle|zsh:plugins:remove|zsh:plugins:move|zsh:plugins:why|zsh:plugins:order|zsh:plugins:lucid|zsh:plugins:lazy|zsh:plugins:phase|zsh:plugins:checklist)",
-            "      if (( CURRENT == 5 )); then",
-            "        _dotcli_complete_candidates plugins",
-            "        return",
-            "      fi",
-            "      ;;",
-            "    zsh:groups:enable|zsh:groups:disable|zsh:groups:toggle|zsh:groups:remove|zsh:groups:rename|zsh:groups:why|zsh:groups:order|zsh:groups:checklist)",
-            "      if (( CURRENT == 5 )); then",
-            "        _dotcli_complete_candidates groups",
-            "        return",
-            "      fi",
-            "      ;;",
-            "    zsh:startup:why)",
-            "      if (( CURRENT == 5 )); then",
-            "        _dotcli_complete_candidates startup_targets",
-            "        return",
-            "      fi",
-            "      ;;",
-            "  esac",
-            "}",
-            "compdef _dotcli dotcli",
-            "",
-        ]
-    )
+    return """#compdef dotcli
+_dotcli_use_fzf() {
+  emulate -L zsh
+  local style=""
+  zstyle -s ':completion:*:dotcli:*' use-fzf style || style=""
+  if [[ -n "${DOTCLI_COMPLETION_FZF:-}" ]]; then
+    (( $+commands[fzf] ))
+    return
+  fi
+  case "$style" in
+    1|yes|true|on)
+      (( $+commands[fzf] ))
+      return
+      ;;
+  esac
+  return 1
+}
+_dotcli_selected_value() {
+  emulate -L zsh
+  local short="$1" long="$2" i
+  for (( i = 2; i <= ${#words[@]}; ++i )); do
+    if [[ "${words[i]}" == "$short" || "${words[i]}" == "$long" ]]; then
+      print -r -- "${words[i+1]:-}"
+      return
+    fi
+    if [[ "${words[i]}" == ${long}=* ]]; then
+      print -r -- "${words[i]#*=}"
+      return
+    fi
+  done
+}
+_dotcli_fetch_candidates() {
+  emulate -L zsh
+  local context="${1:-}"
+  shift
+  local selected_host selected_context
+  selected_host=$(_dotcli_selected_value -H --for-host)
+  selected_context=$(_dotcli_selected_value -C --context)
+  local -a cmd=(command dotcli zsh completion candidates "$context")
+  [[ -n "$selected_host" ]] && cmd+=(--for-host "$selected_host")
+  [[ -n "$selected_context" ]] && cmd+=(--runtime-context "$selected_context")
+  cmd+=("$@")
+  "${cmd[@]}" 2>/dev/null
+}
+_dotcli_complete_candidates() {
+  emulate -L zsh
+  local context="${1:-}"
+  shift
+  local -a candidates
+  candidates=("${(@f)$(_dotcli_fetch_candidates "$context" "$@")}")
+  (( ${#candidates[@]} )) || return 1
+  if _dotcli_use_fzf && (( ${#candidates[@]} > 1 )); then
+    case "$context" in
+      hosts|plugins|groups) ;;
+      *) compadd -Q -- "${candidates[@]}"; return 0 ;;
+    esac
+    local picked
+    picked=$(printf '%s\\n' "${candidates[@]}" | fzf --prompt="dotcli ${context}> " --select-1 --exit-0) || return 1
+    [[ -n "$picked" ]] || return 1
+    compadd -Q -- "$picked"
+    return 0
+  fi
+  compadd -Q -- "${candidates[@]}"
+}
+_dotcli() {
+  emulate -L zsh
+  local cmd="${words[2]:-}" sub="${words[3]:-}" action="${words[4]:-}" prev="${words[CURRENT-1]:-}"
+  case "$prev" in
+    -H|--for-host)
+      _dotcli_complete_candidates hosts
+      return
+      ;;
+    -C|--context)
+      _dotcli_complete_candidates runtime_contexts
+      return
+      ;;
+    -g|--group)
+      _dotcli_complete_candidates groups
+      return
+      ;;
+    --phase)
+      _dotcli_complete_candidates phases
+      return
+      ;;
+    --scope|--to)
+      _dotcli_complete_candidates bin_scopes
+      return
+      ;;
+    --kind)
+      _dotcli_complete_candidates kinds
+      return
+      ;;
+    --wake-method)
+      _dotcli_complete_candidates wake_methods
+      return
+      ;;
+    --home|--chroot-path)
+      _files -/
+      return
+      ;;
+  esac
+  if (( CURRENT == 2 )); then
+    _dotcli_complete_candidates commands
+    return
+  fi
+  if (( CURRENT == 3 )); then
+    case "$cmd" in
+      host) _dotcli_complete_candidates host_commands; return ;;
+      generate|apply) return ;;
+      symlinks) compadd -Q -- info create; return ;;
+      rsync) compadd -Q -- sync exec; return ;;
+      git) compadd -Q -- push pull status resolve; return ;;
+      zsh) _dotcli_complete_candidates zsh_commands; return ;;
+      tool) _dotcli_complete_candidates tool_commands; return ;;
+      bin) _dotcli_complete_candidates bin_commands; return ;;
+      completion) _dotcli_complete_candidates completion_commands; return ;;
+      alias) _dotcli_complete_candidates alias_commands; return ;;
+      env) _dotcli_complete_candidates env_commands; return ;;
+      function) _dotcli_complete_candidates function_commands; return ;;
+    esac
+  fi
+  if (( CURRENT == 4 )); then
+    case "$cmd:$sub" in
+      host:show|host:remove|host:edit)
+        _dotcli_complete_candidates managed_hosts
+        return
+        ;;
+      zsh:completion)
+        _dotcli_complete_candidates zsh_completion_commands
+        return
+        ;;
+      zsh:zinit)
+        _dotcli_complete_candidates zsh_zinit_commands
+        return
+        ;;
+      zsh:plugins)
+        _dotcli_complete_candidates zsh_plugin_commands
+        return
+        ;;
+      zsh:groups)
+        _dotcli_complete_candidates zsh_group_commands
+        return
+        ;;
+      zsh:startup)
+        _dotcli_complete_candidates zsh_startup_commands
+        return
+        ;;
+      zsh:sources)
+        _dotcli_complete_candidates zsh_sources_commands
+        return
+        ;;
+      zsh:mode)
+        _dotcli_complete_candidates zsh_mode_commands
+        return
+        ;;
+      tool:list|tool:doctor|tool:checklist)
+        return
+        ;;
+      tool:show|tool:remove|tool:enable|tool:disable|tool:toggle|tool:install|tool:uninstall|tool:update)
+        _dotcli_complete_candidates tools
+        return
+        ;;
+      completion:list|completion:doctor|completion:inventory|completion:checklist)
+        return
+        ;;
+      completion:show|completion:edit|completion:remove|completion:rename|completion:move|completion:enable|completion:disable|completion:toggle|completion:generate)
+        _dotcli_complete_candidates completions
+        return
+        ;;
+      bin:list|bin:doctor|bin:inventory|bin:orphaned|bin:checklist|bin:shadow-map)
+        return
+        ;;
+      bin:show|bin:edit|bin:remove|bin:rename|bin:move|bin:enable|bin:disable|bin:toggle|bin:backup|bin:restore)
+        _dotcli_complete_candidates binaries
+        return
+        ;;
+      alias:list|alias:doctor|alias:inventory|alias:checklist|env:list|env:doctor|env:inventory|env:checklist|function:list|function:doctor|function:inventory|function:checklist)
+        return
+        ;;
+      alias:show|alias:remove|alias:rename|alias:move|alias:enable|alias:disable|alias:toggle)
+        _dotcli_complete_candidates aliases
+        return
+        ;;
+      env:show|env:remove|env:rename|env:move|env:enable|env:disable|env:toggle)
+        _dotcli_complete_candidates env_names
+        return
+        ;;
+      function:show|function:remove|function:rename|function:move|function:enable|function:disable|function:toggle)
+        _dotcli_complete_candidates functions
+        return
+        ;;
+    esac
+  fi
+  case "$cmd:$sub:$action" in
+    zsh:sources:why|zsh:sources:order|zsh:sources:phase|zsh:sources:move)
+      if (( CURRENT == 5 )); then
+        _dotcli_complete_candidates source_names
+        return
+      fi
+      ;;
+    zsh:zinit:why)
+      if (( CURRENT == 5 )); then
+        _dotcli_complete_candidates plugins
+        return
+      fi
+      ;;
+    zsh:plugins:enable|zsh:plugins:disable|zsh:plugins:toggle|zsh:plugins:remove|zsh:plugins:move|zsh:plugins:why|zsh:plugins:order|zsh:plugins:lucid|zsh:plugins:lazy|zsh:plugins:phase|zsh:plugins:checklist)
+      if (( CURRENT == 5 )); then
+        _dotcli_complete_candidates plugins
+        return
+      fi
+      ;;
+    zsh:groups:enable|zsh:groups:disable|zsh:groups:toggle|zsh:groups:remove|zsh:groups:rename|zsh:groups:why|zsh:groups:order|zsh:groups:checklist)
+      if (( CURRENT == 5 )); then
+        _dotcli_complete_candidates groups
+        return
+      fi
+      ;;
+    zsh:startup:why)
+      if (( CURRENT == 5 )); then
+        _dotcli_complete_candidates startup_targets
+        return
+      fi
+      ;;
+  esac
+}
+compdef _dotcli dotcli
+"""
 
 
 def completion_install(path: Path | None = None) -> dict[str, Any]:
     target = path or completion_install_path()
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(completion_script(), encoding="utf-8")
+    atomic_write_text(target, completion_script(), new_mode=0o666)
     return {"status": "installed", "path": target, "installed": True}
 
 

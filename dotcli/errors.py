@@ -14,6 +14,10 @@ class ValidationError(DotcliError):
     """Raised when user input or config shape is invalid."""
 
 
+class ManifestValueError(ValueError):
+    """Invalid or missing persisted manifest data (legacy ValueError API)."""
+
+
 class NotFoundError(DotcliError):
     """Raised when an expected resource does not exist."""
 

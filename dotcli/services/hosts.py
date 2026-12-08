@@ -2,12 +2,19 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any
 
-from dotcli.config_io import dump_yaml, load_validated_yaml_with_legacy_migration
+from dotcli.asset_transactions import FilesystemTransaction
+from dotcli.config_io import (
+    atomic_write_text,
+    dump_yaml,
+    load_validated_yaml_with_legacy_migration,
+)
 from dotcli.config_validation import validate_hosts_config
-from dotcli.dotclirc_manager import dotclirc_dir, save_dotclirc_fragment
+from dotcli.dotclirc_manager import dotclirc_dir as _dotclirc_dir
+from dotcli.dotclirc_manager import save_dotclirc_fragment as _save_dotclirc_fragment
 from dotcli.errors import NotFoundError, ValidationError
 from dotcli.invariants import (
     canonical_host_kind,
@@ -19,6 +26,11 @@ from dotcli.invariants import (
     validate_port,
 )
 from dotcli.paths import DOTFILES_DIR, hosts_file, legacy_hosts_files
+
+# Preserve established module-level imports for existing callers.
+dotclirc_dir = _dotclirc_dir
+save_dotclirc_fragment = _save_dotclirc_fragment
+
 
 TERMUX_HOSTS = {"termux", "termux_root"}
 
@@ -95,7 +107,7 @@ def load_hosts_manifest(
 
 
 def configured_hosts(data: Mapping[str, Mapping[str, Any]]) -> list[str]:
-    return [validate_host_id(name) for name in data.keys()]
+    return [validate_host_id(name) for name in data]
 
 
 def enabled_hosts(data: Mapping[str, Mapping[str, Any]]) -> list[str]:
@@ -244,6 +256,8 @@ def plan_host_scaffold(
     host_kind = canonical_host_kind(host, scaffold_metadata)
     host_root = (dotfiles_dir or DOTFILES_DIR) / host
     created: list[Path] = []
+    pending_dirs: list[Path] = []
+    pending_files: dict[Path, str] = {}
     skipped: list[Path] = []
     overwritten: list[Path] = []
 
@@ -253,9 +267,10 @@ def plan_host_scaffold(
 
     for rel_dir in dir_names:
         dir_path = host_root / rel_dir
+        if dir_path.is_symlink() or (dir_path.exists() and not dir_path.is_dir()):
+            raise ValidationError(f"Invalid scaffold directory: {dir_path}")
         if not dir_path.exists():
-            if not dry_run:
-                dir_path.mkdir(parents=True, exist_ok=True)
+            pending_dirs.append(dir_path)
             created.append(dir_path)
 
     file_templates = dict(HOST_SCAFFOLD_FILES)
@@ -270,17 +285,28 @@ def plan_host_scaffold(
             if rel_path == "home_sourcing/functions.sh"
             else template.format(host=host)
         )
+        if target.is_symlink() or (target.exists() and not target.is_file()):
+            raise ValidationError(f"Invalid scaffold file: {target}")
+        for parent in target.parents:
+            if parent == host_root.parent:
+                break
+            if parent.is_symlink() or (parent.exists() and not parent.is_dir()):
+                raise ValidationError(f"Invalid scaffold parent: {parent}")
         if target.exists():
             existing = target.read_text(encoding="utf-8")
             if existing and not force:
                 skipped.append(target)
                 continue
-            if not dry_run:
-                target.write_text(content, encoding="utf-8")
+            pending_files[target] = content
             overwritten.append(target)
             continue
-        if not dry_run:
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(content, encoding="utf-8")
+        pending_files[target] = content
         created.append(target)
+    if not dry_run:
+        with FilesystemTransaction(pending_files, directories=pending_dirs) as transaction:
+            for directory in pending_dirs:
+                directory.mkdir(parents=True, exist_ok=True)
+            for target, content in pending_files.items():
+                atomic_write_text(target, content)
+            transaction.commit()
     return {"created": created, "skipped": skipped, "overwritten": overwritten}

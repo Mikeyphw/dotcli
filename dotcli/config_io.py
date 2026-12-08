@@ -11,11 +11,18 @@ import io
 import json
 import os
 import shutil
-import tempfile
+from collections.abc import MutableMapping
 from pathlib import Path
-from typing import Any, MutableMapping
+from typing import Any
 
-from .asset_transactions import FilesystemTransaction, transaction_roots
+from .asset_transactions import (
+    FilesystemTransaction,
+    mark_mutation_conflict,
+    transaction_roots,
+    verify_mutation_parent,
+)
+from .errors import ManifestValueError
+from .filesystem_integrity import PublicationConflict, publish_file
 
 try:
     from ruamel.yaml import YAML, YAMLError
@@ -70,7 +77,7 @@ def _ensure_mapping(data: Any, path: Path) -> MappingLike:
     if data is None:
         return {}
     if not isinstance(data, MutableMapping):
-        raise ValueError(f"Expected a mapping in {path}, got {type(data).__name__}")
+        raise ManifestValueError(f"Expected a mapping in {path}, got {type(data).__name__}")
     return data
 
 
@@ -92,51 +99,19 @@ def _write_text_and_sync(handle: Any, text: str) -> None:
     os.fsync(handle.fileno())
 
 
-def _fsync_directory(path: Path) -> None:
-    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
-    try:
-        fd = os.open(path, flags)
-    except OSError:
-        return
-    try:
-        try:
-            os.fsync(fd)
-        except OSError:
-            # The file itself is already fsync'd. Directory fsync is best-effort
-            # on filesystems/platforms that do not support it.
-            pass
-    finally:
-        os.close(fd)
-
-
-def atomic_write_text(path: Path, text: str, *, mode: int | None = None) -> None:
-    """Atomically publish text using a unique same-directory temporary file."""
-    destination = Path(path)
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    previous_mode: int | None = None
-    try:
-        previous_mode = destination.stat().st_mode & 0o7777
-    except OSError:
-        pass
-
-    fd, temp_name = tempfile.mkstemp(
-        prefix=f".{destination.name}.", suffix=".tmp", dir=str(destination.parent)
-    )
-    temp_path = Path(temp_name)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:
+def atomic_write_text(path: Path, text: str, *, mode: int | None = None,
+                      create_only: bool = False, new_mode: int | None = None,
+                      add_execute: bool = False) -> None:
+    """Publish a complete text candidate without following a destination link."""
+    def write(fd: int) -> None:
+        with os.fdopen(os.dup(fd), "w", encoding="utf-8", newline="") as handle:
             _write_text_and_sync(handle, text)
-        if mode is not None:
-            os.chmod(temp_path, mode)
-        elif previous_mode is not None:
-            os.chmod(temp_path, previous_mode)
-        os.replace(temp_path, destination)
-        _fsync_directory(destination.parent)
-    except BaseException:
-        try:
-            temp_path.unlink()
-        except FileNotFoundError:
-            pass
+
+    try:
+        publish_file(Path(path), write, mode=mode, witness=verify_mutation_parent(path),
+                     create_only=create_only, new_mode=new_mode, add_execute=add_execute)
+    except PublicationConflict as exc:
+        mark_mutation_conflict(exc.path)
         raise
 
 

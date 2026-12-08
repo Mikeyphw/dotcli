@@ -10,14 +10,14 @@ Preserve OV01–OV40 and existing CLI / FastAPI / Zsh architecture. No native de
 - **HF04 (M13):** Require configured token on all HTTP routes
 - **HF05 (M29):** Disable implicit rsync deletion and reject option-like SSH destinations
 - **HF06 (M33):** Preserve owned environments during forced replacement and refuse unsafe paths.
-- **HF06-T01 (M33/M01):** Correct native installer publication for Android hard-link restrictions, keep atomic no-clobber behavior, expose captured child diagnostics, and separate mandatory rollback identity from capability-specific hard-link tests. Owner native acceptance must be rerun.
+- **HF06-T01 (M33/M01):** Correct native installer publication for Android hard-link restrictions, keep atomic no-clobber behavior, expose captured child diagnostics, and separate mandatory rollback identity from capability-specific hard-link tests. Superseded by T02.
 
-- **HF01-T02 (M01):** Treat Python 3.13+ `pathlib.UnsupportedOperation` as an unavailable optional hard-link capability; retain the mandatory inode and sibling rollback test and reject unexpected errors. Owner acceptance remains pending.
+- **HF01-T02 (M01):** Treat Python 3.13+ `pathlib.UnsupportedOperation` as an unavailable optional hard-link capability; retain the mandatory inode and sibling rollback test and reject unexpected errors. Owner native apply and validation passed at c13f5d3ad1c8aba358328232361c64a93e9eb5e0; hosted and device acceptance remain separate.
 
 ## Milestones
 
-- M01 (A): Precise mutation boundaries
-- M02 (A): Filesystem integrity
+- M01 (A): Precise mutation boundaries — source implemented; native acceptance pending. Exact leaf snapshots, protected roots, explicit new-directory tracking, directory backup moves, nested rollback, and precise host/config/Zsh mutation plans. Persistent crash recovery, metadata completeness and cross-process locking belong to M02–M04.
+- M02 (A): Filesystem integrity — source implementation; acceptance pending. Metadata-aware leaf rollback, descriptor-bound publication, no-clobber create, backup identity checks, encrypted candidate staging, and competing-object preservation. Linux/Termux capability refusals remain explicit. Crash recovery and writer serialization belong to M03/M04.
 - M03 (A): Persistent transactions
 - M04 (A): Resource locking
 - M05 (A): Transaction qualification
@@ -79,4 +79,4 @@ Preserve OV01–OV40 and existing CLI / FastAPI / Zsh architecture. No native de
 
 ## Remaining foundation
 
-Host lifecycle and dotclirc still have independent directory snapshots. Active-worker cancellation is cooperative only: no forced subprocess termination yet. Rendered shell files still contain secrets with private permissions; runtime injection and legacy-output migration are outstanding. Resource locking, durable journals, full metadata preservation, atomic candidate activation and destination identity verification are future milestones.
+Host lifecycle and dotclirc still have independent directory snapshots. Active-worker cancellation is cooperative only: no forced subprocess termination yet. Rendered shell files still contain secrets with private permissions; runtime injection and legacy-output migration are outstanding. Resource locking and durable journals remain future milestones. M02 handles metadata and atomic publication for declared leaves, not a general adversarial compare-and-swap primitive or platform-specific acceptance.
