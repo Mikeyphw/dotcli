@@ -1,0 +1,59 @@
+name: DotCLI full CI24 evidence
+on:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  shard:
+    name: CI24 shard ${{ matrix.shard }}/24
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+      - name: Install prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y zsh rsync openssl openssh-client
+          python -m pip install -e '.[dev,web]' cryptography pexpect Pillow
+      - name: Run exact assigned pytest cases
+        run: python scripts/ci24_dotcli.py shard --number '${{ matrix.shard }}' --output "$RUNNER_TEMP/ci24-evidence"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ci24-v2-${{ github.run_id }}-${{ github.run_attempt }}-shard-${{ matrix.shard }}
+          path: ${{ runner.temp }}/ci24-evidence/
+          if-no-files-found: error
+  aggregate:
+    name: CI24 aggregate
+    needs: shard
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ci24-v2-${{ github.run_id }}-${{ github.run_attempt }}-shard-*
+          path: ${{ runner.temp }}/ci24-shards
+      - name: Verify all shard receipts and full test inventory
+        run: python scripts/ci24_dotcli.py aggregate --input "$RUNNER_TEMP/ci24-shards" --output "$RUNNER_TEMP/ci24-summary"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ci24-v2-${{ github.run_id }}-${{ github.run_attempt }}-summary
+          path: ${{ runner.temp }}/ci24-summary/
+          if-no-files-found: error

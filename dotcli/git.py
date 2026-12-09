@@ -1,23 +1,27 @@
-#!/usr/bin/env python3
 """
 Git module for pushing and pulling the dotcli repo.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import os
 import shlex
 import subprocess
+from dataclasses import dataclass
 from pathlib import Path
 
 from rich.console import Console
 
+from . import paths as _paths
 from .builder import get_host
+from .cancellation import checkpoint, mark_uncertain, run_cancellable
 from .errors import ValidationError
-from .paths import DOTCLI_DIR, repository_root
+from .paths import repository_root
 from .results import OperationResult
 from .rsync import get_host_metadata, get_hosts, is_chroot_host, rsync_exec
+
+# Public compatibility name retained for existing integrations.
+DOTCLI_DIR = _paths.DOTCLI_DIR
 
 DEFAULT_PUSH_MESSAGE = "dotcli update"
 REMOTE_DOTCLI_BIN = "~/.local/bin/dotcli"
@@ -97,8 +101,9 @@ def git_push(
 
     try:
         if auto_add:
-            subprocess.run(
+            run_cancellable(
                 add_cmd,
+                step="git staging",
                 cwd=repo_dir,
                 check=True,
                 capture_output=not verbose,
@@ -111,15 +116,17 @@ def git_push(
                 "--auto-add was not set[/blue]"
             )
 
-        diff_result = subprocess.run(
+        diff_result = run_cancellable(
             diff_cmd,
+            mutating=False,
             cwd=repo_dir,
             check=False,
             capture_output=not verbose,
         )
         if diff_result.returncode == 1:
-            subprocess.run(
+            run_cancellable(
                 commit_cmd,
+                step="git commit",
                 cwd=repo_dir,
                 check=True,
                 capture_output=not verbose,
@@ -132,8 +139,9 @@ def git_push(
             )
             return False
 
-        subprocess.run(
+        run_cancellable(
             push_cmd,
+            step="git push",
             cwd=repo_dir,
             check=True,
             capture_output=not verbose,
@@ -182,7 +190,9 @@ def git_pull(dry_run=False, verbose=False):
         return True
 
     try:
-        subprocess.run(cmd, cwd=repo_dir, check=True, capture_output=not verbose)
+        run_cancellable(
+            cmd, cwd=repo_dir, check=True, capture_output=not verbose, step="git pull"
+        )
         console.print("[green]Pulled changes from remote repository[/green]")
         return True
     except subprocess.CalledProcessError as e:
@@ -199,16 +209,21 @@ def git_status(dry_run=False, verbose=False):
         console.print(f"[red]Error: DOTCLI directory {repo_dir} does not exist[/red]")
         return False
 
-    cmd = ["git", "status", "--short"]
+    cmd = ["git", "--no-optional-locks", "status", "--short"]
     if verbose:
-        cmd = ["git", "status"]
+        cmd = ["git", "--no-optional-locks", "status"]
 
     if dry_run:
         console.print(f"Would run: cd {repo_dir} && {' '.join(cmd)}")
 
     try:
-        result = subprocess.run(
-            cmd, cwd=repo_dir, check=True, capture_output=True, text=True
+        result = run_cancellable(
+            cmd,
+            mutating=False,
+            cwd=repo_dir,
+            check=True,
+            capture_output=True,
+            text=True,
         )
     except subprocess.CalledProcessError as e:
         console.print(f"[red]Error checking git status: {e}[/red]")
@@ -259,6 +274,7 @@ def git_push_main(args):
     if target_hosts:
         console = Console()
         for host in target_hosts:
+            checkpoint()
             console.print(f"[blue]Running dotcli pull on {host}...[/blue]")
             if rsync_exec(
                 host,
@@ -295,6 +311,7 @@ def git_pull_main(args):
         hosts = get_hosts()
         other_hosts = [h for h in hosts if h != current_host and not is_chroot_host(h)]
         for host in other_hosts:
+            checkpoint()
             console.print(f"[blue]Running dotcli push on {host}...[/blue]")
             if rsync_exec(
                 host,
@@ -306,6 +323,7 @@ def git_pull_main(args):
             else:
                 failed_hosts.append(host)
 
+    checkpoint()
     success = git_pull(dry_run=args.dry_run, verbose=args.verbose)
     if success:
         successes.append("local")
@@ -395,8 +413,9 @@ def resolve_conflicts(dry_run=False, verbose=False):
         return False
 
     try:
-        status_result = subprocess.run(
-            ["git", "status", "--porcelain"],
+        status_result = run_cancellable(
+            ["git", "--no-optional-locks", "status", "--porcelain"],
+            mutating=False,
             cwd=repo_dir,
             capture_output=True,
             text=True,
@@ -413,7 +432,9 @@ def resolve_conflicts(dry_run=False, verbose=False):
 
     state = _git_state(repo_dir)
     if dry_run:
-        descriptions = ", ".join(f"{entry.status} {entry.path}" for entry in conflicted_files)
+        descriptions = ", ".join(
+            f"{entry.status} {entry.path}" for entry in conflicted_files
+        )
         console.print(
             f"Would resolve conflicts by accepting incoming changes during {state}: {descriptions}"
         )
@@ -430,12 +451,16 @@ def resolve_conflicts(dry_run=False, verbose=False):
             return False
         for command in commands:
             try:
-                subprocess.run(
+                run_cancellable(
                     command,
+                    step="conflict resolution step",
                     cwd=repo_dir,
                     check=True,
                     capture_output=not verbose,
                 )
+                # A half-resolved Git index requires explicit reconciliation
+                # if cancellation prevents the continuation step.
+                mark_uncertain()
                 if verbose:
                     console.print(f"[blue]Ran {' '.join(command)}[/blue]")
             except subprocess.CalledProcessError as e:
@@ -446,8 +471,9 @@ def resolve_conflicts(dry_run=False, verbose=False):
 
     try:
         continue_cmd = _continue_command_for_state(state)
-        subprocess.run(
+        run_cancellable(
             continue_cmd,
+            step="git continuation",
             cwd=repo_dir,
             check=True,
             capture_output=not verbose,

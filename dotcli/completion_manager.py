@@ -2,13 +2,18 @@ from __future__ import annotations
 
 import os as _os
 import re
-import shutil
-import subprocess
 from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
-from .asset_transactions import FilesystemTransaction, transaction_roots
+from .asset_transactions import (
+    FilesystemTransaction,
+    ensure_transaction_directory,
+    transaction_move,
+    transaction_roots,
+    transaction_unlink,
+)
+from .cancellation import run_cancellable
 from .completion_renderers import (
     LEGACY_GENERIC_RENDERER_IDS,
     registered_renderer_ids,
@@ -105,7 +110,7 @@ def _completion_file_name(target_name: str, kind: str = "zsh") -> str:
 
 
 def _ensure_parent(path: Path) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
+    ensure_transaction_directory(path.parent)
 
 
 def _lexists(path: Path) -> bool:
@@ -208,9 +213,10 @@ def _detach_binary_link(
     binary = str(completion_entry.get("binary", "") or "")
     if binary:
         binary_entry = binaries_data.setdefault("binaries", {}).get(binary)
-        if isinstance(binary_entry, dict) and str(
-            binary_entry.get("completion_name", "") or ""
-        ) == completion_name:
+        if (
+            isinstance(binary_entry, dict)
+            and str(binary_entry.get("completion_name", "") or "") == completion_name
+        ):
             binary_entry.pop("completion_name", None)
     completion_entry.pop("binary", None)
 
@@ -223,7 +229,8 @@ def _write_completion_stub(
     _ensure_parent(path)
     compdef_names = [command_name, *(aliases or [])]
     atomic_write_text(
-        path, "\n".join(
+        path,
+        "\n".join(
             [
                 f"#compdef {' '.join(compdef_names)}",
                 "",
@@ -235,7 +242,8 @@ def _write_completion_stub(
                 "",
             ]
         ),
-        create_only=True, new_mode=0o666,
+        create_only=True,
+        new_mode=0o666,
     )
 
 
@@ -569,9 +577,7 @@ def add_completion(
     binaries_data = _load_binaries_for_relationships()
     completions[name] = entry
     if binary:
-        _attach_binary_link(
-            binaries_data, data, binary=binary, completion_name=name
-        )
+        _attach_binary_link(binaries_data, data, binary=binary, completion_name=name)
     transaction_paths = [
         _completions_manifest_path(),
         _binaries_manifest_path(),
@@ -590,6 +596,7 @@ def add_completion(
         raise
     return {"name": name, "path": completion_path}
 
+
 def remove_completion(name: str) -> dict[str, Any]:
     data = load_completions_manifest()
     completions = data.setdefault("completions", {})
@@ -604,7 +611,7 @@ def remove_completion(name: str) -> dict[str, Any]:
             [path, _completions_manifest_path(), _binaries_manifest_path()]
         ) as transaction:
             if _lexists(path):
-                path.unlink()
+                transaction_unlink(path)
             completions.pop(name, None)
             save_completions_manifest(data)
             _save_binaries_for_relationships(binaries_data)
@@ -613,6 +620,7 @@ def remove_completion(name: str) -> dict[str, Any]:
         _invalidate_completion_caches()
         raise
     return {"name": name, "path": path}
+
 
 def rename_completion(name: str, new_name: str) -> dict[str, Any]:
     name = validate_name_component(name, "completion name")
@@ -629,9 +637,10 @@ def rename_completion(name: str, new_name: str) -> dict[str, Any]:
     binary = str(entry.get("binary", "") or "")
     if binary:
         binary_entry = binaries_data.setdefault("binaries", {}).get(binary)
-        if isinstance(binary_entry, dict) and str(
-            binary_entry.get("completion_name", "") or ""
-        ) == name:
+        if (
+            isinstance(binary_entry, dict)
+            and str(binary_entry.get("completion_name", "") or "") == name
+        ):
             binary_entry["completion_name"] = new_name
     try:
         with FilesystemTransaction(
@@ -647,6 +656,7 @@ def rename_completion(name: str, new_name: str) -> dict[str, Any]:
         _invalidate_completion_caches()
         raise
     return {"name": name, "new_name": new_name, "path": path}
+
 
 def move_completion(
     name: str, *, scope: str, host: str | None = None
@@ -670,7 +680,7 @@ def move_completion(
         ) as transaction:
             _ensure_parent(target)
             if _lexists(path) and path != target:
-                shutil.move(str(path), str(target))
+                transaction_move(path, target)
             entry["scope"] = scope
             entry["source_path"] = str(target.relative_to(DOTFILES_DIR))
             if scope == "host":
@@ -685,6 +695,7 @@ def move_completion(
         raise
     return {"name": name, "path": target, "scope": scope, "host": host or ""}
 
+
 def set_completion_enabled(
     name: str, *, enabled: bool | None = None, toggle: bool = False
 ) -> dict[str, Any]:
@@ -698,11 +709,15 @@ def set_completions_enabled(
     data = load_completions_manifest()
     completions = data.setdefault("completions", {})
     normalized = [validate_name_component(name, "completion name") for name in names]
-    missing = [name for name in normalized if not isinstance(completions.get(name), dict)]
+    missing = [
+        name for name in normalized if not isinstance(completions.get(name), dict)
+    ]
     if missing:
         raise ValueError(f"Completion not found: {', '.join(missing)}")
     results: list[dict[str, Any]] = []
-    with FilesystemTransaction(transaction_roots([_completions_manifest_path()])) as transaction:
+    with FilesystemTransaction(
+        transaction_roots([_completions_manifest_path()])
+    ) as transaction:
         for name in normalized:
             entry = completions[name]
             current = bool(entry.get("enabled", True))
@@ -711,6 +726,7 @@ def set_completions_enabled(
         save_completions_manifest(data)
         transaction.commit()
     return results
+
 
 def relink_completion(
     name: str,
@@ -758,7 +774,7 @@ def relink_completion(
         with FilesystemTransaction(transaction_paths) as transaction:
             if _lexists(old_path) and old_path != new_path:
                 _ensure_parent(new_path)
-                shutil.move(str(old_path), str(new_path))
+                transaction_move(old_path, new_path)
             entry["scope"] = next_scope
             entry["target_name"] = next_target
             entry["source_path"] = str(new_path.relative_to(DOTFILES_DIR))
@@ -782,6 +798,7 @@ def relink_completion(
         "host": next_host or "",
     }
 
+
 def generate_completion(name: str) -> dict[str, Any]:
     info = show_completion(name)
     entry = dict(info["entry"])
@@ -791,10 +808,14 @@ def generate_completion(name: str) -> dict[str, Any]:
     path = _resolve_entry_path(entry)
     _ensure_parent(path)
     renderer_ids = registered_renderer_ids()
-    if generated_by in renderer_ids or generated_by in LEGACY_GENERIC_RENDERER_IDS or renderer_id_for_entry(entry, name) in renderer_ids:
+    if (
+        generated_by in renderer_ids
+        or generated_by in LEGACY_GENERIC_RENDERER_IDS
+        or renderer_id_for_entry(entry, name) in renderer_ids
+    ):
         rendered = render_completion(name, entry)
     else:
-        result = subprocess.run(
+        result = run_cancellable(
             generated_by, shell=True, text=True, capture_output=True, check=True
         )
         rendered = result.stdout
@@ -876,10 +897,15 @@ def completion_doctor(
         if row["kind"] != "zsh" and row["path"].name.startswith("_"):
             problems.append("zsh-style source filename used by non-zsh completion")
         generated_by = str(entry.get("generated_by", "") or "").strip()
-        if (generated_by) and (generated_by not in renderer_ids and generated_by not in LEGACY_GENERIC_RENDERER_IDS):
+        if (generated_by) and (
+            generated_by not in renderer_ids
+            and generated_by not in LEGACY_GENERIC_RENDERER_IDS
+        ):
             problems.append("generated_by is not a registered renderer id")
         if row["exists"]:
-            expected_text = render_completion(row["name"], entry) if generated_by else ""
+            expected_text = (
+                render_completion(row["name"], entry) if generated_by else ""
+            )
             if expected_text:
                 try:
                     live_text = Path(row["path"]).read_text(encoding="utf-8")

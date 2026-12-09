@@ -23,7 +23,7 @@ from typing import Any, cast
 
 from rich.console import Console as _Console
 
-from .asset_transactions import FilesystemTransaction
+from .asset_transactions import FilesystemTransaction, transaction_unlink
 from .config_io import (
     _backup_legacy_file,
     atomic_write_text,
@@ -326,6 +326,7 @@ def _load_hosts_config(
         raise ValueError(format_config_error(exc, path)) from exc
     return cast(dict[str, Any], data)
 
+
 def _load_ignore_config(
     dotfiles_dir: Path, *, read_only: bool = False
 ) -> dict[str, Any]:
@@ -352,6 +353,7 @@ def _load_ignore_config(
         raise ValueError(format_config_error(exc, ignore_path)) from exc
     return cast(dict[str, Any], data)
 
+
 def _load_dotclirc_config(
     *, read_only: bool = False, dotfiles_dir: Path | None = None
 ) -> dict[str, Any]:
@@ -374,16 +376,13 @@ def _load_dotclirc_config(
         raise ValueError(format_config_error(exc, config_path)) from exc
     return cast(dict[str, Any], data)
 
-def get_hosts(
-    *, read_only: bool = False, dotfiles_dir: Path | None = None
-):
+
+def get_hosts(*, read_only: bool = False, dotfiles_dir: Path | None = None):
     """Get enabled build hosts from the requested repository root."""
     if dotfiles_dir is None:
         data = _load_hosts_config(read_only=True) if read_only else _load_hosts_config()
     else:
-        data = _load_hosts_config(
-            read_only=read_only, dotfiles_dir=dotfiles_dir
-        )
+        data = _load_hosts_config(read_only=read_only, dotfiles_dir=dotfiles_dir)
     return enabled_host_names(data)
 
 
@@ -592,6 +591,7 @@ def _expected_builder_state(dotfiles_dir: Path, hosts: list[str]) -> dict[str, A
         expected[key] = _generated_output_health(path)
     return expected
 
+
 def _looks_like_legacy_builder_state(data: object) -> bool:
     if not isinstance(data, dict) or not data:
         return False
@@ -634,8 +634,7 @@ def should_build_for_hosts(args, dotfiles_dir, hosts, state_file):
     root = Path(dotfiles_dir)
     config_path = _config_path(root)
     if (
-        not config_path.exists()
-        and not dotclirc_fragments_exist(config_path)
+        not config_path.exists() and not dotclirc_fragments_exist(config_path)
     ) or not Path(state_file).exists():
         return True
 
@@ -649,6 +648,7 @@ def should_build_for_hosts(args, dotfiles_dir, hosts, state_file):
 
     expected = _expected_builder_state(root, list(hosts))
     return any(state.get(key) != value for key, value in expected.items())
+
 
 def get_dir_mtime(directory):
     """Get the latest modification time for a directory recursively."""
@@ -812,9 +812,8 @@ def scan_files(dotfiles_dir, host, *, read_only: bool = False) -> dict[str, Any]
     scan_scope(_host_path(root, host), host, mappings["hosts"][host])
     return mappings
 
-def apply_mapping_rules(
-    rel_path: Path, scope: str, is_file: bool = True
-) -> str | None:
+
+def apply_mapping_rules(rel_path: Path, scope: str, is_file: bool = True) -> str | None:
     """Apply convention-based mapping rules to determine target path under $HOME."""
     parts = list(rel_path.parts)
     filename = rel_path.name
@@ -835,9 +834,7 @@ def apply_mapping_rules(
         remainder = parts[index + 1 :]
         relative = Path(*remainder) if remainder else Path(filename)
         return (
-            str(Path(COMMON_ENV_DIR) / relative)
-            if scope == "common"
-            else str(relative)
+            str(Path(COMMON_ENV_DIR) / relative) if scope == "common" else str(relative)
         )
 
     if "bin" in parts[:-1]:
@@ -871,9 +868,7 @@ def apply_mapping_rules(
     if is_file and len(parts) > 1 and parts[0] == "sourcing":
         relative = Path(*parts[1:])
         return (
-            str(Path(COMMON_ENV_DIR) / relative)
-            if scope == "common"
-            else str(relative)
+            str(Path(COMMON_ENV_DIR) / relative) if scope == "common" else str(relative)
         )
 
     if is_file and len(parts) > 1 and parts[0] == "config":
@@ -970,6 +965,7 @@ def normalize_config(
             hosts_config[host_name] = {**metadata, "files": file_map}
     return config
 
+
 def dump_json_with_comments(data, file, indent=2):
     """
     Dump JSON with comments indicating type for mappings.
@@ -1043,9 +1039,7 @@ def _is_generated_entry(entry: Any) -> bool:
 
 def _explicit_only_entries(entries: dict[str, Any]) -> dict[str, Any]:
     return {
-        key: value
-        for key, value in entries.items()
-        if not _is_generated_entry(value)
+        key: value for key, value in entries.items() if not _is_generated_entry(value)
     }
 
 
@@ -1060,7 +1054,9 @@ def _merge_file_entry(
     if isinstance(override_entry, dict):
         merged = dict(base_entry)
         merged.update(override_entry)
-        merged.setdefault("provenance", base_entry.get("provenance", GENERATED_PROVENANCE))
+        merged.setdefault(
+            "provenance", base_entry.get("provenance", GENERATED_PROVENANCE)
+        )
         return merged
     return dict(base_entry)
 
@@ -1116,6 +1112,7 @@ def generate_dotsyncrc(
 
     config["hosts"][host] = {**metadata, "files": host_files}
     return config
+
 
 def _build_sourcing_manifest(
     files: dict[str, dict[str, Any]], host: str
@@ -1257,15 +1254,30 @@ def _preserve_disabled_host_fragments(
         if host_name in enabled or not isinstance(host_config, dict):
             continue
         metadata = hosts_metadata.get(host_name, {})
-        disabled_by_manifest = isinstance(metadata, dict) and metadata.get("enabled") is False
+        disabled_by_manifest = (
+            isinstance(metadata, dict) and metadata.get("enabled") is False
+        )
         disabled_by_fragment = host_config.get("enabled") is False
         if not disabled_by_manifest and not disabled_by_fragment:
             continue
         preserved = dict(host_config)
         if isinstance(metadata, dict):
-            preserved.update({key: value for key, value in metadata.items() if key in HOST_METADATA_KEYS})
+            preserved.update(
+                {
+                    key: value
+                    for key, value in metadata.items()
+                    if key in HOST_METADATA_KEYS
+                }
+            )
         preserved.setdefault("enabled", False)
-        preserved.setdefault("files", host_config.get("files", {}) if isinstance(host_config.get("files"), dict) else {})
+        preserved.setdefault(
+            "files",
+            (
+                host_config.get("files", {})
+                if isinstance(host_config.get("files"), dict)
+                else {}
+            ),
+        )
         config["hosts"][host_name] = preserved
 
 
@@ -1290,7 +1302,9 @@ def _clear_generated_shell(root: Path) -> None:
     directories = [root]
     hosts = root / "hosts"
     if hosts.is_dir() and not hosts.is_symlink():
-        directories.extend(path for path in hosts.iterdir() if path.is_dir() and not path.is_symlink())
+        directories.extend(
+            path for path in hosts.iterdir() if path.is_dir() and not path.is_symlink()
+        )
     targets = []
     for directory in directories:
         for path in directory.iterdir():
@@ -1299,11 +1313,14 @@ def _clear_generated_shell(root: Path) -> None:
             if path.name != "zshrc" and path.suffix != ".zsh":
                 continue
             with path.open("rb") as stream:
-                if stream.readline(128).rstrip(b"\r\n") == b"# Generated by dotcli. Do not edit.":
+                if (
+                    stream.readline(128).rstrip(b"\r\n")
+                    == b"# Generated by dotcli. Do not edit."
+                ):
                     targets.append(path)
     with FilesystemTransaction(targets) as transaction:
         for path in targets:
-            path.unlink()
+            transaction_unlink(path)
         transaction.commit()
 
 
@@ -1330,7 +1347,9 @@ def _generate_impl(args, *, apply_targets: bool = False) -> dict[str, Any]:
         migrate_legacy_builder_state(state_file_path)
         if getattr(args, "delete_generated", False):
             _clear_generated_shell(generated_shell_dir())
-    refresh = bool(getattr(args, "refresh", False) or getattr(args, "delete_generated", False))
+    refresh = bool(
+        getattr(args, "refresh", False) or getattr(args, "delete_generated", False)
+    )
     if (
         not getattr(args, "dry_run", False)
         and not should_build_for_hosts(args, dotfiles_dir, hosts, state_file_path)
@@ -1363,7 +1382,9 @@ def _generate_impl(args, *, apply_targets: bool = False) -> dict[str, Any]:
         if not new_config["common"]:
             new_config["common"] = host_config.get("common", {})
         new_config["hosts"][host_name] = host_config["hosts"][host_name]
-    _preserve_disabled_host_fragments(new_config, existing_config, hosts_metadata, hosts)
+    _preserve_disabled_host_fragments(
+        new_config, existing_config, hosts_metadata, hosts
+    )
 
     if getattr(args, "dry_run", False):
         _legacy_stdout(

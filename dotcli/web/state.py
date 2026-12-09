@@ -2,39 +2,39 @@ from __future__ import annotations
 
 """Web-facing view-model loaders for the dotcli web UI."""
 
-from dataclasses import asdict, dataclass, field
 import hashlib
 import json
 import math
 import re
-from pathlib import Path
 import shutil
 import threading
 import time
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
 from typing import Any, Callable
 
+from dotcli.cancellation import checkpoint, note_completed
 from dotcli.errors import DotcliError
 from dotcli.host_resolution import get_host
 from dotcli.paths import (
     DOTFILES_DIR,
     config_file,
-    legacy_config_files,
     hosts_file,
+    legacy_config_files,
     legacy_hosts_files,
     tracking_dir,
-    repository_root,
 )
 from dotcli.services import binaries as binaries_service
 from dotcli.services import completions as completions_service
 from dotcli.services import git as git_service
 from dotcli.services import rsync as rsync_service
+from dotcli.services import shell_assets as shell_assets_service
+from dotcli.services import zsh as zsh_service
 from dotcli.services.diagnostics import (
     DiagnosticFinding,
     findings_from_items,
     messages_from_findings,
 )
-from dotcli.services import shell_assets as shell_assets_service
-from dotcli.services import zsh as zsh_service
 from dotcli.services.hosts import load_hosts_manifest
 from dotcli.services.symlinks import (
     apply_symlink_plan,
@@ -650,9 +650,7 @@ _symlink_preview_lock = threading.Lock()
 _symlink_previews: dict[str, dict[str, Any]] = {}
 
 
-def _symlink_plan_digest(
-    selected_hosts: list[str], rows: list[SymlinkPlanRow]
-) -> str:
+def _symlink_plan_digest(selected_hosts: list[str], rows: list[SymlinkPlanRow]) -> str:
     payload = {
         "selected_hosts": list(selected_hosts),
         "rows": [asdict(row) for row in rows],
@@ -899,7 +897,9 @@ def apply_symlinks_state(
     )
     apply_error = None
     if result.get("errors"):
-        apply_error = "Symlink reconciliation failed; ownership state was not committed."
+        apply_error = (
+            "Symlink reconciliation failed; ownership state was not committed."
+        )
     return SymlinksPageState(
         current_host=state.current_host,
         available_hosts=state.available_hosts,
@@ -1320,9 +1320,13 @@ def _operation_capabilities() -> tuple[bool, bool, list[str], list[str]]:
     if host_error:
         diagnostics.append(f"Rsync host discovery failed: {host_error}")
     elif not rsync_executable:
-        diagnostics.append("Rsync operations are unavailable: rsync executable is missing.")
+        diagnostics.append(
+            "Rsync operations are unavailable: rsync executable is missing."
+        )
     elif not hosts:
-        diagnostics.append("Rsync operations are unavailable: no configured hosts were found.")
+        diagnostics.append(
+            "Rsync operations are unavailable: no configured hosts were found."
+        )
     return git_available, rsync_available, hosts, diagnostics
 
 
@@ -1358,7 +1362,9 @@ def validate_operation_request(
     normalized = str(action or "").strip().lower()
     if normalized not in OPERATION_ACTIONS:
         allowed = ", ".join(sorted(OPERATION_ACTIONS))
-        raise ValidationError(f"Unsupported operation action '{action}'. Allowed actions: {allowed}.")
+        raise ValidationError(
+            f"Unsupported operation action '{action}'. Allowed actions: {allowed}."
+        )
     if normalized in GIT_OPERATION_ACTIONS and not state.git_available:
         raise ValidationError("Git operations are unavailable on this host.")
     if normalized in RSYNC_OPERATION_ACTIONS and not state.rsync_available:
@@ -1375,7 +1381,9 @@ def load_operations_state(
 ) -> OperationsPageState:
     current_host, _ = resolve_runtime(host=host)
     hosts = []
-    git_available, rsync_available, operation_hosts, diagnostics = _operation_capabilities()
+    git_available, rsync_available, operation_hosts, diagnostics = (
+        _operation_capabilities()
+    )
     for item in operation_hosts:
         if probe_reachability:
             try:
@@ -1443,6 +1451,7 @@ def _capture_service_call(
             return "".join(self._parts).strip()
 
     writer = _QueueWriter(emit)
+    checkpoint()
     try:
         with contextlib.redirect_stdout(writer), contextlib.redirect_stderr(writer):
             result = func(*args, **kwargs)
@@ -1539,7 +1548,13 @@ def _execute_operation_action(
         )
         entries = [OperationResultEntry(target="local", ok=ok, output=output)]
         result = OperationActionResult(
-            "git pull", "local", ok, dry_run, entries, ["local"], _summarize_operation(entries)
+            "git pull",
+            "local",
+            ok,
+            dry_run,
+            entries,
+            ["local"],
+            _summarize_operation(entries),
         )
     elif normalized == "git-push":
         _emit("Starting git push on local repository...")
@@ -1552,7 +1567,13 @@ def _execute_operation_action(
         )
         entries = [OperationResultEntry(target="local", ok=ok, output=output)]
         result = OperationActionResult(
-            "git push", "local", ok, dry_run, entries, ["local"], _summarize_operation(entries)
+            "git push",
+            "local",
+            ok,
+            dry_run,
+            entries,
+            ["local"],
+            _summarize_operation(entries),
         )
     elif normalized == "git-resolve":
         _emit("Starting git resolve on local repository...")
@@ -1611,6 +1632,7 @@ def _execute_operation_action(
             )
         else:
             for target_host in target_hosts:
+                checkpoint()
                 if normalized == "rsync-sync":
                     _emit(f"Starting rsync sync for {target_host}...")
                     ok, output = _capture_service_call(
@@ -1625,8 +1647,13 @@ def _execute_operation_action(
                     entries.append(
                         OperationResultEntry(target=target_host, ok=ok, output=output)
                     )
+                    _emit(f"[{target_host}] {'Completed' if ok else 'Failed'}.")
+                    if ok:
+                        note_completed(f"target {target_host}")
                 else:
-                    _emit(f"Starting rsync exec for {target_host}: {_redact_sensitive_text(rendered)}")
+                    _emit(
+                        f"Starting rsync exec for {target_host}: {_redact_sensitive_text(rendered)}"
+                    )
                     ok, output = _capture_service_call(
                         rsync_service.rsync_exec,
                         target_host,
@@ -1640,6 +1667,9 @@ def _execute_operation_action(
                     entries.append(
                         OperationResultEntry(target=target_host, ok=ok, output=output)
                     )
+                    _emit(f"[{target_host}] {'Completed' if ok else 'Failed'}.")
+                    if ok:
+                        note_completed(f"target {target_host}")
         result = OperationActionResult(
             "rsync sync" if normalized == "rsync-sync" else "rsync exec",
             _build_operation_scope(target_hosts),

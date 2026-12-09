@@ -18,12 +18,12 @@ Preserve OV01–OV40 and existing CLI / FastAPI / Zsh architecture. No native de
 
 - M01 (A): Precise mutation boundaries — source implemented; native acceptance pending. Exact leaf snapshots, protected roots, explicit new-directory tracking, directory backup moves, nested rollback, and precise host/config/Zsh mutation plans. Persistent crash recovery, metadata completeness and cross-process locking belong to M02–M04.
 - M02 (A): Filesystem integrity — source implementation; acceptance pending. Metadata-aware leaf rollback, descriptor-bound publication, no-clobber create, backup identity checks, encrypted candidate staging, and competing-object preservation. Linux/Termux capability refusals remain explicit. Crash recovery and writer serialization belong to M03/M04.
-- M03 (A): Persistent transactions
-- M04 (A): Resource locking
-- M05 (A): Transaction qualification
-- M06 (B): Cancellation correctness
-- M07 (B): Shared execution coordinator
-- M08 (B): Subprocess supervision
+- M03 (A): Persistent transactions — implemented locally; persistent preimages, process interruption and verified rollback. Native acceptance pending.
+- M04 (A): Resource locking — implemented locally; durable overlapping-scope reservations, stale-owner recovery and cooperative mutation preconditions. Native acceptance pending.
+- M05 (A): Transaction qualification — local process-interruption, interrupted recovery, storage/quota/permission, backup and staging identity failure regressions; cumulative suite. Native and device acceptance pending.
+- M06 (B): Cancellation correctness — local source implementation; cooperative checkpoints, owned-child termination, SIGINT/SIGTERM, cancellation/rollback/uncertainty state transitions, guarded Web admission and explicit reconciliation. Native acceptance pending.
+- M07 (B): Shared execution coordinator — implemented locally; shared CLI/Web live admission, durable owner-death reservation, explicit reconciliation after journal recovery, worker-owned release and read-only discovery. Native acceptance pending.
+- M08 (B): Subprocess supervision — implemented locally; bounded captured output and deadlines, duplex pipe handling, owned batch process groups, verified leader ownership and recovery-required execution state after uncertain timeouts. Native acceptance pending.
 - M09 (B): Persistent operation history
 - M10 (B): Execution contract
 - M11 (C): Plaintext secret containment
@@ -79,4 +79,4 @@ Preserve OV01–OV40 and existing CLI / FastAPI / Zsh architecture. No native de
 
 ## Remaining foundation
 
-Host lifecycle and dotclirc still have independent directory snapshots. Active-worker cancellation is cooperative only: no forced subprocess termination yet. Rendered shell files still contain secrets with private permissions; runtime injection and legacy-output migration are outstanding. Resource locking and durable journals remain future milestones. M02 handles metadata and atomic publication for declared leaves, not a general adversarial compare-and-swap primitive or platform-specific acceptance.
+Host lifecycle and dotclirc still have independent directory snapshots. Active-worker cancellation has cooperative checkpoints and owned noninteractive process-group termination. Local child exit does not establish remote or detached descendant termination; recovery-required operations retain the Web admission guard until explicit operator reconciliation. Shared cross-interface live admission is implemented in M07. M08 supplies bounded subprocess supervision for local owned processes; cross-process durable history remains M09. Rendered shell files still contain secrets with private permissions; runtime injection and legacy-output migration are outstanding. Resource locking and durable journals have local source implementation; non-cooperating writers and unrecorded legacy mutations remain outside their guaranteed recovery boundary. M02 handles metadata and atomic publication for declared leaves, not a general adversarial compare-and-swap primitive or platform-specific acceptance.

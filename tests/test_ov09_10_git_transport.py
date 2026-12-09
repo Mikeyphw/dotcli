@@ -12,7 +12,7 @@ from dotcli.services import rsync as rsync_service
 
 
 @patch("dotcli.git.Console")
-@patch("dotcli.git.subprocess.run")
+@patch("dotcli.git.run_cancellable")
 def test_clean_tree_still_pushes_existing_commits(mock_run, mock_console):
     mock_run.side_effect = [
         MagicMock(returncode=0),
@@ -24,18 +24,21 @@ def test_clean_tree_still_pushes_existing_commits(mock_run, mock_console):
     assert mock_run.call_args_list == [
         call(
             ["git", "add", "-A"],
+            step="git staging",
             cwd=git.DOTCLI_DIR,
             check=True,
             capture_output=True,
         ),
         call(
             ["git", "diff", "--cached", "--quiet", "--exit-code"],
+            mutating=False,
             cwd=git.DOTCLI_DIR,
             check=False,
             capture_output=True,
         ),
         call(
             ["git", "push"],
+            step="git push",
             cwd=git.DOTCLI_DIR,
             check=True,
             capture_output=True,
@@ -44,7 +47,7 @@ def test_clean_tree_still_pushes_existing_commits(mock_run, mock_console):
 
 
 @patch("dotcli.git.Console")
-@patch("dotcli.git.subprocess.run")
+@patch("dotcli.git.run_cancellable")
 def test_git_push_stops_when_staged_diff_probe_fails(mock_run, mock_console):
     mock_run.side_effect = [
         MagicMock(returncode=0),
@@ -62,7 +65,7 @@ def test_resolve_conflicts_recognizes_every_unmerged_porcelain_state(
     status,
 ):
     status_result = MagicMock(stdout=f"{status} conflict.txt\n M ordinary.txt\n")
-    with patch("dotcli.git.subprocess.run", return_value=status_result) as mock_run:
+    with patch("dotcli.git.run_cancellable", return_value=status_result) as mock_run:
         assert git.resolve_conflicts(dry_run=True) is True
 
     mock_run.assert_called_once()
@@ -77,7 +80,7 @@ def test_resolve_conflicts_recognizes_every_unmerged_porcelain_state(
 @patch("dotcli.git.Console")
 def test_resolve_conflicts_ignores_non_unmerged_states(mock_console, status):
     status_result = MagicMock(stdout=f"{status} ordinary.txt\n")
-    with patch("dotcli.git.subprocess.run", return_value=status_result):
+    with patch("dotcli.git.run_cancellable", return_value=status_result):
         assert git.resolve_conflicts(dry_run=True) is True
 
     rendered = " ".join(
@@ -119,7 +122,7 @@ def test_ssh_host_and_explicit_port_are_used_for_execution_and_probe():
     ]
 
 
-@patch("dotcli.rsync.subprocess.run")
+@patch("dotcli.rsync.run_cancellable")
 @patch("dotcli.rsync._load_hosts_config")
 def test_rsync_sync_honors_port_with_ssh_host(mock_hosts, mock_run):
     mock_hosts.return_value = {
@@ -133,12 +136,15 @@ def test_rsync_sync_honors_port_with_ssh_host(mock_hosts, mock_run):
     assert rsync.rsync_sync("remote", dry_run=True) is True
     cmd = mock_run.call_args.args[0]
     transport = cmd[cmd.index("-e") + 1]
-    assert transport == "ssh -o ConnectTimeout=8 -o ConnectionAttempts=1 -o BatchMode=yes -p 8022"
+    assert (
+        transport
+        == "ssh -o ConnectTimeout=8 -o ConnectionAttempts=1 -o BatchMode=yes -p 8022"
+    )
     assert cmd[-1] == "remote-alias:~/.dotfiles"
 
 
 @patch("dotcli.rsync.time.sleep")
-@patch("dotcli.rsync.subprocess.run")
+@patch("dotcli.rsync.run_cancellable")
 def test_wake_wait_retries_timeout_then_succeeds(mock_run, mock_sleep):
     mock_run.side_effect = [
         subprocess.TimeoutExpired(["ssh"], timeout=5),
@@ -151,7 +157,7 @@ def test_wake_wait_retries_timeout_then_succeeds(mock_run, mock_sleep):
 
 
 @patch("dotcli.rsync.time.sleep")
-@patch("dotcli.rsync.subprocess.run")
+@patch("dotcli.rsync.run_cancellable")
 def test_wake_wait_exhausts_repeated_timeouts(mock_run, mock_sleep):
     mock_run.side_effect = subprocess.TimeoutExpired(["ssh"], timeout=5)
     metadata = {"ssh_host": "remote", "port": 8022}
@@ -161,7 +167,7 @@ def test_wake_wait_exhausts_repeated_timeouts(mock_run, mock_sleep):
 
 
 @patch("dotcli.rsync.time.sleep")
-@patch("dotcli.rsync.subprocess.run")
+@patch("dotcli.rsync.run_cancellable")
 def test_wake_wait_retries_command_error_then_succeeds(mock_run, mock_sleep):
     mock_run.side_effect = [
         subprocess.CalledProcessError(255, ["ssh"]),
@@ -182,12 +188,15 @@ def test_rsync_service_quotes_argv_before_legacy_executor(monkeypatch):
 
     monkeypatch.setattr(rsync_service.legacy_rsync, "rsync_exec", fake_exec)
 
-    assert rsync_service.rsync_exec(
-        "remote",
-        ["printf", "%s\n", "hello world", "it's quoted"],
-        dry_run=True,
-        verbose=True,
-    ) is True
+    assert (
+        rsync_service.rsync_exec(
+            "remote",
+            ["printf", "%s\n", "hello world", "it's quoted"],
+            dry_run=True,
+            verbose=True,
+        )
+        is True
+    )
     argv = ["printf", "%s\n", "hello world", "it's quoted"]
     assert seen["call"] == (
         "remote",
@@ -203,7 +212,7 @@ def test_rsync_service_rejects_invalid_argv_elements(command):
         rsync_service.rsync_exec("remote", command)
 
 
-@patch("dotcli.rsync.subprocess.run")
+@patch("dotcli.rsync.run_cancellable")
 @patch("dotcli.rsync._load_hosts_config")
 def test_chroot_rsync_targets_configured_chroot_filesystem(mock_hosts, mock_run):
     mock_hosts.return_value = {
@@ -218,15 +227,18 @@ def test_chroot_rsync_targets_configured_chroot_filesystem(mock_hosts, mock_run)
 
     assert rsync.rsync_sync("chroot", dry_run=True) is True
     cmd = mock_run.call_args.args[0]
-    assert cmd[-1] == (
-        "android:/data/local/tmp/chrootubuntu/home/mike/.dotfiles"
+    assert cmd[-1] == ("android:/data/local/tmp/chrootubuntu/home/mike/.dotfiles")
+    assert (
+        cmd[cmd.index("-e") + 1]
+        == "ssh -o ConnectTimeout=8 -o ConnectionAttempts=1 -o BatchMode=yes -p 8022"
     )
-    assert cmd[cmd.index("-e") + 1] == "ssh -o ConnectTimeout=8 -o ConnectionAttempts=1 -o BatchMode=yes -p 8022"
 
 
-@patch("dotcli.rsync.subprocess.run")
+@patch("dotcli.rsync.run_cancellable")
 @patch("dotcli.rsync._load_hosts_config")
-def test_stabilization_rsync_is_non_deleting_and_rejects_option_destination(mock_hosts, mock_run):
+def test_stabilization_rsync_is_non_deleting_and_rejects_option_destination(
+    mock_hosts, mock_run
+):
     mock_hosts.return_value = {"remote": {"enabled": True, "ssh_host": "remote-alias"}}
     assert rsync.rsync_sync("remote", dry_run=True)
     cmd = mock_run.call_args.args[0]

@@ -54,43 +54,153 @@
       "id": "M03",
       "batch": "A",
       "title": "Persistent transactions",
-      "implementation": "not_started",
-      "acceptance": "not_accepted"
+      "implementation": "implemented",
+      "acceptance": "not_accepted",
+      "promises": [
+        "Private, integrity-checked disk-backed transaction journals and durable exact-leaf backups before managed publication",
+        "Interrupted rollback recovery and explicit inspection/recovery CLI with owner and approval guards",
+        "Recovery of staged publication, nested mutations, directory moves and interrupted no-clobber hard-link rename fallback",
+        "Refuse unknown competing state, invalid backup or parent identity, and preserve unrelated files"
+      ],
+      "regressions": [
+        "tests/test_m03_persistent_transactions.py",
+        "tests/test_m01_precise_mutation_boundaries.py",
+        "tests/test_m02_filesystem_integrity.py"
+      ],
+      "limitations": [
+        "Recovery covers managed mutations; legacy direct Python writes within a declared scope retain in-process rollback compatibility but cannot be attributed after a crash",
+        "An ambiguous crash before staging identity is recorded or an externally changed backup fails closed; manual recovery review remains necessary",
+        "Actual Android/Termux and full release qualification remain pending"
+      ]
     },
     {
       "id": "M04",
       "batch": "A",
       "title": "Resource locking",
-      "implementation": "not_started",
-      "acceptance": "not_accepted"
+      "implementation": "implemented",
+      "acceptance": "not_accepted",
+      "promises": [
+        "Durable reservations published under an admission flock before filesystem preimages; overlapping lexical/physical paths, ancestor scopes, missing parents and hard-link identities conflict",
+        "Disjoint scopes can run independently; dynamically collected child scopes remain reserved until the enclosing transaction closes",
+        "Live owner, forked child and copied thread-context safeguards; dead owner reservations remain protected until verified rollback",
+        "Managed mutation precondition checks before publication, commit and rollback preserve detected competing edits"
+      ],
+      "regressions": [
+        "tests/test_m04_resource_locks.py",
+        "tests/test_m03_persistent_transactions.py",
+        "tests/test_m02_filesystem_integrity.py"
+      ],
+      "limitations": [
+        "Cooperative POSIX arbitration between DotCLI processes sharing the same private XDG state root; it does not serialize processes using distinct state roots or non-cooperating writers",
+        "No adversarial filesystem compare-and-swap guarantee against arbitrary external processes",
+        "M05 local failure-injection implemented; native packaging and independent acceptance remain pending"
+      ]
     },
     {
       "id": "M05",
       "batch": "A",
       "title": "Transaction qualification",
-      "implementation": "not_started",
-      "acceptance": "not_accepted"
+      "implementation": "implemented",
+      "acceptance": "not_accepted",
+      "promises": [
+        "Exercise actual process interruption at pre-publication, post-publication, post-finish and terminal commit boundaries, including interrupted rollback followed by a second recovery",
+        "Exercise storage exhaustion, quota and permission failure at staging, failed durable backup before mutation and failed candidate identity persistence",
+        "Release uncreated staging reservations under verified parent identity; clean only attributable staged objects and retain ambiguous competing objects and journal evidence",
+        "Exercise cumulative transaction, CLI, Web, packaging and existing application regressions without weakening previous assertions or equating local Linux fixtures with Termux acceptance"
+      ],
+      "regressions": [
+        "tests/test_m05_transaction_qualification.py",
+        "tests/test_m03_persistent_transactions.py",
+        "tests/test_m04_resource_locks.py",
+        "tests/test_m01_precise_mutation_boundaries.py",
+        "tests/test_m02_filesystem_integrity.py"
+      ],
+      "limitations": [
+        "Injected ENOSPC/EDQUOT/EACCES/EIO faults and actual process death on Linux are not physical disk exhaustion, power loss or device acceptance",
+        "Ambiguous unrecorded staging objects intentionally retain recovery evidence and require owner review",
+        "Full native package, real Zsh, hosted CI/CI24 and device/release acceptance remain independently pending"
+      ]
     },
     {
       "id": "M06",
       "batch": "B",
       "title": "Cancellation correctness",
-      "implementation": "partial",
-      "acceptance": "not_accepted"
+      "implementation": "implemented",
+      "acceptance": "not_accepted",
+      "promises": [
+        "Cooperative cancellation checkpoints and actual owned local subprocess termination, with SIGINT/SIGTERM handling",
+        "Distinguish cancel-requested, stopping, cancelled, completion and recovery-required; cancellation does not mislabel completed work",
+        "Complete declared filesystem rollback before terminal cancellation and preserve mutation admission during stopping or uncertain external effects",
+        "Cancellation controls for streamed and non-streamed Web operations; CSRF-protected explicit manual reconciliation; prevent subsequent host execution after cancellation"
+      ],
+      "regressions": [
+        "tests/test_m06_cancellation_correctness.py",
+        "tests/test_ov09_web_backend_operation_model.py",
+        "tests/test_m03_persistent_transactions.py",
+        "tests/test_m05_transaction_qualification.py",
+        "tests/test_cli_runtime.py"
+      ],
+      "limitations": [
+        "A stopped local SSH/Git/rsync command does not prove remote rollback; manual reconciliation is explicitly operator-attested, not automatically verified",
+        "Owned noninteractive POSIX groups receive TERM and KILL; interactive terminal children retain their controlling terminal and only the direct child is guaranteed reaped; independently detached and privileged descendants may need external reconciliation",
+        "Shared cross-interface admission is implemented in M07; comprehensive subprocess supervision and durable history remain M08/M09.",
+        "Physical Termux, hosted CI and release acceptance remain pending"
+      ]
     },
     {
       "id": "M07",
       "batch": "B",
       "title": "Shared execution coordinator",
-      "implementation": "not_started",
-      "acceptance": "not_accepted"
+      "implementation": "implemented",
+      "acceptance": "not_accepted",
+      "promises": [
+        "One shared live-operation admission lease across CLI, streamed and non-streamed Web operations and Web symlink application; no second worker starts while a lease is live.",
+        "Durable private exact-ID reservations survive owner death; inspect and explicitly reconcile only a stopped owner, after unresolved filesystem rollback.",
+        "Hold lease through worker termination and transaction rollback; no permission inherited by fork; protect admission state from managed mutation.",
+        "Prevent implicit legacy migration during read-only discovery/previews, disable optional Git status index writes, and retain independent read-only routes.",
+        "Associate filesystem journals with the execution owner; Web restart must not fabricate a stopped status for another live worker."
+      ],
+      "regressions": [
+        "tests/test_m07_shared_execution_coordinator.py",
+        "tests/test_m06_cancellation_correctness.py",
+        "tests/test_ov09_web_backend_operation_model.py",
+        "tests/test_m04_resource_locks.py",
+        "tests/test_ov05_06_dry_run_host_transaction.py",
+        "tests/test_ov01_git_host_destructive_safety.py"
+      ],
+      "limitations": [
+        "Coarse per-user shared state-root admission; separate state roots, users, direct library callers and external non-cooperating writers do not share this coordinator. Some nominal CLI reads conservatively take exclusive admission.",
+        "Explicit reconciliation acknowledges operator inspection; no automatic verification of remote effects. Recovery remains separately required for incomplete filesystem journals.",
+        "Web history remains best-effort process-local presentation; cross-process history merge, foreign-worker cancellation and durable event routing remain M09/M10.",
+        "Termux, pinned source qualifier, native package and release acceptance remain pending."
+      ]
     },
     {
       "id": "M08",
       "batch": "B",
       "title": "Subprocess supervision",
-      "implementation": "not_started",
-      "acceptance": "not_accepted"
+      "implementation": "implemented",
+      "acceptance": "not_accepted",
+      "promises": [
+        "Route application subprocesses through one bounded supervisor, including direct service calls and existing CLI and Web operation contexts.",
+        "Apply explicit per-call deadlines or a 300-second default and a 16 MiB limit per captured output stream; never silently truncate machine-consumed output. Preserve explicit interactive editor/picker terminal semantics.",
+        "Use owned non-interactive POSIX process groups, including batch SSH/rsync and read-only commands invoked from a terminal; drain stdin/stdout/stderr concurrently, signal before reaping the leader, and reject surviving visible descendants, abnormal exit and capture overflow.",
+        "Retain execution recovery evidence after uncertain mutation timeout or supervision failure even if callers catch the error; block later managed work and prevent false Web success."
+      ],
+      "regressions": [
+        "tests/test_m08_subprocess_supervision.py",
+        "tests/test_m06_cancellation_correctness.py",
+        "tests/test_m07_shared_execution_coordinator.py",
+        "tests/test_ov07_transport_wake_orchestration.py",
+        "tests/test_ov09_10_git_transport.py",
+        "tests/test_ov15_16_service_secret_contracts.py"
+      ],
+      "limitations": [
+        "Linux procfs, default SIGCHLD ownership and POSIX waitid(WNOWAIT) capability required for owned groups. Interactive terminal calls have direct-child supervision; independently detached or inaccessible descendants and remote effects cannot be verified by local signals.",
+        "Capture limit applies to piped streams, not intentionally inherited terminal or caller-owned file descriptors. Interactive editors and pickers have no implicit deadline; explicit timeouts still apply.",
+        "Process spawn, uninterruptible or privileged children may outlast the deadline; ownership is retained until direct-child reaping. General shell payloads and non-cooperating external processes remain outside the application supervisor.",
+        "Physical Termux and full native delivery qualification remain pending."
+      ]
     },
     {
       "id": "M09",

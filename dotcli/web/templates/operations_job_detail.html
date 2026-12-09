@@ -34,6 +34,19 @@
     <span>{{ job.lines|length }} log lines</span>
   </div>
   <p class="muted">{{ job.summary }}</p>
+  {% if not job.completed_at %}
+  <form method="post" action="/operations/jobs/{{ job.job_id }}/cancel">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button class="button button-secondary" type="submit" {% if job.cancel_requested %}disabled{% endif %}>Request cancellation</button>
+  </form>
+  {% elif job.status == "recovery-required" and not job.recovery_acknowledged %}
+  <p>New live operations are blocked. Verify the affected local repository, transaction journals and remote hosts before clearing this guard. DotCLI cannot prove remote rollback.</p>
+  <form method="post" action="/operations/jobs/{{ job.job_id }}/reconcile">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label><input type="checkbox" name="confirmed" value="yes" required> I inspected and reconciled all affected resources.</label>
+    <button class="button button-secondary" type="submit">Record manual reconciliation</button>
+  </form>
+  {% endif %}
 </section>
 
 <section class="panel">

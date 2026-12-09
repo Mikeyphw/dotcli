@@ -29,6 +29,39 @@ A command-line tool for managing dotfiles with host-specific configurations, spe
 - **Stable error handling**: typed errors and exit-code mapping back the canonical command paths
 - **Rich output**: presenters keep terminal formatting separate from service logic
 
+## Live-operation coordination and recovery
+
+DotCLI CLI and Web live mutations share one exclusive admission reservation in
+`$XDG_STATE_HOME/dotcli/execution` (default `~/.local/state/dotcli/execution`).
+They must use the same private state root. A stopped or crashed operation may
+retain its exact reservation until the operator reconciles its effects. Do not
+remove the state files or rerun a mutation to clear a reservation.
+
+- `dotcli execution status` reports the current reservation and whether its
+  owner still holds the lock.
+- `dotcli transaction list` identifies unresolved filesystem transactions.
+- `dotcli transaction recover ID --yes` resumes the recorded filesystem rollback.
+- `dotcli execution reconcile ID --yes` acknowledges inspection of a stopped
+  operation, only after filesystem recovery. The operation ID is not the
+  filesystem journal ID. Reconciliation does not prove remote rollback.
+
+Reviewed dry-run paths, Web discovery and Git status avoid implicit legacy
+migration; Git status disables optional index writes. Other CLI commands are
+conservatively serialized. The coordinator is cooperative, not a lock against
+external Git, SSH or filesystem clients. Cross-process Web history and foreign
+worker cancellation are separate work.
+
+Application subprocesses use a shared supervisor: ordinary calls have a
+300-second deadline unless their route supplies a specific timeout, and each
+captured output stream is limited to 16 MiB. Oversized output is a failure, not
+a truncated success. Read-only calls and batch SSH/rsync use owned Linux
+process groups even from an interactive CLI. Explicit editors and pickers keep
+the terminal without an implicit deadline; credential-prompt-capable mutating
+commands keep terminal access with a bounded deadline. A stopped local child
+does not prove remote or independently detached descendants have stopped.
+Uncertain mutation timeout or supervision failure retains the execution
+reservation for explicit inspection and reconciliation.
+
 ## Installation
 
 ### Repo installer

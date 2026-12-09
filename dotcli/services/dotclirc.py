@@ -9,7 +9,7 @@ from collections.abc import Iterable, MutableMapping
 from pathlib import Path
 from typing import Any
 
-from dotcli.asset_transactions import FilesystemTransaction
+from dotcli.asset_transactions import FilesystemTransaction, transaction_unlink
 from dotcli.config_io import (
     _backup_legacy_file,
     dump_yaml,
@@ -146,6 +146,10 @@ def _migrate_legacy_dotclirc(
             data = _normalize_legacy_shape(raw)
             # Validation happens before either canonical publication or archival.
             _validate(data, legacy)
+            from dotcli.execution_coordinator import is_inspection
+
+            if is_inspection():
+                return data
             with FilesystemTransaction([config_path, legacy]) as transaction:
                 dump_yaml(config_path, data)
                 _backup_legacy_file(legacy, transaction=transaction)
@@ -210,25 +214,29 @@ def load_dotclirc(
 def fragment_mutation_paths(config: MappingLike, config_path: Path) -> list[Path]:
     """Exact authorities affected by a complete split write."""
     _validate(config, dotclirc_dir(config_path))
-    desired = [dotclirc_host_file(name, config_path) for name in (config.get("hosts", {}) or {})]
+    desired = [
+        dotclirc_host_file(name, config_path)
+        for name in (config.get("hosts", {}) or {})
+    ]
     existing = list(dotclirc_hosts_dir(config_path).glob("*.yaml"))
     return [config_path, dotclirc_common_file(config_path), *desired, *existing]
 
 
-def single_fragment_mutation_paths(config: MappingLike, config_path: Path, target: Path) -> list[Path]:
+def single_fragment_mutation_paths(
+    config: MappingLike, config_path: Path, target: Path
+) -> list[Path]:
     if not dotclirc_fragments_exist(config_path) and config_path.exists():
         return fragment_mutation_paths(config, config_path)
     return [target]
 
 
-def _write_all_fragments(config: MappingLike, config_path: Path, *, mutation_paths: list[Path]) -> list[Path]:
+def _write_all_fragments(
+    config: MappingLike, config_path: Path, *, mutation_paths: list[Path]
+) -> list[Path]:
     _validate(config, dotclirc_dir(config_path))
     common_target = dotclirc_common_file(config_path)
     hosts_dir = dotclirc_hosts_dir(config_path)
-    desired_hosts = {
-        str(name)
-        for name in (config.get("hosts", {}) or {})
-    }
+    desired_hosts = {str(name) for name in (config.get("hosts", {}) or {})}
 
     dump_yaml(common_target, config.get("common", {}) or {})
     written = [common_target]
@@ -241,8 +249,12 @@ def _write_all_fragments(config: MappingLike, config_path: Path, *, mutation_pat
         written.append(target)
 
     for stale in sorted(set(mutation_paths)):
-        if stale.parent == hosts_dir and stale.suffix == ".yaml" and stale.stem not in desired_hosts:
-            stale.unlink(missing_ok=True)
+        if (
+            stale.parent == hosts_dir
+            and stale.suffix == ".yaml"
+            and stale.stem not in desired_hosts
+        ):
+            transaction_unlink(stale, missing_ok=True)
     return written
 
 
@@ -251,8 +263,10 @@ def save_dotclirc(config: MappingLike, path: Path | None = None) -> list[Path]:
     config_path = Path(path or config_file())
     mutation_paths = fragment_mutation_paths(config, config_path)
     with FilesystemTransaction(mutation_paths) as transaction:
-        written = _write_all_fragments(config, config_path, mutation_paths=mutation_paths)
-        config_path.unlink(missing_ok=True)
+        written = _write_all_fragments(
+            config, config_path, mutation_paths=mutation_paths
+        )
+        transaction_unlink(config_path, missing_ok=True)
         transaction.commit()
     return written
 
@@ -282,11 +296,13 @@ def save_dotclirc_fragment(
         raise ValidationError("scope must be 'common' or 'host'")
 
     migration = not dotclirc_fragments_exist(config_path) and config_path.exists()
-    mutation_paths = fragment_mutation_paths(config, config_path) if migration else [target]
+    mutation_paths = (
+        fragment_mutation_paths(config, config_path) if migration else [target]
+    )
     with FilesystemTransaction(mutation_paths) as transaction:
         if migration:
             _write_all_fragments(config, config_path, mutation_paths=mutation_paths)
-            config_path.unlink(missing_ok=True)
+            transaction_unlink(config_path, missing_ok=True)
         else:
             dump_yaml(target, data)
         transaction.commit()

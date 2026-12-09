@@ -7,7 +7,16 @@ from typing import Any
 
 from rich.console import Console
 
+from dotcli.cancellation import cli_cancellation, require_supervision_complete
 from dotcli.errors import translate_legacy_error
+from dotcli.execution_coordinator import (
+    cli_execution_mode,
+    coordinated_execution,
+    execution_status,
+    inspection_scope,
+    reconcile_execution,
+    recovery_admission,
+)
 from dotcli.results import NOT_HANDLED
 
 
@@ -27,6 +36,31 @@ def dispatch_parsed_args(
         "env": parser_bundle.env_parser,
         "function": parser_bundle.function_parser,
     }
+
+    if args.command == "execution":
+        import json
+
+        result = (
+            execution_status()
+            if args.execution_command == "status"
+            else reconcile_execution(args.id)
+        )
+        console.print_json(json.dumps(result))
+        return 0
+
+    if args.command == "transaction":
+        import json
+
+        from dotcli.asset_transactions import recover_transaction
+        from dotcli.transaction_journal import list_transactions
+
+        result = (
+            list_transactions()
+            if args.transaction_command == "list"
+            else recover_transaction(args.id)
+        )
+        console.print_json(json.dumps(result))
+        return 0
 
     if args.command == "host-info":
         return bindings.handle_host_info_command(
@@ -299,9 +333,31 @@ def main_impl(*, bindings: ModuleType) -> int | None:
 
     console = bindings.Console()
     try:
-        return dispatch_parsed_args(
-            args, parser_bundle=parser_bundle, console=console, bindings=bindings
-        )
+        if args.command == "web":
+            return dispatch_parsed_args(
+                args, parser_bundle=parser_bundle, console=console, bindings=bindings
+            )
+        with cli_cancellation():
+            mode = cli_execution_mode(args)
+
+            def dispatch():
+                result = dispatch_parsed_args(
+                    args,
+                    parser_bundle=parser_bundle,
+                    console=console,
+                    bindings=bindings,
+                )
+                require_supervision_complete()
+                return result
+
+            if mode == "recovery":
+                with recovery_admission():
+                    return dispatch()
+            if mode == "live":
+                with coordinated_execution("cli", args.command):
+                    return dispatch()
+            with inspection_scope():
+                return dispatch()
     except SystemExit:
         raise
     except Exception as exc:

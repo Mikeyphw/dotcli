@@ -1,31 +1,43 @@
 """FastAPI application factory for the dotcli web UI."""
 
+from __future__ import annotations
+
 import base64
 import binascii
+import logging
 import os
 import secrets
 import time
 from dataclasses import replace
 from pathlib import Path
+from typing import Optional
 from urllib.parse import urlencode
 
 from dotcli.version import get_version
 
 try:  # pragma: no cover - exercised through create_app() when web deps are installed
     from fastapi import Request as FastAPIRequest
-except Exception:  # pragma: no cover - keeps module import-safe without web deps
+except ImportError:  # pragma: no cover - keeps module import-safe without web deps
 
     class FastAPIRequest:  # type: ignore[no-redef]
         pass
 
+
+# FastAPI evaluates route annotations at runtime; retain Python 3.9 compatibility.
+NullableText = Optional[str]
 
 CSRF_COOKIE_NAME = "dotcli_csrf_token"
 
 
 def create_app():
     try:
-        from fastapi import FastAPI, HTTPException, Request
-        from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse, PlainTextResponse
+        from fastapi import FastAPI, HTTPException
+        from fastapi.responses import (
+            HTMLResponse,
+            PlainTextResponse,
+            RedirectResponse,
+            StreamingResponse,
+        )
         from fastapi.staticfiles import StaticFiles
         from fastapi.templating import Jinja2Templates
     except (
@@ -38,8 +50,8 @@ def create_app():
         ) from exc
 
     from dotcli.errors import DotcliError, ValidationError
+    from dotcli.execution_coordinator import coordinated_execution, inspection_scope
     from dotcli.web.errors import build_error_state
-    from dotcli.web.ui_models import BannerStat, PageBanner
     from dotcli.web.operations_stream import (
         format_duration,
         start_streamed_operation,
@@ -55,17 +67,26 @@ def create_app():
         load_operations_state,
         load_shell_assets_state,
         load_symlinks_state,
-        preview_symlinks_state,
         load_tools_state,
         load_zsh_state,
+        preview_symlinks_state,
         run_operation_action,
         validate_operation_request,
     )
+    from dotcli.web.ui_models import BannerStat, PageBanner
 
     package_dir = Path(__file__).resolve().parent
     templates = Jinja2Templates(directory=str(package_dir / "templates"))
 
     app = FastAPI(title="dotcli web", version=get_version())
+
+    @app.middleware("http")
+    async def read_only_discovery(request: FastAPIRequest, call_next):
+        if request.method in {"GET", "HEAD"} or request.url.path == "/symlinks/preview":
+            with inspection_scope():
+                return await call_next(request)
+        return await call_next(request)
+
     app.mount(
         "/static", StaticFiles(directory=str(package_dir / "static")), name="static"
     )
@@ -114,7 +135,7 @@ def create_app():
         }
         return token
 
-    def _load_flash(token: str | None, kind: str) -> dict[str, object] | None:
+    def _load_flash(token: NullableText, kind: str) -> dict[str, object] | None:
         rendered = str(token or "").strip()
         if not rendered:
             return None
@@ -190,20 +211,28 @@ def create_app():
             submitted = authorization[7:].strip()
         elif authorization.lower().startswith("basic "):
             try:
-                credentials = base64.b64decode(authorization[6:], validate=True).decode("utf-8")
+                credentials = base64.b64decode(authorization[6:], validate=True).decode(
+                    "utf-8"
+                )
                 username, separator, submitted = credentials.partition(":")
                 if username != "dotcli" or not separator:
                     return False
             except (ValueError, UnicodeError, binascii.Error):
                 return False
-        return secrets.compare_digest(submitted.encode("utf-8"), expected.encode("utf-8"))
+        return secrets.compare_digest(
+            submitted.encode("utf-8"), expected.encode("utf-8")
+        )
 
     @app.middleware("http")
     async def require_web_auth(request: FastAPIRequest, call_next):
         if not _web_authenticated(request):
             return PlainTextResponse(
-                "DotCLI authentication required.", status_code=401,
-                headers={"WWW-Authenticate": 'Basic realm="DotCLI"', "Cache-Control": "no-store"},
+                "DotCLI authentication required.",
+                status_code=401,
+                headers={
+                    "WWW-Authenticate": 'Basic realm="DotCLI"',
+                    "Cache-Control": "no-store",
+                },
             )
         response = await call_next(request)
         if os.environ.get("DOTCLI_WEB_AUTH_TOKEN", "").strip():
@@ -278,8 +307,11 @@ def create_app():
                     diagnostics=diagnostics,
                     recent_jobs=stream_manager.recent_jobs(limit=10),
                 )
-            except Exception:
-                pass
+            except (AttributeError, TypeError, ValueError):
+                # Optional history must not obscure the original error page.
+                logging.getLogger(__name__).warning(
+                    "Operation history unavailable for page state"
+                )
         return render(
             request,
             "operations.html",
@@ -529,7 +561,7 @@ def create_app():
 
     @app.get("/", response_class=HTMLResponse)
     def dashboard(
-        request: FastAPIRequest, host: str | None = None, context: str | None = None
+        request: FastAPIRequest, host: NullableText = None, context: NullableText = None
     ):
         state = load_dashboard_state(host=host, context=context)
         return render(
@@ -545,8 +577,8 @@ def create_app():
     @app.get("/hosts", response_class=HTMLResponse)
     def hosts(
         request: FastAPIRequest,
-        host: str | None = None,
-        search: str | None = None,
+        host: NullableText = None,
+        search: NullableText = None,
         sort: str = "host",
         page: int = 1,
         page_size: int = 25,
@@ -567,9 +599,9 @@ def create_app():
     @app.get("/symlinks", response_class=HTMLResponse)
     def symlinks(
         request: FastAPIRequest,
-        host: str | None = None,
+        host: NullableText = None,
         all_hosts: bool = False,
-        flash: str | None = None,
+        flash: NullableText = None,
     ):
         flashed = _load_flash(flash, "symlinks")
         if flashed and "state" in flashed:
@@ -622,7 +654,8 @@ def create_app():
         plan_digest = str(form.get("plan_digest") or "").strip() or None
 
         if not confirm_apply:
-            state = load_symlinks_state(host=host, all_hosts=all_hosts)
+            with inspection_scope():
+                state = load_symlinks_state(host=host, all_hosts=all_hosts)
             error_state = build_error_state(
                 ValidationError(
                     "Live symlink apply requires confirmation. Tick the confirmation checkbox before applying changes."
@@ -632,14 +665,15 @@ def create_app():
             return _render_symlinks_page(request, state, error_state=error_state)
 
         try:
-            state = apply_symlinks_state(
-                host=host,
-                all_hosts=all_hosts,
-                force=force,
-                preview_id=preview_id,
-                plan_digest=plan_digest,
-                require_preview=True,
-            )
+            with coordinated_execution("web", "symlinks-apply"):
+                state = apply_symlinks_state(
+                    host=host,
+                    all_hosts=all_hosts,
+                    force=force,
+                    preview_id=preview_id,
+                    plan_digest=plan_digest,
+                    require_preview=True,
+                )
             error_state = (
                 build_error_state(
                     RuntimeError(state.error),
@@ -650,7 +684,8 @@ def create_app():
                 else None
             )
         except ValidationError as exc:
-            state = load_symlinks_state(host=host, all_hosts=all_hosts)
+            with inspection_scope():
+                state = load_symlinks_state(host=host, all_hosts=all_hosts)
             error_state = build_error_state(exc, path="/symlinks/apply")
             return _render_symlinks_page(request, state, error_state=error_state)
 
@@ -664,11 +699,13 @@ def create_app():
 
     @app.get("/zsh", response_class=HTMLResponse)
     def zsh_page(
-        request: FastAPIRequest, host: str | None = None, context: str | None = None
+        request: FastAPIRequest, host: NullableText = None, context: NullableText = None
     ):
         state = load_zsh_state(host=host, context=context)
         error_state = (
-            build_error_state(RuntimeError(state.error), path="/zsh", detail=state.error)
+            build_error_state(
+                RuntimeError(state.error), path="/zsh", detail=state.error
+            )
             if state.error
             else None
         )
@@ -686,7 +723,7 @@ def create_app():
 
     @app.get("/shell-assets", response_class=HTMLResponse)
     def shell_assets_page(
-        request: FastAPIRequest, host: str | None = None, context: str | None = None
+        request: FastAPIRequest, host: NullableText = None, context: NullableText = None
     ):
         state = load_shell_assets_state(host=host, context=context)
         return render(
@@ -702,7 +739,7 @@ def create_app():
     @app.get("/binaries", response_class=HTMLResponse)
     def binaries_page(
         request: FastAPIRequest,
-        search: str | None = None,
+        search: NullableText = None,
         sort: str = "name",
         page: int = 1,
         page_size: int = 25,
@@ -723,7 +760,7 @@ def create_app():
     @app.get("/completions", response_class=HTMLResponse)
     def completions_page(
         request: FastAPIRequest,
-        search: str | None = None,
+        search: NullableText = None,
         sort: str = "name",
         page: int = 1,
         page_size: int = 25,
@@ -744,9 +781,9 @@ def create_app():
     @app.get("/tools", response_class=HTMLResponse)
     def tools_page(
         request: FastAPIRequest,
-        host: str | None = None,
-        context: str | None = None,
-        search: str | None = None,
+        host: NullableText = None,
+        context: NullableText = None,
+        search: NullableText = None,
         sort: str = "name",
         page: int = 1,
         page_size: int = 25,
@@ -772,15 +809,17 @@ def create_app():
     @app.get("/operations", response_class=HTMLResponse)
     def operations_page(
         request: FastAPIRequest,
-        host: str | None = None,
-        job_id: str | None = None,
-        flash: str | None = None,
+        host: NullableText = None,
+        job_id: NullableText = None,
+        flash: NullableText = None,
     ):
         flashed = _load_flash(flash, "operations")
         if flashed and "state" in flashed:
             state = flashed["state"]
             stream_job = flashed.get("stream_job")
-            selected_job_id = str(flashed.get("selected_job_id") or job_id or "") or None
+            selected_job_id = (
+                str(flashed.get("selected_job_id") or job_id or "") or None
+            )
             return _render_operations_page(
                 request,
                 state,
@@ -816,7 +855,8 @@ def create_app():
         stream = _is_truthy(form.get("stream"))
         selected_hosts = hosts if hosts else ([host] if host else [])
 
-        state = load_operations_state(host=host, selected_hosts=selected_hosts)
+        with inspection_scope():
+            state = load_operations_state(host=host, selected_hosts=selected_hosts)
         try:
             validate_operation_request(
                 action,
@@ -865,15 +905,34 @@ def create_app():
                 host=host,
             )
 
-        state = run_operation_action(
-            action,
-            host=host,
-            hosts=hosts,
-            all_hosts=all_hosts,
-            command=command,
+        from starlette.concurrency import run_in_threadpool
+
+        job = await run_in_threadpool(
+            stream_manager.start_job,
+            action=action,
+            scope=", ".join(selected_hosts) or "current host",
             dry_run=dry_run,
-            verbose=verbose,
+            selected_hosts=selected_hosts,
+            inline=True,
+            runner=lambda emit: run_operation_action(
+                action,
+                host=host,
+                hosts=hosts,
+                all_hosts=all_hosts,
+                command=command,
+                dry_run=dry_run,
+                verbose=verbose,
+            ),
         )
+        if job.result_state is None or job.status == "recovery-required":
+            flash = _store_flash(
+                "operations",
+                state=state,
+                stream_job=job.snapshot(),
+                selected_job_id=job.job_id,
+            )
+            return _redirect("/operations", job_id=job.job_id, flash=flash, host=host)
+        state = job.result_state
         flash = _store_flash("operations", state=state)
         return _redirect("/operations", flash=flash, host=host)
 
@@ -916,6 +975,17 @@ def create_app():
         )
         return _redirect("/operations", job_id=job_id, flash=flash)
 
+    @app.post("/operations/jobs/{job_id}/reconcile", response_class=HTMLResponse)
+    async def operations_reconcile_job(request: FastAPIRequest, job_id: str):
+        await _validate_csrf(request)
+        form = await request.form()
+        if str(form.get("confirmed") or "") != "yes":
+            raise ValidationError(
+                "Confirm that local and remote effects have been inspected and reconciled."
+            )
+        stream_manager.acknowledge_recovery(job_id)
+        return _redirect(f"/operations/jobs/{job_id}")
+
     @app.get("/operations/jobs/{job_id}", response_class=HTMLResponse)
     def operations_job_detail(request: FastAPIRequest, job_id: str):
         job = stream_manager.get_job(job_id)
@@ -947,7 +1017,7 @@ def create_app():
 
     @app.get("/diagnostics", response_class=HTMLResponse)
     def diagnostics(
-        request: FastAPIRequest, host: str | None = None, context: str | None = None
+        request: FastAPIRequest, host: NullableText = None, context: NullableText = None
     ):
         state = load_diagnostics_state(host=host, context=context)
         return render(

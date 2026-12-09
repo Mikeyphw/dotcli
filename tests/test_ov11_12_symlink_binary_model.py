@@ -4,12 +4,11 @@ import json
 from argparse import Namespace
 from pathlib import Path
 
-import pytest
 from rich.console import Console
 
 from dotcli import bin_manager
-from dotcli.config_io import dump_yaml
 from dotcli.cli.dispatch import handle_symlinks_command
+from dotcli.config_io import dump_yaml
 from dotcli.services import symlinks as symlink_service
 from dotcli.services.symlinks import apply_symlink_plan, plan_symlinks
 
@@ -133,14 +132,16 @@ def test_ov11_changed_user_target_is_not_deleted_from_tracking_alone(tmp_path):
 def test_ov11_partial_apply_rolls_back_and_suppresses_state(tmp_path, monkeypatch):
     _, home, plan = _symlink_plan(tmp_path, ("one", "two"))
     tracking = tmp_path / "tracking"
-    original = Path.symlink_to
+    from dotcli.filesystem_integrity import BoundDirectory
 
-    def fail_second(self: Path, target, *args, **kwargs):
-        if self.name == ".two":
+    original = BoundDirectory.create_symlink
+
+    def fail_second(self, name, target):
+        if name == ".two":
             raise OSError("injected second target failure")
-        return original(self, target, *args, **kwargs)
+        return original(self, name, target)
 
-    monkeypatch.setattr(Path, "symlink_to", fail_second)
+    monkeypatch.setattr(BoundDirectory, "create_symlink", fail_second)
     result = apply_symlink_plan(plan, tracking_base=tracking)
 
     assert result["ok"] is False
@@ -306,7 +307,9 @@ def test_ov12_mixed_managed_unmanaged_collision_is_reported(tmp_path, monkeypatc
     }
 
 
-def test_ov12_nested_unmanaged_binary_is_visible_with_relative_name(tmp_path, monkeypatch):
+def test_ov12_nested_unmanaged_binary_is_visible_with_relative_name(
+    tmp_path, monkeypatch
+):
     dotfiles, _ = _patch_binary_paths(monkeypatch, tmp_path)
     nested = dotfiles / "common" / "bin" / "tools" / "helper"
     nested.parent.mkdir(parents=True)

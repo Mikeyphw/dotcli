@@ -1,24 +1,26 @@
 from __future__ import annotations
 
 import os
+import site
 import subprocess
 import sys
-import site
-import tomllib
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
+import tomllib
 
 from dotcli.cli import interaction
 from dotcli.cli.dispatch import handle_git_command, handle_rsync_command
 from dotcli.cli.entrypoint import dispatch_parsed_args
 from dotcli.cli.ops import dispatch_ops_command
-from dotcli.errors import ExternalServiceError, NotFoundError, ValidationError
+from dotcli.errors import ExternalServiceError, ValidationError
 from dotcli.results import NOT_HANDLED, OperationResult
+from dotcli.services import completions
+from dotcli.services import git as git_service
+from dotcli.services import rsync as rsync_service
 from dotcli.services.hosts import load_hosts_manifest
-from dotcli.services import completions, git as git_service, rsync as rsync_service
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -245,7 +247,7 @@ def test_wheel_can_be_built_and_imported_outside_checkout(tmp_path: Path) -> Non
     )
     py = venv / "bin" / "python"
     subprocess.run(
-        [str(py), "-m", "pip", "install", "--no-deps", str(wheel)],
+        [str(py), "-m", "pip", "install", "--no-deps", "--force-reinstall", str(wheel)],
         check=True,
         capture_output=True,
         text=True,
@@ -273,8 +275,11 @@ def test_wheel_can_be_built_and_imported_outside_checkout(tmp_path: Path) -> Non
         check=True,
         capture_output=True,
         text=True,
+        env={**os.environ, "PYTHONPATH": dependency_paths},
     )
-    assert "site-packages" in imported.stdout
+    installed = Path(imported.stdout.strip()).resolve()
+    assert installed.is_relative_to(venv.resolve())
+    assert "site-packages" in installed.parts
 
 
 def test_sdist_builds_with_declared_backend(tmp_path: Path, monkeypatch) -> None:

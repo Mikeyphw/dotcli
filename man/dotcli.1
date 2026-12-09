@@ -74,6 +74,18 @@ Run rsync-based sync and remote command helpers.
 .TP
 .B git
 Run repo-oriented git helpers.
+.TP
+.B execution status
+Inspect the shared live-operation reservation.
+.TP
+.B execution reconcile ID --yes
+Acknowledge inspection of the exact stopped operation after recovering unresolved filesystem journals; does not verify remote rollback.
+.TP
+.B transaction list
+Inspect recorded filesystem journal status.
+.TP
+.B transaction recover ID --yes
+Resume the exact recorded filesystem rollback.
 .SH ZSH INTEGRATION
 The managed zsh bootstrap is sourced from:
 .PP

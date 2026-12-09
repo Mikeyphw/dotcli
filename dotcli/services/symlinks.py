@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import stat
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -14,14 +13,15 @@ from typing import Any
 
 from dotcli.asset_transactions import (
     FilesystemTransaction,
-    mark_mutation_conflict,
+    ensure_transaction_directory,
+    transaction_chmod,
     transaction_roots,
     verify_mutation_parent,
 )
 from dotcli.config_io import dump_json
 from dotcli.dotclirc_manager import load_dotclirc
 from dotcli.errors import ExternalServiceError, NotFoundError, ValidationError
-from dotcli.filesystem_integrity import BoundDirectory, identity, sync_directory
+from dotcli.filesystem_integrity import BoundDirectory, identity
 from dotcli.invariants import (
     configured_host_names,
     enabled_host_names,
@@ -116,7 +116,11 @@ def executable_payload_files(source: Path) -> list[Path]:
     for path in sorted(source.rglob("*")):
         if not path.is_file() or path.is_symlink():
             continue
-        if path.name.startswith(".") or path.suffix.lower() in {".md", ".markdown", ".txt"}:
+        if path.name.startswith(".") or path.suffix.lower() in {
+            ".md",
+            ".markdown",
+            ".txt",
+        }:
             continue
         files.append(path)
     return files
@@ -142,7 +146,9 @@ def normalize_executable_payload(source: Path) -> list[Path]:
     for path in executable_payload_files(source):
         if not os.access(path, os.X_OK):
             original_mode = path.stat().st_mode
-            path.chmod(original_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+            transaction_chmod(
+                path, original_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH
+            )
             changed.append(path)
     return changed
 
@@ -172,7 +178,9 @@ def show_executable_hint(
 ) -> bool:
     if bool(entry.get("executable")):
         return True
-    return target_is_path_directory(target_path) and (source.is_file() or source.is_dir())
+    return target_is_path_directory(target_path) and (
+        source.is_file() or source.is_dir()
+    )
 
 
 def load_tracked_records(
@@ -253,9 +261,7 @@ def _validate_source(spec: SymlinkSpec) -> str | None:
     return None
 
 
-def _tracking_payload(
-    host_name: str, records: list[dict[str, str]]
-) -> dict[str, Any]:
+def _tracking_payload(host_name: str, records: list[dict[str, str]]) -> dict[str, Any]:
     return {
         "version": 2,
         "host": host_name,
@@ -299,9 +305,7 @@ def _target_has_other_owner(
     return False
 
 
-def _plan_target_conflicts(
-    plan: dict[str, list[SymlinkSpec]]
-) -> list[dict[str, str]]:
+def _plan_target_conflicts(plan: dict[str, list[SymlinkSpec]]) -> list[dict[str, str]]:
     owners: dict[str, list[SymlinkSpec]] = {}
     for specs in plan.values():
         for spec in specs:
@@ -347,7 +351,10 @@ def _symlink_transaction_paths(
         paths.append(Path(target_key))
     return transaction_roots(paths)
 
-def backup_existing_target(target_path: Path, *, transaction: FilesystemTransaction | None = None) -> Path:
+
+def backup_existing_target(
+    target_path: Path, *, transaction: FilesystemTransaction | None = None
+) -> Path:
     timestamp = datetime.now().strftime("%Y%m%d%H%M%S")
     backup_path = target_path.with_name(f"{target_path.name}.backup-{timestamp}")
     counter = 1
@@ -357,7 +364,9 @@ def backup_existing_target(target_path: Path, *, transaction: FilesystemTransact
         )
         counter += 1
     if transaction is None:
-        shutil.move(str(target_path), str(backup_path))
+        with FilesystemTransaction([target_path], move_only=[target_path]) as owned:
+            owned.move_aside(target_path, backup_path)
+            owned.commit()
     else:
         transaction.move_aside(target_path, backup_path)
     return backup_path
@@ -603,7 +612,9 @@ def apply_symlink_plan(
                         row["reason"] = "released-shared-ownership"
                     else:
                         if not _target_matches_record(target, record):
-                            raise ExternalServiceError(f"Stale target identity changed: {target}")
+                            raise ExternalServiceError(
+                                f"Stale target identity changed: {target}"
+                            )
                         with BoundDirectory(verify_mutation_parent(target)) as parent:
                             parent.remove(target.name)
                     host_removed.append(row)
@@ -639,7 +650,7 @@ def apply_symlink_plan(
 
                     witness = verify_mutation_parent(spec.target)
                     witness.verify()
-                    spec.target.parent.mkdir(parents=True, exist_ok=True)
+                    ensure_transaction_directory(spec.target.parent)
                     witness.verify()
 
                     if _lexists(spec.target):
@@ -647,7 +658,9 @@ def apply_symlink_plan(
                             with BoundDirectory(witness) as parent:
                                 parent.remove(spec.target.name)
                         else:
-                            backup_path = backup_existing_target(spec.target, transaction=transaction)
+                            backup_path = backup_existing_target(
+                                spec.target, transaction=transaction
+                            )
                             backup_row = {
                                 "host": host_name,
                                 "target": target_str,
@@ -656,35 +669,27 @@ def apply_symlink_plan(
                             host_backups.append(backup_row)
                             results["backups"].append(backup_row)
 
-                    if spec.file_type == "dir" and target_is_path_directory(spec.target):
+                    if spec.file_type == "dir" and target_is_path_directory(
+                        spec.target
+                    ):
                         normalize_executable_payload(spec.source)
 
                     expected_source = identity(spec.source.stat())
                     with BoundDirectory(witness) as parent:
-                        # Retain Path.symlink_to's established failure-injection
-                        # surface while confining the final operation to the fd.
-                        anchored = Path(f"/proc/self/fd/{parent.fd}")
-                        try:
-                            if anchored.is_dir():
-                                (anchored / spec.target.name).symlink_to(spec.source)
-                            else:
-                                os.symlink(spec.source, spec.target.name, dir_fd=parent.fd)
-                        except FileExistsError:
-                            mark_mutation_conflict(spec.target)
-                            raise
-                        sync_directory(parent.fd)
-                        parent.verify()
-                    if (not spec.target.is_symlink()
-                            or identity(spec.target.stat()) != expected_source
-                            or identity(spec.source.stat()) != expected_source):
-                        raise ExternalServiceError(f"Published symlink destination changed: {spec.target}")
+                        parent.create_symlink(spec.target.name, spec.source)
+                    if (
+                        not spec.target.is_symlink()
+                        or identity(spec.target.stat()) != expected_source
+                        or identity(spec.source.stat()) != expected_source
+                    ):
+                        raise ExternalServiceError(
+                            f"Published symlink destination changed: {spec.target}"
+                        )
                     if spec.file_type == "file" and spec.executable:
                         original_mode = spec.source.stat().st_mode
-                        spec.source.chmod(
-                            original_mode
-                            | stat.S_IXUSR
-                            | stat.S_IXGRP
-                            | stat.S_IXOTH
+                        transaction_chmod(
+                            spec.source.resolve(),
+                            original_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH,
                         )
                     row = {
                         "host": host_name,
@@ -728,4 +733,3 @@ def apply_symlink_plan(
         }
 
     return results
-

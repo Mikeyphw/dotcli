@@ -4,6 +4,7 @@ import os
 import subprocess
 from typing import Any
 
+from .cancellation import run_cancellable
 from .invariants import (
     configured_host_names,
     enabled_host_names,
@@ -27,8 +28,8 @@ def normalize_host_name(value: str | None) -> str:
 
 def _hostname_command() -> str:
     try:
-        result = subprocess.run(
-            ["hostname"], check=True, capture_output=True, text=True
+        result = run_cancellable(
+            ["hostname"], mutating=False, check=True, capture_output=True, text=True
         )
     except (OSError, subprocess.SubprocessError):
         return ""

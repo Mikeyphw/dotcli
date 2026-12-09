@@ -151,8 +151,13 @@ def _prepare_target_path(
     is_managed_target = str(target_path) in managed_targets
     if is_managed_target:
         if not target_path.is_symlink():
-            return False, f"Refusing to remove non-symlink managed target {target_str} without identity proof."
-        target_path.unlink()
+            return (
+                False,
+                f"Refusing to remove non-symlink managed target {target_str} without identity proof.",
+            )
+        from dotcli.asset_transactions import transaction_unlink
+
+        transaction_unlink(target_path)
         return True, None
 
     if not force:
@@ -254,9 +259,7 @@ def create_symlinks(
                 source = str(row.get("source", "")).replace(
                     str(DOTFILES_DIR), "$DOTFILES"
                 )
-                target = str(row.get("target", "")).replace(
-                    str(HOME_DIR), "$HOME"
-                )
+                target = str(row.get("target", "")).replace(str(HOME_DIR), "$HOME")
                 verb = "Would create symlink" if dry_run else "Created symlink"
                 console.print(
                     f"{color(verb + ':', COLOR_CREATED)} "
@@ -264,16 +267,14 @@ def create_symlinks(
                     f"{color(target, COLOR_TARGET)}"
                 )
             for row in removed:
-                target = str(row.get("target", "")).replace(
-                    str(HOME_DIR), "$HOME"
+                target = str(row.get("target", "")).replace(str(HOME_DIR), "$HOME")
+                verb = (
+                    "Would remove stale symlink" if dry_run else "Removed stale symlink"
                 )
-                verb = "Would remove stale symlink" if dry_run else "Removed stale symlink"
                 console.print(f"{color(verb + ':', COLOR_DIM)} {target}")
 
         if errors:
-            console.print(
-                color(f"Encountered {len(errors)} errors.", COLOR_ERROR)
-            )
+            console.print(color(f"Encountered {len(errors)} errors.", COLOR_ERROR))
             for item in errors:
                 message = (
                     str(item.get("error", item))
@@ -314,9 +315,14 @@ def create_symlinks(
             failures=failures,
         )
     return OperationResult.success(
-        "Symlink reconciliation planned" if dry_run else "Symlink reconciliation complete",
+        (
+            "Symlink reconciliation planned"
+            if dry_run
+            else "Symlink reconciliation complete"
+        ),
         successes=success_rows,
     )
+
 
 def show_symlinks_info():
     """Display symlink mappings for the current host."""

@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable, MutableMapping
 from pathlib import Path
-from typing import Any, Iterable, MutableMapping
+from typing import Any
 
 from dotcli.errors import NotFoundError, ValidationError
 from dotcli.services.dotclirc import (
@@ -12,10 +13,18 @@ from dotcli.services.dotclirc import (
     dotclirc_fragments_exist,
     dotclirc_host_file,
     dotclirc_hosts_dir,
+)
+from dotcli.services.dotclirc import (
     load_dotclirc as _service_load_dotclirc,
-    split_dotclirc as _service_split_dotclirc,
+)
+from dotcli.services.dotclirc import (
     save_dotclirc as _service_save_dotclirc,
+)
+from dotcli.services.dotclirc import (
     save_dotclirc_fragment as _service_save_dotclirc_fragment,
+)
+from dotcli.services.dotclirc import (
+    split_dotclirc as _service_split_dotclirc,
 )
 
 MappingLike = MutableMapping[str, Any]
@@ -57,7 +66,9 @@ def remove_dotclirc_host_fragment(host: str, path: Path | None = None) -> Path:
     target = dotclirc_host_file(host, path)
     if not target.exists():
         raise FileNotFoundError(str(target))
-    target.unlink()
+    from .asset_transactions import transaction_unlink
+
+    transaction_unlink(target)
     return target
 
 

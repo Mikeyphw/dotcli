@@ -47,7 +47,7 @@ def test_git_push_auto_add_false_leaves_unstaged_and_untracked_files_untouched(
     assert git.git_push(auto_add=False, message="commit staged only") is True
 
     status = subprocess.run(
-        ["git", "status", "--porcelain"],
+        ["git", "--no-optional-locks", "status", "--porcelain"],
         cwd=repo,
         check=True,
         capture_output=True,
@@ -67,7 +67,7 @@ def test_git_push_auto_add_false_leaves_unstaged_and_untracked_files_untouched(
 
 
 @patch("dotcli.git.Console")
-@patch("dotcli.git.subprocess.run")
+@patch("dotcli.git.run_cancellable")
 def test_git_push_default_never_runs_git_add(mock_run, mock_console):
     mock_run.side_effect = [
         MagicMock(returncode=1),
@@ -85,7 +85,7 @@ def test_git_push_default_never_runs_git_add(mock_run, mock_console):
 
 
 @patch("dotcli.git.Console")
-@patch("dotcli.git.subprocess.run")
+@patch("dotcli.git.run_cancellable")
 def test_git_status_dry_run_still_executes_status_and_prints_output(
     mock_run, mock_console
 ):
@@ -94,7 +94,8 @@ def test_git_status_dry_run_still_executes_status_and_prints_output(
     assert git.git_status(dry_run=True, verbose=False) is True
 
     mock_run.assert_called_once_with(
-        ["git", "status", "--short"],
+        ["git", "--no-optional-locks", "status", "--short"],
+        mutating=False,
         cwd=git.DOTCLI_DIR,
         check=True,
         capture_output=True,

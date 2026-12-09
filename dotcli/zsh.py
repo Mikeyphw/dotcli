@@ -8,7 +8,6 @@ import hashlib
 import os
 import re
 import shlex
-import subprocess
 import uuid
 from copy import deepcopy
 from fnmatch import fnmatch
@@ -17,7 +16,13 @@ from typing import Any
 
 from rich.console import Console
 
-from .asset_transactions import FilesystemTransaction, transaction_roots
+from .asset_transactions import (
+    FilesystemTransaction,
+    ensure_transaction_directory,
+    transaction_move,
+    transaction_roots,
+    transaction_unlink,
+)
 from .bin_manager import (
     DEFAULT_COMPLETION_KINDS,
     DEFAULT_INTERPRETERS,
@@ -25,6 +30,7 @@ from .bin_manager import (
     binary_tags,
 )
 from .builder import _entry_for_host, _infer_order, _infer_phase
+from .cancellation import run_cancellable
 from .completion_manager import completion_names
 from .config_io import (
     atomic_write_text,
@@ -268,15 +274,13 @@ def _empty_tools_manifest() -> dict[str, Any]:
                 "detect": {"command": "fzf"},
                 "init": {
                     "mode": "export",
-                    "exports": {
-                        "FZF_DEFAULT_OPTS": """$FZF_DEFAULT_OPTS \\
+                    "exports": {"FZF_DEFAULT_OPTS": """$FZF_DEFAULT_OPTS \\
   --color=fg:#F8F8F2,bg:#161925,hl:#BD93F9 \\
   --color=fg+:#F8F8F2,bg+:#232634,hl+:#8BE9FD \\
   --color=info:#FFB86C,prompt:#FF79C6,spinner:#BD93F9 \\
   --color=pointer:#FF5555,marker:#50FA7B,header:#6272A4 \\
   --color=border:#44475A,gutter:-1 \\
-  --height=40% --layout=reverse --border"""
-                    },
+  --height=40% --layout=reverse --border"""},
                 },
             },
         }
@@ -375,7 +379,9 @@ def _context_filename(context: str) -> str:
     return f"ctx-{context_key(context)}.zsh"
 
 
-def _context_dispatch_lines(default_host: str, output_dir: Path | None = None) -> list[str]:
+def _context_dispatch_lines(
+    default_host: str, output_dir: Path | None = None
+) -> list[str]:
     current_host = shlex.quote(default_host)
     runtime_dir = output_dir or generated_shell_dir()
     return [
@@ -467,7 +473,9 @@ def _scope_reason(entry: dict[str, Any], host: str, context: str, label: str) ->
     return ""
 
 
-def _plugin_effective_state(plugin: dict[str, Any], host: str, context: str) -> dict[str, Any]:
+def _plugin_effective_state(
+    plugin: dict[str, Any], host: str, context: str
+) -> dict[str, Any]:
     group_entry = {
         "enabled": plugin.get("group_enabled", True),
         "only_hosts": plugin.get("group_only_hosts", []),
@@ -529,6 +537,7 @@ def _set_scoped_enabled(
         current = bool(entry.get("enabled", True))
         entry["enabled"] = (not current) if toggle else bool(enabled)
 
+
 def _groups(data: dict[str, Any]) -> dict[str, Any]:
     groups = data.setdefault("groups", {})
     if not isinstance(groups, dict):
@@ -564,10 +573,19 @@ def _plugin_detected(plugin: dict[str, Any], host: str | None = None) -> bool:
     command = detect.get("command")
     if isinstance(command, str) and command.strip():
         from shutil import which
+
         if not which(command.strip()):
             return False
     files = detect.get("files", []) or []
-    return not (files and not any(isinstance(file_name, str) and file_name.strip() and _expand_detect_path(file_name.strip(), host).exists() for file_name in files))
+    return not (
+        files
+        and not any(
+            isinstance(file_name, str)
+            and file_name.strip()
+            and _expand_detect_path(file_name.strip(), host).exists()
+            for file_name in files
+        )
+    )
 
 
 def _plugin_env_matches(plugin: dict[str, Any], host: str | None = None) -> bool:
@@ -672,7 +690,9 @@ def resolve_plugins(
             item["phase_public"] = _normalize_public_phase(
                 item.get("phase") or group_phase_public, group_phase_public
             )
-            item["phase"] = _phase_to_internal(item["phase_public"], group_phase_internal)
+            item["phase"] = _phase_to_internal(
+                item["phase_public"], group_phase_internal
+            )
             item["group_order"] = group_order
             item["order"] = int(item.get("order", index) or 0)
             item["phase_order"] = item["order"] if mode == "individual" else group_order
@@ -681,15 +701,20 @@ def resolve_plugins(
             state_probe = dict(item)
             state_probe["group_enabled"] = bool(group.get("enabled", True))
             state_probe["group_only_hosts"] = list(group.get("only_hosts", []) or [])
-            state_probe["group_exclude_hosts"] = list(group.get("exclude_hosts", []) or [])
+            state_probe["group_exclude_hosts"] = list(
+                group.get("exclude_hosts", []) or []
+            )
             state_probe["group_contexts"] = list(group.get("contexts", []) or [])
-            state_probe["group_exclude_contexts"] = list(group.get("exclude_contexts", []) or [])
+            state_probe["group_exclude_contexts"] = list(
+                group.get("exclude_contexts", []) or []
+            )
             state = _plugin_effective_state(state_probe, host, context)
             item["available"] = state["available"]
             if state["active"]:
                 resolved.append(item)
     resolved.sort(key=lambda item: _plugin_sort_key(item, mode))
     return resolved
+
 
 def _render_plugin_line(plugin: dict[str, Any]) -> list[str]:
     zinit = _zinit_block(plugin)
@@ -809,7 +834,10 @@ def render_zinit_plugins(
         body = "\n".join(header + grouped[phase]).rstrip() + "\n"
         rendered[phase] = body
     if not dry_run:
-        targets = {generated_shell_file(f"{phase}.zsh"): body for phase, body in rendered.items()}
+        targets = {
+            generated_shell_file(f"{phase}.zsh"): body
+            for phase, body in rendered.items()
+        }
         with FilesystemTransaction(targets) as transaction:
             for out, body in targets.items():
                 atomic_write_text(out, body)
@@ -984,7 +1012,11 @@ def _discover_contexts(
         for plugin in group.get("plugins", []) or []:
             if isinstance(plugin, dict):
                 contexts.update(_discover_contexts_from_entries([plugin]))
-    for row in [*alias_rows(host, "user"), *env_rows(host, "user"), *function_rows(host, "user")]:
+    for row in [
+        *alias_rows(host, "user"),
+        *env_rows(host, "user"),
+        *function_rows(host, "user"),
+    ]:
         contexts.update(_discover_contexts_from_entries([row]))
     tools_manifest = load_tools_manifest()
     for tool in (tools_manifest.get("tools", {}) or {}).values():
@@ -1242,6 +1274,7 @@ def _tool_detected(tool: dict[str, Any], host: str | None = None) -> bool:
     command = detect.get("command")
     if isinstance(command, str) and command.strip():
         from shutil import which
+
         if which(command.strip()):
             return True
     files = detect.get("files", []) or []
@@ -1278,11 +1311,13 @@ def resolve_tools(
         tool["active_for_host"] = not reason
         tool["skip_reason"] = reason
         rows.append(tool)
-    rows.sort(key=lambda item: (
-        PUBLIC_PHASES.index(item["phase"]),
-        int(item.get("order", 0) or 0),
-        item["name"],
-    ))
+    rows.sort(
+        key=lambda item: (
+            PUBLIC_PHASES.index(item["phase"]),
+            int(item.get("order", 0) or 0),
+            item["name"],
+        )
+    )
     return rows
 
 
@@ -1369,7 +1404,7 @@ def sync_tool_init(host: str | None = None, context: str | None = None) -> Path:
             "",
         ]
     )
-    target.parent.mkdir(parents=True, exist_ok=True)
+    ensure_transaction_directory(target.parent)
     atomic_write_text(target, body, new_mode=0o666)
     return target
 
@@ -1564,9 +1599,9 @@ def _render_zsh_impl(
         with FilesystemTransaction(
             transaction_roots([*pending_writes, *stale_paths])
         ) as transaction:
-            output_dir.mkdir(parents=True, exist_ok=True)
+            ensure_transaction_directory(output_dir)
             for stale in stale_paths:
-                stale.unlink(missing_ok=True)
+                transaction_unlink(stale, missing_ok=True)
             for target, body_text in pending_writes.items():
                 atomic_write_text(target, body_text)
             transaction.commit()
@@ -1870,7 +1905,9 @@ def zinit_why(
                 "available": state["available"],
                 "group_enabled": bool(plugin.get("group_enabled", True)),
                 "group_contexts": list(plugin.get("group_contexts", []) or []),
-                "group_exclude_contexts": list(plugin.get("group_exclude_contexts", []) or []),
+                "group_exclude_contexts": list(
+                    plugin.get("group_exclude_contexts", []) or []
+                ),
                 "exclude_hosts": list(plugin.get("exclude_hosts", []) or []),
                 "only_hosts": list(plugin.get("only_hosts", []) or []),
                 "contexts": list(plugin.get("contexts", []) or []),
@@ -1908,16 +1945,42 @@ def zsh_unused(host: str, context: str = "user") -> list[dict[str, Any]]:
             "only_hosts": group.get("only_hosts", []),
             "exclude_hosts": group.get("exclude_hosts", []),
         }
-        rows.append({"kind": "group", "name": group["group"], "phase": group["phase"], "group": group["group"], "reason": _scope_reason(entry, host, context, "group")})
+        rows.append(
+            {
+                "kind": "group",
+                "name": group["group"],
+                "phase": group["phase"],
+                "group": group["group"],
+                "reason": _scope_reason(entry, host, context, "group"),
+            }
+        )
     for plugin in plugin_rows(host, context):
         if plugin["active_for_host"]:
             continue
-        rows.append({"kind": "plugin", "name": str(plugin["plugin"]), "phase": plugin["phase"], "group": plugin["group"], "reason": plugin.get("skip_reason") or "plugin inactive"})
+        rows.append(
+            {
+                "kind": "plugin",
+                "name": str(plugin["plugin"]),
+                "phase": plugin["phase"],
+                "group": plugin["group"],
+                "reason": plugin.get("skip_reason") or "plugin inactive",
+            }
+        )
     for tool in tool_rows(host, context):
         if tool["active_for_host"]:
             continue
-        rows.append({"kind": "tool", "name": tool["name"], "phase": tool["phase"], "group": "", "reason": tool.get("skip_reason") or "tool inactive"})
-    rows.sort(key=lambda item: (item["kind"], item["phase"], item["group"], item["name"]))
+        rows.append(
+            {
+                "kind": "tool",
+                "name": tool["name"],
+                "phase": tool["phase"],
+                "group": "",
+                "reason": tool.get("skip_reason") or "tool inactive",
+            }
+        )
+    rows.sort(
+        key=lambda item: (item["kind"], item["phase"], item["group"], item["name"])
+    )
     return rows
 
 
@@ -2161,7 +2224,9 @@ def set_plugin_enabled(
     data = load_zsh_plugins_manifest()
     groups = _groups(data)
     group_name, plugin, _ = _find_plugin(groups, plugin_name, group)
-    _set_scoped_enabled(plugin, enabled=enabled, toggle=toggle, host=host, context=context)
+    _set_scoped_enabled(
+        plugin, enabled=enabled, toggle=toggle, host=host, context=context
+    )
     save_zsh_plugins_manifest(data)
     return {"group": group_name, "plugin": plugin["plugin"]}
 
@@ -2187,7 +2252,9 @@ def set_plugins_enabled_by_pattern(
             name = str(plugin.get("plugin", ""))
             if not _plugin_name_matches_pattern(name, pattern):
                 continue
-            _set_scoped_enabled(plugin, enabled=enabled, toggle=toggle, host=host, context=context)
+            _set_scoped_enabled(
+                plugin, enabled=enabled, toggle=toggle, host=host, context=context
+            )
             updates.append({"group": group_name, "plugin": name})
     if not updates:
         raise ValueError(f"No plugins matched pattern '{pattern}'")
@@ -2214,22 +2281,37 @@ def add_plugin(
     data = load_zsh_plugins_manifest()
     groups = _groups(data)
     group = validate_name_component(group or _default_group_name(data), "group")
-    group_entry = _ensure_group(groups, group, phase=phase if group not in groups else None)
+    group_entry = _ensure_group(
+        groups, group, phase=phase if group not in groups else None
+    )
     plugins = group_entry.setdefault("plugins", [])
     if not isinstance(plugins, list):
         raise ManifestValueError(f"Group '{group}' has invalid plugin list")
-    if any(isinstance(item, dict) and item.get("plugin") == plugin_name for item in plugins):
+    if any(
+        isinstance(item, dict) and item.get("plugin") == plugin_name for item in plugins
+    ):
         raise ValueError(f"Plugin '{plugin_name}' already exists in group '{group}'")
     # Manifest validation rejects duplicate identities across all groups, but fail before mutation too.
     for other_group, entry in groups.items():
         if not isinstance(entry, dict):
             continue
-        if any(isinstance(item, dict) and item.get("plugin") == plugin_name for item in entry.get("plugins", []) or []):
-            raise ValueError(f"Plugin '{plugin_name}' already exists in group '{other_group}'")
+        if any(
+            isinstance(item, dict) and item.get("plugin") == plugin_name
+            for item in entry.get("plugins", []) or []
+        ):
+            raise ValueError(
+                f"Plugin '{plugin_name}' already exists in group '{other_group}'"
+            )
     if order is None:
-        sibling_orders = [int(item.get("order", 0) or 0) for item in plugins if isinstance(item, dict)]
+        sibling_orders = [
+            int(item.get("order", 0) or 0) for item in plugins if isinstance(item, dict)
+        ]
         order = (max(sibling_orders) + 10) if sibling_orders else 10
-    new_plugin: dict[str, Any] = {"plugin": plugin_name, "enabled": True, "order": int(order)}
+    new_plugin: dict[str, Any] = {
+        "plugin": plugin_name,
+        "enabled": True,
+        "order": int(order),
+    }
     if phase is not None:
         new_plugin["phase"] = phase
     if host:
@@ -2262,7 +2344,9 @@ def remove_plugin(
     context: str | None = None,
 ) -> dict[str, Any]:
     if host or context:
-        raise ValueError("scoped plugin removal is not supported; disable it for that scope instead")
+        raise ValueError(
+            "scoped plugin removal is not supported; disable it for that scope instead"
+        )
     data = load_zsh_plugins_manifest()
     groups = _groups(data)
     group_name, plugin, index = _find_plugin(groups, plugin_name, group)
@@ -2311,25 +2395,33 @@ def move_plugin(
     data = load_zsh_plugins_manifest()
     groups = _groups(data)
     group_name, plugin, index = _find_plugin(groups, plugin_name, source_group)
-    destination_group = validate_name_component(destination_group or group_name, "destination group")
+    destination_group = validate_name_component(
+        destination_group or group_name, "destination group"
+    )
     destination = _ensure_group(groups, destination_group)
     destination_plugins = destination.setdefault("plugins", [])
     if destination_group != group_name and any(
         isinstance(item, dict) and item.get("plugin") == plugin.get("plugin")
         for item in destination_plugins
     ):
-        raise ValueError(f"Plugin '{plugin.get('plugin')}' already exists in group '{destination_group}'")
+        raise ValueError(
+            f"Plugin '{plugin.get('plugin')}' already exists in group '{destination_group}'"
+        )
     # Do not remove from source until every destination/anchor check succeeds.
     insert_index = len(destination_plugins)
     anchor_name = before or after
     if anchor_name:
         for idx, other in enumerate(destination_plugins):
             other_name = other.get("plugin") if isinstance(other, dict) else None
-            if other_name == anchor_name or (isinstance(other_name, str) and other_name.split("/")[-1] == anchor_name):
+            if other_name == anchor_name or (
+                isinstance(other_name, str) and other_name.split("/")[-1] == anchor_name
+            ):
                 insert_index = idx if before else idx + 1
                 break
         else:
-            raise ValueError(f"Anchor plugin '{anchor_name}' not found in group '{destination_group}'")
+            raise ValueError(
+                f"Anchor plugin '{anchor_name}' not found in group '{destination_group}'"
+            )
     groups[group_name]["plugins"].pop(index)
     if destination_group == group_name and index < insert_index:
         insert_index -= 1
@@ -2338,7 +2430,11 @@ def move_plugin(
         if isinstance(item, dict):
             item["order"] = idx * 10
     save_zsh_plugins_manifest(data)
-    return {"from_group": group_name, "to_group": destination_group, "plugin": plugin["plugin"]}
+    return {
+        "from_group": group_name,
+        "to_group": destination_group,
+        "plugin": plugin["plugin"],
+    }
 
 
 def set_group_enabled(
@@ -2353,7 +2449,9 @@ def set_group_enabled(
     if group_name not in groups:
         raise ValueError(f"Group '{group_name}' not found")
     group = groups[group_name]
-    _set_scoped_enabled(group, enabled=enabled, toggle=toggle, host=host, context=context)
+    _set_scoped_enabled(
+        group, enabled=enabled, toggle=toggle, host=host, context=context
+    )
     save_zsh_plugins_manifest(data)
     return {"group": group_name}
 
@@ -2373,8 +2471,21 @@ def add_group(
     groups = _groups(data)
     if group_name in groups:
         raise ValueError(f"Group '{group_name}' already exists")
-    max_order = max((int(group.get("order", 0) or 0) for group in groups.values() if isinstance(group, dict)), default=0)
-    _ensure_group(groups, group_name, phase=phase or "init", order=order if order is not None else max_order + 10, description=description)
+    max_order = max(
+        (
+            int(group.get("order", 0) or 0)
+            for group in groups.values()
+            if isinstance(group, dict)
+        ),
+        default=0,
+    )
+    _ensure_group(
+        groups,
+        group_name,
+        phase=phase or "init",
+        order=order if order is not None else max_order + 10,
+        description=description,
+    )
     save_zsh_plugins_manifest(data)
     return {"group": group_name}
 
@@ -2387,7 +2498,9 @@ def remove_group(
     context: str | None = None,
 ) -> dict[str, Any]:
     if host or context:
-        raise ValueError("scoped group removal is not supported; disable it for that scope instead")
+        raise ValueError(
+            "scoped group removal is not supported; disable it for that scope instead"
+        )
     data = load_zsh_plugins_manifest()
     groups = _groups(data)
     if group_name not in groups:
@@ -2396,10 +2509,14 @@ def remove_group(
         if replacement_default is None:
             candidates = [name for name in groups if name != group_name]
             if not candidates:
-                raise ValueError("cannot remove the default group without a replacement")
+                raise ValueError(
+                    "cannot remove the default group without a replacement"
+                )
             replacement_default = min(candidates)
         if replacement_default not in groups or replacement_default == group_name:
-            raise ValueError("replacement default group must name another existing group")
+            raise ValueError(
+                "replacement default group must name another existing group"
+            )
         data["default_group"] = replacement_default
     groups.pop(group_name)
     save_zsh_plugins_manifest(data)
@@ -2421,7 +2538,11 @@ def rename_group(group_name: str, new_name: str) -> dict[str, Any]:
     if _default_group_name(data) == group_name:
         data["default_group"] = new_name
     save_zsh_plugins_manifest(data)
-    return {"group": group_name, "new_group": new_name, "default_group": data.get("default_group")}
+    return {
+        "group": group_name,
+        "new_group": new_name,
+        "default_group": data.get("default_group"),
+    }
 
 
 def set_group_order(group_name: str, order: int) -> dict[str, Any]:
@@ -2515,29 +2636,40 @@ def plugin_rows(host: str | None = None, context: str = "user") -> list[dict[str
         state = (
             _plugin_effective_state(plugin, host, context)
             if host is not None
-            else {"active": bool(plugin.get("enabled", True)), "available": True, "reason": ""}
+            else {
+                "active": bool(plugin.get("enabled", True)),
+                "available": True,
+                "reason": "",
+            }
         )
-        rows.append({
-            "group": plugin["group"],
-            "plugin": plugin.get("plugin"),
-            "host": host or "",
-            "context": context,
-            "enabled": bool(plugin.get("enabled", True)),
-            "phase": plugin["phase"],
-            "order": int(plugin.get("order", 0) or 0),
-            "group_order": int(plugin.get("group_order", 0) or 0),
-            "active_for_host": state["active"],
-            "available": state["available"],
-            "skip_reason": state["reason"],
-            "exclude_hosts": list(plugin.get("exclude_hosts", []) or []),
-            "only_hosts": list(plugin.get("only_hosts", []) or []),
-            "exclude_contexts": list(plugin.get("exclude_contexts", []) or []),
-            "contexts": list(plugin.get("contexts", []) or []),
-            "mode": mode,
-        })
-    rows.sort(key=lambda item: (
-        PUBLIC_PHASES.index(item["phase"]), item["group_order"], item["order"], str(item["plugin"])
-    ))
+        rows.append(
+            {
+                "group": plugin["group"],
+                "plugin": plugin.get("plugin"),
+                "host": host or "",
+                "context": context,
+                "enabled": bool(plugin.get("enabled", True)),
+                "phase": plugin["phase"],
+                "order": int(plugin.get("order", 0) or 0),
+                "group_order": int(plugin.get("group_order", 0) or 0),
+                "active_for_host": state["active"],
+                "available": state["available"],
+                "skip_reason": state["reason"],
+                "exclude_hosts": list(plugin.get("exclude_hosts", []) or []),
+                "only_hosts": list(plugin.get("only_hosts", []) or []),
+                "exclude_contexts": list(plugin.get("exclude_contexts", []) or []),
+                "contexts": list(plugin.get("contexts", []) or []),
+                "mode": mode,
+            }
+        )
+    rows.sort(
+        key=lambda item: (
+            PUBLIC_PHASES.index(item["phase"]),
+            item["group_order"],
+            item["order"],
+            str(item["plugin"]),
+        )
+    )
     return rows
 
 
@@ -2644,13 +2776,20 @@ def move_source(
     config = _load_dotclirc()
     entry, name = _find_source_entry(config, logical_name, scope_host)
     compare_entry, _ = _find_source_entry(config, before or after or "", scope_host)
-    base_order = int(compare_entry.get("order", _infer_order(compare_entry, before or after or "")) or 0)
+    base_order = int(
+        compare_entry.get("order", _infer_order(compare_entry, before or after or ""))
+        or 0
+    )
     entry["order"] = base_order - 5 if before else base_order + 5
     if scope_host:
         save_dotclirc_fragment(config, "host", scope_host, config_file())
     else:
         save_dotclirc_fragment(config, "common", path=config_file())
-    return {"logical_name": name, "order": int(entry["order"]), "host": scope_host or ""}
+    return {
+        "logical_name": name,
+        "order": int(entry["order"]),
+        "host": scope_host or "",
+    }
 
 
 def normalize_sources(write_filename_prefixes: bool = False) -> list[dict[str, Any]]:
@@ -2658,7 +2797,9 @@ def normalize_sources(write_filename_prefixes: bool = False) -> list[dict[str, A
     changes: list[dict[str, Any]] = []
     touched_common = False
     touched_hosts: set[str] = set()
-    scopes: list[tuple[str | None, dict[str, Any]]] = [(None, config.get("common", {}) or {})]
+    scopes: list[tuple[str | None, dict[str, Any]]] = [
+        (None, config.get("common", {}) or {})
+    ]
     for host_name, host_entry in (config.get("hosts", {}) or {}).items():
         if isinstance(host_entry, dict):
             scopes.append((host_name, host_entry.setdefault("files", {})))
@@ -2666,7 +2807,11 @@ def normalize_sources(write_filename_prefixes: bool = False) -> list[dict[str, A
     rename_plans: list[tuple[str | None, dict[str, Any], str, str, Path, Path]] = []
     transaction_roots: list[Path] = []
     for host_name, mapping in scopes:
-        items = [(name, entry) for name, entry in mapping.items() if isinstance(entry, dict) and entry.get("category") == "sourcing"]
+        items = [
+            (name, entry)
+            for name, entry in mapping.items()
+            if isinstance(entry, dict) and entry.get("category") == "sourcing"
+        ]
         items.sort(key=lambda item: _infer_order(item[1], item[0]))
         for index, (name, entry) in enumerate(items, start=1):
             entry["order"] = index * 10
@@ -2674,7 +2819,11 @@ def normalize_sources(write_filename_prefixes: bool = False) -> list[dict[str, A
                 touched_hosts.add(host_name)
             else:
                 touched_common = True
-            change = {"logical_name": name, "host": host_name or "", "order": entry["order"]}
+            change = {
+                "logical_name": name,
+                "host": host_name or "",
+                "order": entry["order"],
+            }
             changes.append(change)
             if not write_filename_prefixes:
                 continue
@@ -2688,7 +2837,9 @@ def normalize_sources(write_filename_prefixes: bool = False) -> list[dict[str, A
                 continue
             destination = source.with_name(new_name)
             new_key = Path(name).with_name(new_name).as_posix()
-            rename_plans.append((host_name, mapping, name, new_key, source, destination))
+            rename_plans.append(
+                (host_name, mapping, name, new_key, source, destination)
+            )
             transaction_roots.extend([source, destination])
             change["new_logical_name"] = new_key
 
@@ -2697,20 +2848,34 @@ def normalize_sources(write_filename_prefixes: bool = False) -> list[dict[str, A
     for *_, source, destination in rename_plans:
         absolute = destination.absolute()
         if absolute in destinations:
-            raise ValueError(f"source normalization destination collision: {destination}")
+            raise ValueError(
+                f"source normalization destination collision: {destination}"
+            )
         destinations.add(absolute)
-        if (destination.exists() or destination.is_symlink()) and absolute not in sources:
-            raise ValueError(f"source normalization would overwrite existing file: {destination}")
+        if (
+            destination.exists() or destination.is_symlink()
+        ) and absolute not in sources:
+            raise ValueError(
+                f"source normalization would overwrite existing file: {destination}"
+            )
 
-    staging = [(source, source.with_name(f".{source.name}.dotcli-{uuid.uuid4().hex}.tmp"), destination)
-               for _, _, _, _, source, destination in rename_plans]
-    with FilesystemTransaction([*transaction_roots, *(temp for _, temp, _ in staging)], collect_nested=True) as tx:
+    staging = [
+        (
+            source,
+            source.with_name(f".{source.name}.dotcli-{uuid.uuid4().hex}.tmp"),
+            destination,
+        )
+        for _, _, _, _, source, destination in rename_plans
+    ]
+    with FilesystemTransaction(
+        [*transaction_roots, *(temp for _, temp, _ in staging)], collect_nested=True
+    ) as tx:
         staged: list[tuple[Path, Path]] = []
         for source, temp, destination in staging:
-            source.rename(temp)
+            transaction_move(source, temp)
             staged.append((temp, destination))
         for temp, destination in staged:
-            temp.rename(destination)
+            transaction_move(temp, destination)
         for _, mapping, old_key, new_key, _, _ in rename_plans:
             if old_key != new_key:
                 mapping[new_key] = mapping.pop(old_key)
@@ -2768,7 +2933,9 @@ def set_tool_enabled(
     tool = tools.get(name)
     if not isinstance(tool, dict):
         raise ManifestValueError(f"Tool '{name}' not found")
-    _set_scoped_enabled(tool, enabled=enabled, toggle=toggle, host=host, context=context)
+    _set_scoped_enabled(
+        tool, enabled=enabled, toggle=toggle, host=host, context=context
+    )
     save_tools_manifest(data)
     return {"name": name}
 
@@ -2778,7 +2945,7 @@ def run_tool_lifecycle(name: str, action: str) -> dict[str, Any]:
     command = dict(tool.get(action, {}) or {}).get("command")
     if not command:
         raise ValueError(f"Tool '{name}' has no {action} command")
-    subprocess.run(command, shell=True, check=True)
+    run_cancellable(command, shell=True, check=True)
     return {"name": name, "action": action}
 
 
@@ -2816,6 +2983,7 @@ def _strip_valid_hook_blocks(content: str) -> str:
         remove.update(range(start, end + 1))
     kept = [line for index, line in enumerate(parsed["lines"]) if index not in remove]
     return "".join(kept).rstrip("\n")
+
 
 def hook_status(path: Path | None = None) -> dict[str, Any]:
     target = path or zshrc_file()
@@ -2915,6 +3083,7 @@ def _parser_subcommands(*path: str) -> list[str]:
 
 def completion_install_path() -> Path:
     return Path.home() / ".completions" / "common" / "_dotcli"
+
 
 def completion_script() -> str:
     return """#compdef dotcli
@@ -3149,7 +3318,7 @@ compdef _dotcli dotcli
 
 def completion_install(path: Path | None = None) -> dict[str, Any]:
     target = path or completion_install_path()
-    target.parent.mkdir(parents=True, exist_ok=True)
+    ensure_transaction_directory(target.parent)
     atomic_write_text(target, completion_script(), new_mode=0o666)
     return {"status": "installed", "path": target, "installed": True}
 
@@ -3289,7 +3458,9 @@ def completion_doctor(host: str, context: str | None = None) -> list[str]:
             "~/.zshrc contains a stale dotcli hook; run `dotcli zsh hook install`"
         )
     generated = generated_shell_file("current.zsh")
-    if not generated.exists() and not any("generated current.zsh is missing" in issue for issue in issues):
+    if not generated.exists() and not any(
+        "generated current.zsh is missing" in issue for issue in issues
+    ):
         issues.append("generated current.zsh is missing; run `dotcli zsh render`")
     completion_target = completion_install_path()
     if not completion_target.exists():

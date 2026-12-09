@@ -1,8 +1,7 @@
-
-from unittest.mock import patch, MagicMock
 import http.client
-import urllib.error
 import subprocess
+import urllib.error
+from unittest.mock import MagicMock, patch
 
 from dotcli import rsync
 
@@ -13,11 +12,18 @@ def test_termux_root_is_termux_related_host():
 
 
 @patch("dotcli.rsync.time.sleep")
-@patch("dotcli.rsync.subprocess.run")
+@patch("dotcli.rsync.run_cancellable")
 @patch("dotcli.rsync.urllib.request.urlopen")
 @patch("dotcli.rsync.get_host_metadata")
-def test_termux_trigger_posts_wake_request_and_waits_for_ssh(mock_metadata, mock_urlopen, mock_run, mock_sleep):
-    mock_metadata.return_value = {"ip": "192.0.2.10", "wake_port": 8080, "user": "u", "port": 8022}
+def test_termux_trigger_posts_wake_request_and_waits_for_ssh(
+    mock_metadata, mock_urlopen, mock_run, mock_sleep
+):
+    mock_metadata.return_value = {
+        "ip": "192.0.2.10",
+        "wake_port": 8080,
+        "user": "u",
+        "port": 8022,
+    }
     mock_response = MagicMock()
     mock_response.read.return_value = b"ok"
     mock_urlopen.return_value.__enter__.return_value = mock_response
@@ -46,25 +52,41 @@ def test_termux_trigger_posts_wake_request_and_waits_for_ssh(mock_metadata, mock
         capture_output=True,
         text=True,
         timeout=12,
+        mutating=False,
+        step=None,
+        interactive=False,
     )
 
 
 @patch("dotcli.rsync.urllib.request.urlopen", side_effect=urllib.error.URLError("boom"))
-@patch("dotcli.rsync.get_host_metadata", return_value={"ip": "192.0.2.10", "wake_port": 8080})
+@patch(
+    "dotcli.rsync.get_host_metadata",
+    return_value={"ip": "192.0.2.10", "wake_port": 8080},
+)
 def test_termux_trigger_returns_false_when_post_fails(mock_metadata, mock_urlopen):
     assert rsync.termux_trigger("termux", verbose=True) is False
 
 
-@patch("dotcli.rsync.urllib.request.urlopen", side_effect=http.client.BadStatusLine("SSH-2.0-OpenSSH_10.3"))
-@patch("dotcli.rsync.get_host_metadata", return_value={"ip": "192.0.2.10", "wake_port": 8022})
-def test_termux_trigger_returns_false_when_post_hits_ssh_port(mock_metadata, mock_urlopen):
+@patch(
+    "dotcli.rsync.urllib.request.urlopen",
+    side_effect=http.client.BadStatusLine("SSH-2.0-OpenSSH_10.3"),
+)
+@patch(
+    "dotcli.rsync.get_host_metadata",
+    return_value={"ip": "192.0.2.10", "wake_port": 8022},
+)
+def test_termux_trigger_returns_false_when_post_hits_ssh_port(
+    mock_metadata, mock_urlopen
+):
     assert rsync.termux_trigger("termux", verbose=True) is False
 
 
 @patch("dotcli.rsync.termux_trigger", return_value=True)
-@patch("dotcli.rsync.subprocess.run")
+@patch("dotcli.rsync.run_cancellable")
 @patch("dotcli.rsync._load_hosts_config")
-def test_rsync_exec_wakes_named_termux_host_after_ssh_failure(mock_hosts, mock_run, mock_trigger):
+def test_rsync_exec_wakes_named_termux_host_after_ssh_failure(
+    mock_hosts, mock_run, mock_trigger
+):
     mock_hosts.return_value = {
         "termux": {
             "enabled": True,
@@ -101,9 +123,11 @@ def test_rsync_exec_wakes_named_termux_host_after_ssh_failure(mock_hosts, mock_r
 
 
 @patch("dotcli.rsync.termux_trigger", return_value=True)
-@patch("dotcli.rsync.subprocess.run")
+@patch("dotcli.rsync.run_cancellable")
 @patch("dotcli.rsync._load_hosts_config")
-def test_rsync_exec_wakes_named_termux_root_host_after_ssh_failure(mock_hosts, mock_run, mock_trigger):
+def test_rsync_exec_wakes_named_termux_root_host_after_ssh_failure(
+    mock_hosts, mock_run, mock_trigger
+):
     mock_hosts.return_value = {
         "termux_root": {
             "enabled": True,
@@ -142,9 +166,11 @@ def test_rsync_exec_wakes_named_termux_root_host_after_ssh_failure(mock_hosts, m
 
 @patch("dotcli.rsync.time.sleep")
 @patch("dotcli.rsync._send_command_paths")
-@patch("dotcli.rsync.subprocess.run")
+@patch("dotcli.rsync.run_cancellable")
 @patch("dotcli.rsync.get_host_metadata")
-def test_named_termux_trigger_uses_send_command_without_wake_port(mock_metadata, mock_run, mock_paths, mock_sleep, tmp_path):
+def test_named_termux_trigger_uses_send_command_without_wake_port(
+    mock_metadata, mock_run, mock_paths, mock_sleep, tmp_path
+):
     helper = tmp_path / "send_command"
     helper.write_text("#!/bin/sh\n", encoding="utf-8")
     mock_paths.return_value = [helper]
@@ -180,9 +206,14 @@ def test_named_termux_trigger_uses_send_command_without_wake_port(mock_metadata,
 
 
 @patch("dotcli.rsync.termux_trigger")
-@patch("dotcli.rsync.subprocess.run", side_effect=subprocess.CalledProcessError(127, ["ssh"]))
+@patch(
+    "dotcli.rsync.run_cancellable",
+    side_effect=subprocess.CalledProcessError(127, ["ssh"]),
+)
 @patch("dotcli.rsync._load_hosts_config")
-def test_rsync_exec_does_not_wake_when_remote_command_is_missing(mock_hosts, mock_run, mock_trigger):
+def test_rsync_exec_does_not_wake_when_remote_command_is_missing(
+    mock_hosts, mock_run, mock_trigger
+):
     mock_hosts.return_value = {
         "termux": {
             "enabled": True,
@@ -198,7 +229,7 @@ def test_rsync_exec_does_not_wake_when_remote_command_is_missing(mock_hosts, moc
     mock_trigger.assert_not_called()
 
 
-@patch("dotcli.rsync.subprocess.run")
+@patch("dotcli.rsync.run_cancellable")
 @patch("dotcli.rsync._load_hosts_config")
 def test_rsync_sync_uses_receiver_ownership_for_named_termux_host(mock_hosts, mock_run):
     mock_hosts.return_value = {

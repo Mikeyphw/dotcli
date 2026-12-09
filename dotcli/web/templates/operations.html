@@ -100,6 +100,13 @@
     <span id="stream-status" class="status-pill status-{{ stream_job.status }}" role="status" aria-live="polite">{{ stream_job.status }}</span>
   </div>
   <p class="muted">Streaming {{ stream_job.action }} for {{ stream_job.scope }}.</p>
+  {% if not stream_job.completed_at %}
+  <form method="post" action="/operations/jobs/{{ stream_job.job_id }}/cancel" id="stream-cancel-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button class="button button-secondary" type="submit" {% if stream_job.cancel_requested %}disabled{% endif %}>Request cancellation</button>
+  </form>
+  {% endif %}
+  <p><a href="/operations/jobs/{{ stream_job.job_id }}">Inspect job and reconciliation status</a></p>
   <div class="result-grid">
     <article class="subpanel">
       <h3>Mode</h3>

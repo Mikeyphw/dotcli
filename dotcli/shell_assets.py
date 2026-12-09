@@ -13,10 +13,12 @@ from typing import Any
 
 from .asset_transactions import (
     FilesystemTransaction,
+    ensure_transaction_directory,
     mark_mutation_conflict,
     transaction_roots,
     verify_mutation_parent,
 )
+from .cancellation import run_cancellable
 from .config_io import atomic_write_text, dump_yaml, dump_yaml_to_stream, load_yaml
 from .config_validation import (
     format_config_error,
@@ -144,7 +146,7 @@ def load_env_secrets(path: Path | None = None) -> dict[str, str]:
     if not target.exists():
         return {}
     _ensure_secret_passphrase(target, operation="decrypt")
-    result = subprocess.run(
+    result = run_cancellable(
         [
             "openssl",
             "enc",
@@ -156,18 +158,19 @@ def load_env_secrets(path: Path | None = None) -> dict[str, str]:
             "-in",
             str(target),
         ],
+        mutating=False,
         check=False,
         capture_output=True,
     )
     stderr = result.stderr.decode("utf-8", errors="replace").strip()
     if result.returncode != 0:
-        raise ValueError(
-            f"Failed to decrypt {target}: {stderr or 'openssl error'}"
-        )
+        raise ValueError(f"Failed to decrypt {target}: {stderr or 'openssl error'}")
     try:
         plaintext = result.stdout.decode("utf-8")
     except UnicodeDecodeError as exc:
-        raise ValueError(f"Failed to decrypt {target}: invalid UTF-8 plaintext") from exc
+        raise ValueError(
+            f"Failed to decrypt {target}: invalid UTF-8 plaintext"
+        ) from exc
     data = load_yaml_from_string(plaintext)
     validate_env_secrets_config(data, target)
     secrets = dict(data.get("secrets", {}) or {})
@@ -189,15 +192,31 @@ def save_env_secrets(secrets: dict[str, str], path: Path | None = None) -> None:
     witness = verify_mutation_parent(target)
 
     def encrypt(fd: int) -> None:
-        result = subprocess.run(
-            ["openssl", "enc", "-aes-256-cbc", "-pbkdf2", "-salt", "-pass",
-             f"env:{SECRET_KEY_ENV}"],
-            check=False, input=buffer.getvalue().encode("utf-8"),
-            stdout=fd, stderr=subprocess.PIPE,
+        result = run_cancellable(
+            [
+                "openssl",
+                "enc",
+                "-aes-256-cbc",
+                "-pbkdf2",
+                "-salt",
+                "-pass",
+                f"env:{SECRET_KEY_ENV}",
+            ],
+            mutating=False,
+            check=False,
+            input=buffer.getvalue().encode("utf-8"),
+            stdout=fd,
+            stderr=subprocess.PIPE,
         )
         if result.returncode != 0:
-            diagnostic = result.stderr.decode("utf-8", errors="replace") if isinstance(result.stderr, bytes) else result.stderr
-            raise ValueError(f"Failed to encrypt {target}: {diagnostic.strip() or 'openssl error'}")
+            diagnostic = (
+                result.stderr.decode("utf-8", errors="replace")
+                if isinstance(result.stderr, bytes)
+                else result.stderr
+            )
+            raise ValueError(
+                f"Failed to encrypt {target}: {diagnostic.strip() or 'openssl error'}"
+            )
         if os.fstat(fd).st_size == 0:
             raise ValueError(f"Failed to encrypt {target}: empty ciphertext")
 
@@ -621,13 +640,16 @@ def render_shell_assets(
             target = _generated_asset_file(host, context, scope, kind)
             targets.append(target)
             if kind == "env":
-                content = "\n".join(_render_env_lines(
-                    env_entries, host, context, scope, secrets
-                )).rstrip() + "\n"
+                content = (
+                    "\n".join(
+                        _render_env_lines(env_entries, host, context, scope, secrets)
+                    ).rstrip()
+                    + "\n"
+                )
             resolved.append((target, content))
         with FilesystemTransaction(transaction_roots(targets)) as transaction:
             for target, content in resolved:
-                target.parent.mkdir(parents=True, exist_ok=True)
+                ensure_transaction_directory(target.parent)
                 # Atomically publish private files. mkstemp starts at 0600;
                 # never carry forward an insecure mode from a previous render.
                 atomic_write_text(target, content, mode=0o600)
@@ -776,9 +798,7 @@ def _consume_function_block(lines: list[str], start: int) -> tuple[list[str], in
         if depth <= 0 and block and quote is None and parameter_depth == 0:
             break
     if depth != 0 or parameter_depth != 0 or quote is not None:
-        raise ValueError(
-            f"unterminated shell function beginning at line {start + 1}"
-        )
+        raise ValueError(f"unterminated shell function beginning at line {start + 1}")
     return block, index
 
 
@@ -933,9 +953,10 @@ def _migration_equivalent(
     if kind == "alias":
         return str(existing.get("value", "")) == str(candidate.get("value", ""))
     if kind == "function":
-        return str(existing.get("body", "")).strip() == str(
-            candidate.get("body", "")
-        ).strip()
+        return (
+            str(existing.get("body", "")).strip()
+            == str(candidate.get("body", "")).strip()
+        )
     if bool(existing.get("export", True)) != bool(candidate.get("export", True)):
         return False
     existing_ref = str(existing.get("secret_ref", "") or "")
@@ -945,9 +966,10 @@ def _migration_equivalent(
             return False
         values = secrets or {}
         return values.get(existing_ref) == values.get(candidate_ref)
-    return str(existing.get("value", "")).strip() == str(
-        candidate.get("value", "")
-    ).strip()
+    return (
+        str(existing.get("value", "")).strip()
+        == str(candidate.get("value", "")).strip()
+    )
 
 
 def _merge_migrated_entry(
@@ -982,7 +1004,9 @@ def migrate_shell_assets() -> dict[str, Any]:
     secret_target = env_secrets_file()
     # Existing encrypted state must be readable before any source file is rewritten.
     secrets: dict[str, str] = load_env_secrets() if secret_target.exists() else {}
-    can_import_secrets = _secret_passphrase_available() or _interactive_secret_prompt_available()
+    can_import_secrets = (
+        _secret_passphrase_available() or _interactive_secret_prompt_available()
+    )
 
     hosts = [
         path.name
@@ -1012,15 +1036,15 @@ def migrate_shell_assets() -> dict[str, Any]:
                 "scope": scope,
                 "name": alias["name"],
                 "value": alias["value"],
-                "description": _default_description("alias", alias["name"], scope, host),
+                "description": _default_description(
+                    "alias", alias["name"], scope, host
+                ),
                 "tags": _derive_tags(alias["name"], scope, host, alias["value"]),
                 "order": order,
             }
             if host:
                 record["host"] = host
-            if _merge_migrated_entry(
-                aliases_section, key, record, kind="alias"
-            ):
+            if _merge_migrated_entry(aliases_section, key, record, kind="alias"):
                 imported["aliases"] += 1
 
         preserved_secret_lines: list[str] = []
@@ -1030,8 +1054,12 @@ def migrate_shell_assets() -> dict[str, Any]:
                 "enabled": True,
                 "scope": scope,
                 "name": env_entry["name"],
-                "description": _default_description("env", env_entry["name"], scope, host),
-                "tags": _derive_tags(env_entry["name"], scope, host, env_entry["value"]),
+                "description": _default_description(
+                    "env", env_entry["name"], scope, host
+                ),
+                "tags": _derive_tags(
+                    env_entry["name"], scope, host, env_entry["value"]
+                ),
                 "order": order,
                 "export": True,
             }
@@ -1058,7 +1086,9 @@ def migrate_shell_assets() -> dict[str, Any]:
         if preserved_secret_lines:
             preserved = "\n".join(line for line in preserved_secret_lines if line)
             if preserved:
-                env_leftovers = (env_leftovers.rstrip() + "\n" + preserved + "\n").lstrip("\n")
+                env_leftovers = (
+                    env_leftovers.rstrip() + "\n" + preserved + "\n"
+                ).lstrip("\n")
 
         combined_functions = parsed_functions + alias_functions
         for order, fn in enumerate(combined_functions, start=10):
@@ -1070,20 +1100,22 @@ def migrate_shell_assets() -> dict[str, Any]:
                 "body": fn["body"],
                 "style": "block",
                 "shell": "zsh",
-                "description": _default_description("function", fn["name"], scope, host),
+                "description": _default_description(
+                    "function", fn["name"], scope, host
+                ),
                 "tags": _derive_tags(fn["name"], scope, host, fn["body"]),
                 "order": order,
             }
             if host:
                 record["host"] = host
-            if _merge_migrated_entry(
-                functions_section, key, record, kind="function"
-            ):
+            if _merge_migrated_entry(functions_section, key, record, kind="function"):
                 imported["functions"] += 1
 
         planned_rewrites[alias_file] = _stub_content(scope, "alias", alias_leftovers)
         planned_rewrites[env_file_path] = _stub_content(scope, "env", env_leftovers)
-        planned_rewrites[function_file] = _stub_content(scope, "function", function_leftovers)
+        planned_rewrites[function_file] = _stub_content(
+            scope, "function", function_leftovers
+        )
 
     # Validate every staged manifest before touching any live file.
     validate_aliases_config(aliases_data, aliases_file())
@@ -1106,7 +1138,7 @@ def migrate_shell_assets() -> dict[str, Any]:
         save_env_manifest(env_data)
         save_functions_manifest(functions_data)
         for path, content in planned_rewrites.items():
-            path.parent.mkdir(parents=True, exist_ok=True)
+            ensure_transaction_directory(path.parent)
             atomic_write_text(path, content)
         transaction.commit()
 

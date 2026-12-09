@@ -55,3 +55,27 @@ def mock_environment_variables():
     # Restore original environment
     os.environ.clear()
     os.environ.update(original_env)
+
+
+@pytest.fixture(autouse=True)
+def isolated_transaction_journals(monkeypatch, tmp_path_factory):
+    from dotcli import transaction_journal
+
+    journal_path = tmp_path_factory.mktemp("transaction-state") / "journals"
+    monkeypatch.setattr(transaction_journal, "journal_root", lambda: journal_path)
+
+
+@pytest.fixture
+def crash_environment(tmp_path, monkeypatch):
+    from dotcli import transaction_journal as journal
+
+    root = tmp_path / "state" / "dotcli" / "transactions"
+    monkeypatch.setattr(journal, "journal_root", lambda: root)
+    env = dict(
+        os.environ,
+        XDG_STATE_HOME=str(tmp_path / "state"),
+        PYTHONPATH=str(Path(__file__).resolve().parents[1]),
+    )
+    work = tmp_path / "work"
+    work.mkdir()
+    return work, env, root

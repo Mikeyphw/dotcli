@@ -17,7 +17,7 @@ def test_hostname_command_normalizes_hyphens_to_underscore(monkeypatch):
     def fake_run(*args, **kwargs):
         return SimpleNamespace(stdout="mike-work\n")
 
-    monkeypatch.setattr(host_resolution.subprocess, "run", fake_run)
+    monkeypatch.setattr(host_resolution, "run_cancellable", fake_run)
 
     details = host_resolution.host_detection_details()
 
@@ -35,13 +35,19 @@ def test_hostname_command_wins_over_termux_version_for_termux_root(monkeypatch):
     monkeypatch.setattr(
         host_resolution,
         "load_hosts_manifest",
-        lambda: (None, {"termux_root": {"enabled": True, "kind": "termux"}, "termux": {"enabled": True}}),
+        lambda: (
+            None,
+            {
+                "termux_root": {"enabled": True, "kind": "termux"},
+                "termux": {"enabled": True},
+            },
+        ),
     )
 
     def fake_run(*args, **kwargs):
         return SimpleNamespace(stdout="termux-root\n")
 
-    monkeypatch.setattr(host_resolution.subprocess, "run", fake_run)
+    monkeypatch.setattr(host_resolution, "run_cancellable", fake_run)
 
     details = host_resolution.host_detection_details()
 

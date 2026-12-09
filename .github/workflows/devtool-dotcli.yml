@@ -23,8 +23,10 @@ jobs:
         run: git rev-parse HEAD
       - name: Install
         run: |
+          sudo apt-get update
+          sudo apt-get install -y zsh rsync openssl openssh-client
           python -m pip install -U pip
-          python -m pip install -e '.[dev,web]'
+          python -m pip install -e '.[dev,web]' cryptography pexpect Pillow
       - name: Contract
         run: python scripts/devtool_actions_contract.py
       - name: Python tests
@@ -36,3 +38,9 @@ jobs:
           name: dotcli-dist-py${{ matrix.python-version }}
           path: dist/*
           if-no-files-found: error
+  ci24:
+    name: ci24
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.id == github.event.repository.id
+    uses: ./.github/workflows/dotcli-ci24.yml
+    permissions:
+      contents: read

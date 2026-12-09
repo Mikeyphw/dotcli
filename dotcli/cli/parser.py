@@ -148,6 +148,45 @@ def build_parser() -> ParserBundle:
     )
     subparsers = parser.add_subparsers(dest="command", help="Available commands")
 
+    transactions = subparsers.add_parser(
+        "transaction", help="Inspect and recover interrupted filesystem transactions"
+    )
+    transaction_commands = transactions.add_subparsers(
+        dest="transaction_command", required=True
+    )
+    transaction_commands.add_parser("list", help="List transaction journal status")
+    recover = transaction_commands.add_parser(
+        "recover", help="Resume rollback of an interrupted transaction"
+    )
+    recover.add_argument("id", help="Exact transaction ID")
+    recover.add_argument(
+        "--yes",
+        action="store_true",
+        required=True,
+        help="Approve rollback of the recorded mutation scope",
+    )
+
+    execution = subparsers.add_parser(
+        "execution",
+        help="Inspect shared live-operation admission and reconcile stopped operations",
+    )
+    execution_commands = execution.add_subparsers(
+        dest="execution_command", required=True
+    )
+    execution_commands.add_parser(
+        "status", help="Inspect the current execution reservation"
+    )
+    reconcile = execution_commands.add_parser(
+        "reconcile", help="Acknowledge externally inspected stopped operation"
+    )
+    reconcile.add_argument("id", help="Exact execution reservation ID")
+    reconcile.add_argument(
+        "--yes",
+        action="store_true",
+        required=True,
+        help="Confirm effects inspected and filesystem recovery completed",
+    )
+
     # Host-info subcommand
     subparsers.add_parser(
         "host-info",
@@ -1652,9 +1691,7 @@ def build_parser() -> ParserBundle:
         "--auto-add",
         dest="auto_add",
         action="store_true",
-        help=(
-            "Stage all unstaged and untracked files before committing and pushing"
-        ),
+        help=("Stage all unstaged and untracked files before committing and pushing"),
     )
     git_push_parser.add_argument(
         "-a",

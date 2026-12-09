@@ -16,15 +16,16 @@ from rich.console import Console
 from rich.table import Table
 from rich.theme import Theme
 
+from dotcli.cancellation import run_cancellable
 from dotcli.cli.presenters import print_error, print_success
-from dotcli.errors import translate_legacy_error
 from dotcli.cli.runtime import stdout_console
 from dotcli.config_validation import validate_dotclirc_config
 from dotcli.dotclirc_manager import dotclirc_dir, load_dotclirc
-from dotcli.paths import DOTFILES_DIR, config_file, legacy_config_files
+from dotcli.errors import translate_legacy_error
 from dotcli.invariants import canonical_host_kind
-from dotcli.services.hosts import metadata_from_values, plan_host_scaffold
+from dotcli.paths import config_file, legacy_config_files
 from dotcli.results import OperationResult
+from dotcli.services.hosts import metadata_from_values, plan_host_scaffold
 from dotcli.shell_assets import shell_asset_editor_state, update_shell_asset_content
 from dotcli.zsh import resolve_runtime
 
@@ -345,7 +346,7 @@ def open_in_editor(path: Path) -> None:
     command = shlex.split(editor)
     if not command:
         raise ValueError("$EDITOR is invalid")
-    subprocess.run([*command, str(path)], check=True)
+    run_cancellable([*command, str(path)], check=True, interactive=True)
 
 
 def edit_text_buffer(initial: str, *, suffix: str = ".txt") -> str:
@@ -385,8 +386,10 @@ def run_fzf(options: list[str], prompt: str = "Select an option:") -> str | None
         ),
     ]
     try:
-        result = subprocess.run(
+        result = run_cancellable(
             cmd,
+            mutating=False,
+            interactive=True,
             input="\n".join(options),
             text=True,
             capture_output=True,
@@ -417,8 +420,10 @@ def run_fzf_multi(
         ),
     ]
     try:
-        result = subprocess.run(
+        result = run_cancellable(
             cmd,
+            mutating=False,
+            interactive=True,
             input="\n".join(options),
             text=True,
             capture_output=True,

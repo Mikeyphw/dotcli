@@ -1,0 +1,27 @@
+{
+  "schema": 2,
+  "provider": "ci24-evidence-v2",
+  "repository": "Mikeyphw/dotcli",
+  "repository_id": 1054577360,
+  "routes": {
+    "workflow_dispatch": null,
+    "pull_request": {
+      "workflow": "devtool-dotcli.yml",
+      "workflow_id": 445738827,
+      "mode": "integrated",
+      "prefix": "ci24 / ",
+      "required_jobs": []
+    }
+  },
+  "producers": [
+    ".github/workflows/devtool-dotcli.yml",
+    ".github/workflows/dotcli-ci24.yml",
+    "scripts/ci24_dotcli.py"
+  ],
+  "inventory": {
+    "root": "tests",
+    "pattern": "test_*.py",
+    "roster": "config/ci24-pytest-roster.json"
+  },
+  "supplements": []
+}

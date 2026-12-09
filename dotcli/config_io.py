@@ -10,7 +10,6 @@ from __future__ import annotations
 import io
 import json
 import os
-import shutil
 from collections.abc import MutableMapping
 from pathlib import Path
 from typing import Any
@@ -77,7 +76,9 @@ def _ensure_mapping(data: Any, path: Path) -> MappingLike:
     if data is None:
         return {}
     if not isinstance(data, MutableMapping):
-        raise ManifestValueError(f"Expected a mapping in {path}, got {type(data).__name__}")
+        raise ManifestValueError(
+            f"Expected a mapping in {path}, got {type(data).__name__}"
+        )
     return data
 
 
@@ -99,17 +100,31 @@ def _write_text_and_sync(handle: Any, text: str) -> None:
     os.fsync(handle.fileno())
 
 
-def atomic_write_text(path: Path, text: str, *, mode: int | None = None,
-                      create_only: bool = False, new_mode: int | None = None,
-                      add_execute: bool = False) -> None:
+def atomic_write_text(
+    path: Path,
+    text: str,
+    *,
+    mode: int | None = None,
+    create_only: bool = False,
+    new_mode: int | None = None,
+    add_execute: bool = False,
+) -> None:
     """Publish a complete text candidate without following a destination link."""
+
     def write(fd: int) -> None:
         with os.fdopen(os.dup(fd), "w", encoding="utf-8", newline="") as handle:
             _write_text_and_sync(handle, text)
 
     try:
-        publish_file(Path(path), write, mode=mode, witness=verify_mutation_parent(path),
-                     create_only=create_only, new_mode=new_mode, add_execute=add_execute)
+        publish_file(
+            Path(path),
+            write,
+            mode=mode,
+            witness=verify_mutation_parent(path),
+            create_only=create_only,
+            new_mode=new_mode,
+            add_execute=add_execute,
+        )
     except PublicationConflict as exc:
         mark_mutation_conflict(exc.path)
         raise
@@ -157,14 +172,18 @@ def load_json5(path: Path) -> dict[str, Any]:
     return dict(_ensure_mapping(data, path))
 
 
-def _backup_legacy_file(path: Path, *, transaction: FilesystemTransaction | None = None) -> Path:
+def _backup_legacy_file(
+    path: Path, *, transaction: FilesystemTransaction | None = None
+) -> Path:
     backup_path = path.with_name(f"{path.name}.migrated.bak")
     counter = 1
     while backup_path.exists() or backup_path.is_symlink():
         backup_path = path.with_name(f"{path.name}.migrated.{counter}.bak")
         counter += 1
     if transaction is None:
-        shutil.move(str(path), str(backup_path))
+        with FilesystemTransaction([path]) as owned:
+            owned.move_aside(path, backup_path)
+            owned.commit()
     else:
         transaction.move_aside(path, backup_path)
     return backup_path
@@ -204,6 +223,12 @@ def load_yaml_with_legacy_migration(
         if validator is not None:
             validator(data, yaml_path)
         return data
+    from .execution_coordinator import is_inspection
+
+    if is_inspection():
+        from .read_only_config import load_mapping_read_only
+
+        return load_mapping_read_only(yaml_path, legacy_paths, validator)
     return migrate_legacy_config(yaml_path, legacy_paths, validator)
 
 
