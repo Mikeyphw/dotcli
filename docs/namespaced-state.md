@@ -1,0 +1,16 @@
+# Namespaced runtime state (M17)
+
+The bound CLI and production Web launcher use the same private state namespace. Its versioned SHA-256 key binds the canonical repository, managed dotfiles tree, home and selected configuration filename; host selection and credentials do not change the namespace. The XDG state root selects the storage and mutation-safety domain. Merely capturing or inspecting a context creates no files.
+
+Under `${XDG_STATE_HOME:-$HOME/.local/state}/dotcli/namespaces/v1-<digest>/`, the `builder/state.json` cache, `execution/history/` durable operation receipts, and `web/operations-history.json` job history are separated by runtime identity. Private directory components and stored state files must be owner-only; unsafe links and permissions are refused. Web history reads are bounded. A foreign repository's history is not presented or actionable through the current CLI/Web context.
+
+The existing `execution/` reservation and `transactions/` journals remain in the shared state root intentionally: installed targets, generated shell files and symlink ownership records can overlap across repositories. New reservations and journals include the namespace identity. Foreign active or unresolved work still blocks mutation, without projecting foreign reservation details. Foreign journal rollback and cancellation/reconciliation are refused. The shared resource arbiter checks all journals, not only the visible namespace. Use the original bound runtime to recover a new namespaced reservation. Use the same XDG state root for repositories that may modify the same installed files; separate XDG roots are not a cross-process safety domain.
+
+## Existing installations
+
+- Old per-repository builder caches and pre-OV02 `~/.state.json` are retained. Their old formats do not bind the full runtime identity. The first bound build regenerates its own cache rather than attributing ambiguous old data to the new namespace.
+- Old global execution history is retained in `dotcli/execution/history/`. `dotcli execution history --legacy` and `dotcli execution receipt ID --legacy` inspect that history explicitly, without assigning it to any repository. Old stopped reservations and transaction journals remain recoverable via the existing exact-ID commands. An unresolved legacy reservation or journal continues to veto new mutation.
+- The former `~/.config/dotcli/web/operations-history.json` remains untouched; it has no trustworthy per-repository ownership, so it is not imported or displayed in a bound Web UI. Inspect it locally if needed. New job history is written only in the bound namespace.
+- Unbound Python compatibility calls keep the previous state layout. They do not gain access to bound reservations, journals or history. Old binaries should not run concurrently with upgraded binaries: older reservation readers do not understand the namespace marker.
+
+These are state isolation and compatibility rules, not a multi-user security boundary. All runtimes are owned by the same local operating-system user. Installed outputs, target tracking and backup ownership remain home-scoped to protect shared physical resources. Running multiple Web managers for the same namespace does not add a distributed log merge protocol. Native, hosted and device acceptance remain separate.

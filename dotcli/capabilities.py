@@ -4,12 +4,16 @@ from __future__ import annotations
 
 import importlib.util
 import shutil
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Iterable, Mapping
+from typing import Any, Callable
+
+from dotcli.runtime_context import runtime_path
 
 from .config_io import load_yaml
-from .paths import DOTFILES_DIR, binaries_file
+from .config_validation import _require_document_type, validate_capabilities_config
+from .paths import DOTFILES_DIR
 
 
 @dataclass(frozen=True)
@@ -22,19 +26,23 @@ class CapabilityPolicy:
 
 
 def capabilities_file() -> Path:
-    return DOTFILES_DIR / "bin" / "script-capabilities.yaml"
+    return runtime_path("dotfiles", DOTFILES_DIR) / "bin" / "script-capabilities.yaml"
 
 
 def load_capabilities(path: Path | None = None) -> dict[str, Any]:
     file_path = path or capabilities_file()
     data = load_yaml(file_path)
+    validate_capabilities_config(data, file_path)
     if not data:
         return {"assets": {}, "python_packages": {}, "policy": {}}
-    if not isinstance(data, dict):
-        raise ValueError(f"Capability inventory must be a mapping: {file_path}")
+    _require_document_type(
+        isinstance(data, dict), f"Capability inventory must be a mapping: {file_path}"
+    )
     assets = data.setdefault("assets", {})
-    if not isinstance(assets, dict):
-        raise ValueError(f"Capability inventory assets must be a mapping: {file_path}")
+    _require_document_type(
+        isinstance(assets, dict),
+        f"Capability inventory assets must be a mapping: {file_path}",
+    )
     return dict(data)
 
 
@@ -73,7 +81,10 @@ def capability_policy_for(
     inventory: Mapping[str, Any] | None = None,
 ) -> CapabilityPolicy:
     """Return the effective capability policy for one binary manifest entry."""
-    inventory = inventory or load_capabilities()
+    if inventory is None:
+        inventory = load_capabilities()
+    else:
+        validate_capabilities_config(dict(inventory), Path("capability-inventory"))
     assets = inventory.get("assets", {}) if isinstance(inventory, Mapping) else {}
     asset_policy: Mapping[str, Any] = {}
     source_name = ""
@@ -115,7 +126,9 @@ def capability_policy_for(
         _commands_by_mode(entry, "requires_commands_by_mode"),
     ):
         for mode, mode_commands in mapping.items():
-            by_mode[mode] = tuple(dict.fromkeys([*by_mode.get(mode, ()), *mode_commands]))
+            by_mode[mode] = tuple(
+                dict.fromkeys([*by_mode.get(mode, ()), *mode_commands])
+            )
 
     return CapabilityPolicy(
         required_commands=commands,
@@ -183,7 +196,10 @@ def manifest_capability_drift(
     inventory: Mapping[str, Any] | None = None,
 ) -> list[str]:
     """Find manifest/inventory disagreements for explicitly duplicated fields."""
-    inventory = inventory or load_capabilities()
+    if inventory is None:
+        inventory = load_capabilities()
+    else:
+        validate_capabilities_config(dict(inventory), Path("capability-inventory"))
     assets = inventory.get("assets", {}) if isinstance(inventory, Mapping) else {}
     if not isinstance(assets, Mapping):
         return []

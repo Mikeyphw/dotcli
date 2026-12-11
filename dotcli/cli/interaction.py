@@ -22,6 +22,7 @@ from dotcli.cli.runtime import stdout_console
 from dotcli.config_validation import validate_dotclirc_config
 from dotcli.dotclirc_manager import dotclirc_dir, load_dotclirc
 from dotcli.errors import translate_legacy_error
+from dotcli.execution_progress import declare_plan, execute_unit
 from dotcli.invariants import canonical_host_kind
 from dotcli.paths import config_file, legacy_config_files
 from dotcli.results import OperationResult
@@ -179,16 +180,24 @@ def prune_backups(
                 matches.append(Path(root) / name)
     removed: list[str] = []
     failures: list[str] = []
-    for path in matches:
+    if matches:
+        declare_plan(("local", len(matches)))
+
+    def remove(path):
         try:
             path.unlink()
-            removed.append(str(path))
-            if verbose and not quiet:
-                print_success(console, f"Removed {path}")
         except OSError as exc:
             failures.append(f"{path}: {exc}")
             if not quiet:
                 print_error(console, exc)
+            return False
+        removed.append(str(path))
+        if verbose and not quiet:
+            print_success(console, f"Removed {path}")
+        return True
+
+    for path in matches:
+        execute_unit("local", lambda path=path: remove(path))
     if not quiet:
         console.print(f"Removed {len(removed)} backup file(s).")
         if failures:
@@ -365,8 +374,26 @@ def edit_text_buffer(initial: str, *, suffix: str = ".txt") -> str:
 
 def edit_shell_asset_entry(kind: str, key_or_name: str) -> dict[str, str]:
     state = shell_asset_editor_state(kind, key_or_name)
-    updated = edit_text_buffer(str(state["content"]), suffix=str(state["suffix"]))
-    result = update_shell_asset_content(kind, key_or_name, updated.rstrip("\n"))
+    if state.get("is_secret"):
+        import getpass
+        import sys
+
+        if (
+            not interaction_allowed()
+            or not sys.stdin.isatty()
+            or not sys.stderr.isatty()
+        ):
+            raise ValueError(
+                "Secret replacement requires a private interactive prompt."
+            )
+        updated = getpass.getpass("New secret value: ")
+        if updated != getpass.getpass("Confirm secret value: "):
+            raise ValueError("Secret value confirmation differs.")
+    else:
+        updated = edit_text_buffer(
+            str(state["content"]), suffix=str(state["suffix"])
+        ).rstrip("\n")
+    result = update_shell_asset_content(kind, key_or_name, updated)
     return {"name": result["name"], "key": result["key"]}
 
 

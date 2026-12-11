@@ -23,6 +23,8 @@ from typing import Any, cast
 
 from rich.console import Console as _Console
 
+from dotcli.runtime_context import runtime_path
+
 from .asset_transactions import FilesystemTransaction, transaction_unlink
 from .config_io import (
     _backup_legacy_file,
@@ -50,6 +52,7 @@ from .dotclirc_manager import (
     save_dotclirc,
 )
 from .errors import ExternalServiceError, ManifestValueError
+from .execution_progress import declare_plan, execute_unit, local_unit
 from .host_resolution import get_host as resolve_current_host
 from .host_resolution import host_detection_details
 from .invariants import enabled_host_names, validate_host_id
@@ -248,13 +251,15 @@ def _make_entry(
 
 
 def _is_default_dotfiles_root(dotfiles_dir: Path) -> bool:
-    return Path(dotfiles_dir) == Path(DOTFILES_DIR)
+    return Path(dotfiles_dir) == Path(runtime_path("dotfiles", DOTFILES_DIR))
 
 
 def _config_path(dotfiles_dir: Path) -> Path:
     if _is_default_dotfiles_root(dotfiles_dir):
         return config_file()
-    return Path(dotfiles_dir) / "bin" / CONFIG_FILE_NAME
+    return (
+        Path(dotfiles_dir) / "bin" / runtime_path("config_filename", CONFIG_FILE_NAME)
+    )
 
 
 def _legacy_config_paths(dotfiles_dir: Path) -> list[Path]:
@@ -306,7 +311,7 @@ def _load_hosts_config(
     *, read_only: bool = False, dotfiles_dir: Path | None = None
 ) -> dict[str, Any]:
     """Load hosts config from the requested repository root."""
-    root = Path(dotfiles_dir or DOTFILES_DIR)
+    root = Path(dotfiles_dir or runtime_path("dotfiles", DOTFILES_DIR))
     path = _hosts_path(root)
     legacy = _legacy_hosts_paths(root)
     try:
@@ -358,7 +363,7 @@ def _load_dotclirc_config(
     *, read_only: bool = False, dotfiles_dir: Path | None = None
 ) -> dict[str, Any]:
     """Load Dotclirc from the requested repository without path-global drift."""
-    root = Path(dotfiles_dir or DOTFILES_DIR)
+    root = Path(dotfiles_dir or runtime_path("dotfiles", DOTFILES_DIR))
     config_path = _config_path(root)
     legacy = _legacy_config_paths(root)
     try:
@@ -510,7 +515,7 @@ def _path_fingerprint(path: Path) -> dict[str, Any]:
 
 
 def _tracked_input_paths(dotfiles_dir: Path | None = None) -> dict[str, Path]:
-    root = Path(dotfiles_dir or DOTFILES_DIR)
+    root = Path(dotfiles_dir or runtime_path("dotfiles", DOTFILES_DIR))
     config_path = _config_path(root)
     paths: dict[str, Path] = {
         "__hosts_config__": _hosts_path(root),
@@ -924,7 +929,7 @@ def normalize_config(
     config: dict[str, Any], dotfiles_dir: Path | None = None
 ) -> dict[str, Any]:
     """Normalize legacy file maps while preserving recognized host metadata."""
-    root = Path(dotfiles_dir or DOTFILES_DIR)
+    root = Path(dotfiles_dir or runtime_path("dotfiles", DOTFILES_DIR))
     common_config = config.get("common")
     if isinstance(common_config, dict):
         for key, value in list(common_config.items()):
@@ -1131,7 +1136,7 @@ def _build_sourcing_manifest(
                 continue
             logical_key = f"sourcing:{_sourcing_logical_name(rel_path)}"
             manifest[logical_key] = {
-                "target": str(Path(HOME_DIR) / target),
+                "target": str(Path(runtime_path("home", HOME_DIR)) / target),
                 "order": _infer_order(entry, rel_path),
                 "category": category,
             }
@@ -1141,7 +1146,7 @@ def _build_sourcing_manifest(
                 continue
             logical_key = f"home:{target}"
             manifest[logical_key] = {
-                "target": str(Path(HOME_DIR) / target),
+                "target": str(Path(runtime_path("home", HOME_DIR)) / target),
                 "order": 100 + _infer_order(entry, rel_path),
                 "category": category,
             }
@@ -1328,9 +1333,9 @@ def _generate_impl(args, *, apply_targets: bool = False) -> dict[str, Any]:
     from .symlinks import create_symlinks
     from .zsh import render_zsh, startup_doctor
 
-    dotfiles_dir = DOTFILES_DIR
+    dotfiles_dir = runtime_path("dotfiles", DOTFILES_DIR)
     dry_run = bool(getattr(args, "dry_run", False))
-    hosts = get_hosts(read_only=dry_run, dotfiles_dir=dotfiles_dir)
+    hosts = get_hosts(read_only=True, dotfiles_dir=dotfiles_dir)
     current_host = _selected_host(getattr(args, "for_host", None))
     target_hosts = hosts if getattr(args, "all_hosts", False) else [current_host]
     if current_host not in hosts:
@@ -1343,47 +1348,103 @@ def _generate_impl(args, *, apply_targets: bool = False) -> dict[str, Any]:
         _legacy_stdout(f"Dotfiles dir: {dotfiles_dir}")
 
     state_file_path = state_file(dotfiles_dir)
-    if not dry_run:
-        migrate_legacy_builder_state(state_file_path)
-        if getattr(args, "delete_generated", False):
-            _clear_generated_shell(generated_shell_dir())
     refresh = bool(
         getattr(args, "refresh", False) or getattr(args, "delete_generated", False)
     )
-    if (
-        not getattr(args, "dry_run", False)
-        and not should_build_for_hosts(args, dotfiles_dir, hosts, state_file_path)
-        and not refresh
-    ):
-        _legacy_stdout("Generation skipped: No changes detected")
-        return {"host": current_host, "generated": False, "applied": False}
-
-    if not getattr(args, "dry_run", False):
-        backup_files(dotfiles_dir, getattr(args, "dry_run", False))
-
-    scans_by_host: dict[str, dict[str, Any]] = {}
-    for host in hosts:
-        scans_by_host[host] = scan_files(dotfiles_dir, host, read_only=dry_run)
-    all_scanned_mappings = _merge_scanned_mappings_by_host(hosts, scans_by_host)
-
-    config_file_path = _config_path(Path(dotfiles_dir))
-    existing_config: dict[str, Any] = {}
-    # Malformed configuration remains a hard input failure.
-    existing_config = _load_dotclirc_config(
-        read_only=dry_run, dotfiles_dir=dotfiles_dir
+    # A cache absent before legacy migration is conservatively regenerated. The
+    # plan is persisted before any live preparation/migration can write.
+    generate = (
+        dry_run
+        or refresh
+        or should_build_for_hosts(args, dotfiles_dir, hosts, state_file_path)
     )
 
-    hosts_metadata = _load_hosts_config(read_only=dry_run, dotfiles_dir=dotfiles_dir)
-    new_config = {"common": {}, "hosts": {}}
-    for host_name in hosts:
-        host_config = generate_dotsyncrc(
-            dotfiles_dir, all_scanned_mappings, host_name, existing_config
+    def prepare():
+        from .runtime_context import current_runtime
+        from .state_storage import context_directory
+
+        if get_hosts(read_only=False, dotfiles_dir=dotfiles_dir) != hosts:
+            raise ValueError("Enabled hosts changed after planning generation.")
+        active = current_runtime()
+        if active is None:
+            migrate_legacy_builder_state(state_file_path)
+        else:
+            context_directory(active, "builder", create=True)
+        if getattr(args, "delete_generated", False):
+            _clear_generated_shell(generated_shell_dir())
+
+    def apply_links():
+        result = execute_unit(
+            "local",
+            lambda: create_symlinks(
+                host=current_host,
+                all_hosts=False,
+                dry_run=False,
+                verbose=getattr(args, "verbose", False),
+                quiet=getattr(args, "quiet", False),
+                force=getattr(args, "force", False),
+            ),
+            succeeded=lambda value: value.ok,
         )
-        if not new_config["common"]:
-            new_config["common"] = host_config.get("common", {})
-        new_config["hosts"][host_name] = host_config["hosts"][host_name]
-    _preserve_disabled_host_fragments(
-        new_config, existing_config, hosts_metadata, hosts
+        if not result.ok:
+            raise ExternalServiceError(
+                result.summary or "Symlink reconciliation failed"
+            )
+
+    def inspect_startup():
+        for issue in startup_doctor(current_host):
+            _legacy_stdout(f"apply doctor: {issue}")
+
+    if not dry_run:
+        # Prepare, manifest transaction, each sourcing output, render, optional
+        # symlink reconciliation + doctor, and final builder-state persistence.
+        count = 1 + (4 + len(target_hosts) if generate else 0)
+        if apply_targets:
+            count += 2
+        declare_plan(("local", count))
+        local_unit(prepare)
+        if not generate:
+            _legacy_stdout("Generation skipped: No changes detected")
+            # Applying is not synonymous with generating: links can drift while
+            # the builder cache remains healthy.
+            if apply_targets:
+                apply_links()
+                local_unit(inspect_startup)
+            return {"host": current_host, "generated": False, "applied": apply_targets}
+        backup_files(dotfiles_dir, False)
+
+    def plan_configuration():
+        scans_by_host: dict[str, dict[str, Any]] = {}
+        for host in hosts:
+            scans_by_host[host] = scan_files(dotfiles_dir, host, read_only=dry_run)
+        all_scanned_mappings = _merge_scanned_mappings_by_host(hosts, scans_by_host)
+
+        config_file_path = _config_path(Path(dotfiles_dir))
+        existing_config: dict[str, Any] = {}
+        # Malformed configuration remains a hard input failure.
+        existing_config = _load_dotclirc_config(
+            read_only=dry_run, dotfiles_dir=dotfiles_dir
+        )
+
+        hosts_metadata = _load_hosts_config(
+            read_only=dry_run, dotfiles_dir=dotfiles_dir
+        )
+        new_config = {"common": {}, "hosts": {}}
+        for host_name in hosts:
+            host_config = generate_dotsyncrc(
+                dotfiles_dir, all_scanned_mappings, host_name, existing_config
+            )
+            if not new_config["common"]:
+                new_config["common"] = host_config.get("common", {})
+            new_config["hosts"][host_name] = host_config["hosts"][host_name]
+        _preserve_disabled_host_fragments(
+            new_config, existing_config, hosts_metadata, hosts
+        )
+
+        return all_scanned_mappings, config_file_path, new_config
+
+    all_scanned_mappings, config_file_path, new_config = (
+        plan_configuration() if dry_run else local_unit(plan_configuration)
     )
 
     if getattr(args, "dry_run", False):
@@ -1392,15 +1453,16 @@ def _generate_impl(args, *, apply_targets: bool = False) -> dict[str, Any]:
         )
         dump_yaml_to_stream(new_config, sys.stdout)
     else:
-        save_dotclirc(new_config, config_file_path)
+        local_unit(save_dotclirc, new_config, config_file_path)
 
     for host in target_hosts:
         flat_files: dict[str, Any] = {}
         flat_files.update(all_scanned_mappings.get("common", {}))
         flat_files.update(all_scanned_mappings.get("hosts", {}).get(host, {}))
-        generate_sourcing_sh(
-            dotfiles_dir, host, flat_files, getattr(args, "dry_run", False)
-        )
+        if dry_run:
+            generate_sourcing_sh(dotfiles_dir, host, flat_files, True)
+        else:
+            local_unit(generate_sourcing_sh, dotfiles_dir, host, flat_files, False)
 
     if dry_run:
         # render_zsh and the legacy symlink planner own loader references that
@@ -1445,28 +1507,15 @@ def _generate_impl(args, *, apply_targets: bool = False) -> dict[str, Any]:
             zsh_module._load_dotclirc = original_zsh_dotclirc
             symlinks_module.load_symlink_config = original_symlink_loader
     else:
-        render_zsh(current_host, dry_run=False)
+        local_unit(render_zsh, current_host, dry_run=False)
         if apply_targets:
-            symlink_result = create_symlinks(
-                host=current_host,
-                all_hosts=False,
-                dry_run=False,
-                verbose=getattr(args, "verbose", False),
-                quiet=getattr(args, "quiet", False),
-                force=getattr(args, "force", False),
+            apply_links()
+            local_unit(inspect_startup)
+        local_unit(
+            lambda: _save_builder_state(
+                state_file_path, _expected_builder_state(Path(dotfiles_dir), hosts)
             )
-            if not symlink_result.ok:
-                raise ExternalServiceError(
-                    symlink_result.summary or "Symlink reconciliation failed"
-                )
-            issues = startup_doctor(current_host)
-            if issues:
-                for issue in issues:
-                    _legacy_stdout(f"apply doctor: {issue}")
-
-    if not dry_run:
-        state = _expected_builder_state(Path(dotfiles_dir), hosts)
-        _save_builder_state(state_file_path, state)
+        )
 
     _legacy_stdout("Apply complete" if apply_targets else "Generate complete")
     return {"host": current_host, "generated": True, "applied": apply_targets}

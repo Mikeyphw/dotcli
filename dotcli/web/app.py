@@ -2,18 +2,24 @@
 
 from __future__ import annotations
 
-import base64
-import binascii
 import logging
-import os
 import secrets
+import threading
 import time
 from dataclasses import replace
 from pathlib import Path
 from typing import Optional
 from urllib.parse import urlencode
 
+from dotcli.runtime_context import RuntimeContext, current_runtime, runtime_scope
 from dotcli.version import get_version
+from dotcli.web.auth import SESSION_COOKIE_NAME, SESSION_TTL_SECONDS, WebAuth
+from dotcli.web.security import (
+    CredentialThrottle,
+    WebSecurityMiddleware,
+    configured_hosts,
+    security_headers,
+)
 
 try:  # pragma: no cover - exercised through create_app() when web deps are installed
     from fastapi import Request as FastAPIRequest
@@ -29,11 +35,13 @@ NullableText = Optional[str]
 CSRF_COOKIE_NAME = "dotcli_csrf_token"
 
 
-def create_app():
+def create_app(*, runtime_context: RuntimeContext | None = None):
+    bound_context = runtime_context or current_runtime()
     try:
         from fastapi import FastAPI, HTTPException
         from fastapi.responses import (
             HTMLResponse,
+            JSONResponse,
             PlainTextResponse,
             RedirectResponse,
             StreamingResponse,
@@ -50,9 +58,16 @@ def create_app():
         ) from exc
 
     from dotcli.errors import DotcliError, ValidationError
-    from dotcli.execution_coordinator import coordinated_execution, inspection_scope
+    from dotcli.execution_coordinator import (
+        coordinated_execution,
+        execution_history,
+        execution_receipt,
+        inspection_scope,
+        request_execution_cancel,
+    )
     from dotcli.web.errors import build_error_state
     from dotcli.web.operations_stream import (
+        OperationStreamManager,
         format_duration,
         start_streamed_operation,
         stream_manager,
@@ -78,7 +93,27 @@ def create_app():
     package_dir = Path(__file__).resolve().parent
     templates = Jinja2Templates(directory=str(package_dir / "templates"))
 
-    app = FastAPI(title="dotcli web", version=get_version())
+    app = FastAPI(
+        title="dotcli web", version=get_version(), docs_url=None, redoc_url=None
+    )
+    if bound_context is not None:
+        with runtime_scope(bound_context):
+            stream_manager = OperationStreamManager(runtime=bound_context)
+    allowed_hosts = configured_hosts()
+    auth = WebAuth()
+    credential_throttle = CredentialThrottle()
+
+    if bound_context is not None:
+
+        class RuntimeMiddleware:
+            def __init__(self, app):
+                self.app = app
+
+            async def __call__(self, scope, receive, send):
+                with runtime_scope(bound_context):
+                    await self.app(scope, receive, send)
+
+        app.add_middleware(RuntimeMiddleware)
 
     @app.middleware("http")
     async def read_only_discovery(request: FastAPIRequest, call_next):
@@ -106,6 +141,8 @@ def create_app():
 
     _flash_states: dict[str, dict[str, object]] = {}
     _FLASH_TTL_SECONDS = 600.0
+    _MAX_FLASH_STATES = 128
+    _flash_lock = threading.Lock()
 
     def _navigation_query_suffix(request: FastAPIRequest) -> str:
         params: dict[str, str] = {}
@@ -116,7 +153,7 @@ def create_app():
         return f"?{urlencode(params)}" if params else ""
 
     def _prune_flash_states() -> None:
-        now = time.time()
+        now = time.monotonic()
         expired = [
             token
             for token, payload in _flash_states.items()
@@ -126,24 +163,28 @@ def create_app():
             _flash_states.pop(token, None)
 
     def _store_flash(kind: str, **payload: object) -> str:
-        _prune_flash_states()
-        token = secrets.token_urlsafe(18)
-        _flash_states[token] = {
-            "kind": kind,
-            "expires_at": time.time() + _FLASH_TTL_SECONDS,
-            **payload,
-        }
-        return token
+        with _flash_lock:
+            _prune_flash_states()
+            if len(_flash_states) >= _MAX_FLASH_STATES:
+                _flash_states.pop(next(iter(_flash_states)))
+            token = secrets.token_urlsafe(18)
+            _flash_states[token] = {
+                "kind": kind,
+                "expires_at": time.monotonic() + _FLASH_TTL_SECONDS,
+                **payload,
+            }
+            return token
 
     def _load_flash(token: NullableText, kind: str) -> dict[str, object] | None:
         rendered = str(token or "").strip()
         if not rendered:
             return None
-        _prune_flash_states()
-        payload = _flash_states.get(rendered)
-        if not payload or payload.get("kind") != kind:
-            return None
-        return payload
+        with _flash_lock:
+            _prune_flash_states()
+            payload = _flash_states.get(rendered)
+            if not payload or payload.get("kind") != kind:
+                return None
+            return payload
 
     def _redirect(path: str, **params: object) -> RedirectResponse:
         query = {
@@ -155,9 +196,6 @@ def create_app():
         return RedirectResponse(target, status_code=303)
 
     def _csrf_token_for(request: FastAPIRequest) -> str:
-        existing = request.cookies.get(CSRF_COOKIE_NAME)
-        if existing:
-            return existing
         token = getattr(request.state, "csrf_token", None)
         if token:
             return token
@@ -167,8 +205,9 @@ def create_app():
 
     @app.middleware("http")
     async def attach_csrf_cookie(request: FastAPIRequest, call_next):
-        request.state.csrf_token = request.cookies.get(
-            CSRF_COOKIE_NAME
+        session = getattr(request.state, "web_session", None)
+        request.state.csrf_token = (
+            session.csrf if session else request.cookies.get(CSRF_COOKIE_NAME)
         ) or secrets.token_urlsafe(24)
         response = await call_next(request)
         if request.cookies.get(CSRF_COOKIE_NAME) != request.state.csrf_token:
@@ -176,7 +215,7 @@ def create_app():
                 CSRF_COOKIE_NAME,
                 request.state.csrf_token,
                 httponly=False,
-                secure=False,
+                secure=request.url.scheme == "https",
                 samesite="lax",
             )
         return response
@@ -189,6 +228,7 @@ def create_app():
             "nav_items": nav_items,
             "nav_query_suffix": _navigation_query_suffix(request),
             "csrf_token": _csrf_token_for(request),
+            "web_session": getattr(request.state, "web_session", None) is not None,
             **context,
         }
         return templates.TemplateResponse(
@@ -201,33 +241,42 @@ def create_app():
     def _is_truthy(value: object) -> bool:
         return str(value or "").lower() in {"1", "true", "on", "yes"}
 
-    def _web_authenticated(request: FastAPIRequest) -> bool:
-        expected = os.environ.get("DOTCLI_WEB_AUTH_TOKEN", "").strip()
-        if not expected:
-            return not _is_truthy(os.environ.get("DOTCLI_WEB_ALLOW_REMOTE"))
-        authorization = str(request.headers.get("authorization") or "")
-        submitted = str(request.headers.get("x-dotcli-web-token") or "").strip()
-        if authorization.lower().startswith("bearer "):
-            submitted = authorization[7:].strip()
-        elif authorization.lower().startswith("basic "):
-            try:
-                credentials = base64.b64decode(authorization[6:], validate=True).decode(
-                    "utf-8"
-                )
-                username, separator, submitted = credentials.partition(":")
-                if username != "dotcli" or not separator:
-                    return False
-            except (ValueError, UnicodeError, binascii.Error):
-                return False
-        return secrets.compare_digest(
-            submitted.encode("utf-8"), expected.encode("utf-8")
+    def _credentials(request: FastAPIRequest):
+        return (
+            request.headers.get("authorization", ""),
+            request.headers.get("x-dotcli-web-token", ""),
+            request.cookies.get(SESSION_COOKIE_NAME, ""),
+        )
+
+    def _throttled_response(retry_after: int):
+        return PlainTextResponse(
+            "Too many failed authentication attempts",
+            status_code=429,
+            headers={"Retry-After": str(retry_after)},
         )
 
     @app.middleware("http")
     async def require_web_auth(request: FastAPIRequest, call_next):
-        if not _web_authenticated(request):
+        credentials = _credentials(request)
+        explicit = bool(credentials[0] or credentials[1]) and auth.required()
+        if explicit:
+            retry_after = credential_throttle.check(request.scope)
+            if retry_after:
+                return _throttled_response(retry_after)
+        authenticated, session = auth.authenticate(*credentials)
+        if explicit:
+            if authenticated:
+                credential_throttle.succeeded(request.scope)
+            else:
+                credential_throttle.failed(request.scope)
+        request.state.web_session = session
+        login_route = request.url.path == "/auth/login" and request.method in {
+            "GET",
+            "POST",
+        }
+        if not authenticated and not login_route:
             return PlainTextResponse(
-                "DotCLI authentication required.",
+                "DotCLI authentication required. Browser login: /auth/login",
                 status_code=401,
                 headers={
                     "WWW-Authenticate": 'Basic realm="DotCLI"',
@@ -235,21 +284,75 @@ def create_app():
                 },
             )
         response = await call_next(request)
-        if os.environ.get("DOTCLI_WEB_AUTH_TOKEN", "").strip():
+        if auth.required() or login_route:
             response.headers["Cache-Control"] = "no-store"
         return response
 
     async def _validate_csrf(request: FastAPIRequest) -> None:
         form = await request.form()
         submitted = str(form.get("csrf_token") or "").strip()
-        expected = str(
-            request.cookies.get(CSRF_COOKIE_NAME)
-            or getattr(request.state, "csrf_token", "")
-        ).strip()
-        if not submitted or not expected or submitted != expected:
+        cookie = request.cookies.get(CSRF_COOKIE_NAME, "")
+        expected = getattr(request.state, "csrf_token", "")
+        if (
+            not submitted
+            or not cookie
+            or not expected
+            or not secrets.compare_digest(submitted.encode(), expected.encode())
+            or not secrets.compare_digest(cookie.encode(), expected.encode())
+        ):
             raise ValidationError(
                 "CSRF token validation failed. Reload the page and submit the form again."
             )
+
+    def _login_page(request: FastAPIRequest, *, failed=False, status_code=200):
+        return render(request, "login.html", status_code=status_code, failed=failed)
+
+    @app.get("/auth/login", response_class=HTMLResponse)
+    def web_login_page(request: FastAPIRequest):
+        if not auth.required() or request.state.web_session:
+            return _redirect("/")
+        return _login_page(request)
+
+    @app.post("/auth/login", response_class=HTMLResponse)
+    async def web_login(request: FastAPIRequest):
+        await _validate_csrf(request)
+        form = await request.form()
+        retry_after = credential_throttle.check(request.scope)
+        if retry_after:
+            return _throttled_response(retry_after)
+        result = auth.login(
+            str(form.get("token") or ""), request.cookies.get(SESSION_COOKIE_NAME, "")
+        )
+        if result is None:
+            credential_throttle.failed(request.scope)
+            return _login_page(request, failed=True, status_code=401)
+        credential_throttle.succeeded(request.scope)
+        identifier, session = result
+        request.state.csrf_token = session.csrf
+        response = _redirect("/")
+        response.set_cookie(
+            SESSION_COOKIE_NAME,
+            identifier,
+            max_age=SESSION_TTL_SECONDS,
+            httponly=True,
+            secure=request.url.scheme == "https",
+            samesite="strict",
+        )
+        return response
+
+    @app.post("/auth/logout")
+    async def web_logout(request: FastAPIRequest):
+        await _validate_csrf(request)
+        auth.revoke(request.cookies.get(SESSION_COOKIE_NAME, ""))
+        request.state.csrf_token = secrets.token_urlsafe(24)
+        response = _redirect("/auth/login")
+        response.delete_cookie(
+            SESSION_COOKIE_NAME,
+            httponly=True,
+            secure=request.url.scheme == "https",
+            samesite="strict",
+        )
+        return response
 
     @app.exception_handler(DotcliError)
     async def handle_dotcli_error(request: FastAPIRequest, exc: DotcliError):
@@ -266,8 +369,11 @@ def create_app():
 
     @app.exception_handler(Exception)
     async def handle_unexpected_error(request: FastAPIRequest, exc: Exception):
-        error_state = build_error_state(exc, path=str(request.url.path))
-        return render(
+        # Do not expose arbitrary exception strings or request-derived credentials.
+        error_state = build_error_state(
+            exc, path=str(request.url.path), detail="Unexpected internal failure."
+        )
+        response = render(
             request,
             "error_page.html",
             page_title=error_state.title,
@@ -275,6 +381,20 @@ def create_app():
             active_path=str(request.url.path),
             error_state=error_state,
             status_code=error_state.status_code,
+        )
+
+        response.headers.update(security_headers(request.url.scheme))
+        return response
+
+    @app.get("/docs", response_class=HTMLResponse, include_in_schema=False)
+    @app.get("/redoc", response_class=HTMLResponse, include_in_schema=False)
+    def local_api_reference(request: FastAPIRequest):
+        return render(
+            request,
+            "api_reference.html",
+            page_title="API reference",
+            page_subtitle="Local endpoint documentation",
+            paths=app.openapi().get("paths", {}),
         )
 
     def _render_symlinks_page(request: FastAPIRequest, state, *, error_state=None):
@@ -312,6 +432,12 @@ def create_app():
                 logging.getLogger(__name__).warning(
                     "Operation history unavailable for page state"
                 )
+        try:
+            shared_history = execution_history(limit=20)
+            shared_history_error = False
+        except (DotcliError, OSError, ValueError, TypeError):
+            shared_history = []
+            shared_history_error = True
         return render(
             request,
             "operations.html",
@@ -323,6 +449,8 @@ def create_app():
             page_feedback=_operations_feedback(state),
             stream_job=stream_job,
             selected_job_id=selected_job_id,
+            shared_history=shared_history,
+            shared_history_error=shared_history_error,
             status_code=error_state.status_code if error_state is not None else 200,
         )
 
@@ -665,7 +793,9 @@ def create_app():
             return _render_symlinks_page(request, state, error_state=error_state)
 
         try:
-            with coordinated_execution("web", "symlinks-apply"):
+            with coordinated_execution(
+                "web", "symlinks-apply", contract_action="symlinks-apply"
+            ) as lease:
                 state = apply_symlinks_state(
                     host=host,
                     all_hosts=all_hosts,
@@ -674,6 +804,9 @@ def create_app():
                     plan_digest=plan_digest,
                     require_preview=True,
                 )
+                if state.error:
+                    lease.outcome = "error"
+                    lease.exit_code = 5
             error_state = (
                 build_error_state(
                     RuntimeError(state.error),
@@ -847,6 +980,7 @@ def create_app():
         host = str(form.get("host") or "") or None
         hosts = [str(value) for value in form.getlist("hosts") if str(value)]
         all_hosts = _is_truthy(form.get("all_hosts"))
+        git_remote = _is_truthy(form.get("git_remote"))
         action = str(form.get("action") or "")
         command = str(form.get("command") or "") or None
         dry_run = _is_truthy(form.get("dry_run"))
@@ -857,18 +991,6 @@ def create_app():
 
         with inspection_scope():
             state = load_operations_state(host=host, selected_hosts=selected_hosts)
-        try:
-            validate_operation_request(
-                action,
-                state,
-                command=command,
-                hosts=hosts,
-                all_hosts=all_hosts,
-            )
-        except ValidationError as exc:
-            error_state = build_error_state(exc, path="/operations/run")
-            return _render_operations_page(request, state, error_state=error_state)
-
         requires_confirmation = (
             not dry_run and str(action or "").strip().lower() != "git-status"
         )
@@ -881,6 +1003,20 @@ def create_app():
             )
             return _render_operations_page(request, state, error_state=error_state)
 
+        try:
+            validate_operation_request(
+                action,
+                state,
+                command=command,
+                hosts=hosts,
+                all_hosts=all_hosts,
+                host=host,
+                git_remote=git_remote,
+            )
+        except ValidationError as exc:
+            error_state = build_error_state(exc, path="/operations/run")
+            return _render_operations_page(request, state, error_state=error_state)
+
         if stream:
             job = start_streamed_operation(
                 action,
@@ -890,6 +1026,8 @@ def create_app():
                 command=command,
                 dry_run=dry_run,
                 verbose=verbose,
+                **({"git_remote": True} if git_remote else {}),
+                **({"manager": stream_manager} if bound_context is not None else {}),
             )
             snapshot = job.snapshot()
             flash = _store_flash(
@@ -922,6 +1060,7 @@ def create_app():
                 command=command,
                 dry_run=dry_run,
                 verbose=verbose,
+                **({"git_remote": True} if git_remote else {}),
             ),
         )
         if job.result_state is None or job.status == "recovery-required":
@@ -935,6 +1074,16 @@ def create_app():
         state = job.result_state
         flash = _store_flash("operations", state=state)
         return _redirect("/operations", flash=flash, host=host)
+
+    @app.get("/operations/execution/{identifier}/receipt")
+    def shared_execution_receipt(identifier: str):
+        return execution_receipt(identifier)
+
+    @app.post("/operations/execution/{identifier}/cancel")
+    async def shared_execution_cancel(request: FastAPIRequest, identifier: str):
+        await _validate_csrf(request)
+        request_execution_cancel(identifier)
+        return _redirect("/operations")
 
     @app.get("/operations/jobs/{job_id}/events")
     def operations_stream_events(request: FastAPIRequest, job_id: str):
@@ -950,7 +1099,14 @@ def create_app():
             if after_event_id is not None
             else stream_manager.event_stream(job_id)
         )
-        return StreamingResponse(stream, media_type="text/event-stream")
+
+        def authenticated_stream():
+            for event in stream:
+                if not auth.authenticate(*_credentials(request))[0]:
+                    break
+                yield event
+
+        return StreamingResponse(authenticated_stream(), media_type="text/event-stream")
 
     @app.post("/operations/jobs/{job_id}/cancel", response_class=HTMLResponse)
     async def operations_cancel_job(request: FastAPIRequest, job_id: str):
@@ -1015,6 +1171,44 @@ def create_app():
             selected_job_id=job_id,
         )
 
+    @app.get("/api/config/schemas")
+    def configuration_schemas(kind: NullableText = None, version: int = 1):
+        from dotcli.config_schemas import schema_catalog
+
+        try:
+            return schema_catalog(kind, version=version)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from None
+
+    @app.get("/api/config/validate")
+    def configuration_validation(kind: NullableText = None, version: int = 1):
+        from dotcli.config_schemas import inspect_configurations
+
+        try:
+            result = inspect_configurations(kind, version=version)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from None
+        status = (
+            422 if result["invalid_count"] else 200 if result["valid_count"] else 404
+        )
+        return JSONResponse(result, status_code=status)
+
+    @app.get("/api/config/effective")
+    def configuration_effective(
+        host: NullableText = None, context: NullableText = None
+    ):
+        from dotcli.effective_config import inspect_effective_configuration
+
+        result = inspect_effective_configuration(host, context)
+        status = {
+            "valid": 200,
+            "not_found": 404,
+            "changed": 409,
+            "conflict": 409,
+            "invalid": 422,
+        }[result["status"]]
+        return JSONResponse(result, status_code=status)
+
     @app.get("/diagnostics", response_class=HTMLResponse)
     def diagnostics(
         request: FastAPIRequest, host: NullableText = None, context: NullableText = None
@@ -1030,4 +1224,6 @@ def create_app():
             active_path="/diagnostics",
         )
 
+    # Register last so untrusted requests cannot reach authentication or forms.
+    app.add_middleware(WebSecurityMiddleware, allowed_hosts=allowed_hosts)
     return app

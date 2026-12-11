@@ -1,6 +1,11 @@
 {% extends "base.html" %}
 {% block content %}
 <section class="panel">
+  <div class="panel-header"><h2>Configuration schemas</h2></div>
+  <p>Inspect the active repository's configuration without migrating files or decrypting secrets.</p>
+  <p><a href="/api/config/schemas">Schema catalog (JSON)</a> · <a href="/api/config/validate">Validate configuration (JSON)</a> · <a href="/api/config/effective">Effective configuration (JSON)</a></p>
+</section>
+<section class="panel">
   <div class="panel-header">
     <h2>Shared service diagnostics</h2>
     <span>{{ state.messages|length }}</span>

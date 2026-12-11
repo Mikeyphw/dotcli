@@ -29,6 +29,7 @@ from dotcli.invariants import (
     validate_port,
 )
 from dotcli.paths import DOTFILES_DIR, hosts_file, legacy_hosts_files
+from dotcli.runtime_context import runtime_path
 
 # Preserve established module-level imports for existing callers.
 dotclirc_dir = _dotclirc_dir
@@ -259,7 +260,7 @@ def plan_host_scaffold(
     if kind is not None:
         scaffold_metadata["kind"] = kind
     host_kind = canonical_host_kind(host, scaffold_metadata)
-    host_root = (dotfiles_dir or DOTFILES_DIR) / host
+    host_root = (dotfiles_dir or runtime_path("dotfiles", DOTFILES_DIR)) / host
     created: list[Path] = []
     pending_dirs: list[Path] = []
     pending_files: dict[Path, str] = {}

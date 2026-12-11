@@ -16,6 +16,7 @@ from . import paths as _paths
 from .builder import get_host
 from .cancellation import checkpoint, mark_uncertain, run_cancellable
 from .errors import ValidationError
+from .execution_progress import declare_plan, execute_unit
 from .paths import repository_root
 from .results import OperationResult
 from .rsync import get_host_metadata, get_hosts, is_chroot_host, rsync_exec
@@ -58,6 +59,18 @@ def _remote_dotcli_command_for_host(host: str, *args: str) -> str:
     return f"zsh -lc {shlex.quote(dotcli_command)}"
 
 
+def _foreground_git(*args: str) -> list[str]:
+    """Keep implicit Git maintenance outside supervised live operations.
+
+    Git's detached automatic maintenance can outlive its successful command
+    leader. Do not relax descendant ownership or rewrite repository settings;
+    disable auto-maintenance for this invocation only. Explicit maintenance
+    remains available to the owner outside a DotCLI transaction. Receiving
+    repositories retain their independent maintenance policy.
+    """
+    return ["git", "-c", "maintenance.auto=false", "-c", "gc.auto=0", *args]
+
+
 def git_push(
     dry_run=False, verbose=False, auto_add=False, message=DEFAULT_PUSH_MESSAGE
 ):
@@ -79,8 +92,8 @@ def git_push(
     )
     add_cmd = ["git", "add", "-A"]
     diff_cmd = ["git", "diff", "--cached", "--quiet", "--exit-code"]
-    commit_cmd = ["git", "commit", "-m", commit_message]
-    push_cmd = ["git", "push"]
+    commit_cmd = _foreground_git("commit", "-m", commit_message)
+    push_cmd = _foreground_git("push")
     if verbose:
         push_cmd.append("--verbose")
 
@@ -159,7 +172,7 @@ def git_push(
             )
             if part
         )
-        if command[:2] == ["git", "push"] and (
+        if command == push_cmd and (
             "non-fast-forward" in error_details
             or "Updates were rejected" in error_details
         ):
@@ -181,7 +194,7 @@ def git_pull(dry_run=False, verbose=False):
         console.print(f"[red]Error: DOTCLI directory {repo_dir} does not exist[/red]")
         return False
 
-    cmd = ["git", "pull"]
+    cmd = _foreground_git("pull")
     if verbose:
         cmd.append("--verbose")
 
@@ -237,109 +250,130 @@ def git_status(dry_run=False, verbose=False):
     return True
 
 
-def _resolve_push_targets(args) -> list[str]:
-    selected_hosts = list(getattr(args, "hosts", []) or [])
-    if selected_hosts:
+def select_git_targets(action, *, selected=(), all_hosts=False):
+    """Resolve CLI/Web propagation before local or remote effects are possible."""
+    if action not in {"git-push", "git-pull"}:
+        raise ValidationError("Unsupported Git propagation action.")
+    if selected and action == "git-pull":
+        raise ValidationError("Git pull propagation requires all hosts.")
+    if selected:
         enabled_hosts = get_hosts()
-        invalid = [host for host in selected_hosts if host not in enabled_hosts]
+        invalid = [host for host in selected if host not in enabled_hosts]
         if invalid:
-            raise ValueError(f"Unknown or disabled host(s): {', '.join(invalid)}")
-        return selected_hosts
-    if getattr(args, "all", False):
+            raise ValidationError(f"Unknown or disabled host(s): {', '.join(invalid)}")
+        return list(dict.fromkeys(selected))
+    if all_hosts:
         current_host = get_host()
-        hosts = get_hosts()
-        return [h for h in hosts if h != current_host and not is_chroot_host(h)]
+        return list(
+            dict.fromkeys(
+                host
+                for host in get_hosts()
+                if host != current_host and not is_chroot_host(host)
+            )
+        )
     return []
+
+
+def execute_git_plan(action, target_hosts, *, local, remote):
+    """Execute an ordered plan with a single stop/continue policy for both UIs.
+
+    The caller owns presentation; this function owns the durable boundaries.
+    Remote commands are resolved before starting any unit.
+    """
+    if action not in {"git-push", "git-pull"}:
+        raise ValidationError("Unsupported Git execution action.")
+    remote_action = "pull" if action == "git-push" else "push"
+    units = [
+        ("remote", host, _remote_dotcli_command_for_host(host, "git", remote_action))
+        for host in target_hosts
+    ]
+    local_unit = ("local", "local", None)
+    if action == "git-push":
+        units.insert(0, local_unit)
+        declare_plan(("local", 1), ("remote", len(target_hosts)))
+    else:
+        units.append(local_unit)
+        declare_plan(("remote", len(target_hosts)), ("local", 1))
+    outcomes = []
+    for kind, host, command in units:
+        checkpoint()
+        ok = execute_unit(
+            kind,
+            (
+                local
+                if kind == "local"
+                else lambda host=host, command=command: remote(host, command)
+            ),
+        )
+        outcomes.append((host, bool(ok)))
+        if action == "git-push" and kind == "local" and not ok:
+            break
+    return outcomes
+
+
+def _resolve_push_targets(args) -> list[str]:
+    return select_git_targets(
+        "git-push",
+        selected=list(getattr(args, "hosts", []) or []),
+        all_hosts=getattr(args, "all", False),
+    )
+
+
+def _git_main_remote(host, command, *, args, direction):
+    Console().print(f"[blue]Running dotcli {direction} on {host}...[/blue]")
+    return rsync_exec(host, command, dry_run=args.dry_run, verbose=args.verbose)
 
 
 def git_push_main(args):
     """Run git push locally and propagate pull to requested hosts."""
-    try:
-        target_hosts = _resolve_push_targets(args)
-    except ValueError as exc:
-        raise ValidationError(str(exc)) from exc
-
-    success = git_push(
-        dry_run=args.dry_run,
-        verbose=args.verbose,
-        auto_add=getattr(args, "auto_add", False),
-        message=getattr(args, "message", DEFAULT_PUSH_MESSAGE),
+    outcomes = execute_git_plan(
+        "git-push",
+        _resolve_push_targets(args),
+        local=lambda: git_push(
+            dry_run=args.dry_run,
+            verbose=args.verbose,
+            auto_add=getattr(args, "auto_add", False),
+            message=getattr(args, "message", DEFAULT_PUSH_MESSAGE),
+        ),
+        remote=lambda host, command: _git_main_remote(
+            host, command, args=args, direction="pull"
+        ),
     )
-    if not success:
-        return OperationResult.failure("Git push failed", failures=("local",))
-
-    successes = ["local"]
-    failed_hosts: list[str] = []
-    warnings: list[str] = []
-    if target_hosts:
-        console = Console()
-        for host in target_hosts:
-            checkpoint()
-            console.print(f"[blue]Running dotcli pull on {host}...[/blue]")
-            if rsync_exec(
-                host,
-                _remote_dotcli_command_for_host(host, "git", "pull"),
-                dry_run=args.dry_run,
-                verbose=args.verbose,
-            ):
-                successes.append(host)
-            else:
-                failed_hosts.append(host)
-        if failed_hosts:
-            console.print(
-                f"[yellow]Remote pull failed on: {', '.join(failed_hosts)}[/yellow]"
-            )
-            return OperationResult.failure(
-                "Git push completed with remote propagation failures",
-                successes=successes,
-                failures=failed_hosts,
-                warnings=warnings,
-            )
-    return OperationResult.success(
-        "Git push completed", successes=successes, warnings=warnings
-    )
+    successes = [host for host, ok in outcomes if ok]
+    failed_hosts = [host for host, ok in outcomes if not ok]
+    if failed_hosts:
+        if outcomes[0] == ("local", False):
+            return OperationResult.failure("Git push failed", failures=("local",))
+        Console().print(
+            f"[yellow]Remote pull failed on: {', '.join(failed_hosts)}[/yellow]"
+        )
+        return OperationResult.failure(
+            "Git push completed with remote propagation failures",
+            successes=successes,
+            failures=failed_hosts,
+        )
+    return OperationResult.success("Git push completed", successes=successes)
 
 
 def git_pull_main(args):
     """Run requested remote pushes and then pull locally."""
-    successes: list[str] = []
-    failed_hosts: list[str] = []
-    warnings: list[str] = []
-    if getattr(args, "all", False):
-        console = Console()
-        current_host = get_host()
-        hosts = get_hosts()
-        other_hosts = [h for h in hosts if h != current_host and not is_chroot_host(h)]
-        for host in other_hosts:
-            checkpoint()
-            console.print(f"[blue]Running dotcli push on {host}...[/blue]")
-            if rsync_exec(
-                host,
-                _remote_dotcli_command_for_host(host, "git", "push"),
-                dry_run=args.dry_run,
-                verbose=args.verbose,
-            ):
-                successes.append(host)
-            else:
-                failed_hosts.append(host)
-
-    checkpoint()
-    success = git_pull(dry_run=args.dry_run, verbose=args.verbose)
-    if success:
-        successes.append("local")
-    else:
-        failed_hosts.append("local")
-
+    outcomes = execute_git_plan(
+        "git-pull",
+        select_git_targets("git-pull", all_hosts=getattr(args, "all", False)),
+        local=lambda: git_pull(dry_run=args.dry_run, verbose=args.verbose),
+        remote=lambda host, command: _git_main_remote(
+            host, command, args=args, direction="push"
+        ),
+    )
+    successes = [host for host, ok in outcomes if ok]
+    failed_hosts = [host for host, ok in outcomes if not ok]
     if failed_hosts:
         return OperationResult.failure(
             "Git pull completed with failures",
             successes=successes,
             failures=failed_hosts,
-            warnings=warnings,
         )
-    return OperationResult.success(
-        "Git pull completed", successes=successes, warnings=warnings
-    )
+    return OperationResult.success("Git pull completed", successes=successes)
 
 
 def git_status_main(args):
@@ -379,17 +413,14 @@ def _git_state(repo_dir: Path) -> str:
 
 def _continue_command_for_state(state: str) -> list[str]:
     if state == "rebase":
-        return ["git", "rebase", "--continue"]
+        return _foreground_git("rebase", "--continue")
     if state == "cherry-pick":
-        return ["git", "cherry-pick", "--continue"]
+        return _foreground_git("cherry-pick", "--continue")
     if state == "revert":
-        return ["git", "revert", "--continue"]
-    return [
-        "git",
-        "commit",
-        "-m",
-        "Resolved merge conflicts by accepting incoming changes",
-    ]
+        return _foreground_git("revert", "--continue")
+    return _foreground_git(
+        "commit", "-m", "Resolved merge conflicts by accepting incoming changes"
+    )
 
 
 def _resolution_commands(entry: ConflictEntry) -> list[list[str]]:
@@ -490,7 +521,10 @@ def resolve_conflicts(dry_run=False, verbose=False):
 
 def resolve_conflicts_main(args):
     """Run conflict resolution with a typed result."""
-    if resolve_conflicts(dry_run=args.dry_run, verbose=args.verbose):
+    declare_plan(("local", 1))
+    if execute_unit(
+        "local", lambda: resolve_conflicts(dry_run=args.dry_run, verbose=args.verbose)
+    ):
         return OperationResult.success(
             "Git conflict resolution completed", successes=("local",)
         )

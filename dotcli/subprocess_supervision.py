@@ -226,6 +226,10 @@ def supervise(
     kwargs["start_new_session"] = group
     kwargs["bufsize"] = 0
     deadline = None if timeout is None else time.monotonic() + timeout
+    from .runtime_context import current_runtime, runtime_child_environment
+
+    if current_runtime() is not None:
+        kwargs["env"] = runtime_child_environment(kwargs.get("env"))
     child = subprocess.Popen(args, **kwargs)
     buffers = {"stdout": bytearray(), "stderr": bytearray()}
     present = {name: getattr(child, name) is not None for name in buffers}

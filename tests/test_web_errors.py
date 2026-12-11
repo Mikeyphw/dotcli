@@ -26,7 +26,12 @@ def test_global_exception_handler_renders_friendly_error_page(monkeypatch):
 
     from dotcli.web.app import create_app
 
-    client = TestClient(create_app(), raise_server_exceptions=False)
+    client = TestClient(
+        create_app(),
+        base_url="http://localhost",
+        client=("127.0.0.1", 50000),
+        raise_server_exceptions=False,
+    )
     response = client.get("/hosts")
 
     assert response.status_code == 502
@@ -36,7 +41,6 @@ def test_global_exception_handler_renders_friendly_error_page(monkeypatch):
 
 
 def test_inline_state_error_uses_consistent_error_summary(monkeypatch):
-    from dataclasses import replace
     from fastapi.testclient import TestClient
 
     from dotcli.web.state import SymlinksPageState
@@ -57,7 +61,9 @@ def test_inline_state_error_uses_consistent_error_summary(monkeypatch):
 
     from dotcli.web.app import create_app
 
-    client = TestClient(create_app())
+    client = TestClient(
+        create_app(), base_url="http://localhost", client=("127.0.0.1", 50000)
+    )
     response = client.get("/symlinks")
 
     assert response.status_code == 500
@@ -69,6 +75,7 @@ def test_inline_state_error_uses_consistent_error_summary(monkeypatch):
 
 def test_live_operation_confirmation_preserves_validation_status(monkeypatch):
     from fastapi.testclient import TestClient
+
     from dotcli.web.app import create_app
     from dotcli.web.state import OperationsPageState
 
@@ -86,7 +93,9 @@ def test_live_operation_confirmation_preserves_validation_status(monkeypatch):
             recent_jobs=[],
         ),
     )
-    client = TestClient(create_app())
+    client = TestClient(
+        create_app(), base_url="http://localhost", client=("127.0.0.1", 50000)
+    )
     first = client.get("/operations")
     csrf = first.cookies.get("dotcli_csrf_token")
     response = client.post(
@@ -105,10 +114,13 @@ def test_live_operation_confirmation_preserves_validation_status(monkeypatch):
 
 def test_missing_job_sse_is_http_404(monkeypatch):
     from fastapi.testclient import TestClient
+
     from dotcli.web.app import create_app
     from dotcli.web.operations_stream import OperationStreamManager
 
     manager = OperationStreamManager()
     monkeypatch.setattr("dotcli.web.operations_stream.stream_manager", manager)
-    response = TestClient(create_app()).get("/operations/jobs/missing/events")
+    response = TestClient(
+        create_app(), base_url="http://localhost", client=("127.0.0.1", 50000)
+    ).get("/operations/jobs/missing/events")
     assert response.status_code == 404

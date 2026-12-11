@@ -45,12 +45,17 @@ class CancellationToken:
         self.completed: list[str] = []
         self.uncertain = False
         self.supervision_failure: SupervisionError | None = None
+        self.external_request: Callable[[], bool] | None = None
 
     def request(self) -> None:
         self.requested.set()
 
     def is_requested(self) -> bool:
-        return self.signal_requested or self.requested.is_set()
+        return (
+            self.signal_requested
+            or self.requested.is_set()
+            or bool(self.external_request and self.external_request())
+        )
 
     def stop(self, *, uncertain: bool = False) -> OperationCancelled:
         self.uncertain |= uncertain
@@ -75,6 +80,19 @@ def cancellation_scope(token: CancellationToken):
         yield token
     finally:
         _current.reset(marker)
+
+
+@contextmanager
+def external_cancellation_scope(check: Callable[[], bool]):
+    token = _current.get()
+    previous = token.external_request if token else None
+    if token is not None:
+        token.external_request = check
+    try:
+        yield
+    finally:
+        if token is not None:
+            token.external_request = previous
 
 
 @contextmanager

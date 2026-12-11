@@ -11,6 +11,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from dotcli.completion_kinds import COMPLETION_KINDS
+from dotcli.runtime_context import runtime_path
+
 from . import completion_manager as completions
 from .asset_transactions import (
     FilesystemTransaction,
@@ -52,6 +55,7 @@ from .completion_manager import (
     set_completion_enabled as _set_completion_enabled,
 )
 from .config_io import atomic_write_text, dump_yaml, load_yaml
+from .config_revisions import configuration_exists
 from .config_validation import format_config_error, validate_binaries_config
 from .errors import ManifestValueError
 from .filesystem_integrity import (
@@ -93,7 +97,7 @@ DEFAULT_INTERPRETERS = [
     "node",
     "ruby",
 ]
-DEFAULT_COMPLETION_KINDS = ["zsh", "bash", "fish", "generated"]
+DEFAULT_COMPLETION_KINDS = list(COMPLETION_KINDS)
 IGNORED_BIN_SUFFIXES = {".md", ".markdown", ".txt"}
 
 
@@ -107,7 +111,7 @@ def _default_binaries_manifest_path() -> Path:
 
 def load_binaries_manifest(path: Path | None = None) -> dict[str, Any]:
     manifest_path = path or _default_binaries_manifest_path()
-    if not manifest_path.exists():
+    if not configuration_exists(manifest_path):
         return _empty_binaries_manifest()
     try:
         data = load_yaml(manifest_path)
@@ -129,18 +133,20 @@ def _timestamp() -> str:
 
 def _binary_root(scope: str, host: str | None = None) -> Path:
     if scope == "common":
-        return DOTFILES_DIR / "common" / "bin"
+        return runtime_path("dotfiles", DOTFILES_DIR) / "common" / "bin"
     if not host:
         raise ValueError("host scope requires a host name")
-    return DOTFILES_DIR / validate_host_id(host) / "bin"
+    return runtime_path("dotfiles", DOTFILES_DIR) / validate_host_id(host) / "bin"
 
 
 def _completion_root(scope: str, host: str | None = None) -> Path:
     if scope == "common":
-        return DOTFILES_DIR / "common" / "completions"
+        return runtime_path("dotfiles", DOTFILES_DIR) / "common" / "completions"
     if not host:
         raise ValueError("host scope requires a host name")
-    return DOTFILES_DIR / validate_host_id(host) / "completions"
+    return (
+        runtime_path("dotfiles", DOTFILES_DIR) / validate_host_id(host) / "completions"
+    )
 
 
 def _completion_file_name(target_name: str, kind: str = "zsh") -> str:
@@ -233,7 +239,9 @@ def _git_status_for_paths(paths: list[Path]) -> str:
     relative_paths = []
     for path in paths:
         try:
-            relative_paths.append(str(path.relative_to(DOTCLI_DIR)))
+            relative_paths.append(
+                str(path.relative_to(runtime_path("repository", DOTCLI_DIR)))
+            )
         except ValueError:
             continue
     if not relative_paths:
@@ -241,7 +249,7 @@ def _git_status_for_paths(paths: list[Path]) -> str:
     result = run_cancellable(
         ["git", "status", "--short", "--", *relative_paths],
         mutating=False,
-        cwd=DOTCLI_DIR,
+        cwd=runtime_path("repository", DOTCLI_DIR),
         text=True,
         capture_output=True,
         check=False,
@@ -257,7 +265,7 @@ def _resolve_entry_path(entry: dict[str, Any]) -> Path:
     if not source_path:
         raise ValueError("entry is missing source_path")
     relative = safe_relative_path(source_path, "binary source_path")
-    base = Path(DOTFILES_DIR).resolve(strict=False)
+    base = Path(runtime_path("dotfiles", DOTFILES_DIR)).resolve(strict=False)
     candidate = base / relative
     # Resolve the parent to reject symlink-directory escapes while intentionally
     # preserving the final component itself. Binary assets may legitimately be
@@ -275,7 +283,9 @@ def _resolve_completion_path(entry: dict[str, Any]) -> Path | None:
     path = str(completion.get("path", "")).strip()
     if not path:
         return None
-    return confined_path(DOTFILES_DIR, path, "binary completion path")
+    return confined_path(
+        runtime_path("dotfiles", DOTFILES_DIR), path, "binary completion path"
+    )
 
 
 def _scan_completion_candidates(root: Path, target_name: str) -> list[Path]:
@@ -691,7 +701,7 @@ def _repo_is_clean() -> bool:
     result = run_cancellable(
         ["git", "status", "--porcelain"],
         mutating=False,
-        cwd=DOTCLI_DIR,
+        cwd=runtime_path("repository", DOTCLI_DIR),
         text=True,
         capture_output=True,
         check=False,
@@ -708,7 +718,7 @@ def _create_git_safety_branch(name: str) -> str:
     run_cancellable(
         ["git", "branch", branch_name, "HEAD"],
         step="git safety branch",
-        cwd=DOTCLI_DIR,
+        cwd=runtime_path("repository", DOTCLI_DIR),
         check=True,
     )
     return branch_name
@@ -1089,7 +1099,13 @@ def binary_rows(
                     "scope": item["scope"],
                     "host": item["host"],
                     "source_path": (
-                        str(item_path.relative_to(DOTFILES_DIR)) if item_path else ""
+                        str(
+                            item_path.relative_to(
+                                runtime_path("dotfiles", DOTFILES_DIR)
+                            )
+                        )
+                        if item_path
+                        else ""
                     ),
                     "path": None if is_completion else item_path,
                     "target_name": item["name"],
@@ -1156,7 +1172,7 @@ def _all_bin_roots(
             if host
             else [
                 path.name
-                for path in DOTFILES_DIR.iterdir()
+                for path in runtime_path("dotfiles", DOTFILES_DIR).iterdir()
                 if path.is_dir() and (path / "bin").exists()
             ]
         )
@@ -1514,7 +1530,7 @@ def import_binary(
 ) -> dict[str, Any]:
     resolved = path.resolve()
     try:
-        relative = resolved.relative_to(DOTFILES_DIR)
+        relative = resolved.relative_to(runtime_path("dotfiles", DOTFILES_DIR))
     except ValueError as exc:
         raise ValueError("import path must live under DOTFILES_DIR") from exc
     parts = relative.parts
@@ -1735,7 +1751,9 @@ def rename_binary(name: str, new_name: str) -> dict[str, Any]:
                 live_completion["target_name"] = new_name
                 if new_completion_path is not None:
                     live_completion["source_path"] = str(
-                        new_completion_path.relative_to(DOTFILES_DIR)
+                        new_completion_path.relative_to(
+                            runtime_path("dotfiles", DOTFILES_DIR)
+                        )
                     )
                 completions_data["completions"][completion_name] = live_completion
             completions.save_completions_manifest(completions_data)
@@ -1821,7 +1839,9 @@ def move_binary(name: str, *, scope: str, host: str | None = None) -> dict[str, 
                 entry["host"] = host
             else:
                 entry.pop("host", None)
-            entry["source_path"] = str(target_binary_path.relative_to(DOTFILES_DIR))
+            entry["source_path"] = str(
+                target_binary_path.relative_to(runtime_path("dotfiles", DOTFILES_DIR))
+            )
             binaries[name] = entry
             if completion_name:
                 live_completion = completions_data["completions"].get(completion_name)
@@ -1844,7 +1864,9 @@ def move_binary(name: str, *, scope: str, host: str | None = None) -> dict[str, 
                     live_completion.pop("host", None)
                 if target_completion_path is not None:
                     live_completion["source_path"] = str(
-                        target_completion_path.relative_to(DOTFILES_DIR)
+                        target_completion_path.relative_to(
+                            runtime_path("dotfiles", DOTFILES_DIR)
+                        )
                     )
                 live_completion["binary"] = name
                 completions_data["completions"][completion_name] = live_completion

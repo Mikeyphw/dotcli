@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "repository": "Mikeyphw/dotcli",
+  "base_branch": "main",
+  "event": "pull_request",
+  "required_workflows": [
+    {
+      "name": "Devtool Dotcli CI",
+      "workflow_id": 445738827
+    }
+  ],
+  "release_qualification": "separate"
+}

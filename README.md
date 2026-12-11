@@ -101,6 +101,8 @@ Launch the local browser UI with:
 dotcli web --reload
 ```
 
+The Web UI binds to localhost by default. Set `DOTCLI_WEB_AUTH_TOKEN` to enable token authentication and visit `/auth/login` to sign in with a browser session. See [Web authentication](docs/web-authentication.md) for cookie behavior and token rotation, and [Web security hardening](docs/web-security.md) for the explicit Host allowlist, trusted HTTPS proxy configuration and request limits.
+
 
 After installation, you can use the `dotcli` command:
 
@@ -140,6 +142,12 @@ dotcli symlinks info
 ## Configuration
 
 DotCLI looks for configuration in `$DOTFILES/bin/dotclirc.yaml` by default. Legacy `dotclirc.json`, `dotclirc.json5`, `hosts.json`, `hosts.json5`, `.dotignore.json`, and `.dotignore.json5` files are migrated automatically when their YAML replacements do not yet exist.
+
+Use `dotcli config schema` to list the supported versioned contracts and `dotcli config validate` to check the active repository without migrating or rewriting files. See [configuration schemas](docs/configuration-schemas.md) for manifest kinds, validation outcomes, and the authenticated Web endpoints.
+
+Live configuration writes reject stale revisions instead of silently overwriting competing edits. See [configuration concurrency](docs/configuration-concurrency.md) for the editor behavior and library revision API.
+
+Use `dotcli config effective --host HOST --context CONTEXT` to inspect merged configured intent, provenance and conflicts without migration or secret decryption. See [effective configuration](docs/effective-configuration.md).
 
 The preferred zsh architecture is:
 

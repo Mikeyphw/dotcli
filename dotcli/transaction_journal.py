@@ -17,7 +17,10 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+from dotcli.runtime_context import runtime_home
+
 from .paths import state_root
+from .state_storage import namespace_key, valid_namespace
 
 _SCHEMA = "dotcli.filesystem-transaction.v1"
 _ID = re.compile(r"[0-9a-f]{32}\Z")
@@ -51,7 +54,7 @@ def _private_directory(path: Path, *, create: bool = False) -> None:
 
 
 def journal_root() -> Path:
-    return Path(os.path.abspath(state_root(Path.home()) / "transactions"))
+    return Path(os.path.abspath(state_root(runtime_home()) / "transactions"))
 
 
 def _read_private(path: Path) -> bytes:
@@ -246,6 +249,8 @@ def _load_state(directory: Path) -> dict:
         or hashlib.sha256(_json(state)).hexdigest() != envelope["sha256"]
     ):
         raise ValueError("Transaction journal identity or integrity mismatch")
+    if "namespace" in state and not valid_namespace(state["namespace"]):
+        raise ValueError("Invalid transaction namespace")
     if state["phase"] not in {"active", "committed", "rolled-back"}:
         raise ValueError("Unknown transaction journal phase")
     return state
@@ -289,6 +294,9 @@ class TransactionJournal:
             try:
                 from .execution_coordinator import current_execution_identifier
 
+                namespace = namespace_key()
+                if namespace is not None:
+                    journal.state["namespace"] = namespace
                 execution_id = current_execution_identifier()
                 if execution_id is not None:
                     journal.state["execution_id"] = execution_id
@@ -299,7 +307,7 @@ class TransactionJournal:
         return journal
 
     @classmethod
-    def open(cls, identifier: str):
+    def open(cls, identifier: str, *, shared: bool = False):
         if not _ID.fullmatch(identifier):
             raise ValueError("Invalid transaction ID")
         root = journal_root()
@@ -309,6 +317,14 @@ class TransactionJournal:
         lock = _lock(directory / "lock")
         try:
             state = _load_state(directory)
+            if (
+                not shared
+                and "namespace" in state
+                and state["namespace"] != namespace_key()
+            ):
+                raise PermissionError(
+                    "Transaction belongs to a different runtime namespace"
+                )
             return cls(directory, lock, state)
         except BaseException:
             _release_lock(lock)
@@ -548,7 +564,7 @@ class TransactionJournal:
             _release_lock(self.lock)
 
 
-def list_transactions() -> list[dict]:
+def list_transactions(*, shared: bool = False) -> list[dict]:
     root = journal_root()
     if not root.exists():
         return []
@@ -557,8 +573,17 @@ def list_transactions() -> list[dict]:
     for directory in sorted(root.iterdir()):
         if not _ID.fullmatch(directory.name):
             continue
+        # Keep one global barrier for all resources, but never project a
+        # foreign namespaced journal through the repository's inspection API.
+        if not shared:
+            try:
+                state = _load_state(directory)
+                if "namespace" in state and state["namespace"] != namespace_key():
+                    continue
+            except (OSError, ValueError, KeyError):
+                pass  # Preserve unreadable/ambiguous recovery evidence.
         try:
-            journal = TransactionJournal.open(directory.name)
+            journal = TransactionJournal.open(directory.name, shared=shared)
         except BlockingIOError:
             result.append({"id": directory.name, "phase": "running"})
             continue

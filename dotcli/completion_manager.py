@@ -6,6 +6,9 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
+from dotcli.completion_kinds import COMPLETION_KINDS
+from dotcli.runtime_context import runtime_path
+
 from .asset_transactions import (
     FilesystemTransaction,
     ensure_transaction_directory,
@@ -21,6 +24,11 @@ from .completion_renderers import (
     renderer_id_for_entry,
 )
 from .config_io import atomic_write_text, dump_yaml, load_yaml
+from .config_revisions import (
+    ConfigurationConflict,
+    configuration_exists,
+    revision_scope_active,
+)
 from .config_validation import (
     format_config_error,
     validate_binaries_config,
@@ -37,14 +45,17 @@ DOTCLI_DIR = _DOTCLI_DIR
 os = _os
 
 
-DEFAULT_COMPLETION_KINDS = ["zsh", "bash", "fish", "generated"]
+DEFAULT_COMPLETION_KINDS = list(COMPLETION_KINDS)
 COMPDEF_RE = re.compile(r"^\s*#compdef\s+(.+?)\s*$")
 _LEGACY_MIGRATION_CACHE_KEY: (
-    tuple[tuple[str, int, int], tuple[str, int, int]] | None
+    tuple[tuple[str, int, int, int, int, int], tuple[str, int, int, int, int, int]]
+    | None
 ) = None
-_COMPLETIONS_MANIFEST_CACHE: dict[tuple[str, int, int], dict[str, Any]] = {}
+_COMPLETIONS_MANIFEST_CACHE: dict[
+    tuple[str, int, int, int, int, int], dict[str, Any]
+] = {}
 _COMPLETION_ROWS_CACHE: dict[
-    tuple[tuple[str, int, int], str | None, str | None, str | None],
+    tuple[tuple[str, int, int, int, int, int], str | None, str | None, str | None],
     list[dict[str, Any]],
 ] = {}
 
@@ -53,12 +64,19 @@ def _empty_manifest() -> dict[str, Any]:
     return {"completions": {}}
 
 
-def _path_state(path: Path) -> tuple[str, int, int]:
+def _path_state(path: Path) -> tuple[str, int, int, int, int, int]:
     try:
         stat_result = path.stat()
     except OSError:
-        return (str(path), -1, -1)
-    return (str(path), stat_result.st_mtime_ns, stat_result.st_size)
+        return (str(path), -1, -1, -1, -1, -1)
+    return (
+        str(path),
+        stat_result.st_mtime_ns,
+        stat_result.st_size,
+        stat_result.st_dev,
+        stat_result.st_ino,
+        stat_result.st_ctime_ns,
+    )
 
 
 def _invalidate_completion_caches() -> None:
@@ -71,11 +89,11 @@ def _invalidate_completion_caches() -> None:
 def load_completions_manifest(path: Path | None = None) -> dict[str, Any]:
     migrate_legacy_completion_assets()
     manifest_path = path or Path(completions_file())
-    if not manifest_path.exists():
+    if not configuration_exists(manifest_path):
         return _empty_manifest()
     cache_key = _path_state(manifest_path)
     cached = _COMPLETIONS_MANIFEST_CACHE.get(cache_key)
-    if cached is not None:
+    if cached is not None and not revision_scope_active():
         return deepcopy(cached)
     try:
         data = load_yaml(manifest_path)
@@ -96,10 +114,12 @@ def save_completions_manifest(data: dict[str, Any], path: Path | None = None) ->
 
 def _completion_root(scope: str, host: str | None = None) -> Path:
     if scope == "common":
-        return DOTFILES_DIR / "common" / "completions"
+        return runtime_path("dotfiles", DOTFILES_DIR) / "common" / "completions"
     if not host:
         raise ValueError("host scope requires a host name")
-    return DOTFILES_DIR / validate_host_id(host) / "completions"
+    return (
+        runtime_path("dotfiles", DOTFILES_DIR) / validate_host_id(host) / "completions"
+    )
 
 
 def _completion_file_name(target_name: str, kind: str = "zsh") -> str:
@@ -127,7 +147,7 @@ def _completions_manifest_path() -> Path:
 
 def _load_binaries_for_relationships() -> dict[str, Any]:
     path = _binaries_manifest_path()
-    if not path.exists():
+    if not configuration_exists(path):
         return {"binaries": {}}
     data = load_yaml(path)
     validate_binaries_config(data, path)
@@ -256,7 +276,9 @@ def _resolve_entry_path(entry: dict[str, Any]) -> Path:
     source_path = str(entry.get("source_path", "")).strip()
     if not source_path:
         raise ValueError("completion entry is missing source_path")
-    return confined_path(DOTFILES_DIR, source_path, "completion source_path")
+    return confined_path(
+        runtime_path("dotfiles", DOTFILES_DIR), source_path, "completion source_path"
+    )
 
 
 def _contexts_match(entry: dict[str, Any], context: str | None = None) -> bool:
@@ -282,29 +304,15 @@ def _compdef_targets(path: Path) -> list[str]:
     return [item for item in match.group(1).split() if item.strip()]
 
 
-def migrate_legacy_completion_assets() -> None:
-    global _LEGACY_MIGRATION_CACHE_KEY
-    binaries_path = _binaries_manifest_path()
-    completions_path = _completions_manifest_path()
-    cache_key = (_path_state(binaries_path), _path_state(completions_path))
-    if _LEGACY_MIGRATION_CACHE_KEY == cache_key:
-        return
-    if not binaries_path.exists():
-        _LEGACY_MIGRATION_CACHE_KEY = cache_key
-        return
-    try:
-        binaries_data = load_yaml(binaries_path)
-        validate_binaries_config(binaries_data, binaries_path)
-    except (OSError, RuntimeError, TypeError, ValueError):
-        _LEGACY_MIGRATION_CACHE_KEY = cache_key
-        return
-    completions_data = _empty_manifest()
-    if completions_path.exists():
-        try:
-            completions_data = load_yaml(completions_path)
-            validate_completions_config(completions_data, completions_path)
-        except (OSError, RuntimeError, TypeError, ValueError):
-            completions_data = _empty_manifest()
+def project_legacy_completion_assets(
+    binaries_data: dict,
+    completions_data: dict,
+    binaries_path: Path,
+    completions_path: Path,
+) -> tuple[dict, dict, bool]:
+    """Project the native legacy migration without mutating input or disk."""
+    binaries_data = deepcopy(binaries_data)
+    completions_data = deepcopy(completions_data)
     binaries = dict(binaries_data.get("binaries", {}) or {})
     completions = dict(completions_data.get("completions", {}) or {})
     changed = False
@@ -390,6 +398,40 @@ def migrate_legacy_completion_assets() -> None:
         completions_data["completions"] = completions
         validate_binaries_config(binaries_data, binaries_path)
         validate_completions_config(completions_data, completions_path)
+    return binaries_data, completions_data, changed
+
+
+def migrate_legacy_completion_assets() -> None:
+    global _LEGACY_MIGRATION_CACHE_KEY
+    binaries_path = _binaries_manifest_path()
+    completions_path = _completions_manifest_path()
+    cache_key = (_path_state(binaries_path), _path_state(completions_path))
+    if _LEGACY_MIGRATION_CACHE_KEY == cache_key and not revision_scope_active():
+        return
+    if not configuration_exists(binaries_path):
+        _LEGACY_MIGRATION_CACHE_KEY = cache_key
+        return
+    try:
+        binaries_data = load_yaml(binaries_path)
+        validate_binaries_config(binaries_data, binaries_path)
+    except ConfigurationConflict:
+        raise
+    except (OSError, RuntimeError, TypeError, ValueError):
+        _LEGACY_MIGRATION_CACHE_KEY = cache_key
+        return
+    completions_data = _empty_manifest()
+    if configuration_exists(completions_path):
+        try:
+            completions_data = load_yaml(completions_path)
+            validate_completions_config(completions_data, completions_path)
+        except ConfigurationConflict:
+            raise
+        except (OSError, RuntimeError, TypeError, ValueError):
+            completions_data = _empty_manifest()
+    binaries_data, completions_data, changed = project_legacy_completion_assets(
+        binaries_data, completions_data, binaries_path, completions_path
+    )
+    if changed:
         with FilesystemTransaction([binaries_path, completions_path]) as transaction:
             dump_yaml(completions_path, completions_data)
             dump_yaml(binaries_path, binaries_data)
@@ -682,7 +724,9 @@ def move_completion(
             if _lexists(path) and path != target:
                 transaction_move(path, target)
             entry["scope"] = scope
-            entry["source_path"] = str(target.relative_to(DOTFILES_DIR))
+            entry["source_path"] = str(
+                target.relative_to(runtime_path("dotfiles", DOTFILES_DIR))
+            )
             if scope == "host":
                 entry["host"] = host
             else:
@@ -777,7 +821,9 @@ def relink_completion(
                 transaction_move(old_path, new_path)
             entry["scope"] = next_scope
             entry["target_name"] = next_target
-            entry["source_path"] = str(new_path.relative_to(DOTFILES_DIR))
+            entry["source_path"] = str(
+                new_path.relative_to(runtime_path("dotfiles", DOTFILES_DIR))
+            )
             if next_scope == "host" and next_host:
                 entry["host"] = next_host
             else:
@@ -842,7 +888,7 @@ def completion_inventory(
             if host
             else [
                 path.name
-                for path in DOTFILES_DIR.iterdir()
+                for path in runtime_path("dotfiles", DOTFILES_DIR).iterdir()
                 if path.is_dir() and (path / "completions").exists()
             ]
         )

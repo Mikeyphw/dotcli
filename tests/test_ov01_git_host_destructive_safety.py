@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import subprocess
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -44,7 +45,28 @@ def test_git_push_auto_add_false_leaves_unstaged_and_untracked_files_untouched(
     (repo / "tracked.txt").write_text("local unstaged edit\n", encoding="utf-8")
     (repo / "untracked.txt").write_text("must not be staged\n", encoding="utf-8")
 
+    trace = tmp_path / "supervised-git-trace.jsonl"
+    monkeypatch.setenv("GIT_TRACE2_EVENT", str(trace))
     assert git.git_push(auto_add=False, message="commit staged only") is True
+    events = [json.loads(line) for line in trace.read_text().splitlines()]
+    clients = [
+        event
+        for event in events
+        if event.get("event") == "start"
+        and event.get("argv", [])[:5]
+        == ["git", "-c", "maintenance.auto=false", "-c", "gc.auto=0"]
+    ]
+    assert {event["argv"][5] for event in clients} == {"commit", "push"}
+    client_sessions = {event["sid"] for event in clients}
+    # The receiving repository has independent maintenance policy, even
+    # when a local file transport is used. Only the clients are controlled.
+    assert not any(
+        event.get("event") == "child_start"
+        and event.get("sid") in client_sessions
+        and "maintenance" in event.get("argv", [])
+        and "--auto" in event.get("argv", [])
+        for event in events
+    ), "supervised Git clients must not spawn implicit maintenance"
 
     status = subprocess.run(
         ["git", "--no-optional-locks", "status", "--porcelain"],
@@ -79,8 +101,17 @@ def test_git_push_default_never_runs_git_add(mock_run, mock_console):
 
     assert [args.args[0] for args in mock_run.call_args_list] == [
         ["git", "diff", "--cached", "--quiet", "--exit-code"],
-        ["git", "commit", "-m", "dotcli update"],
-        ["git", "push"],
+        [
+            "git",
+            "-c",
+            "maintenance.auto=false",
+            "-c",
+            "gc.auto=0",
+            "commit",
+            "-m",
+            "dotcli update",
+        ],
+        ["git", "-c", "maintenance.auto=false", "-c", "gc.auto=0", "push"],
     ]
 
 

@@ -38,6 +38,12 @@
           <h1>{{ page_title }}</h1>
           <p>{{ page_subtitle }}</p>
         </header>
+        {% if web_session %}
+        <form action="/auth/logout" method="post">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <button type="submit">Sign out</button>
+        </form>
+        {% endif %}
         {% if page_feedback %}{% include "partials/feedback_banner.html" %}{% endif %}
 {% block content %}{% endblock %}
       </main>

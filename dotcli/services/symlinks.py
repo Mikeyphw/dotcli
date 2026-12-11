@@ -18,9 +18,11 @@ from dotcli.asset_transactions import (
     transaction_roots,
     verify_mutation_parent,
 )
+from dotcli.cancellation import checkpoint
 from dotcli.config_io import dump_json
 from dotcli.dotclirc_manager import load_dotclirc
 from dotcli.errors import ExternalServiceError, NotFoundError, ValidationError
+from dotcli.execution_progress import declare_plan, execute_unit
 from dotcli.filesystem_integrity import BoundDirectory, identity
 from dotcli.invariants import (
     configured_host_names,
@@ -458,6 +460,9 @@ def apply_symlink_plan(
         "ok": True,
     }
 
+    if plan:
+        declare_plan(("local", len(plan)))
+
     plan_conflicts = _plan_target_conflicts(plan)
     if plan_conflicts:
         results["errors"].extend(plan_conflicts)
@@ -472,7 +477,7 @@ def apply_symlink_plan(
         results["ok"] = False
         return results
 
-    for host_name, specs in plan.items():
+    def apply_host(host_name, specs):
         previous = load_tracked_records(tracking_base, host_name)
         other_records = _load_all_tracking_records(tracking_base, host_name)
         desired = {str(spec.target): spec for spec in specs}
@@ -552,7 +557,7 @@ def apply_symlink_plan(
                 "applied": False,
             }
             results["ok"] = False
-            continue
+            return False
 
         if dry_run:
             for spec in specs:
@@ -579,7 +584,7 @@ def apply_symlink_plan(
                 "errors": [],
                 "applied": False,
             }
-            continue
+            return True
 
         global_lengths = {
             key: len(results[key])
@@ -721,7 +726,7 @@ def apply_symlink_plan(
                 "errors": [error_row],
                 "applied": False,
             }
-            continue
+            return False
 
         results["per_host"][host_name] = {
             "created": host_created,
@@ -731,5 +736,14 @@ def apply_symlink_plan(
             "errors": [],
             "applied": True,
         }
+
+        return True
+
+    for host_name, specs in plan.items():
+        checkpoint()
+        execute_unit(
+            "local",
+            lambda host_name=host_name, specs=specs: apply_host(host_name, specs),
+        )
 
     return results

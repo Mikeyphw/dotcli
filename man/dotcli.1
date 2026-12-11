@@ -78,6 +78,15 @@ Run repo-oriented git helpers.
 .B execution status
 Inspect the shared live-operation reservation.
 .TP
+.B execution history [--limit N] [--legacy]
+List private durable CLI and Web live-operation metadata in the active runtime namespace (maximum 100 records). The legacy selector inspects unassigned pre-M17 history without importing it. Neither proves remote effects.
+.TP
+.B execution receipt ID [--legacy]
+Inspect an exact operation receipt in the selected namespace or preserved legacy store. Live Git and rsync receipts include ordered local or remote work-unit counts, outcomes and the most recent 12 progress events. Target names, command arguments and output are excluded from these records.
+.TP
+.B execution cancel ID
+Request cancellation of an exact live operation; foreign namespace reservations cannot be cancelled.
+.TP
 .B execution reconcile ID --yes
 Acknowledge inspection of the exact stopped operation after recovering unresolved filesystem journals; does not verify remote rollback.
 .TP

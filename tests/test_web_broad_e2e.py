@@ -1,10 +1,9 @@
-
 from fastapi.testclient import TestClient
 
 from dotcli.web.app import create_app
 from dotcli.web.state import (
-    BinaryRow,
     BinariesPageState,
+    BinaryRow,
     CompletionRow,
     CompletionsPageState,
     DiagnosticsPageState,
@@ -13,9 +12,9 @@ from dotcli.web.state import (
     OperationResultEntry,
     OperationsPageState,
     PaginationState,
-    ShellAssetsPageState,
     ShellAssetFamilyState,
     ShellAssetRow,
+    ShellAssetsPageState,
     SymlinkApplySummary,
     SymlinkPlanRow,
     SymlinksPageState,
@@ -27,7 +26,9 @@ from dotcli.web.state import (
 
 
 def _client():
-    return TestClient(create_app())
+    return TestClient(
+        create_app(), base_url="http://localhost", client=("127.0.0.1", 50000)
+    )
 
 
 def _csrf(client: TestClient, path: str) -> str:
@@ -61,7 +62,14 @@ def _symlink_state(*, apply_summary=None, error=None):
     )
 
 
-def _operations_state(*, selected_hosts=None, result=None, diagnostics=None, recent_jobs=None, error_state=None):
+def _operations_state(
+    *,
+    selected_hosts=None,
+    result=None,
+    diagnostics=None,
+    recent_jobs=None,
+    error_state=None,
+):
     return OperationsPageState(
         current_host="termux",
         hosts=[
@@ -79,16 +87,40 @@ def _operations_state(*, selected_hosts=None, result=None, diagnostics=None, rec
 
 
 def test_all_read_routes_render_with_expected_content(monkeypatch):
-    monkeypatch.setattr("dotcli.web.state.load_symlinks_state", lambda host=None, all_hosts=False: _symlink_state())
-    monkeypatch.setattr("dotcli.web.state.preview_symlinks_state", lambda host=None, all_hosts=False: _symlink_state())
+    monkeypatch.setattr(
+        "dotcli.web.state.load_symlinks_state",
+        lambda host=None, all_hosts=False: _symlink_state(),
+    )
+    monkeypatch.setattr(
+        "dotcli.web.state.preview_symlinks_state",
+        lambda host=None, all_hosts=False: _symlink_state(),
+    )
     monkeypatch.setattr(
         "dotcli.web.state.load_zsh_state",
         lambda host=None, context=None: ZshPageState(
             current_host="termux",
             context="default",
             rendered_files=[(".zshrc", "source ~/.zshenv")],
-            source_rows=[ZshSourceRow(logical_name="zshrc", target="~/.zshrc", phase="startup", category="core", order=1)],
-            tools=[ZshToolRow(name="fzf", phase="interactive", order=1, enabled=True, available=True, active_for_host=True, description="finder")],
+            source_rows=[
+                ZshSourceRow(
+                    logical_name="zshrc",
+                    target="~/.zshrc",
+                    phase="startup",
+                    category="core",
+                    order=1,
+                )
+            ],
+            tools=[
+                ZshToolRow(
+                    name="fzf",
+                    phase="interactive",
+                    order=1,
+                    enabled=True,
+                    available=True,
+                    active_for_host=True,
+                    description="finder",
+                )
+            ],
             diagnostics=["ok"],
         ),
     )
@@ -101,7 +133,16 @@ def test_all_read_routes_render_with_expected_content(monkeypatch):
                 ShellAssetFamilyState(
                     kind="aliases",
                     count=1,
-                    rows=[ShellAssetRow(name="gs", scope="common", host="termux", enabled=True, summary="git status alias", active_for_runtime=True)],
+                    rows=[
+                        ShellAssetRow(
+                            name="gs",
+                            scope="common",
+                            host="termux",
+                            enabled=True,
+                            summary="git status alias",
+                            active_for_runtime=True,
+                        )
+                    ],
                     inventory=["aliases.zsh"],
                     diagnostics=[],
                 )
@@ -111,23 +152,50 @@ def test_all_read_routes_render_with_expected_content(monkeypatch):
     monkeypatch.setattr(
         "dotcli.web.state.load_binaries_state",
         lambda search=None, sort="name", page=1, page_size=25: BinariesPageState(
-            rows=[BinaryRow(name="rg", scope="common", host="termux", kind="package", language="rust", enabled=True, exists=True, completion_status="ready", description="ripgrep")],
+            rows=[
+                BinaryRow(
+                    name="rg",
+                    scope="common",
+                    host="termux",
+                    kind="package",
+                    language="rust",
+                    enabled=True,
+                    exists=True,
+                    completion_status="ready",
+                    description="ripgrep",
+                )
+            ],
             inventory=["rg"],
             diagnostics=[],
             search=search or "",
             sort=sort,
-            pagination=PaginationState(page=page, page_size=page_size, total_count=1, total_pages=1),
+            pagination=PaginationState(
+                page=page, page_size=page_size, total_count=1, total_pages=1
+            ),
         ),
     )
     monkeypatch.setattr(
         "dotcli.web.state.load_completions_state",
         lambda search=None, sort="name", page=1, page_size=25: CompletionsPageState(
-            rows=[CompletionRow(name="_rg", scope="common", host="termux", kind="zsh", enabled=True, exists=True, binary="rg", description="ripgrep completion")],
+            rows=[
+                CompletionRow(
+                    name="_rg",
+                    scope="common",
+                    host="termux",
+                    kind="zsh",
+                    enabled=True,
+                    exists=True,
+                    binary="rg",
+                    description="ripgrep completion",
+                )
+            ],
             inventory=["_rg"],
             diagnostics=[],
             search=search or "",
             sort=sort,
-            pagination=PaginationState(page=page, page_size=page_size, total_count=1, total_pages=1),
+            pagination=PaginationState(
+                page=page, page_size=page_size, total_count=1, total_pages=1
+            ),
         ),
     )
     monkeypatch.setattr(
@@ -135,11 +203,23 @@ def test_all_read_routes_render_with_expected_content(monkeypatch):
         lambda host=None, context=None, search=None, sort="name", page=1, page_size=25: ToolPageState(
             current_host="termux",
             context="default",
-            rows=[ZshToolRow(name="fzf", phase="interactive", order=1, enabled=True, available=True, active_for_host=True, description="finder")],
+            rows=[
+                ZshToolRow(
+                    name="fzf",
+                    phase="interactive",
+                    order=1,
+                    enabled=True,
+                    available=True,
+                    active_for_host=True,
+                    description="finder",
+                )
+            ],
             diagnostics=[],
             search=search or "",
             sort=sort,
-            pagination=PaginationState(page=page, page_size=page_size, total_count=1, total_pages=1),
+            pagination=PaginationState(
+                page=page, page_size=page_size, total_count=1, total_pages=1
+            ),
         ),
     )
     monkeypatch.setattr(
@@ -174,12 +254,20 @@ def test_all_read_routes_render_with_expected_content(monkeypatch):
 
 
 def test_symlink_preview_and_apply_flow_with_csrf(monkeypatch):
-    monkeypatch.setattr("dotcli.web.state.load_symlinks_state", lambda host=None, all_hosts=False: _symlink_state())
-    monkeypatch.setattr("dotcli.web.state.preview_symlinks_state", lambda host=None, all_hosts=False: _symlink_state())
+    monkeypatch.setattr(
+        "dotcli.web.state.load_symlinks_state",
+        lambda host=None, all_hosts=False: _symlink_state(),
+    )
+    monkeypatch.setattr(
+        "dotcli.web.state.preview_symlinks_state",
+        lambda host=None, all_hosts=False: _symlink_state(),
+    )
     monkeypatch.setattr(
         "dotcli.web.state.apply_symlinks_state",
         lambda host=None, all_hosts=False, force=False, **kwargs: _symlink_state(
-            apply_summary=SymlinkApplySummary(created=1, skipped=0, errors=0, backups=1, error_messages=[]),
+            apply_summary=SymlinkApplySummary(
+                created=1, skipped=0, errors=0, backups=1, error_messages=[]
+            ),
         ),
     )
 
@@ -211,6 +299,7 @@ def test_symlink_preview_and_apply_flow_with_csrf(monkeypatch):
 
 
 def test_operations_non_stream_post_and_history_render(monkeypatch):
+    monkeypatch.setattr("dotcli.web.state._operation_hosts", lambda: ["alpha", "beta"])
     result = OperationActionResult(
         action="rsync sync",
         scope="selected",
@@ -307,7 +396,9 @@ def test_operations_stream_events_and_job_detail_routes(monkeypatch):
     monkeypatch.setattr("dotcli.web.operations_stream.stream_manager", FakeManager())
     monkeypatch.setattr(
         "dotcli.web.state.load_operations_state",
-        lambda host=None, selected_hosts=None: _operations_state(selected_hosts=selected_hosts or []),
+        lambda host=None, selected_hosts=None: _operations_state(
+            selected_hosts=selected_hosts or []
+        ),
     )
 
     client = _client()

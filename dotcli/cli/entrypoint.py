@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from dotcli.runtime_context import runtime_path
+
 """CLI entrypoint orchestration for parser, dispatch, and top-level command flow."""
 
 from types import ModuleType
@@ -12,11 +14,15 @@ from dotcli.errors import translate_legacy_error
 from dotcli.execution_coordinator import (
     cli_execution_mode,
     coordinated_execution,
+    execution_history,
+    execution_receipt,
     execution_status,
     inspection_scope,
     reconcile_execution,
     recovery_admission,
+    request_execution_cancel,
 )
+from dotcli.execution_progress import cli_contract_action, local_operation
 from dotcli.results import NOT_HANDLED
 
 
@@ -40,12 +46,20 @@ def dispatch_parsed_args(
     if args.command == "execution":
         import json
 
-        result = (
-            execution_status()
-            if args.execution_command == "status"
-            else reconcile_execution(args.id)
-        )
-        console.print_json(json.dumps(result))
+        if args.execution_command == "history":
+            result = execution_history(limit=args.limit, legacy=args.legacy)
+        elif args.execution_command == "status":
+            result = execution_status()
+        elif args.execution_command == "receipt":
+            result = execution_receipt(args.id, legacy=args.legacy)
+        elif args.execution_command == "cancel":
+            result = request_execution_cancel(args.id)
+        else:
+            result = reconcile_execution(args.id)
+        if not console.file.isatty():
+            print(json.dumps(result, indent=2), file=console.file)
+        else:
+            console.print_json(json.dumps(result))
         return 0
 
     if args.command == "transaction":
@@ -66,7 +80,7 @@ def dispatch_parsed_args(
         return bindings.handle_host_info_command(
             console=console,
             host_detection_details_fn=bindings.host_detection_details,
-            dotfiles_dir=bindings.DOTFILES_DIR,
+            dotfiles_dir=runtime_path("dotfiles", bindings.DOTFILES_DIR),
             hosts_manifest_path_fn=bindings.hosts_file,
             legacy_hosts_paths_fn=bindings.legacy_hosts_files,
             load_yaml_with_legacy_migration_fn=bindings.load_yaml_with_legacy_migration,
@@ -86,7 +100,7 @@ def dispatch_parsed_args(
             load_dotclirc_manifest=bindings._load_dotclirc_manifest,
             ensure_dotclirc_host_block=bindings._ensure_dotclirc_host_block,
             open_in_editor=bindings._open_in_editor,
-            dotfiles_dir=bindings.DOTFILES_DIR,
+            dotfiles_dir=runtime_path("dotfiles", bindings.DOTFILES_DIR),
             hosts_manifest_path=bindings.Path(bindings.hosts_file()),
             legacy_hosts_paths=list(bindings.legacy_hosts_files()),
         )
@@ -103,6 +117,35 @@ def dispatch_parsed_args(
         return bindings.handle_symlinks_command(
             args, console=console, parser=command_parsers["symlinks"]
         )
+
+    if args.command == "env" and args.env_command == "secrets":
+        import getpass
+        import json
+        import os
+        import sys
+
+        from dotcli.errors import ValidationError
+        from dotcli.shell_assets import secret_storage
+
+        action = args.secret_storage_command
+        key = None
+        if action == "rotate":
+            key = os.environ.get("DOTCLI_NEW_SECRET_KEY")
+            if key is None:
+                if not sys.stdin.isatty() or not sys.stderr.isatty():
+                    raise ValidationError(
+                        "DOTCLI_NEW_SECRET_KEY is required for noninteractive rotation."
+                    )
+                key = getpass.getpass("New secret passphrase: ")
+                if key != getpass.getpass("Confirm new secret passphrase: "):
+                    raise ValidationError("New passphrase confirmation differs.")
+        result = (
+            local_operation(secret_storage, action, new_passphrase=key)
+            if action in {"migrate", "rotate", "contain"}
+            else secret_storage(action, new_passphrase=key)
+        )
+        print(json.dumps(result, indent=2), file=console.file)
+        return 0
 
     if args.command in {"alias", "env", "function"}:
         return bindings.dispatch_shell_asset_family(
@@ -354,8 +397,14 @@ def main_impl(*, bindings: ModuleType) -> int | None:
                 with recovery_admission():
                     return dispatch()
             if mode == "live":
-                with coordinated_execution("cli", args.command):
-                    return dispatch()
+                with coordinated_execution(
+                    "cli", args.command, contract_action=cli_contract_action(args)
+                ) as lease:
+                    result = dispatch()
+                    lease.exit_code = result or 0
+                    if result not in (None, 0):
+                        lease.outcome = "error"
+                    return result
             with inspection_scope():
                 return dispatch()
     except SystemExit:

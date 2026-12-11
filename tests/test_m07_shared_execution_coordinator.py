@@ -30,7 +30,7 @@ def cli(env, *args):
         env=env,
         capture_output=True,
         text=True,
-        timeout=20,
+        timeout=60,
     )
 
 
@@ -92,7 +92,9 @@ def test_web_worker_excludes_real_cli_process(crash_environment, managers):
 
     def runner(emit):
         entered.set()
-        assert release.wait(15)
+        # Only the test owner releases this reservation, in the finally block.
+        # A slow child must not accidentally unlock the live operation.
+        release.wait()
         return _success_state()
 
     job = start(first, runner)
@@ -103,12 +105,54 @@ def test_web_worker_excludes_real_cli_process(crash_environment, managers):
             result.returncode == 2
             and "already running" in result.stdout + result.stderr
         )
+        assert execution_status()["operation"]["id"] == job.job_id
         info = cli(env, "execution", "status")
         assert info.returncode == 0 and job.job_id in info.stdout
+        assert execution_status()["operation"]["id"] == job.job_id
+        assert job.status == "running"
     finally:
         release.set()
         wait_for(lambda: not job.terminal_pending)
     assert execution_status()["status"] == "idle"
+
+
+def test_admission_and_inspection_do_not_import_unrelated_services(crash_environment):
+    _, env, _ = crash_environment
+    # Exercise the real module entrypoint with a fresh interpreter. A denied
+    # import is a deterministic failure, independent of startup speed.
+    code = """import runpy, sys
+class RejectUnrelatedServices:
+    def find_spec(self, fullname, path=None, target=None):
+        blocked = ('dotcli.builder', 'dotcli.bin_manager',
+                   'dotcli.completion_manager', 'dotcli.shell_assets',
+                   'dotcli.zsh', 'dotcli.git', 'dotcli.rsync', 'dotcli.web')
+        if any(fullname == name or fullname.startswith(name + '.') for name in blocked):
+            raise AssertionError('unrelated CLI import: ' + fullname)
+sys.meta_path.insert(0, RejectUnrelatedServices())
+runpy.run_module('dotcli', run_name='__main__', alter_sys=True)
+"""
+
+    def guarded(*args):
+        return subprocess.run(
+            [sys.executable, "-c", code, *args],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+
+    with coordinated_execution("web", "git-push") as lease:
+        busy = guarded("host-info")
+        assert busy.returncode == 2, busy.stderr
+        assert "already running" in busy.stdout + busy.stderr
+        status = guarded("execution", "status")
+        assert status.returncode == 0, status.stderr
+        assert json.loads(status.stdout)["operation"]["id"] == lease.identifier
+        assert execution_status()["operation"]["id"] == lease.identifier
+    status = guarded("execution", "status")
+    assert status.returncode == 0, status.stderr
+    assert json.loads(status.stdout)["status"] == "idle"
 
 
 def test_cli_lease_excludes_web_and_recovers_after_sigkill(crash_environment, managers):
@@ -276,7 +320,9 @@ def test_web_symlink_apply_cannot_bypass_cli_admission(monkeypatch):
         "dotcli.web.state.apply_symlinks_state",
         lambda **kwargs: pytest.fail("apply bypassed coordinator"),
     )
-    with TestClient(create_app()) as client:
+    with TestClient(
+        create_app(), base_url="http://localhost", client=("127.0.0.1", 50000)
+    ) as client:
         token = client.get("/symlinks").cookies.get("dotcli_csrf_token")
         with coordinated_execution("cli", "apply"):
             response = client.post(

@@ -422,7 +422,9 @@ def test_http_cancel_and_reconciliation_requires_csrf_and_confirmation(
     job = start(manager, runner)
     try:
         assert ready.wait(8)
-        with TestClient(create_app()) as client:
+        with TestClient(
+            create_app(), base_url="http://localhost", client=("127.0.0.1", 50000)
+        ) as client:
             detail = client.get(f"/operations/jobs/{job.job_id}")
             token = detail.cookies.get("dotcli_csrf_token")
             assert "Request cancellation" in detail.text

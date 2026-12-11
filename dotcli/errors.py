@@ -30,6 +30,10 @@ class ExternalServiceError(DotcliError):
     """Raised when a subprocess or external system call fails."""
 
 
+class OperationReportedFailure(ExternalServiceError):
+    """A service returned failure, rather than raising during its work."""
+
+
 def translate_legacy_error(error: Exception) -> Exception:
     """Translate known legacy runtime failures without hiding programming errors."""
     if isinstance(error, DotcliError):

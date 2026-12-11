@@ -11,19 +11,19 @@ import pytest
 
 from dotcli.errors import ValidationError
 from dotcli.services.diagnostics import DiagnosticFinding
+from dotcli.web.operations_stream import OperationStreamJob, OperationStreamManager
 from dotcli.web.state import (
     ActionResultEntry,
     ActionResultState,
     DiagnosticsPageState,
     OperationsPageState,
     SymlinkPlanRow,
+    apply_symlinks_state,
     load_dashboard_state,
     load_hosts_state,
     load_operations_state,
     preview_symlinks_state,
-    apply_symlinks_state,
 )
-from dotcli.web.operations_stream import OperationStreamJob, OperationStreamManager
 
 
 def _symlink_row(target: str = "/tmp/a") -> SymlinkPlanRow:
@@ -189,18 +189,25 @@ def test_ov23_expired_symlink_preview_is_rejected(monkeypatch):
 
 
 def test_ov23_operation_availability_uses_runtime_capabilities(monkeypatch):
-    monkeypatch.setattr("dotcli.web.state.resolve_runtime", lambda host=None, context=None: ("termux", "default"))
+    monkeypatch.setattr(
+        "dotcli.web.state.resolve_runtime",
+        lambda host=None, context=None: ("termux", "default"),
+    )
     monkeypatch.setattr("dotcli.web.state.shutil.which", lambda name: None)
-    monkeypatch.setattr("dotcli.web.state._operation_hosts", lambda: [])
+    monkeypatch.setattr("dotcli.web.state._operation_hosts", list)
     state = load_operations_state(host="termux")
     assert state.git_available is False
     assert state.rsync_available is False
     assert any("git executable" in item.lower() for item in state.diagnostics)
     assert any("rsync executable" in item.lower() for item in state.diagnostics)
 
-    monkeypatch.setattr("dotcli.web.state.shutil.which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr(
+        "dotcli.web.state.shutil.which", lambda name: f"/usr/bin/{name}"
+    )
     monkeypatch.setattr("dotcli.web.state._operation_hosts", lambda: ["alpha"])
-    monkeypatch.setattr("dotcli.web.state.rsync_service.is_host_online", lambda host: True)
+    monkeypatch.setattr(
+        "dotcli.web.state.rsync_service.is_host_online", lambda host: True
+    )
     state = load_operations_state(host="termux")
     assert state.git_available is True
     assert state.rsync_available is True
@@ -208,6 +215,7 @@ def test_ov23_operation_availability_uses_runtime_capabilities(monkeypatch):
 
 def test_ov23_tools_navigation_preserves_host_and_context(monkeypatch):
     from fastapi.testclient import TestClient
+
     from dotcli.web.app import create_app
     from dotcli.web.state import PaginationState, ToolPageState, ZshToolRow
 
@@ -235,9 +243,9 @@ def test_ov23_tools_navigation_preserves_host_and_context(monkeypatch):
             ),
         ),
     )
-    response = TestClient(create_app()).get(
-        "/tools?host=remote&context=dev&search=fzf&page=1&page_size=25"
-    )
+    response = TestClient(
+        create_app(), base_url="http://localhost", client=("127.0.0.1", 50000)
+    ).get("/tools?host=remote&context=dev&search=fzf&page=1&page_size=25")
     assert response.status_code == 200
     assert 'name="host" value="remote"' in response.text
     assert 'name="context" value="dev"' in response.text
@@ -252,7 +260,9 @@ def _register_job(manager: OperationStreamManager, job: OperationStreamJob) -> N
     manager._conditions[job.job_id] = threading.Condition()
 
 
-def test_ov24_late_sse_snapshot_does_not_replay_existing_line_events(monkeypatch, tmp_path):
+def test_ov24_late_sse_snapshot_does_not_replay_existing_line_events(
+    monkeypatch, tmp_path
+):
     monkeypatch.setattr(
         "dotcli.web.operations_stream.OPERATIONS_HISTORY_PATH",
         tmp_path / "history.json",
@@ -379,7 +389,7 @@ def test_ov24_history_write_failure_preserves_previous_file(monkeypatch, tmp_pat
     manager = OperationStreamManager()
     monkeypatch.setattr(
         "dotcli.web.operations_stream.atomic_write_text",
-        lambda path, text: (_ for _ in ()).throw(OSError("disk full")),
+        lambda path, text, **kwargs: (_ for _ in ()).throw(OSError("disk full")),
     )
     manager._persist_history()
     assert history.read_text() == original
@@ -394,7 +404,7 @@ def test_ov24_stream_job_targets_are_canonical(monkeypatch, tmp_path):
     class FakeManager:
         def start_job(self, **kwargs):
             captured.append(kwargs)
-            return SimpleNamespace(snapshot=lambda: {})
+            return SimpleNamespace(snapshot=dict)
 
     monkeypatch.setattr(stream, "stream_manager", FakeManager())
     monkeypatch.setattr(stream.rsync_service, "get_hosts", lambda: ["beta", "alpha"])
@@ -414,11 +424,13 @@ def test_ov24_reload_uses_uvicorn_factory_import_string(monkeypatch):
     from dotcli.web.server import run_web_server
 
     calls = []
-    fake_uvicorn = SimpleNamespace(run=lambda *args, **kwargs: calls.append((args, kwargs)))
+    fake_uvicorn = SimpleNamespace(
+        run=lambda *args, **kwargs: calls.append((args, kwargs))
+    )
     monkeypatch.setitem(sys.modules, "uvicorn", fake_uvicorn)
 
     assert run_web_server(host="127.0.0.1", port=8123, reload=True) == 0
     args, kwargs = calls[-1]
-    assert args == ("dotcli.web.app:create_app",)
+    assert args == ("dotcli.web.server:create_runtime_app",)
     assert kwargs["reload"] is True
     assert kwargs["factory"] is True

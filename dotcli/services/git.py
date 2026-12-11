@@ -10,6 +10,7 @@ from dotcli import git as legacy_git
 from dotcli.errors import (
     ExternalServiceError,
     NotFoundError,
+    OperationReportedFailure,
     PermissionError,
     ValidationError,
 )
@@ -19,7 +20,7 @@ T = TypeVar("T")
 
 def _require_success(value: T, operation: str) -> T:
     if value is False:
-        raise ExternalServiceError(f"{operation} failed")
+        raise OperationReportedFailure(f"{operation} failed")
     return value
 
 
@@ -65,4 +66,16 @@ def resolve_conflicts(*, dry_run: bool = False, verbose: bool = False):
             legacy_git.resolve_conflicts, dry_run=dry_run, verbose=verbose
         ),
         "git conflict resolution",
+    )
+
+
+def select_git_targets(action, *, selected=(), all_hosts=False):
+    return _map_legacy_errors(
+        legacy_git.select_git_targets, action, selected=selected, all_hosts=all_hosts
+    )
+
+
+def execute_git_plan(action, target_hosts, *, local, remote):
+    return _map_legacy_errors(
+        legacy_git.execute_git_plan, action, target_hosts, local=local, remote=remote
     )

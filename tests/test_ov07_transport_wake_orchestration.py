@@ -207,13 +207,33 @@ def test_conflict_resolution_matrix_handles_modify_delete_and_rebase_continue():
     assert git._resolution_commands(conflicts[2]) == [
         ["git", "rm", "--ignore-unmatch", "--", "gone.py"]
     ]
-    assert git._continue_command_for_state("rebase") == ["git", "rebase", "--continue"]
+    assert git._continue_command_for_state("rebase") == [
+        "git",
+        "-c",
+        "maintenance.auto=false",
+        "-c",
+        "gc.auto=0",
+        "rebase",
+        "--continue",
+    ]
     assert git._continue_command_for_state("cherry-pick") == [
         "git",
+        "-c",
+        "maintenance.auto=false",
+        "-c",
+        "gc.auto=0",
         "cherry-pick",
         "--continue",
     ]
-    assert git._continue_command_for_state("revert") == ["git", "revert", "--continue"]
+    assert git._continue_command_for_state("revert") == [
+        "git",
+        "-c",
+        "maintenance.auto=false",
+        "-c",
+        "gc.auto=0",
+        "revert",
+        "--continue",
+    ]
 
 
 def test_git_resolve_conflicts_runs_state_aware_commands(monkeypatch, tmp_path):
@@ -239,5 +259,13 @@ def test_git_resolve_conflicts_runs_state_aware_commands(monkeypatch, tmp_path):
         ["git", "rm", "--ignore-unmatch", "--", "removed.txt"],
         ["git", "checkout", "--theirs", "--", "kept.txt"],
         ["git", "add", "--", "kept.txt"],
-        ["git", "rebase", "--continue"],
+        [
+            "git",
+            "-c",
+            "maintenance.auto=false",
+            "-c",
+            "gc.auto=0",
+            "rebase",
+            "--continue",
+        ],
     ]

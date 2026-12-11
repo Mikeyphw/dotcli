@@ -16,8 +16,13 @@ def test_git_push_dry_run_prints_publish_commands(mock_run, mock_console):
         str(args[0]) for args, _ in mock_console.return_value.print.call_args_list
     ]
     assert any("git add -A" in line for line in printed)
-    assert any("git commit -m dotcli update" in line for line in printed)
-    assert any("git push" in line for line in printed)
+    assert any(
+        "git -c maintenance.auto=false -c gc.auto=0 commit -m dotcli update" in line
+        for line in printed
+    )
+    assert any(
+        "git -c maintenance.auto=false -c gc.auto=0 push" in line for line in printed
+    )
 
 
 @patch("dotcli.git.Console")
@@ -46,14 +51,23 @@ def test_git_push_runs_add_commit_then_push(mock_run, mock_console):
             capture_output=True,
         ),
         call(
-            ["git", "commit", "-m", "dotcli update"],
+            [
+                "git",
+                "-c",
+                "maintenance.auto=false",
+                "-c",
+                "gc.auto=0",
+                "commit",
+                "-m",
+                "dotcli update",
+            ],
             step="git commit",
             cwd=git.DOTCLI_DIR,
             check=True,
             capture_output=True,
         ),
         call(
-            ["git", "push"],
+            ["git", "-c", "maintenance.auto=false", "-c", "gc.auto=0", "push"],
             step="git push",
             cwd=git.DOTCLI_DIR,
             check=True,
@@ -77,7 +91,16 @@ def test_git_push_uses_custom_commit_message(mock_run, mock_console):
         is True
     )
     assert mock_run.call_args_list[2] == call(
-        ["git", "commit", "-m", "ship it"],
+        [
+            "git",
+            "-c",
+            "maintenance.auto=false",
+            "-c",
+            "gc.auto=0",
+            "commit",
+            "-m",
+            "ship it",
+        ],
         step="git commit",
         cwd=git.DOTCLI_DIR,
         check=True,
@@ -93,7 +116,7 @@ def test_git_push_uses_custom_commit_message(mock_run, mock_console):
         MagicMock(returncode=0),
         subprocess.CalledProcessError(
             1,
-            ["git", "push"],
+            ["git", "-c", "maintenance.auto=false", "-c", "gc.auto=0", "push"],
             stderr="Updates were rejected",
         ),
     ],
@@ -111,7 +134,7 @@ def test_git_push_reports_conflict_hint(mock_run, mock_console):
 def test_git_pull_runs_command(mock_run, mock_console):
     assert git.git_pull(dry_run=False, verbose=True) is True
     mock_run.assert_called_once_with(
-        ["git", "pull", "--verbose"],
+        ["git", "-c", "maintenance.auto=false", "-c", "gc.auto=0", "pull", "--verbose"],
         step="git pull",
         cwd=git.DOTCLI_DIR,
         check=True,

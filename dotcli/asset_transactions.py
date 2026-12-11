@@ -11,6 +11,8 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+from dotcli.runtime_context import runtime_home
+
 if sys.version_info >= (3, 11):
     from typing import Self
 else:
@@ -273,8 +275,10 @@ class FilesystemTransaction:
     @staticmethod
     def _guard(path: Path) -> None:
         physical = path.parent.resolve() / path.name
-        home = Path.home().resolve()
-        if path == path.parent or physical == home or physical in home.parents:
+        protected_homes = {runtime_home().resolve(), Path.home().resolve()}
+        if path == path.parent or any(
+            physical == home or physical in home.parents for home in protected_homes
+        ):
             raise ValueError(f"Refusing unbounded transaction root: {path}")
 
     def _include(
@@ -347,6 +351,9 @@ class FilesystemTransaction:
             for path in (*self._paths, *self._directories):
                 self._guard(path)
             self._journal.reserve([*self._paths, *self._directories])
+            from .config_revisions import verify_observed
+
+            verify_observed(self._paths)
             self._include(self._paths, self._directories, self._move_only)
             ancestor = self._parent
             while ancestor is not None:
@@ -663,6 +670,9 @@ def _absent_state() -> dict:
 def mutation_intent(changes: dict[Path, dict]) -> None:
     if not any(tx._rolling_back for tx in _active_transactions()):
         checkpoint()
+        from .config_revisions import verify_observed
+
+        verify_observed(changes)
     changes = {Path(os.path.abspath(p)): value for p, value in changes.items()}
     for journal in _journals_for(changes):
         try:
@@ -680,11 +690,22 @@ def mutation_intent(changes: dict[Path, dict]) -> None:
 
 def mutation_finish(paths: Iterable[Path]) -> None:
     paths = [Path(os.path.abspath(p)) for p in paths]
+    from .config_revisions import refresh_published, verify_native_postimage
+
+    postimages = {}
     for journal in _journals_for(paths):
-        journal.transition(
-            {p: path_state(p) for p in paths if str(p) in journal.state["entries"]},
-            finish=True,
-        )
+        states = {p: path_state(p) for p in paths if str(p) in journal.state["entries"]}
+        for path, observed in states.items():
+            verify_native_postimage(
+                path, observed, journal.state["entries"][str(path)]["allowed"]
+            )
+        journal.transition(states, finish=True)
+        postimages.update(states)
+    refresh_published(
+        paths,
+        rolling_back=any(tx._rolling_back for tx in _active_transactions()),
+        postimages=postimages,
+    )
 
 
 def stage_intent(target: Path, temporary: Path, inode=None) -> None:

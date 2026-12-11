@@ -37,7 +37,7 @@ def test_clean_tree_still_pushes_existing_commits(mock_run, mock_console):
             capture_output=True,
         ),
         call(
-            ["git", "push"],
+            ["git", "-c", "maintenance.auto=false", "-c", "gc.auto=0", "push"],
             step="git push",
             cwd=git.DOTCLI_DIR,
             check=True,

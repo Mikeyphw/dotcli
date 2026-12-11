@@ -4,10 +4,9 @@ import argparse
 import sys
 from dataclasses import dataclass
 
+from dotcli.completion_kinds import COMPLETION_KINDS
 from dotcli.invariants import HOST_KIND_VALUES, WAKE_METHOD_VALUES
 from dotcli.version import get_version
-
-from ..completion_manager import DEFAULT_COMPLETION_KINDS
 
 
 class RichArgumentParser(argparse.ArgumentParser):
@@ -176,6 +175,25 @@ def build_parser() -> ParserBundle:
     execution_commands.add_parser(
         "status", help="Inspect the current execution reservation"
     )
+    history = execution_commands.add_parser(
+        "history", help="List durable CLI and Web live-operation metadata"
+    )
+    history.add_argument("--limit", type=int, default=20)
+    history.add_argument(
+        "--legacy",
+        action="store_true",
+        help="Inspect preserved unassigned pre-M17 history (read-only)",
+    )
+    for action, help_text in (
+        ("receipt", "Inspect a shared execution receipt"),
+        ("cancel", "Request cancellation of a live operation"),
+    ):
+        command = execution_commands.add_parser(action, help=help_text)
+        command.add_argument("id", help="Exact execution reservation ID")
+        if action == "receipt":
+            command.add_argument(
+                "--legacy", action="store_true", help="Inspect an exact pre-M17 receipt"
+            )
     reconcile = execution_commands.add_parser(
         "reconcile", help="Acknowledge externally inspected stopped operation"
     )
@@ -300,6 +318,22 @@ def build_parser() -> ParserBundle:
     config_subparsers = config_parser.add_subparsers(
         dest="config_command", help="Config commands"
     )
+    from dotcli.config_schemas import SCHEMA_KINDS
+
+    for command, description in (
+        ("schema", "Describe supported versioned configuration schemas"),
+        ("validate", "Validate active configuration without migration or writes"),
+    ):
+        command_parser = config_subparsers.add_parser(command, help=description)
+        command_parser.add_argument("kind", nargs="?", choices=SCHEMA_KINDS)
+        command_parser.add_argument("--schema-version", type=int, default=1)
+
+    effective_parser = config_subparsers.add_parser(
+        "effective", help="Inspect effective runtime configuration without writes"
+    )
+    effective_parser.add_argument("--host")
+    effective_parser.add_argument("--context")
+
     split_parser = config_subparsers.add_parser(
         "split-dotclirc", help="Split dotclirc.yaml into canonical fragments"
     )
@@ -372,7 +406,7 @@ def build_parser() -> ParserBundle:
     )
     bin_add_parser.add_argument(
         "--completion-kind",
-        choices=tuple(DEFAULT_COMPLETION_KINDS),
+        choices=COMPLETION_KINDS,
         default="zsh",
         help="Completion script kind",
     )
@@ -545,6 +579,22 @@ def build_parser() -> ParserBundle:
             add_parser.add_argument(
                 "--secret-ref", help="Explicit secret reference key"
             )
+        if command_name == "env":
+            storage = sub.add_parser(
+                "secrets", help="Inspect or update encrypted secret storage"
+            )
+            commands = storage.add_subparsers(
+                dest="secret_storage_command", required=True
+            )
+            for action in ("status", "verify", "migrate", "rotate", "contain"):
+                command = commands.add_parser(action)
+                if action in {"migrate", "rotate", "contain"}:
+                    command.add_argument(
+                        "--yes",
+                        action="store_true",
+                        required=True,
+                        help="Approve atomic encrypted-store replacement",
+                    )
         edit_parser = sub.add_parser(
             "edit", help=f"Edit a managed {command_name} entry or open the manifest"
         )
@@ -681,7 +731,7 @@ def build_parser() -> ParserBundle:
     )
     completion_add_parser.add_argument(
         "--kind",
-        choices=tuple(DEFAULT_COMPLETION_KINDS),
+        choices=COMPLETION_KINDS,
         default="zsh",
         help="Completion script kind",
     )

@@ -39,6 +39,23 @@ def resource(path: Path) -> dict:
     path = Path(os.path.abspath(path))
     physical = path.parent.resolve() / path.name
     root = journal_root().resolve()
+    namespace_base = root.parent / "namespaces"
+    from .state_storage import namespace_key
+
+    # The store itself and all foreign namespaces are protected. Only the
+    # active context's builder/web leaves participate in normal transactions.
+    if physical == namespace_base or physical in namespace_base.parents:
+        raise ValueError("Transaction may not modify the state namespace root")
+    if namespace_base in physical.parents:
+        parts = physical.relative_to(namespace_base).parts
+        if (
+            len(parts) < 2
+            or parts[0] != namespace_key()
+            or parts[1] not in {"builder", "web"}
+        ):
+            raise ValueError(
+                "Transaction may not modify a foreign or protected state namespace"
+            )
     for protected in (root, (root.parent / "execution").resolve()):
         if (
             physical == protected

@@ -1,4 +1,3 @@
-
 from dotcli.web.app import create_app
 from dotcli.web.state import (
     load_binaries_state,
@@ -17,6 +16,7 @@ def test_phase3_state_loaders_return_rows():
 
 def test_phase3_routes_render(monkeypatch):
     from fastapi.testclient import TestClient
+
     from dotcli.web.state import ZshPageState
 
     monkeypatch.setattr(
@@ -30,7 +30,9 @@ def test_phase3_routes_render(monkeypatch):
             diagnostics=[],
         ),
     )
-    client = TestClient(create_app())
+    client = TestClient(
+        create_app(), base_url="http://localhost", client=("127.0.0.1", 50000)
+    )
     for path, expected in [
         ("/zsh", "Startup plan"),
         ("/shell-assets", "Shell Assets"),

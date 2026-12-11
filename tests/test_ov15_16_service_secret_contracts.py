@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import inspect
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
@@ -240,14 +239,12 @@ def test_ov16_secret_store_encrypt_failure_preserves_previous_bytes(
     shell_assets.save_env_secrets({"token": "before"})
     store = shell_assets.env_secrets_file()
     before = store.read_bytes()
-    real_run = shell_assets.run_cancellable
+    from dotcli import secret_store
 
-    def selective_run(argv, **kwargs):
-        if "-d" not in argv:
-            return SimpleNamespace(returncode=1, stderr="encrypt failed", stdout="")
-        return real_run(argv, **kwargs)
+    def fail_encrypt(*args):
+        raise ValueError("encrypt failed")
 
-    monkeypatch.setattr(shell_assets, "run_cancellable", selective_run)
+    monkeypatch.setattr(secret_store, "encrypt", fail_encrypt)
     with pytest.raises(ValueError, match="encrypt failed"):
         shell_assets.save_env_secrets({"token": "after"})
 

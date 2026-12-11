@@ -1,12 +1,14 @@
 from fastapi.testclient import TestClient
 
 from dotcli.web.app import create_app
-from dotcli.web.operations_stream import OperationStreamManager, OperationStreamJob
+from dotcli.web.operations_stream import OperationStreamJob, OperationStreamManager
 
 
 def test_recent_job_snapshot_includes_timestamps_and_duration(monkeypatch, tmp_path):
     history_path = tmp_path / "operations-history.json"
-    monkeypatch.setattr("dotcli.web.operations_stream.OPERATIONS_HISTORY_PATH", history_path)
+    monkeypatch.setattr(
+        "dotcli.web.operations_stream.OPERATIONS_HISTORY_PATH", history_path
+    )
 
     manager = OperationStreamManager()
     job = OperationStreamJob(
@@ -48,7 +50,9 @@ def test_operations_job_detail_page_renders(monkeypatch):
     )
     manager._jobs[job.job_id] = job
     monkeypatch.setattr("dotcli.web.operations_stream.stream_manager", manager)
-    client = TestClient(create_app())
+    client = TestClient(
+        create_app(), base_url="http://localhost", client=("127.0.0.1", 50000)
+    )
 
     response = client.get("/operations/jobs/job-view")
 
@@ -62,7 +66,9 @@ def test_operations_job_detail_page_renders(monkeypatch):
 def test_operations_job_detail_page_missing_job(monkeypatch):
     manager = OperationStreamManager()
     monkeypatch.setattr("dotcli.web.operations_stream.stream_manager", manager)
-    client = TestClient(create_app())
+    client = TestClient(
+        create_app(), base_url="http://localhost", client=("127.0.0.1", 50000)
+    )
 
     response = client.get("/operations/jobs/missing-job")
 

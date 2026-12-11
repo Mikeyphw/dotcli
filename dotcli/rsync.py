@@ -16,11 +16,14 @@ from pathlib import Path
 
 from rich.console import Console
 
+from dotcli.runtime_context import runtime_home, runtime_path
+
 from .builder import get_host
 from .cancellation import checkpoint, run_cancellable, wait_or_cancel
 from .config_io import load_validated_yaml_with_legacy_migration
 from .config_validation import format_config_error, validate_hosts_config
 from .errors import ValidationError
+from .execution_progress import declare_plan, execute_unit
 from .invariants import enabled_host_names
 from .paths import DOTFILES_DIR, hosts_file, legacy_hosts_files
 from .results import OperationResult
@@ -375,8 +378,8 @@ def _http_post_termux_trigger(host: str, metadata: dict, verbose: bool) -> bool:
 
 def _send_command_paths() -> list[Path]:
     return [
-        DOTFILES_DIR / "common" / "bin" / "send_command",
-        Path.home() / ".dotfiles" / "common" / "bin" / "send_command",
+        runtime_path("dotfiles", DOTFILES_DIR) / "common" / "bin" / "send_command",
+        runtime_home() / ".dotfiles" / "common" / "bin" / "send_command",
     ]
 
 
@@ -493,7 +496,7 @@ def rsync_sync_result(host, dry_run=False, verbose=False) -> TransportResult:
         cmd.append("--dry-run")
     if verbose or dry_run:
         cmd.append("--verbose")
-    cmd.extend(["--", str(DOTFILES_DIR) + "/", remote_path])
+    cmd.extend(["--", str(runtime_path("dotfiles", DOTFILES_DIR)) + "/", remote_path])
 
     if verbose or dry_run:
         console.print(f"Running: {' '.join(cmd)}")
@@ -658,33 +661,71 @@ def rsync_exec(host, command, dry_run=False, verbose=False):
     return rsync_exec_result(host, command, dry_run=dry_run, verbose=verbose).ok
 
 
-def _requested_rsync_hosts(args, hosts: list[str]) -> list[str]:
+def select_rsync_targets(
+    hosts: list[str], *, current: str, selected: list[str], all_hosts: bool
+) -> list[str]:
+    """Resolve the complete selection before any remote mutation, for CLI and Web."""
     if not hosts:
         raise ValidationError("No enabled hosts found in hosts.yaml")
-    if args.all:
-        current = get_host()
-        selected = [host for host in hosts if host != current]
-        if not selected:
+    if all_hosts:
+        targets = list(dict.fromkeys(host for host in hosts if host != current))
+        if not targets:
             raise ValidationError(
                 "No remote hosts available after excluding current host"
             )
-        return selected
-    if args.host:
-        if args.host not in hosts:
-            raise ValidationError(f"Host {args.host} not found or disabled")
-        return [args.host]
-    raise ValidationError("Specify --for-host or --all-hosts")
+        return targets
+    targets = list(dict.fromkeys(selected))
+    if not targets:
+        raise ValidationError("Specify --for-host or --all-hosts")
+    for host in targets:
+        if host not in hosts:
+            raise ValidationError(f"Host {host} not found or disabled")
+    return targets
+
+
+def _requested_rsync_hosts(args, hosts: list[str]) -> list[str]:
+    return select_rsync_targets(
+        hosts,
+        current=get_host() if args.all else "",
+        selected=[args.host] if args.host else [],
+        all_hosts=args.all,
+    )
+
+
+def selected_rsync_exec_result(host, command, dry_run=False, verbose=False):
+    """Shared reachability policy for explicit rsync exec operations."""
+    if (
+        not dry_run
+        and not is_termux_related_host(host)
+        and not is_host_online(host, verbose=verbose)
+    ):
+        return TransportResult(
+            False,
+            str(host),
+            (),
+            returncode=None,
+            error="Host is offline",
+            classification="connectivity",
+        )
+    return rsync_exec_result(host, command, dry_run=dry_run, verbose=verbose)
 
 
 def rsync_sync_main(args):
     """Sync requested hosts and preserve partial failures in the result."""
     target_hosts = _requested_rsync_hosts(args, get_hosts())
+    declare_plan(("remote", len(target_hosts)))
     successes: list[str] = []
     failures: list[str] = []
     warnings: list[str] = []
     for host in target_hosts:
         checkpoint()
-        result = rsync_sync_result(host, dry_run=args.dry_run, verbose=args.verbose)
+        result = execute_unit(
+            "remote",
+            lambda host=host: rsync_sync_result(
+                host, dry_run=args.dry_run, verbose=args.verbose
+            ),
+            succeeded=lambda result: result.ok,
+        )
         if result.ok:
             successes.append(host)
             if result.diagnostics:
@@ -708,30 +749,33 @@ def rsync_sync_main(args):
 def rsync_exec_main(args):
     """Execute a command on requested hosts with a typed partial result."""
     remote_command = getattr(args, "remote_command", None)
-    if not remote_command:
+    if not isinstance(remote_command, str) or not remote_command.strip():
         raise ValidationError("Specify --command")
     target_hosts = _requested_rsync_hosts(args, get_hosts())
+    declare_plan(("remote", len(target_hosts)))
     successes: list[str] = []
     failures: list[str] = []
     warnings: list[str] = []
     for host in target_hosts:
         checkpoint()
-        if (
-            not args.dry_run
-            and not is_termux_related_host(host)
-            and not is_host_online(host, verbose=args.verbose)
-        ):
-            failures.append(f"{host}: offline")
-            continue
-        result = rsync_exec_result(
-            host, remote_command, dry_run=args.dry_run, verbose=args.verbose
+
+        result = execute_unit(
+            "remote",
+            lambda host=host: selected_rsync_exec_result(
+                host, remote_command, dry_run=args.dry_run, verbose=args.verbose
+            ),
+            succeeded=lambda result: result.ok,
         )
         if result.ok:
             successes.append(host)
             if result.diagnostics:
                 warnings.append(f"{host}: {result.diagnostics}")
         else:
-            failures.append(host)
+            failures.append(
+                f"{host}: offline"
+                if getattr(result, "error", "") == "Host is offline"
+                else host
+            )
             if result.diagnostics:
                 warnings.append(f"{host}: {result.diagnostics}")
     if failures:

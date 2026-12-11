@@ -16,6 +16,8 @@ from typing import Any
 
 from rich.console import Console
 
+from dotcli.runtime_context import runtime_env, runtime_home, runtime_path
+
 from .asset_transactions import (
     FilesystemTransaction,
     ensure_transaction_directory,
@@ -38,6 +40,7 @@ from .config_io import (
     load_validated_yaml_with_legacy_migration,
     load_yaml,
 )
+from .config_revisions import configuration_exists
 from .config_validation import (
     ZSH_PHASES as _ZSH_PHASES,
 )
@@ -136,7 +139,7 @@ def _managed_hook_body() -> str:
 
 def load_zsh_plugins_manifest(path: Path | None = None) -> dict[str, Any]:
     manifest_path = path or _default_zinit_manifest_path()
-    if not manifest_path.exists():
+    if not configuration_exists(manifest_path):
         return _empty_plugin_manifest()
     try:
         data = load_yaml(manifest_path)
@@ -289,7 +292,7 @@ def _empty_tools_manifest() -> dict[str, Any]:
 
 def load_tools_manifest(path: Path | None = None) -> dict[str, Any]:
     manifest_path = path or _default_tools_manifest_path()
-    if not manifest_path.exists():
+    if not configuration_exists(manifest_path):
         return _empty_tools_manifest()
     try:
         data = load_yaml(manifest_path)
@@ -354,13 +357,13 @@ def _parse_context_name(context: str) -> str | None:
 def resolve_runtime(
     host: str | None = None, context: str | None = None
 ) -> dict[str, str]:
-    resolved_host = host or os.environ.get("DOTCLI_PARENT_HOST") or get_host()
-    explicit_context = context or os.environ.get("DOTCLI_SHELL_CONTEXT", "").strip()
+    resolved_host = host or runtime_env("DOTCLI_PARENT_HOST") or get_host()
+    explicit_context = context or runtime_env("DOTCLI_SHELL_CONTEXT", "").strip()
     if explicit_context:
         resolved_context = explicit_context
-    elif os.geteuid() == 0 and os.environ.get("TERMUX_VERSION"):
+    elif os.geteuid() == 0 and runtime_env("TERMUX_VERSION"):
         resolved_context = "termux-root"
-    elif os.geteuid() == 0 and os.environ.get("SUDO_USER"):
+    elif os.geteuid() == 0 and runtime_env("SUDO_USER"):
         resolved_context = "sudo"
     elif os.geteuid() == 0:
         resolved_context = "root-login"
@@ -369,8 +372,7 @@ def resolve_runtime(
     return {
         "host": resolved_host,
         "context": resolved_context,
-        "parent_host": os.environ.get("DOTCLI_PARENT_HOST", "").strip()
-        or resolved_host,
+        "parent_host": runtime_env("DOTCLI_PARENT_HOST", "").strip() or resolved_host,
         "context_name": _parse_context_name(resolved_context) or "",
     }
 
@@ -434,17 +436,17 @@ def _strict_public_phase(value: str, field: str = "phase") -> str:
 
 def _target_home(host: str | None = None) -> Path:
     if host is None or _host_is_local(host):
-        return Path.home()
+        return runtime_home()
     hosts = _load_hosts_config()
     resolved = resolve_configured_host(host, hosts)
     if resolved is None:
-        return Path.home()
+        return runtime_home()
     entry = hosts.get(resolved, {})
     if isinstance(entry, dict):
         home = entry.get("home")
         if isinstance(home, str) and home.strip():
             return Path(home.strip())
-    return Path.home()
+    return runtime_home()
 
 
 def _expand_detect_path(value: str, host: str | None = None) -> Path:
@@ -788,11 +790,14 @@ def _compinit_fingerprint_inputs() -> list[Path]:
     inputs = [
         _default_zinit_manifest_path(),
         _default_tools_manifest_path(),
-        DOTFILES_DIR / "common" / "sourcing" / "90-tool-init.zsh",
+        runtime_path("dotfiles", DOTFILES_DIR)
+        / "common"
+        / "sourcing"
+        / "90-tool-init.zsh",
     ]
     for completion_dir in (
-        Path.home() / ".completions" / "common",
-        Path.home() / ".completions" / "specific",
+        runtime_home() / ".completions" / "common",
+        runtime_home() / ".completions" / "specific",
     ):
         if completion_dir.exists():
             inputs.append(completion_dir)
@@ -919,7 +924,10 @@ def _shell_quote(value: str) -> str:
 
 
 def _host_repo_zshrc_path(host: str) -> Path | None:
-    for candidate in (DOTFILES_DIR / host / ".zshrc", DOTFILES_DIR / host / "zshrc.sh"):
+    for candidate in (
+        runtime_path("dotfiles", DOTFILES_DIR) / host / ".zshrc",
+        runtime_path("dotfiles", DOTFILES_DIR) / host / "zshrc.sh",
+    ):
         if candidate.exists():
             return candidate
     return None
@@ -936,16 +944,25 @@ def _home_target_path(home: str, target: str | None) -> str | None:
 
 def _common_shell_source(kind: str) -> Path | None:
     mapping = {
-        "aliases": DOTFILES_DIR / "common" / "sourcing" / "aliases.sh",
-        "exports": DOTFILES_DIR / "common" / "sourcing" / "exports.sh",
-        "functions": DOTFILES_DIR / "common" / "sourcing" / "functions.sh",
+        "aliases": runtime_path("dotfiles", DOTFILES_DIR)
+        / "common"
+        / "sourcing"
+        / "aliases.sh",
+        "exports": runtime_path("dotfiles", DOTFILES_DIR)
+        / "common"
+        / "sourcing"
+        / "exports.sh",
+        "functions": runtime_path("dotfiles", DOTFILES_DIR)
+        / "common"
+        / "sourcing"
+        / "functions.sh",
     }
     path = mapping.get(kind)
     return path if path and path.exists() else None
 
 
 def _host_shell_source(host: str, kind: str) -> Path | None:
-    base = DOTFILES_DIR / host / "home_sourcing"
+    base = runtime_path("dotfiles", DOTFILES_DIR) / host / "home_sourcing"
     mapping = {
         "aliases": base / "aliases.sh",
         "exports": base / "exports.sh",
@@ -1035,12 +1052,12 @@ def _render_generated_shell_context(
         if isinstance(metadata, dict) and metadata.get("enabled", True)
     }
     current_metadata = enabled_hosts.get(host, {})
-    current_home = str(current_metadata.get("home") or Path.home())
+    current_home = str(current_metadata.get("home") or runtime_home())
     current_key = _normalize_host_env_key(host)
     repo_root = str(repository_root(require=True))
-    dotfiles_root = str(DOTFILES_DIR)
-    common_dir = str(DOTFILES_DIR / "common")
-    current_dir = str(DOTFILES_DIR / host)
+    dotfiles_root = str(runtime_path("dotfiles", DOTFILES_DIR))
+    common_dir = str(runtime_path("dotfiles", DOTFILES_DIR) / "common")
+    current_dir = str(runtime_path("dotfiles", DOTFILES_DIR) / host)
     current_repo_zshrc = _host_repo_zshrc_path(host)
     current_bin_target = _host_file_target(config, host, "bin")
     current_completions_target = _host_file_target(config, host, "completions")
@@ -1083,13 +1100,13 @@ def _render_generated_shell_context(
 
     for host_name, metadata in enabled_hosts.items():
         host_key = _normalize_host_env_key(host_name)
-        host_home = str(metadata.get("home") or Path.home())
+        host_home = str(metadata.get("home") or runtime_home())
         host_user = str(metadata.get("user") or "")
         host_ip = str(metadata.get("ip") or "")
         host_port = str(metadata.get("port") or "")
         host_repo_root = str(Path(host_home) / ".local" / "share" / "dotcli")
         host_dotfiles_dir = str(Path(host_repo_root) / "dotfiles")
-        host_dir = str(DOTFILES_DIR / host_name)
+        host_dir = str(runtime_path("dotfiles", DOTFILES_DIR) / host_name)
         host_repo_zshrc = _host_repo_zshrc_path(host_name)
         host_bin_target = _host_file_target(config, host_name, "bin")
         host_completions_target = _host_file_target(config, host_name, "completions")
@@ -1374,7 +1391,12 @@ def render_tools_init(
 
 def sync_tool_init(host: str | None = None, context: str | None = None) -> Path:
     runtime = resolve_runtime(host, context)
-    target = DOTFILES_DIR / "common" / "sourcing" / "90-tool-init.zsh"
+    target = (
+        runtime_path("dotfiles", DOTFILES_DIR)
+        / "common"
+        / "sourcing"
+        / "90-tool-init.zsh"
+    )
     rendered = render_tools_init(runtime["host"], runtime["context"])
     body = "\n".join(
         [
@@ -1672,7 +1694,7 @@ def zsh_files(host: str, context: str = "user") -> list[dict[str, Any]]:
     hosts = _load_hosts_config()
     resolved_host = _validate_requested_host(host, hosts)
     metadata = hosts.get(resolved_host, {}) if isinstance(hosts, dict) else {}
-    target_home = Path(str((metadata or {}).get("home") or Path.home()))
+    target_home = Path(str((metadata or {}).get("home") or runtime_home()))
     local_runtime = _host_is_local(resolved_host, hosts)
     for entry in entries:
         target = str(target_home / entry["target"])
@@ -2827,7 +2849,9 @@ def normalize_sources(write_filename_prefixes: bool = False) -> list[dict[str, A
             changes.append(change)
             if not write_filename_prefixes:
                 continue
-            scope_root = DOTFILES_DIR / ("common" if host_name is None else host_name)
+            scope_root = runtime_path("dotfiles", DOTFILES_DIR) / (
+                "common" if host_name is None else host_name
+            )
             source = scope_root / name
             if not source.exists() and not source.is_symlink():
                 continue
@@ -3082,7 +3106,7 @@ def _parser_subcommands(*path: str) -> list[str]:
 
 
 def completion_install_path() -> Path:
-    return Path.home() / ".completions" / "common" / "_dotcli"
+    return runtime_home() / ".completions" / "common" / "_dotcli"
 
 
 def completion_script() -> str:

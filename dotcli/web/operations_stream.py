@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 import json
-import re
 import threading
 import time
 import uuid
 from collections import deque
+from contextlib import nullcontext
 from contextvars import Context
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -20,7 +20,7 @@ from dotcli.cancellation import (
     require_supervision_complete,
 )
 from dotcli.config_io import atomic_write_text
-from dotcli.errors import ValidationError
+from dotcli.errors import ValidationError, translate_legacy_error
 from dotcli.execution_coordinator import (
     ExecutionLease,
     execution_scope,
@@ -29,13 +29,20 @@ from dotcli.execution_coordinator import (
     reconcile_execution,
     unresolved_transactions,
 )
+from dotcli.execution_progress import ACTIONS
+from dotcli.exit_codes import map_exception_to_exit_code
 from dotcli.host_resolution import get_host
 from dotcli.paths import HOME_DIR
+from dotcli.runtime_context import current_runtime, runtime_scope
 from dotcli.services import rsync as rsync_service
+from dotcli.state_storage import context_directory, read_private_state
+from dotcli.subprocess_supervision import SupervisionError
+from dotcli.web.security import redact_web_text as redact_sensitive_text
 from dotcli.web.state import (
     ActionResultEntry,
     ActionResultState,
     OperationsPageState,
+    _resolve_git_operation_targets,
     run_operation_action_with_stream,
 )
 
@@ -60,24 +67,10 @@ def format_duration(duration_seconds: float | None) -> str:
     return f"{hours}h {minutes}m {seconds}s"
 
 
-SECRET_PATTERNS = (
-    re.compile(r"(?i)(password|passwd|token|secret|api[_-]?key)(\s*[=:]\s*)([^\s&;]+)"),
-    re.compile(r"(?i)(bearer\s+)([a-z0-9._~+/=-]{8,})"),
-)
 MAX_JOB_LINES = 400
 MAX_LINE_CHARS = 4_000
 MAX_HISTORY_BYTES = 512 * 1024
 MUTATING_ACTIONS = {"git-pull", "git-push", "git-resolve", "rsync-sync", "rsync-exec"}
-
-
-def redact_sensitive_text(value: object) -> str:
-    text = str(value)
-    for pattern in SECRET_PATTERNS:
-        if pattern.pattern.lower().startswith("(?i)(bearer"):
-            text = pattern.sub(r"\1[redacted]", text)
-        else:
-            text = pattern.sub(r"\1\2[redacted]", text)
-    return text
 
 
 def _bounded_line(value: object) -> str:
@@ -196,7 +189,8 @@ def _ensure_history_parent() -> None:
 
 
 class OperationStreamManager:
-    def __init__(self) -> None:
+    def __init__(self, *, runtime=None) -> None:
+        self._runtime = runtime
         self._jobs: dict[str, OperationStreamJob] = {}
         self._events: dict[str, deque[tuple[int, str]]] = {}
         self._next_event_id: dict[str, int] = {}
@@ -204,7 +198,21 @@ class OperationStreamManager:
         self._lock = threading.Lock()
         self._history_lock = threading.Lock()
         self.history_diagnostics: list[str] = []
-        self._load_history()
+        self._history_unwritable = False
+        with runtime_scope(runtime) if runtime is not None else nullcontext():
+            self._load_history()
+
+    def _require_runtime(self):
+        if current_runtime() != self._runtime:
+            raise ValidationError(
+                "Operation manager belongs to a different runtime context."
+            )
+
+    @property
+    def _history_path(self):
+        if self._runtime is None:
+            return OPERATIONS_HISTORY_PATH
+        return context_directory(self._runtime, "web") / "operations-history.json"
 
     @staticmethod
     def _is_mutating(action: str) -> bool:
@@ -293,7 +301,16 @@ class OperationStreamManager:
     def _persist_history(self) -> None:
         try:
             with self._history_lock:
-                _ensure_history_parent()
+                if self._history_unwritable:
+                    return
+                if self._runtime is None:
+                    self._history_path.parent.mkdir(parents=True, exist_ok=True)
+                else:
+                    context_directory(self._runtime, "web", create=True)
+                    try:
+                        read_private_state(self._history_path, limit=MAX_HISTORY_BYTES)
+                    except FileNotFoundError:
+                        pass
                 with self._lock:
                     self._enforce_history_bounds_locked()
                     payload = self._history_payload_unbounded()
@@ -302,8 +319,12 @@ class OperationStreamManager:
                 # History is bookkeeping, not part of the operation's own
                 # filesystem transaction or cancellation context.
                 def write_history():
-                    with cleanup_scope():
-                        atomic_write_text(OPERATIONS_HISTORY_PATH, rendered)
+                    with (
+                        runtime_scope(self._runtime)
+                        if self._runtime is not None
+                        else nullcontext()
+                    ), cleanup_scope():
+                        atomic_write_text(self._history_path, rendered, mode=0o600)
 
                 Context().run(write_history)
         # history failure must not strand worker finalization
@@ -313,21 +334,32 @@ class OperationStreamManager:
                 self.history_diagnostics.append(message)
 
     def _backup_corrupt_history(self, exc: Exception) -> None:
-        if not OPERATIONS_HISTORY_PATH.exists():
+        if not self._history_path.exists():
             return
+        if self._runtime is not None:
+            try:
+                read_private_state(self._history_path, limit=MAX_HISTORY_BYTES)
+            except (OSError, ValueError):
+                self._history_unwritable = True
+                self.history_diagnostics.append(
+                    "Unsafe operation history preserved without modification"
+                )
+                return
         stamp = datetime.now(tz=timezone.utc).strftime("%Y%m%dT%H%M%S")
-        backup = OPERATIONS_HISTORY_PATH.with_name(
-            f"{OPERATIONS_HISTORY_PATH.name}.corrupt-{stamp}-{uuid.uuid4().hex[:8]}"
+        backup = self._history_path.with_name(
+            f"{self._history_path.name}.corrupt-{stamp}-{uuid.uuid4().hex[:8]}"
         )
         try:
             from dotcli.asset_transactions import transaction_move
 
-            transaction_move(OPERATIONS_HISTORY_PATH, backup)
+            transaction_move(self._history_path, backup)
             self.history_diagnostics.append(
                 f"Corrupt operation history was preserved at {backup}: {exc}"
             )
         # preserve both failure diagnostics
         except Exception as backup_exc:  # noqa: BLE001
+            if self._runtime is not None:
+                self._history_unwritable = True
             self.history_diagnostics.append(
                 "Operation history is corrupt and could not be backed up: "
                 f"{exc}; backup failed: {backup_exc}"
@@ -368,10 +400,14 @@ class OperationStreamManager:
         )
 
     def _load_history(self) -> None:
-        if not OPERATIONS_HISTORY_PATH.exists():
+        if not self._history_path.exists():
             return
         try:
-            payload = json.loads(OPERATIONS_HISTORY_PATH.read_text(encoding="utf-8"))
+            if self._runtime is None:
+                raw = self._history_path.read_text(encoding="utf-8")
+            else:
+                raw = read_private_state(self._history_path, limit=MAX_HISTORY_BYTES)
+            payload = json.loads(raw)
             if not isinstance(payload, dict):
                 raise TypeError("history root must be an object")
             version = int(payload.get("schema_version", 1))
@@ -466,6 +502,7 @@ class OperationStreamManager:
             return self._jobs.get(job_id)
 
     def cancel_job(self, job_id: str) -> OperationStreamJob | None:
+        self._require_runtime()
         with self._lock:
             job = self._jobs.get(job_id)
             if job is None:
@@ -494,6 +531,7 @@ class OperationStreamManager:
 
     def acknowledge_recovery(self, job_id: str) -> OperationStreamJob:
         """Record explicit operator reconciliation; never infer external rollback."""
+        self._require_runtime()
         with self._lock:
             job = self._jobs.get(job_id)
             if (
@@ -527,6 +565,7 @@ class OperationStreamManager:
         runner: Callable[[Callable[[str], None]], OperationsPageState],
         inline: bool = False,
     ) -> OperationStreamJob:
+        self._require_runtime()
         job = OperationStreamJob(
             job_id=uuid.uuid4().hex,
             action=action,
@@ -552,6 +591,11 @@ class OperationStreamManager:
                     "web",
                     str(action).strip().lower().replace(" ", "-"),
                     identifier=job.job_id,
+                    contract_action=(
+                        str(action).strip().lower().replace(" ", "-")
+                        if str(action).strip().lower().replace(" ", "-") in ACTIONS
+                        else None
+                    ),
                 )
                 job.coordinated = True
             self._jobs[job.job_id] = job
@@ -562,7 +606,7 @@ class OperationStreamManager:
             self._persist_history()
         except BaseException:
             if lease is not None:
-                lease.finish()
+                lease.finish(outcome="error")
             with self._lock:
                 job.status = "error"
                 job.summary = "Operation registration interrupted before worker launch."
@@ -651,6 +695,8 @@ class OperationStreamManager:
                     if state.result.selected_hosts:
                         job.selected_hosts = list(state.result.selected_hosts)
                     status = "success" if state.result.ok else "error"
+                    if lease is not None:
+                        lease.exit_code = 0 if state.result.ok else 5
                 else:
                     status = "success"
                     job.summary = "Operation finished."
@@ -662,6 +708,16 @@ class OperationStreamManager:
                 event_payload = json.dumps({"type": "done", "snapshot": job.snapshot()})
             # worker boundary must finalize even on interrupt/SystemExit
             except BaseException as exc:  # noqa: BLE001
+                if lease is not None:
+                    lease.exit_code = (
+                        130
+                        if isinstance(exc, OperationCancelled)
+                        else (
+                            map_exception_to_exit_code(translate_legacy_error(exc))
+                            if isinstance(exc, Exception)
+                            else 1
+                        )
+                    )
                 # Rollback failure can replace the cancellation exception. Do
                 # not turn a failed recovery into a successful cancellation.
                 with self._lock:
@@ -671,7 +727,9 @@ class OperationStreamManager:
                             if exc.recovery_required
                             else "cancelled"
                         )
-                    elif job.cancellation.supervision_failure is not None:
+                    elif job.cancellation.supervision_failure is not None or (
+                        isinstance(exc, SupervisionError) and exc.recovery_required
+                    ):
                         job.status = "recovery-required"
                     elif not isinstance(exc, Exception) or job.cancel_requested:
                         job.status = (
@@ -695,14 +753,19 @@ class OperationStreamManager:
                         unresolved = unresolved_transactions(
                             identifier=lease.identifier
                         )
-                        if unresolved:
+                        if unresolved or lease.progress_failure:
                             with self._lock:
                                 job.status = "recovery-required"
-                                job.summary += " Unresolved filesystem transaction requires recovery."
+                                job.summary += (
+                                    " Unresolved execution evidence requires recovery."
+                                )
                             event_payload = json.dumps(
                                 {"type": "error", "snapshot": job.snapshot()}
                             )
-                        lease.finish(uncertain=job.status == "recovery-required")
+                        lease.finish(
+                            uncertain=job.status == "recovery-required",
+                            outcome=job.status,
+                        )
                     # any lease-finalization failure requires reconciliation
                     except Exception as exc:  # noqa: BLE001
                         with self._lock:
@@ -727,17 +790,22 @@ class OperationStreamManager:
             launch = threading.Event()
             allowed = False
 
+            runtime = current_runtime()
+
             def worker():
                 launch.wait()
                 if allowed:
-                    run()
+                    with (
+                        runtime_scope(runtime) if runtime is not None else nullcontext()
+                    ):
+                        run()
 
             try:
                 threading.Thread(target=worker, daemon=True).start()
                 allowed = True
             except BaseException as exc:
                 if lease is not None:
-                    lease.finish()
+                    lease.finish(outcome="error")
                 with self._lock:
                     job.status = "error"
                     job.summary = "Worker could not start: " + redact_sensitive_text(
@@ -816,7 +884,21 @@ class OperationStreamManager:
         yield f"id: {end_id}\n" + 'event: end\ndata: {"type": "end"}\n\n'
 
 
-stream_manager = OperationStreamManager()
+class _LegacyStreamManager:
+    """Defer legacy global history access until an unbound caller needs it."""
+
+    def __init__(self):
+        self._instance = None
+        self._init_lock = threading.Lock()
+
+    def __getattr__(self, name):
+        with self._init_lock:
+            if self._instance is None:
+                self._instance = Context().run(OperationStreamManager)
+            return getattr(self._instance, name)
+
+
+stream_manager = _LegacyStreamManager()
 
 
 def start_streamed_operation(
@@ -828,15 +910,30 @@ def start_streamed_operation(
     command: str | None = None,
     dry_run: bool = True,
     verbose: bool = False,
+    git_remote: bool = False,
+    manager: OperationStreamManager | None = None,
 ):
     normalized_action = str(action or "").strip().lower()
-    if normalized_action.startswith("git-"):
+    if git_remote:
+        with inspection_scope():
+            remote_hosts = _resolve_git_operation_targets(
+                normalized_action, hosts, all_hosts
+            )
+        selected_hosts = (
+            ["local", *remote_hosts]
+            if normalized_action == "git-push"
+            else [*remote_hosts, "local"]
+        )
+    elif normalized_action.startswith("git-"):
         selected_hosts = ["local"]
     elif all_hosts:
         try:
             with inspection_scope():
-                selected_hosts = sorted(
-                    str(value) for value in rsync_service.get_hosts()
+                selected_hosts = rsync_service.select_rsync_targets(
+                    sorted(str(value) for value in rsync_service.get_hosts()),
+                    current=get_host(),
+                    selected=[],
+                    all_hosts=True,
                 )
         # downstream validation still rejects an invalid host inventory
         except Exception:  # noqa: BLE001
@@ -850,7 +947,7 @@ def start_streamed_operation(
             selected_hosts = [get_host()]
     selected_scope = ", ".join(selected_hosts) if selected_hosts else "no targets"
 
-    return stream_manager.start_job(
+    return (manager or stream_manager).start_job(
         action=action,
         scope=selected_scope,
         dry_run=dry_run,
@@ -864,5 +961,6 @@ def start_streamed_operation(
             dry_run=dry_run,
             verbose=verbose,
             emit=emit,
+            **({"git_remote": True} if git_remote else {}),
         ),
     )
