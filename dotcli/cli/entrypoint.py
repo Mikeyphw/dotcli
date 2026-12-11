@@ -43,6 +43,43 @@ def dispatch_parsed_args(
         "function": parser_bundle.function_parser,
     }
 
+    if args.command == "verify":
+        import json
+
+        from dotcli.deployment_verification import verify_deployment
+        from dotcli.exit_codes import NOT_FOUND, VALIDATION_ERROR
+
+        result = verify_deployment(args.host, args.context)
+        print(json.dumps(result, indent=2), file=console.file)
+        if result["status"] == "not_found":
+            return NOT_FOUND
+        return 0 if result["status"] == "verified" else VALIDATION_ERROR
+
+    if args.command == "reconcile":
+        import json
+
+        from dotcli.deployment_reconciliation import reconcile_deployment
+
+        result = reconcile_deployment(
+            args.host, args.context, force=args.force, approved=args.yes
+        )
+        print(json.dumps(result, indent=2), file=console.file)
+        return 0
+
+    if args.command in {"plan", "diff"}:
+        import json
+
+        from dotcli.deployment_plan import inspect_deployment_plan
+        from dotcli.exit_codes import NOT_FOUND, VALIDATION_ERROR
+
+        result = inspect_deployment_plan(
+            args.host, args.context, force=args.force, diff=args.command == "diff"
+        )
+        print(json.dumps(result, indent=2), file=console.file)
+        if result["status"] == "not_found":
+            return NOT_FOUND
+        return 0 if result["status"] == "valid" else VALIDATION_ERROR
+
     if args.command == "execution":
         import json
 

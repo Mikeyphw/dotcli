@@ -169,6 +169,18 @@ def _scoped_rows(kind: str, data: dict, host: str, context: str) -> list[dict]:
     return rows
 
 
+def _select_runtime(hosts: dict, host: str | None, context: str | None):
+    """Resolve inspection targets with the same host identity authority."""
+    runtime = zsh.resolve_runtime(host, context)
+    selected_host = validate_host_id(runtime["host"])
+    selected_context = validate_context_id(runtime["context"])
+    if hosts:
+        selected_host = resolve_configured_host(selected_host, hosts)
+    if selected_host is None or selected_host == "unknown":
+        return None
+    return selected_host, selected_context
+
+
 def inspect_effective_configuration(
     host: str | None = None, context: str | None = None
 ) -> dict[str, Any]:
@@ -181,25 +193,19 @@ def inspect_effective_configuration(
                 stage = kind
                 docs[kind], sources[kind] = _read(kind)
             stage = "runtime"
-            runtime = zsh.resolve_runtime(host, context)
-            selected_host = validate_host_id(runtime["host"])
-            selected_context = validate_context_id(runtime["context"])
-            if docs["hosts"]:
-                selected_host = resolve_configured_host(selected_host, docs["hosts"])
-                if selected_host is None:
-                    verify_configuration_snapshot()
-                    return {
-                        "schema": "dotcli.config.effective.v1",
-                        "status": "not_found",
-                        "detail": "Selected host is not configured.",
-                    }
-            if selected_host == "unknown":
+            selection = _select_runtime(docs["hosts"], host, context)
+            if selection is None:
                 verify_configuration_snapshot()
                 return {
                     "schema": "dotcli.config.effective.v1",
                     "status": "not_found",
-                    "detail": "Select a configured host explicitly.",
+                    "detail": (
+                        "Selected host is not configured."
+                        if docs["hosts"]
+                        else "Select a configured host explicitly."
+                    ),
                 }
+            selected_host, selected_context = selection
             stage = "dotclirc"
             home = runtime_path("home", paths.HOME_DIR)
             managed = runtime_path("dotfiles", paths.DOTFILES_DIR)

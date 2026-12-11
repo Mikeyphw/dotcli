@@ -5,7 +5,7 @@ import os
 import stat
 import sys
 import uuid
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
@@ -252,6 +252,8 @@ class FilesystemTransaction:
         directories: Iterable[Path] = (),
         move_only: Iterable[Path] = (),
         collect_nested: bool = False,
+        restrict_nested: bool = False,
+        verify_preimages: Callable[[dict[Path, PathSnapshot]], None] | None = None,
     ) -> None:
         self._paths = transaction_roots(paths)
         self._directories = transaction_roots(directories)
@@ -265,6 +267,12 @@ class FilesystemTransaction:
         self._committed = False
         self._conflicted: set[Path] = set()
         self._collect_nested = collect_nested
+        self._restrict_nested = restrict_nested
+        if restrict_nested and not collect_nested:
+            raise ValueError(
+                "Restricted transactions must collect nested native writes"
+            )
+        self._verify_preimages = verify_preimages
         self._parent: FilesystemTransaction | None = None
         self._token = None
         self._journal: TransactionJournal | None = None
@@ -281,8 +289,41 @@ class FilesystemTransaction:
         ):
             raise ValueError(f"Refusing unbounded transaction root: {path}")
 
+    def _stable_witness(self, parent: Path) -> ParentWitness:
+        # A later nested stage may be anchored inside a directory created by
+        # an earlier stage of this same journal. Anchor to the original
+        # pre-transaction ancestor so a verified rollback of that scaffold
+        # does not make the outer rollback appear to be external substitution.
+        owner = self
+        while owner is not None:
+            candidates = [
+                path
+                for path in owner._missing_parents
+                if path == parent or path in parent.parents
+            ]
+            if candidates:
+                base = owner._missing_parents[
+                    min(candidates, key=lambda p: len(p.parts))
+                ]
+                base.verify()
+                witness = replace(
+                    base,
+                    parent=parent,
+                    observed=dict(base.observed),
+                    removed=set(base.removed),
+                )
+                witness.verify()
+                return witness
+            owner = owner._parent
+        return ParentWitness.capture(parent)
+
     def _include(
-        self, paths: Iterable[Path], directories: Iterable[Path], move_only: set[Path]
+        self,
+        paths: Iterable[Path],
+        directories: Iterable[Path],
+        move_only: set[Path],
+        *,
+        witnessed: dict[Path, PathSnapshot] | None = None,
     ) -> None:
         for path in paths:
             self._guard(path)
@@ -292,7 +333,7 @@ class FilesystemTransaction:
             # A directory replacement and a descendant write are ambiguous.
             if any(p in path.parents or path in p.parents for p in self._snapshots):
                 raise ValueError(f"Overlapping transaction objects: {path}")
-            witness = ParentWitness.capture(path.parent)
+            witness = self._stable_witness(path.parent)
             physical = witness.physical_parent / path.name
             for existing, existing_witness in self._witnesses.items():
                 other = existing_witness.physical_parent / existing.name
@@ -304,8 +345,10 @@ class FilesystemTransaction:
                     raise ValueError(
                         f"Overlapping physical transaction objects: {path}"
                     )
-            self._snapshots[path] = PathSnapshot.capture(
-                path, move_only=path in move_only
+            self._snapshots[path] = (
+                witnessed[path]
+                if witnessed is not None and path in witnessed
+                else PathSnapshot.capture(path, move_only=path in move_only)
             )
             witness.verify()
             self._witnesses[path] = witness
@@ -315,14 +358,14 @@ class FilesystemTransaction:
             if lexists(path) and (path.is_symlink() or not path.is_dir()):
                 raise ValueError(f"Expected real scaffold directory: {path}")
             self._directory_witnesses.setdefault(
-                path, ParentWitness.capture(path)
+                path, self._stable_witness(path)
             ).verify()
             self._record_missing(path)
 
     def _record_missing(self, parent: Path) -> None:
         while parent != parent.parent and not lexists(parent):
             self._missing_parents.setdefault(
-                parent, ParentWitness.capture(parent.parent)
+                parent, self._stable_witness(parent.parent)
             )
             parent = parent.parent
 
@@ -340,6 +383,24 @@ class FilesystemTransaction:
         self._parent = _collecting.get()
         if self._parent is not None and self._parent not in _active_transactions():
             self._parent = None
+        ancestor = self._parent
+        while ancestor is not None:
+            if ancestor._restrict_nested:
+                if any(path not in ancestor._snapshots for path in self._paths):
+                    raise ValueError(
+                        "Nested publication exceeds reviewed transaction scope"
+                    )
+                if any(
+                    path not in ancestor._directory_witnesses
+                    and not any(
+                        path in target.parents for target in ancestor._snapshots
+                    )
+                    for path in self._directories
+                ):
+                    raise ValueError(
+                        "Nested directory exceeds reviewed transaction scope"
+                    )
+            ancestor = ancestor._parent
         if self._parent is None:
             self._journal = TransactionJournal.create()
             self._owns_journal = True
@@ -355,12 +416,28 @@ class FilesystemTransaction:
 
             verify_observed(self._paths)
             self._include(self._paths, self._directories, self._move_only)
+            # A caller may bind an independently observed, read-only plan to
+            # the exact preimages captured under native resource reservation.
+            # Refuse before registering backups or performing any mutation.
+            if self._verify_preimages is not None:
+                self._verify_preimages(dict(self._snapshots))
             ancestor = self._parent
             while ancestor is not None:
-                ancestor._include(self._paths, self._directories, self._move_only)
+                ancestor._include(
+                    self._paths,
+                    self._directories,
+                    self._move_only,
+                    witnessed=(
+                        self._snapshots if self._verify_preimages is not None else None
+                    ),
+                )
                 self._journal.add(ancestor)
                 ancestor = ancestor._parent
             self._journal.add(self)
+            if self._verify_preimages is not None:
+                for path in self._snapshots:
+                    self._journal.state["entries"][str(path)]["strict_preimage"] = True
+                self._journal.save()
         except BaseException:
             if self._owns_journal:
                 self._journal.close("rolled-back")
@@ -421,7 +498,11 @@ class FilesystemTransaction:
             sync_directory(parent.fd)
             mutation_finish([source])
 
-    def commit(self) -> None:
+    @property
+    def identifier(self) -> str | None:
+        return self._journal.state["id"] if self._journal is not None else None
+
+    def commit(self, *, deployment_verification: dict | None = None) -> None:
         checkpoint()
         if self._journal is not None:
             self._journal._assert_owner()
@@ -436,6 +517,23 @@ class FilesystemTransaction:
                 raise OSError(f"Original backup changed before commit: {backup}")
         for path in self._snapshots:
             self._verify_managed_precondition(path)
+        if deployment_verification is not None:
+            from .execution_coordinator import current_execution_identifier
+            from .transaction_journal import deployment_verification_reference
+
+            if (
+                not self._owns_journal
+                or self._journal is None
+                or current_execution_identifier() is None
+                or self._journal.state.get("execution_id")
+                != current_execution_identifier()
+            ):
+                raise ValueError(
+                    "Deployment verification requires the owning native transaction"
+                )
+            self._journal.pending_deployment_verification = (
+                deployment_verification_reference(deployment_verification)
+            )
         self._committed = True
 
     def _verify_managed_precondition(self, path: Path) -> None:
@@ -444,7 +542,7 @@ class FilesystemTransaction:
         row = self._journal.state["entries"].get(str(path))
         if (
             row is not None
-            and row.get("managed")
+            and (row.get("managed") or row.get("strict_preimage"))
             and path_state(path) not in row["allowed"]
         ):
             mark_mutation_conflict(path)

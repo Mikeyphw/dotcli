@@ -145,3 +145,13 @@ def selected_rsync_exec_result(host, command, dry_run=False, verbose=False):
         dry_run,
         verbose,
     )
+
+
+def prepare_host_batch(hosts, operation):
+    return _map_legacy_errors(legacy_rsync.prepare_host_batch, hosts, operation)
+
+
+def execute_host_batch(batch, call, *, succeeded):
+    return _map_legacy_errors(
+        legacy_rsync.execute_host_batch, batch, call, succeeded=succeeded
+    )

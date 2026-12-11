@@ -329,6 +329,19 @@ def _write_text_and_sync(handle: Any, text: str) -> None:
     os.fsync(handle.fileno())
 
 
+def text_matches(path: Path, text: str, *, mode: int | None = None) -> bool:
+    """Compare bounded regular-file bytes without following a destination link."""
+    from .deployment_plan import _observe
+
+    observed = _observe(Path(os.path.abspath(path)), "content")
+    return (
+        observed.kind == "file"
+        and observed.stamp[1][5] == 1
+        and observed.content == text.encode("utf-8")
+        and (mode is None or observed.mode == mode)
+    )
+
+
 def atomic_write_text(
     path: Path,
     text: str,

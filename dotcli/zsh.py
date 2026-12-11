@@ -476,7 +476,7 @@ def _scope_reason(entry: dict[str, Any], host: str, context: str, label: str) ->
 
 
 def _plugin_effective_state(
-    plugin: dict[str, Any], host: str, context: str
+    plugin: dict[str, Any], host: str, context: str, *, probe_availability: bool = True
 ) -> dict[str, Any]:
     group_entry = {
         "enabled": plugin.get("group_enabled", True),
@@ -487,9 +487,13 @@ def _plugin_effective_state(
     }
     group_reason = _scope_reason(group_entry, host, context, "group")
     plugin_reason = _scope_reason(plugin, host, context, "plugin")
-    available = _plugin_detected(plugin, host) and _plugin_env_matches(plugin, host)
+    available = (
+        _plugin_detected(plugin, host) and _plugin_env_matches(plugin, host)
+        if probe_availability
+        else None
+    )
     reason = group_reason or plugin_reason
-    if not reason and not available:
+    if not reason and available is False:
         reason = "plugin detection failed"
     return {
         "active": not reason,
@@ -670,7 +674,16 @@ def _source_item_sort_key(item: dict[str, Any]) -> tuple[Any, ...]:
 def resolve_plugins(
     host: str, context: str = "user", path: Path | None = None
 ) -> list[dict[str, Any]]:
-    manifest = load_zsh_plugins_manifest(path)
+    return _resolve_plugins(load_zsh_plugins_manifest(path), host, context)
+
+
+def _resolve_plugins(
+    manifest: dict[str, Any],
+    host: str,
+    context: str,
+    *,
+    probe_availability: bool = True,
+) -> list[dict[str, Any]]:
     groups = manifest.get("groups", {}) or {}
     mode = _manifest_mode(manifest)
     resolved: list[dict[str, Any]] = []
@@ -710,7 +723,9 @@ def resolve_plugins(
             state_probe["group_exclude_contexts"] = list(
                 group.get("exclude_contexts", []) or []
             )
-            state = _plugin_effective_state(state_probe, host, context)
+            state = _plugin_effective_state(
+                state_probe, host, context, probe_availability=probe_availability
+            )
             item["available"] = state["available"]
             if state["active"]:
                 resolved.append(item)
@@ -1308,7 +1323,16 @@ def _tool_detected(tool: dict[str, Any], host: str | None = None) -> bool:
 def resolve_tools(
     host: str, context: str = "user", path: Path | None = None
 ) -> list[dict[str, Any]]:
-    manifest = load_tools_manifest(path)
+    return _resolve_tools(load_tools_manifest(path), host, context)
+
+
+def _resolve_tools(
+    manifest: dict[str, Any],
+    host: str,
+    context: str,
+    *,
+    probe_availability: bool = True,
+) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     for name, entry in (manifest.get("tools", {}) or {}).items():
         if not isinstance(entry, dict):
@@ -1320,9 +1344,9 @@ def resolve_tools(
         tool["order"] = int(tool.get("order", 50) or 50)
         tool["host"] = host
         tool["context"] = context
-        available = _tool_detected(tool, host)
+        available = _tool_detected(tool, host) if probe_availability else None
         reason = _scope_reason(tool, host, context, "tool")
-        if not reason and not available:
+        if not reason and available is False:
             reason = "tool detection failed"
         tool["available"] = available
         tool["active_for_host"] = not reason
@@ -1437,19 +1461,32 @@ def tool_rows(host: str | None = None, context: str = "user") -> list[dict[str, 
 
 
 def render_zsh(
-    host: str, dry_run: bool = False, context: str | None = None
+    host: str,
+    dry_run: bool = False,
+    context: str | None = None,
+    *,
+    reconcile: bool = False,
 ) -> dict[str, str]:
     if dry_run:
         return _render_zsh_impl(host, dry_run=True, context=context)
     with FilesystemTransaction([], collect_nested=True) as transaction:
-        outputs = _render_zsh_impl(host, dry_run=False, context=context)
+        outputs = _render_zsh_impl(
+            host, dry_run=False, context=context, reconcile=reconcile
+        )
         transaction.commit()
     return outputs
 
 
 def _render_zsh_impl(
-    host: str, dry_run: bool = False, context: str | None = None
+    host: str,
+    dry_run: bool = False,
+    context: str | None = None,
+    *,
+    compinit_override: str | None = None,
+    reconcile: bool = False,
 ) -> dict[str, str]:
+    if compinit_override is not None and not dry_run:
+        raise ValueError("A witnessed compinit preview cannot authorize generation")
     hosts = _load_hosts_config()
     host = _validate_requested_host(validate_host_id(host), hosts)
     if context is not None:
@@ -1461,12 +1498,98 @@ def _render_zsh_impl(
     if len(filenames) != len(set(filenames)):
         raise ValueError("context filename collision detected")
     output_dir = _render_output_dir(host, hosts)
+    from .generation_preconditions import GenerationPreconditions, builder_render_active
+
+    if reconcile and (dry_run or not builder_render_active()):
+        raise ValueError("Reconciliation requires native generation scope")
+    if not dry_run and builder_render_active():
+        from .shell_assets import SUPPORTED_SCOPES, _generated_asset_file
+
+        stale = [] if reconcile else _stale_render_paths(output_dir, contexts)
+        targets = [output_dir / name for name in [*filenames, "current.zsh", "zshrc"]]
+        targets.extend(
+            _generated_asset_file(host, ctx, scope, kind)
+            for ctx in contexts
+            for scope in SUPPORTED_SCOPES
+            for kind in ("alias", "env", "function")
+        )
+        targets.extend(stale)
+        with GenerationPreconditions(targets, generated=targets).transaction() as tx:
+            observations = None
+            if reconcile:
+                from .deployment_plan import _Observations, _observed_compinit
+                from .runtime_context import current_runtime
+
+                observations = _Observations()
+                compinit_override = _observed_compinit(current_runtime(), observations)
+                observations.verify()
+            result = _render_zsh_outputs(
+                host,
+                config,
+                contexts,
+                output_dir,
+                dry_run,
+                compinit_override,
+                stale,
+                only_changed=reconcile,
+            )
+            if observations is not None:
+                observations.verify()
+            tx.commit()
+            return result
+    return _render_zsh_outputs(
+        host, config, contexts, output_dir, dry_run, compinit_override
+    )
+
+
+def _stale_render_paths(output_dir, contexts):
+    desired_context_files = {_context_filename(item) for item in contexts}
+    stale_paths: list[Path] = []
+    if output_dir.exists():
+        for stale in output_dir.glob("ctx-*.zsh"):
+            if stale.name not in desired_context_files:
+                stale_paths.append(stale)
+        for legacy in output_dir.glob("*.zsh"):
+            if legacy.name in {"current.zsh", *desired_context_files}:
+                continue
+            if not re.fullmatch(r"[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*\.zsh", legacy.name):
+                continue
+            from .deployment_plan import _observe
+
+            observed = _observe(legacy, "header")
+            if (
+                observed.kind == "file"
+                and (observed.content or b"").rstrip(b"\r\n")
+                == b"# Generated by dotcli. Do not edit."
+            ):
+                stale_paths.append(legacy)
+    return stale_paths
+
+
+def _render_zsh_outputs(
+    host,
+    config,
+    contexts,
+    output_dir,
+    dry_run,
+    compinit_override,
+    planned_stale=None,
+    *,
+    only_changed=False,
+):
     outputs: dict[str, str] = {}
     pending_writes: dict[Path, str] = {}
 
     for runtime_context in contexts:
-        compinit_fingerprint = _compinit_fingerprint()
-        render_shell_assets(host, runtime_context, write=not dry_run)
+        compinit_fingerprint = (
+            _compinit_fingerprint() if compinit_override is None else compinit_override
+        )
+        if only_changed:
+            render_shell_assets(
+                host, runtime_context, write=not dry_run, only_changed=True
+            )
+        else:
+            render_shell_assets(host, runtime_context, write=not dry_run)
         source_entries = _collect_sourceable_entries(config, host, runtime_context)
         tool_rendered = render_tools_init(host, runtime_context)
         shell_context_lines = _render_generated_shell_context(
@@ -1597,25 +1720,11 @@ def _render_zsh_impl(
     current_body = "\n".join(_context_dispatch_lines(host, output_dir))
     outputs["current.zsh"] = current_body
     if not dry_run:
-        desired_context_files = {_context_filename(item) for item in contexts}
-        stale_paths: list[Path] = []
-        if output_dir.exists():
-            for stale in output_dir.glob("ctx-*.zsh"):
-                if stale.name not in desired_context_files:
-                    stale_paths.append(stale)
-            for legacy in output_dir.glob("*.zsh"):
-                if legacy.name in {"current.zsh", *desired_context_files}:
-                    continue
-                if not re.fullmatch(
-                    r"[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*\.zsh", legacy.name
-                ):
-                    continue
-                try:
-                    first_line = legacy.read_text(encoding="utf-8").splitlines()[0]
-                except (OSError, UnicodeDecodeError, IndexError):
-                    continue
-                if first_line == "# Generated by dotcli. Do not edit.":
-                    stale_paths.append(legacy)
+        stale_paths = (
+            planned_stale
+            if planned_stale is not None
+            else _stale_render_paths(output_dir, contexts)
+        )
         pending_writes[output_dir / "current.zsh"] = current_body
         pending_writes[output_dir / "zshrc"] = current_body
         with FilesystemTransaction(
@@ -1624,14 +1733,35 @@ def _render_zsh_impl(
             ensure_transaction_directory(output_dir)
             for stale in stale_paths:
                 transaction_unlink(stale, missing_ok=True)
+            from .config_io import text_matches
+
             for target, body_text in pending_writes.items():
-                atomic_write_text(target, body_text)
+                if not only_changed or not text_matches(target, body_text):
+                    atomic_write_text(target, body_text)
             transaction.commit()
     return outputs
 
 
 def source_order(host: str, context: str = "user") -> list[dict[str, Any]]:
     config = _load_dotclirc()
+    return _source_order(
+        config,
+        host,
+        context,
+        resolve_tools(host, context),
+        resolve_plugins(host, context),
+    )
+
+
+def _source_order(
+    config: dict[str, Any],
+    host: str,
+    context: str,
+    tools: list[dict[str, Any]],
+    plugins: list[dict[str, Any]],
+    *,
+    probe_availability: bool = True,
+) -> list[dict[str, Any]]:
     entries = _collect_sourceable_entries(config, host, context)
     if _fastfetch_enabled_for_context(context):
         entries.append(
@@ -1647,7 +1777,7 @@ def source_order(host: str, context: str = "user") -> list[dict[str, Any]]:
                 "available": True,
             }
         )
-    for tool in resolve_tools(host, context):
+    for tool in tools:
         if not tool.get("active_for_host"):
             continue
         entries.append(
@@ -1664,8 +1794,8 @@ def source_order(host: str, context: str = "user") -> list[dict[str, Any]]:
                 "enabled": tool.get("enabled", True),
             }
         )
-    for plugin in resolve_plugins(host, context):
-        if not _plugin_env_matches(plugin, host):
+    for plugin in plugins:
+        if probe_availability and not _plugin_env_matches(plugin, host):
             continue
         entries.append(
             {
@@ -3190,6 +3320,9 @@ _dotcli() {
       _dotcli_complete_candidates groups
       return
       ;;
+    --review)
+      return
+      ;;
     --phase)
       _dotcli_complete_candidates phases
       return
@@ -3221,7 +3354,7 @@ _dotcli() {
       generate|apply) return ;;
       symlinks) compadd -Q -- info create; return ;;
       rsync) compadd -Q -- sync exec; return ;;
-      git) compadd -Q -- push pull status resolve; return ;;
+      git) compadd -Q -- push pull status resolve recovery continue; return ;;
       zsh) _dotcli_complete_candidates zsh_commands; return ;;
       tool) _dotcli_complete_candidates tool_commands; return ;;
       bin) _dotcli_complete_candidates bin_commands; return ;;

@@ -33,6 +33,10 @@ def test_run_operation_action_supports_multi_host(monkeypatch):
     monkeypatch.setattr("dotcli.web.state.get_host", lambda: "termux")
     monkeypatch.setattr("dotcli.web.state._operation_hosts", lambda: ["alpha", "beta"])
     monkeypatch.setattr(
+        "dotcli.rsync._load_hosts_config",
+        lambda: {name: {"ssh_host": name} for name in ["alpha", "beta"]},
+    )
+    monkeypatch.setattr(
         "dotcli.web.state.rsync_service.is_host_online", lambda host: True
     )
     monkeypatch.setattr(
@@ -57,6 +61,10 @@ def test_operations_run_route_renders_structured_result(monkeypatch):
     from fastapi.testclient import TestClient
 
     monkeypatch.setattr("dotcli.web.state._operation_hosts", lambda: ["alpha", "beta"])
+    monkeypatch.setattr(
+        "dotcli.rsync._load_hosts_config",
+        lambda: {name: {"ssh_host": name} for name in ["alpha", "beta"]},
+    )
     monkeypatch.setattr(
         "dotcli.web.state.rsync_service.is_host_online", lambda host: True
     )

@@ -90,7 +90,9 @@ def test_git_push_auto_add_false_leaves_unstaged_and_untracked_files_untouched(
 
 @patch("dotcli.git.Console")
 @patch("dotcli.git.run_cancellable")
-def test_git_push_default_never_runs_git_add(mock_run, mock_console):
+def test_git_push_default_never_runs_git_add(
+    mock_run, mock_console, reviewed_git_route
+):
     mock_run.side_effect = [
         MagicMock(returncode=1),
         MagicMock(returncode=0),
@@ -111,15 +113,30 @@ def test_git_push_default_never_runs_git_add(mock_run, mock_console):
             "-m",
             "dotcli update",
         ],
-        ["git", "-c", "maintenance.auto=false", "-c", "gc.auto=0", "push"],
+        [
+            "git",
+            "-c",
+            "maintenance.auto=false",
+            "-c",
+            "gc.auto=0",
+            "push",
+            "--no-force",
+            "--no-mirror",
+            "--no-follow-tags",
+            "--recurse-submodules=check",
+            "--",
+            "origin",
+            "2" * 40 + ":refs/heads/main",
+        ],
     ]
 
 
 @patch("dotcli.git.Console")
 @patch("dotcli.git.run_cancellable")
 def test_git_status_dry_run_still_executes_status_and_prints_output(
-    mock_run, mock_console
+    mock_run, mock_console, monkeypatch
 ):
+    monkeypatch.setattr(git, "_verified_git_dir", lambda repo: repo / ".git")
     mock_run.return_value = MagicMock(stdout=" M tracked.txt\n?? new.txt\n")
 
     assert git.git_status(dry_run=True, verbose=False) is True

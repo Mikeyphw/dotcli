@@ -95,7 +95,8 @@ def test_non_connectivity_ssh_255_does_not_attempt_wake(monkeypatch):
 
     result = rsync.rsync_exec_result("phone", "echo ok")
     assert result.ok is False
-    assert result.classification == "command"
+    assert result.classification == "authentication"
+    assert result.attempts == 0 and not result.remote_effects_uncertain
     assert wake_calls == []
 
 
@@ -123,10 +124,12 @@ def test_rsync_sync_uses_configured_home_and_transport_options(monkeypatch):
 
     assert rsync.rsync_sync("workstation", dry_run=True, verbose=False) is True
     cmd = seen[0]
-    assert (
-        "ssh -o ConnectTimeout=8 -o ConnectionAttempts=1 -o BatchMode=yes -p 2222"
-        in cmd
+    transport = cmd[cmd.index("-e") + 1]
+    assert transport.startswith(
+        "ssh -o ConnectTimeout=8 -o ConnectionAttempts=1 -o BatchMode=yes "
     )
+    assert "-o StrictHostKeyChecking=yes" in transport
+    assert transport.endswith("-p 2222")
     assert cmd[-1] == "alice@192.0.2.50:/srv/alice/.dotfiles"
 
 
@@ -190,7 +193,7 @@ def test_git_propagation_uses_remote_home_metadata(monkeypatch):
 
 
 def test_conflict_resolution_matrix_handles_modify_delete_and_rebase_continue():
-    conflicts = git._parse_conflicts("UU both.py\nUD deleted-by-them.py\nDD gone.py\n")
+    conflicts = git._parse_conflicts(b"UU both.py\0UD deleted-by-them.py\0DD gone.py\0")
 
     assert conflicts == [
         git.ConflictEntry("UU", "both.py"),
@@ -198,14 +201,14 @@ def test_conflict_resolution_matrix_handles_modify_delete_and_rebase_continue():
         git.ConflictEntry("DD", "gone.py"),
     ]
     assert git._resolution_commands(conflicts[0]) == [
-        ["git", "checkout", "--theirs", "--", "both.py"],
-        ["git", "add", "--", "both.py"],
+        ["git", "--literal-pathspecs", "checkout", "--theirs", "--", "both.py"],
+        ["git", "--literal-pathspecs", "add", "--", "both.py"],
     ]
     assert git._resolution_commands(conflicts[1]) == [
-        ["git", "rm", "--ignore-unmatch", "--", "deleted-by-them.py"]
+        ["git", "--literal-pathspecs", "rm", "--", "deleted-by-them.py"]
     ]
     assert git._resolution_commands(conflicts[2]) == [
-        ["git", "rm", "--ignore-unmatch", "--", "gone.py"]
+        ["git", "--literal-pathspecs", "rm", "--", "gone.py"]
     ]
     assert git._continue_command_for_state("rebase") == [
         "git",
@@ -242,23 +245,63 @@ def test_git_resolve_conflicts_runs_state_aware_commands(monkeypatch, tmp_path):
     (repo / ".git" / "rebase-merge").mkdir(parents=True)
     monkeypatch.setenv("DOTCLI_REPO_ROOT", str(repo))
     calls: list[list[str]] = []
+    monkeypatch.setattr(git, "_verified_git_dir", lambda root: root / ".git")
+    monkeypatch.setattr(
+        git,
+        "_review_conflict_index",
+        lambda root, entries: {
+            "removed.txt": {2: ("100644", "1" * 40)},
+            "kept.txt": {3: ("100644", "2" * 40)},
+        },
+    )
+    verified = []
+    monkeypatch.setattr(
+        git,
+        "_check_conflict_path",
+        lambda root, path, expected: verified.append((path, expected)),
+    )
 
     def fake_run(cmd, **kwargs):
         calls.append(cmd)
-        if cmd == ["git", "--no-optional-locks", "status", "--porcelain"]:
+        if cmd == [
+            "git",
+            "--no-optional-locks",
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "--untracked-files=no",
+        ]:
             return MagicMock(
-                stdout="UD removed.txt\nUU kept.txt\n", stderr="", returncode=0
+                stdout=b"UD removed.txt\0UU kept.txt\0", stderr=b"", returncode=0
             )
-        return MagicMock(stdout="", stderr="", returncode=0)
+        if cmd[-2:] == ["rebase", "--continue"]:
+            (repo / ".git" / "rebase-merge").rmdir()
+        return MagicMock(stdout=b"", stderr=b"", returncode=0)
 
     monkeypatch.setattr(git, "run_cancellable", fake_run)
 
     assert git.resolve_conflicts(dry_run=False, verbose=False) is True
+    assert verified == [
+        ("removed.txt", {2: ("100644", "1" * 40)}),
+        ("removed.txt", {}),
+        ("kept.txt", {3: ("100644", "2" * 40)}),
+        ("kept.txt", {0: ("100644", "2" * 40)}),
+        ("removed.txt", {}),
+        ("kept.txt", {0: ("100644", "2" * 40)}),
+    ]
     assert calls == [
-        ["git", "--no-optional-locks", "status", "--porcelain"],
-        ["git", "rm", "--ignore-unmatch", "--", "removed.txt"],
-        ["git", "checkout", "--theirs", "--", "kept.txt"],
-        ["git", "add", "--", "kept.txt"],
+        [
+            "git",
+            "--no-optional-locks",
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "--untracked-files=no",
+        ],
+        ["git", "--literal-pathspecs", "rm", "--", "removed.txt"],
+        ["git", "--literal-pathspecs", "checkout", "--theirs", "--", "kept.txt"],
+        ["git", "--literal-pathspecs", "add", "--", "kept.txt"],
+        ["git", "--no-optional-locks", "ls-files", "--unmerged", "-z"],
         [
             "git",
             "-c",
@@ -268,4 +311,5 @@ def test_git_resolve_conflicts_runs_state_aware_commands(monkeypatch, tmp_path):
             "rebase",
             "--continue",
         ],
+        ["git", "--no-optional-locks", "ls-files", "--unmerged", "-z"],
     ]

@@ -1209,6 +1209,163 @@ def create_app(*, runtime_context: RuntimeContext | None = None):
         }[result["status"]]
         return JSONResponse(result, status_code=status)
 
+    @app.get("/api/config/desired")
+    def configuration_desired(host: NullableText = None, context: NullableText = None):
+        from dotcli.desired_state import inspect_desired_state
+
+        result = inspect_desired_state(host, context)
+        status = {
+            "valid": 200,
+            "not_found": 404,
+            "changed": 409,
+            "conflict": 409,
+            "invalid": 422,
+        }[result["status"]]
+        return JSONResponse(result, status_code=status)
+
+    def deployment_preview(host, context, force, *, diff):
+        from dotcli.deployment_plan import inspect_deployment_plan
+
+        result = inspect_deployment_plan(host, context, force=force, diff=diff)
+        status = {
+            "valid": 200,
+            "not_found": 404,
+            "changed": 409,
+            "conflict": 409,
+            "invalid": 422,
+        }[result["status"]]
+        return JSONResponse(
+            result, status_code=status, headers={"Cache-Control": "no-store"}
+        )
+
+    @app.get("/api/deployment/plan")
+    def deployment_plan(
+        host: NullableText = None, context: NullableText = None, force: bool = False
+    ):
+        return deployment_preview(host, context, force, diff=False)
+
+    @app.get("/api/deployment/diff")
+    def deployment_diff(
+        host: NullableText = None, context: NullableText = None, force: bool = False
+    ):
+        return deployment_preview(host, context, force, diff=True)
+
+    @app.get("/api/deployment/verify")
+    def deployment_verify(host: NullableText = None, context: NullableText = None):
+        from dotcli.deployment_verification import verify_deployment
+
+        result = verify_deployment(host, context)
+        status = {
+            "verified": 200,
+            "not_found": 404,
+            "changed": 409,
+            "conflict": 409,
+            "drift": 409,
+            "invalid": 422,
+            "incomplete": 422,
+        }[result["status"]]
+        return JSONResponse(
+            result, status_code=status, headers={"Cache-Control": "no-store"}
+        )
+
+    @app.post("/api/deployment/reconcile")
+    async def deployment_reconcile(request: FastAPIRequest):
+        from dotcli.deployment_plan import StaleDeploymentPlan
+        from dotcli.deployment_reconciliation import reconcile_deployment
+        from dotcli.errors import ExternalServiceError
+
+        await _validate_csrf(request)
+        form = await request.form()
+        if not _is_truthy(form.get("confirm_apply")):
+            return JSONResponse({"status": "confirmation_required"}, status_code=422)
+        try:
+            with coordinated_execution("web", "reconcile", contract_action="reconcile"):
+                result = reconcile_deployment(
+                    str(form.get("host") or "") or None,
+                    str(form.get("context") or "") or None,
+                    force=_is_truthy(form.get("force")),
+                    approved=True,
+                )
+        except (ValidationError, StaleDeploymentPlan):
+            return JSONResponse(
+                {"status": "conflict", "detail": "Deployment must be reviewed again."},
+                status_code=409,
+            )
+        except (ExternalServiceError, OSError, ValueError, RuntimeError):
+            return JSONResponse(
+                {
+                    "status": "failed",
+                    "detail": "Native reconciliation did not complete; inspect execution and transaction status.",
+                },
+                status_code=500,
+            )
+        return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/git/recovery")
+    def git_recovery_inspect():
+        from dotcli.git_recovery import inspect_recovery
+
+        try:
+            result = inspect_recovery()
+        except (ValidationError, OSError, ValueError):
+            return JSONResponse(
+                {"status": "invalid", "detail": "Git recovery inspection refused."},
+                status_code=409,
+                headers={"Cache-Control": "no-store"},
+            )
+        return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
+    @app.post("/api/git/continue")
+    async def git_recovery_continue(request: FastAPIRequest):
+        from starlette.concurrency import run_in_threadpool
+
+        from dotcli.execution_progress import declare_plan, execute_unit
+        from dotcli.git_recovery import continue_recovery, validate_review
+
+        await _validate_csrf(request)
+        form = await request.form()
+        if not _is_truthy(form.get("confirm_continue")):
+            return JSONResponse(
+                {"status": "confirmation_required"},
+                status_code=422,
+                headers={"Cache-Control": "no-store"},
+            )
+        review = str(form.get("review") or "")
+
+        def execute():
+            with coordinated_execution(
+                "web", "git", contract_action="git-continue"
+            ) as lease:
+                declare_plan(("local", 1))
+                result = execute_unit(
+                    "local",
+                    lambda: continue_recovery(review, approved=True),
+                    succeeded=lambda value: value["status"] == "completed",
+                )
+                if result["status"] != "completed":
+                    lease.outcome = "error"
+                    lease.exit_code = 5
+                return result
+
+        try:
+            validate_review(review, approved=True)
+            # Keep the request loop available for execution-status/cancel requests.
+            result = await run_in_threadpool(execute)
+        except (ValidationError, OSError, ValueError):
+            return JSONResponse(
+                {
+                    "status": "conflict",
+                    "detail": "Git recovery requires a fresh review.",
+                },
+                status_code=409,
+                headers={"Cache-Control": "no-store"},
+            )
+        return JSONResponse(
+            result,
+            status_code=200 if result["status"] == "completed" else 409,
+            headers={"Cache-Control": "no-store"},
+        )
+
     @app.get("/diagnostics", response_class=HTMLResponse)
     def diagnostics(
         request: FastAPIRequest, host: NullableText = None, context: NullableText = None

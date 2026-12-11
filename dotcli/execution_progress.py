@@ -16,6 +16,7 @@ from .cancellation import checkpoint
 LOCAL_ACTIONS = frozenset(
     {
         "generate",
+        "reconcile",
         "apply",
         "host-add",
         "host-remove",
@@ -69,6 +70,7 @@ ACTIONS = LOCAL_ACTIONS | frozenset(
         "git-push",
         "git-pull",
         "git-resolve",
+        "git-continue",
         "rsync-sync",
         "rsync-exec",
         "symlinks-apply",
@@ -84,7 +86,7 @@ _sink: ContextVar[Callable | None] = ContextVar("dotcli_progress_sink", default=
 def cli_contract_action(args) -> str | None:
     command = getattr(args, "command", None)
     action = f"{command}-{getattr(args, f'{command}_command', None)}"
-    if command in {"generate", "apply", "prune"}:
+    if command in {"generate", "apply", "prune", "reconcile"}:
         action = command
     elif action == "env-secrets":
         action += f"-{getattr(args, 'secret_storage_command', None)}"
@@ -152,6 +154,7 @@ def valid_contract(value: object) -> bool:
         return False
     if value["action"] in LOCAL_ACTIONS | {
         "git-resolve",
+        "git-continue",
         "symlinks-apply",
     } and kinds not in (
         [],

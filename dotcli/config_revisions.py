@@ -251,3 +251,18 @@ def verify_configuration_snapshot() -> None:
     for directory, names in (_inventories() or {}).items():
         if _inventory(directory) != names:
             raise _conflict(directory)
+
+
+def capture_configuration_snapshot() -> tuple:
+    """Return private immutable revision evidence for an enclosing planner.
+
+    Digests may bind secret-bearing configuration. Never serialize or expose
+    this value through a CLI, Web response or public plan fingerprint.
+    """
+    active = _active()
+    if active is None:
+        raise RuntimeError("Configuration snapshot requires a revision scope")
+    return (
+        tuple(sorted(active.items())),
+        tuple(sorted((_inventories() or {}).items())),
+    )

@@ -147,6 +147,39 @@ def build_parser() -> ParserBundle:
     )
     subparsers = parser.add_subparsers(dest="command", help="Available commands")
 
+    for command, description in (
+        ("plan", "Inspect the configured local deployment and its preconditions"),
+        ("diff", "Show deployment changes and conflicts without applying them"),
+    ):
+        preview = subparsers.add_parser(command, help=description)
+        preview.add_argument("--host")
+        preview.add_argument("--context")
+        preview.add_argument(
+            "--force",
+            action="store_true",
+            help="Preview native backup-and-replace policy; never apply",
+        )
+
+    verify = subparsers.add_parser(
+        "verify", help="Verify the selected local deployment without writing"
+    )
+    verify.add_argument("--host")
+    verify.add_argument("--context")
+
+    reconcile = subparsers.add_parser(
+        "reconcile", help="Reconcile a fresh local deployment plan transactionally"
+    )
+    reconcile.add_argument("--host")
+    reconcile.add_argument("--context")
+    reconcile.add_argument(
+        "--force",
+        action="store_true",
+        help="Back up unmanaged destinations before replacement",
+    )
+    reconcile.add_argument(
+        "--yes", action="store_true", help="Approve native local reconciliation"
+    )
+
     transactions = subparsers.add_parser(
         "transaction", help="Inspect and recover interrupted filesystem transactions"
     )
@@ -333,6 +366,12 @@ def build_parser() -> ParserBundle:
     )
     effective_parser.add_argument("--host")
     effective_parser.add_argument("--context")
+
+    desired_parser = config_subparsers.add_parser(
+        "desired", help="Compile canonical desired state without live probes or writes"
+    )
+    desired_parser.add_argument("--host")
+    desired_parser.add_argument("--context")
 
     split_parser = config_subparsers.add_parser(
         "split-dotclirc", help="Split dotclirc.yaml into canonical fragments"
@@ -1712,7 +1751,7 @@ def build_parser() -> ParserBundle:
 
     # Git push subcommand
     git_push_parser = git_subparsers.add_parser(
-        "push", help="Push changes to the remote git repository"
+        "push", help="Publish the current branch to one configured remote"
     )
     git_push_parser.add_argument(
         "-d",
@@ -1753,7 +1792,7 @@ def build_parser() -> ParserBundle:
 
     # Git pull subcommand
     git_pull_parser = git_subparsers.add_parser(
-        "pull", help="Pull changes from the remote git repository"
+        "pull", help="Fast-forward from the configured upstream branch"
     )
     git_pull_parser.add_argument(
         "-a",
@@ -1774,7 +1813,7 @@ def build_parser() -> ParserBundle:
 
     # Git status subcommand
     git_status_parser = git_subparsers.add_parser(
-        "status", help="Check git status and discrepancies between local and remote"
+        "status", help="Show local Git status without contacting remotes"
     )
     git_status_parser.add_argument(
         "-d",
@@ -1788,7 +1827,7 @@ def build_parser() -> ParserBundle:
 
     # Git resolve subcommand
     git_resolve_parser = git_subparsers.add_parser(
-        "resolve", help="Resolve merge conflicts by accepting incoming changes"
+        "resolve", help="Resolve conflicts using Git index stage 3 (theirs)"
     )
     git_resolve_parser.add_argument(
         "-d",
@@ -1798,6 +1837,19 @@ def build_parser() -> ParserBundle:
     )
     git_resolve_parser.add_argument(
         "-v", "--verbose", action="store_true", help="Verbose output"
+    )
+
+    git_subparsers.add_parser(
+        "recovery", help="Inspect interrupted Git operations without writing"
+    )
+    git_continue = git_subparsers.add_parser(
+        "continue", help="Continue an explicitly reviewed Git operation"
+    )
+    git_continue.add_argument(
+        "--review", required=True, help="Exact review digest from git recovery"
+    )
+    git_continue.add_argument(
+        "--yes", action="store_true", required=True, help="Approve native continuation"
     )
 
     web_parser = subparsers.add_parser("web", help="Launch the local web UI")

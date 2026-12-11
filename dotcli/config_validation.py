@@ -55,6 +55,7 @@ DOTCLIRC_ALLOWED_FILE_KEYS = {
     "sourced",
     "order",
     "phase",
+    "provenance",
 }
 
 DOTCLIRC_CATEGORY_VALUES = {"sourcing", "home_sourcing"}
@@ -254,6 +255,11 @@ def _validate_file_entry(entry: Any, where: str) -> None:
     _optional_category(entry_mapping.get("category"), f"{where}.category")
     _optional_int(entry_mapping.get("order"), f"{where}.order")
     _optional_dotclirc_phase(entry_mapping.get("phase"), f"{where}.phase")
+    if "provenance" in entry_mapping and entry_mapping["provenance"] not in (
+        "generated",
+        "explicit",
+    ):
+        raise ValueError(f"{where}.provenance must be generated or explicit")
 
 
 def _validate_file_map(files: Any, where: str) -> None:

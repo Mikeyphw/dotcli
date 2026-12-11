@@ -44,6 +44,7 @@ class CancellationToken:
         self.interactive = interactive
         self.completed: list[str] = []
         self.uncertain = False
+        self.batch_reconciliation_required = False
         self.supervision_failure: SupervisionError | None = None
         self.external_request: Callable[[], bool] | None = None
 
@@ -139,6 +140,29 @@ def mark_uncertain() -> None:
     token = _current.get()
     if token is not None:
         token.uncertain = True
+
+
+def has_uncertain_effects() -> bool:
+    token = _current.get()
+    return bool(token is not None and token.uncertain)
+
+
+def require_batch_reconciliation() -> None:
+    """Persist the distinction between uncertain terminal effects and a live step.
+
+    Some native Git recovery routines mark an in-progress step uncertain for
+    cancellation but later verify completion. A failed batch must instead
+    retain its admission reservation until the owner reconciles it.
+    """
+    token = _current.get()
+    if token is not None:
+        token.uncertain = True
+        token.batch_reconciliation_required = True
+
+
+def batch_reconciliation_required() -> bool:
+    token = _current.get()
+    return bool(token is not None and token.batch_reconciliation_required)
 
 
 def note_completed(label: str) -> None:

@@ -36,16 +36,16 @@ Preserve OV01–OV40 and existing CLI / FastAPI / Zsh architecture. No native de
 - M18 (D): Configuration schemas — versioned registry, bounded strict decoding, shared semantic validation and read-only CLI/Web checks. See [configuration schemas](../configuration-schemas.md). Acceptance pending.
 - M19 (D): Configuration concurrency
 - M20 (D): Effective configuration inspector
-- M21 (E): Desired-state engine
-- M22 (E): Unified plan and diff
-- M23 (E): Transactional builder
-- M24 (E): Deployment reconciliation
-- M25 (E): Deployment verification
-- M26 (F): Git correctness
-- M27 (F): Git recovery
-- M28 (F): SSH transport
-- M29 (F): Safe rsync engine
-- M30 (F): Multi-host synchronization
+- M21 (E): Desired-state engine — immutable configured topology, structural fingerprint, ownership conflicts, revision-checked read-only CLI/Web inspection. See [desired state](../desired-state.md). Native acceptance pending.
+- M22 (E): Unified plan and diff — shared read-only deployment preview, destination preconditions, backup policy and private stale-plan witnesses. See [deployment plan](../deployment-plan.md). Native acceptance pending.
+- M23 (E): Transactional builder — native generation journal, exact private publication preimages and crash recovery. See [transactional builder](../transactional-builder.md). Native acceptance pending.
+- M24 (E): Deployment reconciliation — source implementation; acceptance pending. Explicit native approval, private plan preimages, restricted single-journal link/ownership/render convergence, shared ownership protection and idempotence.
+- M25 (E): Deployment verification — independent post-apply readback, read-only drift detection and committed native verification references. See [deployment verification](../deployment-verification.md). Native acceptance pending.
+- M26 (F): Git correctness — verified worktree/branch routing, single-object publication, fast-forward-only pulls and literal index-stage conflict resolution. See [Git correctness](../git-correctness.md). Native acceptance pending.
+- M27 (F): Git recovery — read-only operation diagnostics, exact reviewed continuation, local-change protection and explicit stopped-operation results. See [Git recovery](../git-recovery.md). Native acceptance pending.
+- M28 (F): SSH transport — strict host-key checking, shared supervised transport, bounded pre-dispatch wake and explicit uncertain outcomes without mutation replay. See [SSH transport](../ssh-transport.md). Native acceptance pending.
+- M29 (F): Safe rsync engine — checked source and receiver roots, protected arguments, non-deleting transfers, fixed exclusions, safe links, itemized read-only previews and explicit uncertainty. See [Safe rsync](../safe-rsync.md). Native acceptance pending.
+- M30 (F): Multi-host synchronization — whole-selection preflight, configured endpoint overlap refusal, private route binding, ordered Git/rsync work units and durable uncertain-batch recovery. See [Multi-host synchronization](../multi-host-sync.md). Native acceptance pending.
 - M31 (G): Unified dependency authority
 - M32 (G): Platform dependency resolution
 - M33 (G): Atomic installation and upgrades

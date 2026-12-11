@@ -717,7 +717,7 @@ def _render_function_lines(
 
 
 def render_shell_assets(
-    host: str, context: str, *, write: bool = True
+    host: str, context: str, *, write: bool = True, only_changed: bool = False
 ) -> dict[str, str]:
     host = validate_host_id(host)
     context = validate_context_id(context)
@@ -786,12 +786,16 @@ def render_shell_assets(
                             info.st_mode
                         ):
                             raise ValueError("Unsafe generated assets directory.")
-                        os.fchmod(fd, 0o700)
+                        if stat.S_IMODE(info.st_mode) != 0o700:
+                            os.fchmod(fd, 0o700)
                     finally:
                         os.close(fd)
                 # Atomically publish private files. mkstemp starts at 0600;
                 # never carry forward an insecure mode from a previous render.
-                atomic_write_text(target, content, mode=0o600)
+                from .config_io import text_matches
+
+                if not only_changed or not text_matches(target, content, mode=0o600):
+                    atomic_write_text(target, content, mode=0o600)
             transaction.commit()
     return outputs
 

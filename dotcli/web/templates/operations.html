@@ -91,6 +91,21 @@
   </form>
 </section>
 
+<section class="panel">
+  <div class="panel-header">
+    <h2>Git recovery</h2>
+    <span>explicit continuation</span>
+  </div>
+  <p class="muted">Inspect the interrupted local Git operation. Review the staged resolution with native Git before approving. A new review is required after any change.</p>
+  <p><a href="/api/git/recovery" target="_blank" rel="noopener">Inspect Git recovery state (JSON)</a></p>
+  <form class="stack" method="post" action="/api/git/continue">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label class="field"><span>Exact review digest</span><input name="review" type="text" required pattern="[0-9a-f]{64}" maxlength="64" autocomplete="off" spellcheck="false"></label>
+    <label class="checkbox"><input name="confirm_continue" type="checkbox" value="yes" required><span>I reviewed the staged resolution and approve native Git continuation</span></label>
+    <button class="button button-danger" type="submit" {% if not state.git_available %}disabled{% endif %}>Continue reviewed Git operation</button>
+  </form>
+</section>
+
 {% set page_error_state = error_state if error_state else state.error_state %}
 {% if page_error_state %}
 {% set error_state = page_error_state %}

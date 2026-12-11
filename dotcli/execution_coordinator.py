@@ -20,6 +20,7 @@ from . import operation_history as history
 from . import transaction_journal as journal
 from .cancellation import (
     OperationCancelled,
+    batch_reconciliation_required,
     checkpoint,
     cleanup_scope,
     defer_signals,
@@ -529,6 +530,7 @@ def _coordinated_execution(
         lease.exit_code = 130
         uncertain = (
             lease.progress_failure
+            or batch_reconciliation_required()
             or exc.recovery_required
             or unresolved_transactions(identifier=lease.identifier)
         )
@@ -547,6 +549,7 @@ def _coordinated_execution(
         # layer replaced the original cancellation exception.
         uncertain = (
             lease.progress_failure
+            or batch_reconciliation_required()
             or supervision_failure() is not None
             or isinstance(exc, SupervisionError)
             and exc.recovery_required
@@ -580,6 +583,14 @@ def _coordinated_execution(
                 if lease.progress_failure
                 else "Execution finished with unresolved filesystem transactions; recovery required."
             )
+        if batch_reconciliation_required():
+            uncertain = True
+            lease.outcome = "error"
+            if lease.exit_code in (None, 0):
+                lease.exit_code = 5
+                raise ValidationError(
+                    "Synchronization effects are uncertain; reconciliation required."
+                )
     finally:
         with cleanup_scope():
             lease.finish(uncertain=uncertain)
@@ -601,11 +612,13 @@ def cli_execution_mode(args) -> str:
         and args.secret_storage_command in {"status", "verify"}
     ):
         return "inspection"
-    if command == "config" and sub in {"schema", "validate", "effective"}:
+    if command == "config" and sub in {"schema", "validate", "effective", "desired"}:
         return "inspection"
-    if command is None or command == "execution":
+    if command == "reconcile" and not getattr(args, "yes", False):
         return "inspection"
-    if command == "git" and sub == "status":
+    if command is None or command in {"execution", "plan", "diff", "verify"}:
+        return "inspection"
+    if command == "git" and sub in {"status", "recovery"}:
         return "inspection"
     if getattr(args, "dry_run", False) and (
         command in {"generate", "apply"}

@@ -239,6 +239,58 @@ def _lock(path: Path, *, create: bool = False, blocking: bool = False) -> int:
     return fd
 
 
+_VERIFICATION_DIGESTS = frozenset(
+    {
+        "fingerprint",
+        "desired_fingerprint",
+        "observed_plan_fingerprint",
+        "applied_plan_fingerprint",
+    }
+)
+
+
+def deployment_verification_reference(report: dict) -> dict:
+    """Keep only public structural identities, never private witness data."""
+    if (
+        report.get("schema") != "dotcli.deployment-verification.v1"
+        or report.get("status") != "verified"
+    ):
+        raise ValueError("A successful deployment verification is required")
+    checks = report.get("checks")
+    if (
+        not isinstance(checks, list)
+        or not checks
+        or any(
+            not isinstance(row, dict) or row.get("status") != "verified"
+            for row in checks
+        )
+        or report.get("counts") != {"verified": len(checks)}
+        or report.get("fingerprint")
+        != hashlib.sha256(
+            _json({key: value for key, value in report.items() if key != "fingerprint"})
+        ).hexdigest()
+    ):
+        raise ValueError("Deployment verification report is incomplete or inconsistent")
+    reference = {key: report.get(key) for key in _VERIFICATION_DIGESTS}
+    reference["schema"] = report["schema"]
+    _validate_deployment_verification(reference)
+    return reference
+
+
+def _validate_deployment_verification(reference):
+    if (
+        not isinstance(reference, dict)
+        or set(reference) != _VERIFICATION_DIGESTS | {"schema"}
+        or reference["schema"] != "dotcli.deployment-verification.v1"
+        or any(
+            not isinstance(reference[key], str)
+            or not re.fullmatch(r"[0-9a-f]{64}", reference[key])
+            for key in _VERIFICATION_DIGESTS
+        )
+    ):
+        raise ValueError("Invalid deployment verification reference")
+
+
 def _load_state(directory: Path) -> dict:
     _private_directory(directory)
     envelope = json.loads(_read_private(directory / "journal.json"))
@@ -253,6 +305,10 @@ def _load_state(directory: Path) -> dict:
         raise ValueError("Invalid transaction namespace")
     if state["phase"] not in {"active", "committed", "rolled-back"}:
         raise ValueError("Unknown transaction journal phase")
+    if "deployment_verification" in state:
+        _validate_deployment_verification(state["deployment_verification"])
+        if state["phase"] != "committed":
+            raise ValueError("Verification reference requires committed transaction")
     return state
 
 
@@ -263,6 +319,7 @@ class TransactionJournal:
         self.owner_pid = os.getpid()
         self.owner_thread = threading.get_ident()
         self.closed = False
+        self.pending_deployment_verification = None
 
     @classmethod
     def create(cls):
@@ -426,7 +483,10 @@ class TransactionJournal:
             else:
                 before = path_state(path)
                 if before not in row["allowed"] and (
-                    self.recovering or not direct_rollback or row.get("managed")
+                    self.recovering
+                    or not direct_rollback
+                    or row.get("managed")
+                    or row.get("strict_preimage")
                 ):
                     from .filesystem_integrity import PublicationConflict
 
@@ -547,6 +607,18 @@ class TransactionJournal:
                         "Transaction has unresolved publication evidence; recovery required"
                     )
                 self.state["phase"] = phase
+                if (
+                    phase == "committed"
+                    and self.pending_deployment_verification is not None
+                ):
+                    _validate_deployment_verification(
+                        self.pending_deployment_verification
+                    )
+                    self.state["deployment_verification"] = (
+                        self.pending_deployment_verification
+                    )
+                elif phase != "committed":
+                    self.state.pop("deployment_verification", None)
                 self.state["path_count"] = len(self.state["entries"])
                 for key in ("entries", "parents", "moves", "staged", "fallbacks"):
                     self.state[key] = {}
@@ -597,6 +669,15 @@ def list_transactions(*, shared: bool = False) -> list[dict]:
                     "phase": journal.state["phase"],
                     "paths": journal.state.get(
                         "path_count", len(journal.state["entries"])
+                    ),
+                    **(
+                        {
+                            "deployment_verification": journal.state[
+                                "deployment_verification"
+                            ]
+                        }
+                        if "deployment_verification" in journal.state
+                        else {}
                     ),
                 }
             )

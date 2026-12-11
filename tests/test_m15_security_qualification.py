@@ -45,6 +45,8 @@ def test_all_mutating_routes_require_authentication_and_csrf(web):
         "/auth/logout",
         "/symlinks/preview",
         "/symlinks/apply",
+        "/api/deployment/reconcile",
+        "/api/git/continue",
         "/operations/run",
         "/operations/execution/missing/cancel",
         "/operations/jobs/missing/cancel",

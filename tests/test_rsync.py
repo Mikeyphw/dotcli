@@ -1,6 +1,5 @@
-import http.client
 import subprocess
-import urllib.error
+import sys
 from unittest.mock import MagicMock, patch
 
 from dotcli import rsync
@@ -13,10 +12,9 @@ def test_termux_root_is_termux_related_host():
 
 @patch("dotcli.rsync.time.sleep")
 @patch("dotcli.rsync.run_cancellable")
-@patch("dotcli.rsync.urllib.request.urlopen")
 @patch("dotcli.rsync.get_host_metadata")
 def test_termux_trigger_posts_wake_request_and_waits_for_ssh(
-    mock_metadata, mock_urlopen, mock_run, mock_sleep
+    mock_metadata, mock_run, mock_sleep
 ):
     mock_metadata.return_value = {
         "ip": "192.0.2.10",
@@ -24,61 +22,45 @@ def test_termux_trigger_posts_wake_request_and_waits_for_ssh(
         "user": "u",
         "port": 8022,
     }
-    mock_response = MagicMock()
-    mock_response.read.return_value = b"ok"
-    mock_urlopen.return_value.__enter__.return_value = mock_response
-
+    mock_run.return_value = MagicMock(stdout="", stderr="", returncode=0)
     assert rsync.termux_trigger("termux", verbose=True) is True
-
-    request = mock_urlopen.call_args.args[0]
-    assert request.full_url == "http://192.0.2.10:8080"
-    assert request.data == b"wake-ssh"
-    assert request.get_method() == "POST"
-    mock_run.assert_called_once_with(
-        [
-            "ssh",
-            "-o",
-            "ConnectTimeout=8",
-            "-o",
-            "ConnectionAttempts=1",
-            "-o",
-            "BatchMode=yes",
-            "-p",
-            "8022",
-            "u@192.0.2.10",
-            "date",
-        ],
-        check=True,
-        capture_output=True,
-        text=True,
-        timeout=12,
-        mutating=False,
-        step=None,
-        interactive=False,
-    )
+    wake, probe = mock_run.call_args_list
+    assert wake.args[0] == [
+        sys.executable,
+        "-m",
+        "dotcli.ssh_wake",
+        "http://192.0.2.10:8080",
+    ]
+    assert wake.kwargs["mutating"] is True and wake.kwargs["timeout"] == 8
+    assert probe.args[0][-4:] == ["-p", "8022", "u@192.0.2.10", "date"]
+    assert "StrictHostKeyChecking=yes" in probe.args[0]
+    assert probe.kwargs["mutating"] is False and probe.kwargs["timeout"] <= 12
 
 
-@patch("dotcli.rsync.urllib.request.urlopen", side_effect=urllib.error.URLError("boom"))
+@patch(
+    "dotcli.rsync.run_cancellable",
+    side_effect=subprocess.CalledProcessError(1, ["wake"]),
+)
 @patch(
     "dotcli.rsync.get_host_metadata",
     return_value={"ip": "192.0.2.10", "wake_port": 8080},
 )
-def test_termux_trigger_returns_false_when_post_fails(mock_metadata, mock_urlopen):
+def test_termux_trigger_returns_false_when_post_fails(mock_metadata, mock_run):
     assert rsync.termux_trigger("termux", verbose=True) is False
+    assert mock_run.call_count == 1
 
 
 @patch(
-    "dotcli.rsync.urllib.request.urlopen",
-    side_effect=http.client.BadStatusLine("SSH-2.0-OpenSSH_10.3"),
+    "dotcli.rsync.run_cancellable",
+    side_effect=subprocess.CalledProcessError(1, ["wake"]),
 )
 @patch(
     "dotcli.rsync.get_host_metadata",
     return_value={"ip": "192.0.2.10", "wake_port": 8022},
 )
-def test_termux_trigger_returns_false_when_post_hits_ssh_port(
-    mock_metadata, mock_urlopen
-):
+def test_termux_trigger_returns_false_when_post_hits_ssh_port(mock_metadata, mock_run):
     assert rsync.termux_trigger("termux", verbose=True) is False
+    assert mock_run.call_count == 1
 
 
 @patch("dotcli.rsync.termux_trigger", return_value=True)
@@ -97,7 +79,11 @@ def test_rsync_exec_wakes_named_termux_host_after_ssh_failure(
         }
     }
     mock_run.side_effect = [
-        subprocess.CalledProcessError(255, ["ssh"]),
+        subprocess.CalledProcessError(
+            255,
+            ["ssh"],
+            stderr="ssh: connect to host example port 8022: Connection refused",
+        ),
         MagicMock(returncode=0),
     ]
 
@@ -111,15 +97,42 @@ def test_rsync_exec_wakes_named_termux_host_after_ssh_failure(
         "ConnectionAttempts=1",
         "-o",
         "BatchMode=yes",
+        "-o",
+        "StrictHostKeyChecking=yes",
+        "-o",
+        "UpdateHostKeys=no",
+        "-o",
+        "ControlMaster=no",
+        "-o",
+        "ControlPath=none",
+        "-o",
+        "ClearAllForwardings=yes",
+        "-o",
+        "ForwardAgent=no",
+        "-o",
+        "ForwardX11=no",
+        "-o",
+        "PermitLocalCommand=no",
+        "-o",
+        "RequestTTY=no",
+        "-o",
+        "ServerAliveInterval=5",
+        "-o",
+        "ServerAliveCountMax=2",
         "-p",
         "8022",
         "u@192.0.2.10",
         "dotcli git pull",
     ]
     assert mock_run.call_count == 2
-    assert mock_run.call_args_list[0].args[0] == expected_cmd
+    assert mock_run.call_args_list[0].args[0] == [*expected_cmd[:-1], "date"]
+    assert not mock_run.call_args_list[0].kwargs["mutating"]
     assert mock_run.call_args_list[1].args[0] == expected_cmd
-    mock_trigger.assert_called_once_with("termux", False)
+    mock_trigger.assert_called_once_with(
+        "termux",
+        False,
+        metadata={**mock_hosts.return_value["termux"], "kind": "termux"},
+    )
 
 
 @patch("dotcli.rsync.termux_trigger", return_value=True)
@@ -139,7 +152,11 @@ def test_rsync_exec_wakes_named_termux_root_host_after_ssh_failure(
         }
     }
     mock_run.side_effect = [
-        subprocess.CalledProcessError(255, ["ssh"]),
+        subprocess.CalledProcessError(
+            255,
+            ["ssh"],
+            stderr="ssh: connect to host example port 8022: Connection refused",
+        ),
         MagicMock(returncode=0),
     ]
 
@@ -153,15 +170,40 @@ def test_rsync_exec_wakes_named_termux_root_host_after_ssh_failure(
         "ConnectionAttempts=1",
         "-o",
         "BatchMode=yes",
+        "-o",
+        "StrictHostKeyChecking=yes",
+        "-o",
+        "UpdateHostKeys=no",
+        "-o",
+        "ControlMaster=no",
+        "-o",
+        "ControlPath=none",
+        "-o",
+        "ClearAllForwardings=yes",
+        "-o",
+        "ForwardAgent=no",
+        "-o",
+        "ForwardX11=no",
+        "-o",
+        "PermitLocalCommand=no",
+        "-o",
+        "RequestTTY=no",
+        "-o",
+        "ServerAliveInterval=5",
+        "-o",
+        "ServerAliveCountMax=2",
         "-p",
         "8022",
         "root@192.0.2.10",
         "dotcli git pull",
     ]
     assert mock_run.call_count == 2
-    assert mock_run.call_args_list[0].args[0] == expected_cmd
+    assert mock_run.call_args_list[0].args[0] == [*expected_cmd[:-1], "date"]
+    assert not mock_run.call_args_list[0].kwargs["mutating"]
     assert mock_run.call_args_list[1].args[0] == expected_cmd
-    mock_trigger.assert_called_once_with("termux_root", False)
+    mock_trigger.assert_called_once_with(
+        "termux_root", False, metadata=mock_hosts.return_value["termux_root"]
+    )
 
 
 @patch("dotcli.rsync.time.sleep")
@@ -198,6 +240,28 @@ def test_named_termux_trigger_uses_send_command_without_wake_port(
         "ConnectionAttempts=1",
         "-o",
         "BatchMode=yes",
+        "-o",
+        "StrictHostKeyChecking=yes",
+        "-o",
+        "UpdateHostKeys=no",
+        "-o",
+        "ControlMaster=no",
+        "-o",
+        "ControlPath=none",
+        "-o",
+        "ClearAllForwardings=yes",
+        "-o",
+        "ForwardAgent=no",
+        "-o",
+        "ForwardX11=no",
+        "-o",
+        "PermitLocalCommand=no",
+        "-o",
+        "RequestTTY=no",
+        "-o",
+        "ServerAliveInterval=5",
+        "-o",
+        "ServerAliveCountMax=2",
         "-p",
         "8022",
         "u@192.0.2.10",

@@ -13,7 +13,9 @@ from dotcli.services import rsync as rsync_service
 
 @patch("dotcli.git.Console")
 @patch("dotcli.git.run_cancellable")
-def test_clean_tree_still_pushes_existing_commits(mock_run, mock_console):
+def test_clean_tree_still_pushes_existing_commits(
+    mock_run, mock_console, reviewed_git_route
+):
     mock_run.side_effect = [
         MagicMock(returncode=0),
         MagicMock(returncode=0),
@@ -37,7 +39,21 @@ def test_clean_tree_still_pushes_existing_commits(mock_run, mock_console):
             capture_output=True,
         ),
         call(
-            ["git", "-c", "maintenance.auto=false", "-c", "gc.auto=0", "push"],
+            [
+                "git",
+                "-c",
+                "maintenance.auto=false",
+                "-c",
+                "gc.auto=0",
+                "push",
+                "--no-force",
+                "--no-mirror",
+                "--no-follow-tags",
+                "--recurse-submodules=check",
+                "--",
+                "origin",
+                "1" * 40 + ":refs/heads/main",
+            ],
             step="git push",
             cwd=git.DOTCLI_DIR,
             check=True,
@@ -48,7 +64,9 @@ def test_clean_tree_still_pushes_existing_commits(mock_run, mock_console):
 
 @patch("dotcli.git.Console")
 @patch("dotcli.git.run_cancellable")
-def test_git_push_stops_when_staged_diff_probe_fails(mock_run, mock_console):
+def test_git_push_stops_when_staged_diff_probe_fails(
+    mock_run, mock_console, reviewed_git_route
+):
     mock_run.side_effect = [
         MagicMock(returncode=0),
         MagicMock(returncode=2),
@@ -63,8 +81,13 @@ def test_git_push_stops_when_staged_diff_probe_fails(mock_run, mock_console):
 def test_resolve_conflicts_recognizes_every_unmerged_porcelain_state(
     mock_console,
     status,
+    monkeypatch,
 ):
-    status_result = MagicMock(stdout=f"{status} conflict.txt\n M ordinary.txt\n")
+    monkeypatch.setattr(git, "_git_state", lambda repo: "merge")
+    monkeypatch.setattr(git, "_review_conflict_index", lambda repo, entries: {})
+    status_result = MagicMock(
+        stdout=f"{status} conflict.txt\0 M ordinary.txt\0".encode()
+    )
     with patch("dotcli.git.run_cancellable", return_value=status_result) as mock_run:
         assert git.resolve_conflicts(dry_run=True) is True
 
@@ -78,8 +101,11 @@ def test_resolve_conflicts_recognizes_every_unmerged_porcelain_state(
 
 @pytest.mark.parametrize("status", [" M", "M ", "??", "A "])
 @patch("dotcli.git.Console")
-def test_resolve_conflicts_ignores_non_unmerged_states(mock_console, status):
-    status_result = MagicMock(stdout=f"{status} ordinary.txt\n")
+def test_resolve_conflicts_ignores_non_unmerged_states(
+    mock_console, status, monkeypatch
+):
+    monkeypatch.setattr(git, "_git_state", lambda repo: "none")
+    status_result = MagicMock(stdout=f"{status} ordinary.txt\0".encode())
     with patch("dotcli.git.run_cancellable", return_value=status_result):
         assert git.resolve_conflicts(dry_run=True) is True
 
@@ -102,6 +128,28 @@ def test_ssh_host_and_explicit_port_are_used_for_execution_and_probe():
         "ConnectionAttempts=1",
         "-o",
         "BatchMode=yes",
+        "-o",
+        "StrictHostKeyChecking=yes",
+        "-o",
+        "UpdateHostKeys=no",
+        "-o",
+        "ControlMaster=no",
+        "-o",
+        "ControlPath=none",
+        "-o",
+        "ClearAllForwardings=yes",
+        "-o",
+        "ForwardAgent=no",
+        "-o",
+        "ForwardX11=no",
+        "-o",
+        "PermitLocalCommand=no",
+        "-o",
+        "RequestTTY=no",
+        "-o",
+        "ServerAliveInterval=5",
+        "-o",
+        "ServerAliveCountMax=2",
         "-p",
         "8022",
         "termux-alias",
@@ -115,6 +163,28 @@ def test_ssh_host_and_explicit_port_are_used_for_execution_and_probe():
         "ConnectionAttempts=1",
         "-o",
         "BatchMode=yes",
+        "-o",
+        "StrictHostKeyChecking=yes",
+        "-o",
+        "UpdateHostKeys=no",
+        "-o",
+        "ControlMaster=no",
+        "-o",
+        "ControlPath=none",
+        "-o",
+        "ClearAllForwardings=yes",
+        "-o",
+        "ForwardAgent=no",
+        "-o",
+        "ForwardX11=no",
+        "-o",
+        "PermitLocalCommand=no",
+        "-o",
+        "RequestTTY=no",
+        "-o",
+        "ServerAliveInterval=5",
+        "-o",
+        "ServerAliveCountMax=2",
         "-p",
         "8022",
         "termux-alias",
@@ -138,9 +208,9 @@ def test_rsync_sync_honors_port_with_ssh_host(mock_hosts, mock_run):
     transport = cmd[cmd.index("-e") + 1]
     assert (
         transport
-        == "ssh -o ConnectTimeout=8 -o ConnectionAttempts=1 -o BatchMode=yes -p 8022"
+        == "ssh -o ConnectTimeout=8 -o ConnectionAttempts=1 -o BatchMode=yes -o StrictHostKeyChecking=yes -o UpdateHostKeys=no -o ControlMaster=no -o ControlPath=none -o ClearAllForwardings=yes -o ForwardAgent=no -o ForwardX11=no -o PermitLocalCommand=no -o RequestTTY=no -o ServerAliveInterval=5 -o ServerAliveCountMax=2 -p 8022"
     )
-    assert cmd[-1] == "remote-alias:~/.dotfiles"
+    assert cmd[-1] == "remote-alias:.dotfiles"
 
 
 @patch("dotcli.rsync.time.sleep")
@@ -170,7 +240,11 @@ def test_wake_wait_exhausts_repeated_timeouts(mock_run, mock_sleep):
 @patch("dotcli.rsync.run_cancellable")
 def test_wake_wait_retries_command_error_then_succeeds(mock_run, mock_sleep):
     mock_run.side_effect = [
-        subprocess.CalledProcessError(255, ["ssh"]),
+        subprocess.CalledProcessError(
+            255,
+            ["ssh"],
+            stderr="ssh: connect to host remote port 8022: Connection refused",
+        ),
         MagicMock(returncode=0),
     ]
     metadata = {"ssh_host": "remote", "port": 8022}
@@ -230,7 +304,7 @@ def test_chroot_rsync_targets_configured_chroot_filesystem(mock_hosts, mock_run)
     assert cmd[-1] == ("android:/data/local/tmp/chrootubuntu/home/mike/.dotfiles")
     assert (
         cmd[cmd.index("-e") + 1]
-        == "ssh -o ConnectTimeout=8 -o ConnectionAttempts=1 -o BatchMode=yes -p 8022"
+        == "ssh -o ConnectTimeout=8 -o ConnectionAttempts=1 -o BatchMode=yes -o StrictHostKeyChecking=yes -o UpdateHostKeys=no -o ControlMaster=no -o ControlPath=none -o ClearAllForwardings=yes -o ForwardAgent=no -o ForwardX11=no -o PermitLocalCommand=no -o RequestTTY=no -o ServerAliveInterval=5 -o ServerAliveCountMax=2 -p 8022"
     )
 
 

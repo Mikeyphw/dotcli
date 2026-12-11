@@ -753,12 +753,19 @@ class OperationStreamManager:
                         unresolved = unresolved_transactions(
                             identifier=lease.identifier
                         )
-                        if unresolved or lease.progress_failure:
+                        if (
+                            unresolved
+                            or lease.progress_failure
+                            or job.cancellation.batch_reconciliation_required
+                        ):
                             with self._lock:
                                 job.status = "recovery-required"
-                                job.summary += (
-                                    " Unresolved execution evidence requires recovery."
-                                )
+                                if job.cancellation.batch_reconciliation_required:
+                                    job.summary += " Synchronization effects are uncertain. Inspect affected hosts before acknowledging reconciliation."
+                                else:
+                                    job.summary += " Unresolved execution evidence requires recovery."
+                                if lease.exit_code in (None, 0):
+                                    lease.exit_code = 5
                             event_payload = json.dumps(
                                 {"type": "error", "snapshot": job.snapshot()}
                             )

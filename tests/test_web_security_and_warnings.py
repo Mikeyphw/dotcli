@@ -78,6 +78,10 @@ def test_operations_route_rejects_missing_csrf(monkeypatch):
 
     monkeypatch.setattr("dotcli.web.state._operation_hosts", lambda: ["alpha"])
     monkeypatch.setattr(
+        "dotcli.rsync._load_hosts_config",
+        lambda: {name: {"ssh_host": name} for name in ["alpha"]},
+    )
+    monkeypatch.setattr(
         "dotcli.web.state.rsync_service.is_host_online", lambda host: True
     )
 
@@ -103,6 +107,10 @@ def test_operations_route_renders_failure_summary(monkeypatch):
     from fastapi.testclient import TestClient
 
     monkeypatch.setattr("dotcli.web.state._operation_hosts", lambda: ["alpha"])
+    monkeypatch.setattr(
+        "dotcli.rsync._load_hosts_config",
+        lambda: {name: {"ssh_host": name} for name in ["alpha"]},
+    )
     monkeypatch.setattr(
         "dotcli.web.state.rsync_service.is_host_online", lambda host: True
     )

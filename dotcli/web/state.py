@@ -14,7 +14,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
-from dotcli.cancellation import checkpoint, note_completed
+from dotcli.cancellation import checkpoint
 from dotcli.errors import (
     DotcliError,
     ExternalServiceError,
@@ -1498,7 +1498,11 @@ def _capture_service_call(
             (
                 "Remote command output withheld."
                 if ok
-                else "Remote command failed; details withheld."
+                else (
+                    "Remote command failed; remote effects may be uncertain; no automatic replay."
+                    if getattr(result, "remote_effects_uncertain", False)
+                    else "Remote command failed; details withheld."
+                )
             )
             if confidential_output
             else _redact_sensitive_text(writer.render())
@@ -1664,9 +1668,26 @@ def _execute_operation_action(
             entries.append(OperationResultEntry(target=target, ok=ok, output=output))
             return ok
 
-        git_service.execute_git_plan(
+        outcomes = git_service.execute_git_plan(
             normalized, remote_hosts, local=local_git, remote=remote_git
         )
+        by_target = {entry.target: entry for entry in entries}
+        entries = [
+            OperationResultEntry(
+                target=item.target,
+                ok=item.ok,
+                output=item.reason
+                or (
+                    by_target[item.target].output
+                    + (
+                        "\nEffects uncertain; reconcile before retrying."
+                        if item.uncertain
+                        else ""
+                    )
+                ),
+            )
+            for item in outcomes
+        ]
         target_hosts = (
             ["local", *remote_hosts]
             if normalized == "git-push"
@@ -1741,47 +1762,43 @@ def _execute_operation_action(
                 )
             )
         else:
-            declare_plan(("remote", len(target_hosts)))
-            for target_host in target_hosts:
-                checkpoint()
+            batch = rsync_service.prepare_host_batch(
+                target_hosts, "sync" if normalized == "rsync-sync" else "exec"
+            )
+
+            def remote_rsync(target_host):
+                _emit(f"Starting {normalized} for {target_host}...")
                 if normalized == "rsync-sync":
-                    _emit(f"Starting rsync sync for {target_host}...")
-                    ok, output = capture_unit(
-                        "remote",
+                    return _capture_service_call(
                         rsync_service.rsync_sync,
                         target_host,
                         dry_run=dry_run,
                         verbose=verbose,
-                        emit=lambda line, target=target_host: _emit(
-                            f"[{target}] {line}"
-                        ),
+                        emit=lambda line: _emit(f"[{target_host}] {line}"),
                     )
-                    entries.append(
-                        OperationResultEntry(target=target_host, ok=ok, output=output)
-                    )
-                    _emit(f"[{target_host}] {'Completed' if ok else 'Failed'}.")
-                    if ok:
-                        note_completed(f"target {target_host}")
-                else:
-                    _emit(f"Starting rsync exec for {target_host}.")
-                    ok, output = capture_unit(
-                        "remote",
-                        rsync_service.selected_rsync_exec_result,
-                        target_host,
-                        rendered,
-                        confidential_output=True,
-                        dry_run=dry_run,
-                        verbose=verbose,
-                        emit=lambda line, target=target_host: _emit(
-                            f"[{target}] {line}"
-                        ),
-                    )
-                    entries.append(
-                        OperationResultEntry(target=target_host, ok=ok, output=output)
-                    )
-                    _emit(f"[{target_host}] {'Completed' if ok else 'Failed'}.")
-                    if ok:
-                        note_completed(f"target {target_host}")
+                return _capture_service_call(
+                    rsync_service.selected_rsync_exec_result,
+                    target_host,
+                    rendered,
+                    confidential_output=True,
+                    dry_run=dry_run,
+                    verbose=verbose,
+                    emit=lambda line: _emit(f"[{target_host}] {line}"),
+                )
+
+            outcomes = rsync_service.execute_host_batch(
+                batch, remote_rsync, succeeded=lambda result: result[0]
+            )
+            for item in outcomes:
+                output = item.reason or item.result[1]
+                if item.uncertain:
+                    output += "\nEffects uncertain; reconcile before retrying."
+                entries.append(
+                    OperationResultEntry(target=item.target, ok=item.ok, output=output)
+                )
+                _emit(
+                    f"[{item.target}] {'Completed' if item.ok else item.reason or 'Failed'}."
+                )
         result = OperationActionResult(
             "rsync sync" if normalized == "rsync-sync" else "rsync exec",
             _build_operation_scope(target_hosts),

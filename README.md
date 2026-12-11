@@ -62,6 +62,14 @@ does not prove remote or independently detached descendants have stopped.
 Uncertain mutation timeout or supervision failure retains the execution
 reservation for explicit inspection and reconciliation.
 
+## Git correctness
+
+`dotcli git push` publishes one reviewed current-branch commit, keeping the staged-only default. `dotcli git pull` fast-forwards only; it does not implicitly rebase, merge, stash or prune. `dotcli git resolve` explicitly selects Git index stage 3 and verifies the resulting index. See [Git correctness](docs/git-correctness.md) for supported routes and refusal semantics.
+
+`dotcli git recovery` inspects an interrupted local Git operation without modifying it. After reviewing staged changes, use `dotcli git continue --review REVIEW_SHA256 --yes` to continue only the reviewed native operation. See [Git recovery](docs/git-recovery.md).
+
+DotCLI SSH and rsync use strict host-key verification, noninteractive authentication and bounded supervised execution. Wake is attempted only before dispatch, never as a replay of a failed remote mutation. See [SSH transport](docs/ssh-transport.md) and [Safe rsync](docs/safe-rsync.md) for non-deleting, itemized transfers and receiver preflight. See [Multi-host synchronization](docs/multi-host-sync.md) for shared batch preflight, deterministic ordering, partial failures and explicit recovery.
+
 ## Installation
 
 ### Repo installer
@@ -148,6 +156,16 @@ Use `dotcli config schema` to list the supported versioned contracts and `dotcli
 Live configuration writes reject stale revisions instead of silently overwriting competing edits. See [configuration concurrency](docs/configuration-concurrency.md) for the editor behavior and library revision API.
 
 Use `dotcli config effective --host HOST --context CONTEXT` to inspect merged configured intent, provenance and conflicts without migration or secret decryption. See [effective configuration](docs/effective-configuration.md).
+
+Use `dotcli config desired --host HOST --context CONTEXT` for the immutable configured topology, structural fingerprint and ownership conflicts without inspecting installed links or running detection commands. See [desired state](docs/desired-state.md).
+
+Use `dotcli plan --host HOST --context CONTEXT` or `dotcli diff` to preview local deployment changes, conflicts and backup policy without applying them. See [unified deployment plan](docs/deployment-plan.md).
+
+Use `dotcli reconcile --host HOST --context CONTEXT --yes` to apply a fresh configured-local plan through the native transaction journal. See [deployment reconciliation](docs/deployment-reconciliation.md) for ownership, rollback and confirmation rules.
+
+Use `dotcli verify --host HOST --context CONTEXT` to independently inspect deployment convergence. Native reconciliation now verifies the actual postimage before commit and retains a structural evidence reference. See [deployment verification](docs/deployment-verification.md) for scope, exit statuses and private-output handling.
+
+Live `dotcli generate` publishes its generated files and cache under one recoverable native transaction. See [transactional builder](docs/transactional-builder.md).
 
 The preferred zsh architecture is:
 

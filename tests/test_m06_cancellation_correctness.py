@@ -275,6 +275,10 @@ def test_between_hosts_preserves_completed_target_and_skips_next(manager, monkey
     )
     monkeypatch.setattr("dotcli.web.state._operation_hosts", lambda: ["alpha", "beta"])
     monkeypatch.setattr(
+        "dotcli.rsync._load_hosts_config",
+        lambda: {name: {"ssh_host": name} for name in ["alpha", "beta"]},
+    )
+    monkeypatch.setattr(
         "dotcli.web.state.shutil.which", lambda name: f"/usr/bin/{name}"
     )
     first = threading.Event()
@@ -409,6 +413,10 @@ def test_http_cancel_and_reconciliation_requires_csrf_and_confirmation(
 
     monkeypatch.setattr("dotcli.web.operations_stream.stream_manager", manager)
     monkeypatch.setattr("dotcli.web.state._operation_hosts", lambda: ["alpha"])
+    monkeypatch.setattr(
+        "dotcli.rsync._load_hosts_config",
+        lambda: {name: {"ssh_host": name} for name in ["alpha"]},
+    )
     monkeypatch.setattr(
         "dotcli.web.state.shutil.which", lambda name: f"/usr/bin/{name}"
     )

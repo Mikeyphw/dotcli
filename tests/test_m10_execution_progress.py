@@ -72,6 +72,11 @@ def test_git_local_cli_web_contract_parity(tmp_path, monkeypatch, ok):
 
 def test_rsync_remote_plan_does_not_publish_hosts_or_arguments(monkeypatch):
     monkeypatch.setattr(rsync, "get_hosts", lambda: ["private-host"])
+    monkeypatch.setattr(
+        rsync,
+        "_load_hosts_config",
+        lambda: {"private-host": {"ssh_host": "private-host"}},
+    )
     monkeypatch.setattr(rsync, "is_termux_related_host", lambda host: True)
     monkeypatch.setattr(
         rsync,
@@ -150,6 +155,11 @@ def test_progress_persistence_failure_requires_reconciliation(monkeypatch):
 @pytest.mark.parametrize("ok", [True, False])
 def test_rsync_cli_web_shared_progress(tmp_path, monkeypatch, ok):
     monkeypatch.setattr(rsync, "get_hosts", lambda: ["private-host"])
+    monkeypatch.setattr(
+        rsync,
+        "_load_hosts_config",
+        lambda: {"private-host": {"ssh_host": "private-host"}},
+    )
     monkeypatch.setattr(
         rsync,
         "rsync_sync_result",

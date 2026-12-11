@@ -79,3 +79,25 @@ def crash_environment(tmp_path, monkeypatch):
     work = tmp_path / "work"
     work.mkdir()
     return work, env, root
+
+
+@pytest.fixture
+def reviewed_git_route(monkeypatch):
+    """Isolate command-sequencing tests from the real read-only route probe.
+
+    M26 exercises the native probe against actual repositories separately.
+    """
+    from dotcli import git
+
+    before = git.GitContext("refs/heads/main", "1" * 40, Path("/test/git"))
+    after = git.GitContext(before.branch, "2" * 40, before.git_dir)
+    target = git.GitTarget("origin", before.branch, b"/test/remote")
+    monkeypatch.setattr(git, "_mutation_context", lambda repo: before)
+    monkeypatch.setattr(
+        git,
+        "_assert_context",
+        lambda repo, ctx, *, committed=False: after if committed else before,
+    )
+    monkeypatch.setattr(git, "_push_target", lambda repo, ctx: target)
+    monkeypatch.setattr(git, "_pull_target", lambda repo, ctx: target)
+    return before, after, target

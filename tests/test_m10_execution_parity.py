@@ -43,7 +43,13 @@ def test_ordered_git_cli_web_receipts(
     )
     monkeypatch.setattr(git, "get_host", lambda: "current")
     monkeypatch.setattr(git, "is_chroot_host", lambda host: host == "chroot")
-    monkeypatch.setattr(git, "get_host_metadata", lambda host: {})
+    monkeypatch.setattr(
+        rsync,
+        "_load_hosts_config",
+        lambda: {
+            name: {"ssh_host": name} for name in ("current", "alpha", "beta", "chroot")
+        },
+    )
     monkeypatch.setattr(git, "git_" + action, local)
     monkeypatch.setattr(git, "rsync_exec", remote)
     monkeypatch.setattr(rsync, "rsync_exec", remote)
@@ -115,12 +121,17 @@ def test_rsync_target_validation_and_deduplication(monkeypatch):
 def test_offline_rsync_exec_cli_web_receipts(monkeypatch, tmp_path):
     monkeypatch.setattr(rsync, "get_hosts", lambda: ["alpha"])
     monkeypatch.setattr(rsync, "is_termux_related_host", lambda host: False)
-    monkeypatch.setattr(rsync, "is_host_online", lambda *a, **k: False)
+    monkeypatch.setattr(
+        rsync, "_load_hosts_config", lambda: {"alpha": {"ssh_host": "alpha"}}
+    )
 
-    def forbidden(*args, **kwargs):
-        pytest.fail("offline host must not be invoked")
+    def offline(cmd, *, host, timeout, mutating):
+        assert cmd[-1] == "date" and not mutating, "offline host must not be invoked"
+        return rsync.TransportResult(
+            False, host, tuple(cmd), classification="connectivity"
+        )
 
-    monkeypatch.setattr(rsync, "rsync_exec_result", forbidden)
+    monkeypatch.setattr(rsync, "_run_transport_command", offline)
     monkeypatch.setattr(
         state,
         "load_operations_state",

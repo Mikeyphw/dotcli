@@ -124,13 +124,20 @@ def handle_config_command(
     args: argparse.Namespace, *, console: Console, parser: argparse.ArgumentParser
 ) -> int | None:
     sub = getattr(args, "config_command", None)
-    if sub == "effective":
+    if sub in {"effective", "desired"}:
         import json
 
-        from dotcli.effective_config import inspect_effective_configuration
         from dotcli.exit_codes import NOT_FOUND, VALIDATION_ERROR
 
-        result = inspect_effective_configuration(args.host, args.context)
+        if sub == "desired":
+            from dotcli.desired_state import inspect_desired_state
+
+            handler = inspect_desired_state
+        else:
+            from dotcli.effective_config import inspect_effective_configuration
+
+            handler = inspect_effective_configuration
+        result = handler(args.host, args.context)
         print(json.dumps(result, indent=2), file=console.file)
         if result["status"] == "not_found":
             return NOT_FOUND
@@ -434,6 +441,24 @@ def handle_git_command(
         return operation_exit_code(git_status_main_fn(args))
     if sub == "resolve":
         return operation_exit_code(resolve_conflicts_main_fn(args))
+    if sub in {"recovery", "continue"}:
+        import json
+
+        from dotcli.execution_progress import declare_plan, execute_unit
+        from dotcli.git_recovery import continue_recovery, inspect_recovery
+
+        if sub == "recovery":
+            print(json.dumps(inspect_recovery(), indent=2))
+            return 0
+        declare_plan(("local", 1))
+        result = execute_unit(
+            "local",
+            lambda: continue_recovery(args.review, approved=args.yes),
+            succeeded=lambda value: value["status"] == "completed",
+        )
+        print(json.dumps(result, indent=2))
+        return 0 if result["status"] == "completed" else 5
+
     parser.print_help()
     return None
 

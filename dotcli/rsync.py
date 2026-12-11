@@ -4,14 +4,16 @@ Rsync module for syncing dotfiles and executing commands on remote hosts via SSH
 
 from __future__ import annotations
 
-import http.client
+import ipaddress
+import json
 import re
 import shlex
 import subprocess
+import sys
 import time
-import urllib.error
-import urllib.request
-from dataclasses import dataclass
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from rich.console import Console
@@ -19,14 +21,24 @@ from rich.console import Console
 from dotcli.runtime_context import runtime_home, runtime_path
 
 from .builder import get_host
-from .cancellation import checkpoint, run_cancellable, wait_or_cancel
-from .config_io import load_validated_yaml_with_legacy_migration
+from .cancellation import (
+    checkpoint,
+    ensure_cancellation_scope,
+    has_uncertain_effects,
+    mark_uncertain,
+    note_completed,
+    require_batch_reconciliation,
+    run_cancellable,
+    wait_or_cancel,
+)
 from .config_validation import format_config_error, validate_hosts_config
 from .errors import ValidationError
 from .execution_progress import declare_plan, execute_unit
-from .invariants import enabled_host_names
-from .paths import DOTFILES_DIR, hosts_file, legacy_hosts_files
+from .invariants import enabled_host_names, validate_port
+from .paths import DOTFILES_DIR, hosts_file, legacy_hosts_files, state_root
+from .read_only_config import load_mapping_read_only
 from .results import OperationResult
+from .rsync_policy import remote_home, transfer_options, validate_source
 
 HostRef = str | dict
 TERMUX_HOST_NAMES = {"termux", "termux_root"}
@@ -72,6 +84,7 @@ class TransportResult:
     attempts: int = 1
     woke: bool = False
     classification: str = ""
+    remote_effects_uncertain: bool = False
 
     @property
     def diagnostics(self) -> str:
@@ -89,7 +102,7 @@ def _as_text(value: object) -> str:
 
 def _load_hosts_config() -> dict[str, dict]:
     try:
-        data = load_validated_yaml_with_legacy_migration(
+        data = load_mapping_read_only(
             hosts_file(), legacy_hosts_files(), validate_hosts_config
         )
     except (OSError, RuntimeError, TypeError, ValueError) as exc:
@@ -106,16 +119,7 @@ def _metadata_from_ref(host_or_metadata: HostRef) -> dict:
 def _host_kind(host_or_metadata: HostRef) -> str:
     host_name = str(host_or_metadata) if isinstance(host_or_metadata, str) else ""
     metadata = _metadata_from_ref(host_or_metadata)
-    kind = metadata.get("kind")
-    if kind:
-        return str(kind)
-    if metadata.get("chroot_path"):
-        return "chroot"
-    if host_name in TERMUX_HOST_NAMES:
-        return "termux"
-    if "chroot" in host_name:
-        return "chroot"
-    return "standard"
+    return _transport_kind(host_name, metadata)
 
 
 def is_termux_host(host_or_metadata: HostRef) -> bool:
@@ -146,51 +150,50 @@ def _uses_wake(host_or_metadata: HostRef) -> bool:
     return _wake_method(host_or_metadata) in {"http_post", "send_command"}
 
 
-def _ssh_failure_text(exc: subprocess.CalledProcessError) -> str:
-    return " ".join(
-        part
-        for part in (
-            _as_text(getattr(exc, "stderr", None)),
-            _as_text(getattr(exc, "stdout", None)),
-            _as_text(getattr(exc, "output", None)),
-            str(exc),
-        )
-        if part
-    ).casefold()
-
-
-def _should_attempt_wake(exc: subprocess.CalledProcessError) -> bool:
+def _classify_failure(exc: subprocess.CalledProcessError) -> str:
     if exc.returncode != 255:
-        return False
-    explicit_output = " ".join(
-        part
-        for part in (
-            _as_text(getattr(exc, "stderr", None)),
-            _as_text(getattr(exc, "stdout", None)),
-            _as_text(getattr(exc, "output", None)),
-        )
-        if part
-    ).casefold()
-    text = f"{explicit_output} {exc!s}".casefold()
+        return "command"
+    # Only stderr can contain client diagnostics. Even these are not proof
+    # that a remote mutation was unstarted, so never retry a mutation.
+    text = _as_text(exc.stderr).casefold()
     if any(marker in text for marker in NON_WAKE_FAILURE_MARKERS):
-        return False
-    if not explicit_output:
-        # Older Python call sites/tests may not preserve ssh stderr on rc=255; keep
-        # the legacy wake retry for opaque 255 failures while refusing known auth/key
-        # failures above.
-        return True
-    return any(marker in text for marker in CONNECTIVITY_FAILURE_MARKERS)
+        return (
+            "identity"
+            if "host key" in text or "host identification" in text
+            else "authentication"
+        )
+    if any(marker in text for marker in CONNECTIVITY_FAILURE_MARKERS):
+        return "connectivity"
+    return "unknown"
 
 
 def _validated_ssh_target(value: str) -> str:
-    if not re.fullmatch(
-        r"(?:[A-Za-z0-9_][A-Za-z0-9_.-]*@)?(?:[A-Za-z0-9_][A-Za-z0-9_.-]*|\[[0-9a-fA-F:]+\]|[0-9a-fA-F:]+)",
-        value,
-    ) or value.startswith("-"):
-        raise ValidationError(
-            "Invalid SSH destination; expected a host, address or user@host."
-        )
-    return value
+    user, sep, host = value.rpartition("@")
+    if sep and not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", user):
+        raise ValidationError("Invalid SSH user.")
+    if host.startswith("[") and host.endswith("]"):
+        host = host[1:-1]
+        if ":" not in host:
+            raise ValidationError("Invalid SSH IPv6 destination.")
+    if ":" in host:
+        if not re.fullmatch(r"[0-9a-fA-F:.]+", host):
+            raise ValidationError("Invalid SSH IPv6 destination.")
+        try:
+            host = str(ipaddress.IPv6Address(host))
+        except ValueError as exc:
+            raise ValidationError("Invalid SSH IPv6 destination.") from exc
+    elif not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", host):
+        raise ValidationError("Invalid SSH destination; expected host or user@host.")
+    return f"{user}@{host}" if sep else host
+
+
+def _validated_port(port: object) -> int | None:
+    if port is None:
+        return None
+    try:
+        return validate_port(port, "SSH port", optional=True)
+    except ValueError as exc:
+        raise ValidationError(str(exc)) from exc
 
 
 def _ssh_host_for(metadata: dict[str, object]) -> str | None:
@@ -215,6 +218,28 @@ def _ssh_options(metadata: dict[str, object]) -> list[str]:
         "ConnectionAttempts=1",
         "-o",
         f"BatchMode={SSH_BATCH_MODE}",
+        "-o",
+        "StrictHostKeyChecking=yes",
+        "-o",
+        "UpdateHostKeys=no",
+        "-o",
+        "ControlMaster=no",
+        "-o",
+        "ControlPath=none",
+        "-o",
+        "ClearAllForwardings=yes",
+        "-o",
+        "ForwardAgent=no",
+        "-o",
+        "ForwardX11=no",
+        "-o",
+        "PermitLocalCommand=no",
+        "-o",
+        "RequestTTY=no",
+        "-o",
+        "ServerAliveInterval=5",
+        "-o",
+        "ServerAliveCountMax=2",
     ]
 
 
@@ -225,9 +250,15 @@ def _ssh_command_for(
     if not ssh_target:
         return None
     cmd = ["ssh", *_ssh_options(metadata)]
-    port = metadata.get("port")
-    if isinstance(port, int):
+    port = _validated_port(metadata.get("port"))
+    if port is not None:
         cmd.extend(["-p", str(port)])
+    if (
+        not isinstance(remote_command, str)
+        or not remote_command.strip()
+        or "\0" in remote_command
+    ):
+        raise ValidationError("Invalid remote command.")
     cmd.extend([ssh_target, remote_command])
     return cmd
 
@@ -240,7 +271,7 @@ def _run_transport_command(
     cmd: list[str],
     *,
     host: str,
-    timeout: int = SSH_COMMAND_TIMEOUT_SECONDS,
+    timeout: float = SSH_COMMAND_TIMEOUT_SECONDS,
     mutating: bool = True,
 ) -> TransportResult:
     try:
@@ -253,6 +284,8 @@ def _run_transport_command(
             capture_output=True,
             text=True,
             timeout=timeout,
+            stdin=subprocess.DEVNULL,
+            errors="replace",
         )
         return TransportResult(
             ok=True,
@@ -263,6 +296,8 @@ def _run_transport_command(
             returncode=completed.returncode,
         )
     except subprocess.TimeoutExpired as exc:
+        if mutating:
+            mark_uncertain()
         return TransportResult(
             ok=False,
             host=host,
@@ -270,11 +305,22 @@ def _run_transport_command(
             stdout=_as_text(exc.stdout),
             stderr=_as_text(exc.stderr),
             returncode=None,
-            error=f"Timed out after {timeout}s",
+            error=f"Timed out after {timeout}s"
+            + (
+                "; remote effects may be uncertain; no automatic replay"
+                if mutating
+                else ""
+            ),
             classification="timeout",
+            remote_effects_uncertain=mutating,
         )
     except subprocess.CalledProcessError as exc:
-        classification = "connectivity" if _should_attempt_wake(exc) else "command"
+        classification = _classify_failure(exc)
+        uncertain = mutating and (
+            exc.returncode == 255 or exc.returncode < 0 or cmd[0] == "rsync"
+        )
+        if uncertain:
+            mark_uncertain()
         return TransportResult(
             ok=False,
             host=host,
@@ -282,8 +328,13 @@ def _run_transport_command(
             stdout=_as_text(exc.stdout),
             stderr=_as_text(exc.stderr),
             returncode=exc.returncode,
-            error=str(exc),
+            error=(
+                f"Transport exited {exc.returncode}; remote effects may be uncertain; no automatic replay"
+                if uncertain
+                else f"Transport exited {exc.returncode}"
+            ),
             classification=classification,
+            remote_effects_uncertain=uncertain,
         )
     except OSError as exc:
         return TransportResult(
@@ -307,7 +358,7 @@ def _print_transport_output(
     if success_label and result.ok:
         console.print(success_label)
     if not result.ok and result.error:
-        console.print(f"[red]{result.error}[/red]")
+        console.print(result.error, style="red", markup=False)
 
 
 def _wait_for_ssh(host: str, metadata: dict, verbose: bool, wake_label: str) -> bool:
@@ -321,18 +372,27 @@ def _wait_for_ssh(host: str, metadata: dict, verbose: bool, wake_label: str) -> 
         if verbose:
             console.print(f"[yellow]No SSH test command available for {host}[/yellow]")
         return False
+    deadline = time.monotonic() + WAKE_WAIT_SECONDS
     for _ in range(WAKE_WAIT_SECONDS):
+        remaining = deadline - time.monotonic()
+        if remaining <= 1:
+            break
         wait_or_cancel(1, sleep=time.sleep)
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
         probe = _run_transport_command(
             test_cmd,
             host=host,
-            timeout=SSH_PROBE_TIMEOUT_SECONDS,
+            timeout=min(SSH_PROBE_TIMEOUT_SECONDS, remaining),
             mutating=False,
         )
         if probe.ok:
             if verbose:
                 console.print(f"[green]SSH connection to {host} restored[/green]")
             return True
+        if probe.classification not in {"connectivity", "timeout"}:
+            break
     if verbose:
         console.print(
             f"[red]SSH connection to {host} not restored after {wake_label}[/red]"
@@ -344,33 +404,29 @@ def _http_post_termux_trigger(host: str, metadata: dict, verbose: bool) -> bool:
     console = Console()
     ip = metadata.get("ip")
     port = metadata.get("wake_port")
-    if not isinstance(ip, str) or not ip or not isinstance(port, int):
+    if not isinstance(ip, str) or not ip or type(port) is not int:
         if verbose:
             console.print(
                 f"[yellow]No IP/wake port for {host}, skipping HTTP wake trigger[/yellow]"
             )
         return False
-    url = f"http://{ip}:{port}"
-    request = urllib.request.Request(
-        url,
-        data=b"wake-ssh",
-        method="POST",
-        headers={"Content-Type": "text/plain"},
+    address = _validated_ssh_target(ip)
+    if "@" in address:
+        raise ValidationError("Invalid wake address.")
+    _validated_port(port)
+    if ":" in address:
+        address = f"[{address}]"
+    url = f"http://{address}:{port}"
+    # A child owns the entire request deadline, including DNS, redirects,
+    # slow response headers, and cancellation; no response body is needed.
+    result = _run_transport_command(
+        [sys.executable, "-m", "dotcli.ssh_wake", url],
+        host=host,
+        timeout=SSH_CONNECT_TIMEOUT_SECONDS,
     )
-    checkpoint()
-    try:
-        with urllib.request.urlopen(
-            request, timeout=SSH_CONNECT_TIMEOUT_SECONDS
-        ) as response:
-            response.read()
-    except (
-        urllib.error.URLError,
-        http.client.HTTPException,
-        TimeoutError,
-        OSError,
-    ) as exc:
+    if not result.ok:
         if verbose:
-            console.print(f"[yellow]Wake POST failed for {host}: {exc}[/yellow]")
+            _print_transport_output(result)
         return False
 
     return _wait_for_ssh(host, metadata, verbose, "Wake POST")
@@ -393,9 +449,16 @@ def _send_command_termux_trigger(host: str, metadata: dict, verbose: bool) -> bo
     trigger_command = "termux-wake-lock && sshd && exit 0"
     cmd = [str(send_command)]
     ip = metadata.get("ip")
-    if isinstance(ip, str) and ip:
-        cmd.extend(["--ip", ip])
-    cmd.extend(["--timeout", str(WAKE_WAIT_SECONDS), trigger_command])
+    if not isinstance(ip, str) or not ip:
+        if verbose:
+            console.print(
+                "Configured wake IP is required; refusing helper default.", markup=False
+            )
+        return False
+    address = _validated_ssh_target(ip)
+    if "@" in address:
+        raise ValidationError("Invalid wake address.")
+    cmd.extend(["--ip", address, "--timeout", str(WAKE_WAIT_SECONDS), trigger_command])
     try:
         result = run_cancellable(
             cmd,
@@ -406,9 +469,12 @@ def _send_command_termux_trigger(host: str, metadata: dict, verbose: bool) -> bo
             timeout=SEND_COMMAND_TIMEOUT_SECONDS,
         )
     except subprocess.TimeoutExpired as exc:
+        mark_uncertain()
         if verbose:
             console.print(
-                f"[yellow]send_command wake timed out for {host}: {_as_text(exc.stderr) or _as_text(exc.stdout)}[/yellow]"
+                f"send_command wake timed out for {host}: {_as_text(exc.stderr) or _as_text(exc.stdout)}",
+                style="yellow",
+                markup=False,
             )
         return False
     except OSError as exc:
@@ -423,6 +489,7 @@ def _send_command_termux_trigger(host: str, metadata: dict, verbose: bool) -> bo
     if result.stderr and verbose:
         console.print(result.stderr.rstrip("\n"), style="yellow", markup=False)
     if result.returncode != 0:
+        mark_uncertain()
         if verbose:
             console.print(
                 f"[yellow]send_command wake exited {result.returncode} for {host}[/yellow]"
@@ -431,11 +498,11 @@ def _send_command_termux_trigger(host: str, metadata: dict, verbose: bool) -> bo
     return _wait_for_ssh(host, metadata, verbose, "send_command wake")
 
 
-def termux_trigger(host, verbose=False):
+def termux_trigger(host, verbose=False, *, metadata=None):
     """Attempt to wake up a Termux host using its configured wake method."""
     console = Console()
-    metadata = get_host_metadata(host)
-    method = _wake_method(host)
+    metadata = dict(get_host_metadata(host) if metadata is None else metadata)
+    method = _wake_method({**metadata, "kind": _transport_kind(host, metadata)})
     if method == "http_post":
         return _http_post_termux_trigger(host, metadata, verbose)
     if method == "send_command":
@@ -453,23 +520,100 @@ def get_hosts() -> list[str]:
 
 def get_host_metadata(host: str, hosts_config: dict[str, dict] | None = None) -> dict:
     """Get metadata for a specific host from hosts.yaml."""
-    data = hosts_config or _load_hosts_config()
+    bound = _batch_route.get()
+    if bound is not None and host == bound.host:
+        return json.loads(bound.metadata)
+    data = _load_hosts_config() if hosts_config is None else hosts_config
     metadata = data.get(host, {})
     if metadata and not isinstance(metadata, dict):
         raise ValueError(f"Host metadata for {host} must be a mapping")
-    return metadata or {}
+    if metadata and metadata.get("enabled") is False:
+        raise ValueError(f"Host {host} is disabled")
+    return dict(metadata or {})
 
 
-def _remote_dotfiles_path(metadata: dict[str, object]) -> str:
+def _transport_kind(host: str, metadata: dict) -> str:
+    if metadata.get("kind"):
+        return str(metadata["kind"])
+    if metadata.get("chroot_path"):
+        return "chroot"
+    if host in TERMUX_HOST_NAMES:
+        return "termux"
+    return "chroot" if "chroot" in host else "standard"
+
+
+def _prepare_transport(
+    host: str, metadata: dict, verbose: bool, *, require_online: bool = False
+) -> TransportResult | None:
+    """Wake only before a live command; never replay after dispatch."""
+    effective = {**metadata, "kind": _transport_kind(host, metadata)}
+    wake_enabled = is_termux_related_host(effective) and _uses_wake(effective)
+    if not wake_enabled and not require_online:
+        return None
+    cmd = _ssh_test_cmd(effective)
+    if not cmd:
+        return TransportResult(
+            False,
+            host,
+            (),
+            attempts=0,
+            error="Missing SSH target",
+            classification="config",
+        )
+    probe = _run_transport_command(
+        cmd, host=host, timeout=SSH_PROBE_TIMEOUT_SECONDS, mutating=False
+    )
+    if probe.ok:
+        return None
+    if (
+        wake_enabled
+        and probe.classification == "connectivity"
+        and termux_trigger(host, verbose, metadata=effective)
+    ):
+        return TransportResult(
+            True, host, tuple(cmd), attempts=0, woke=True, classification="ready"
+        )
+    error = (
+        "Host is offline"
+        if require_online
+        and not wake_enabled
+        and probe.classification == "connectivity"
+        else probe.error
+    )
+    return replace(probe, attempts=0, error=error)
+
+
+def _dispatch_transport(
+    cmd: list[str],
+    host: str,
+    metadata: dict,
+    verbose: bool,
+    *,
+    dry_run: bool = False,
+    require_online: bool = False,
+) -> TransportResult:
+    preparation = (
+        None
+        if dry_run
+        else _prepare_transport(host, metadata, verbose, require_online=require_online)
+    )
+    if preparation is not None and not preparation.ok:
+        return preparation
+    checkpoint()
+    result = _run_transport_command(cmd, host=host, mutating=not dry_run)
+    if preparation is not None and preparation.woke:
+        # attempts counts command dispatches, never readiness probes.
+        result = replace(result, woke=True)
+    return result
+
+
+def _remote_transfer_home(metadata: dict[str, object]) -> str | None:
     if is_chroot_host(metadata):
-        chroot_path = str(
-            metadata.get("chroot_path") or "/data/local/tmp/chrootubuntu/home/mike"
-        ).rstrip("/")
-        return f"{chroot_path}/.dotfiles"
+        return remote_home(
+            metadata.get("chroot_path", "/data/local/tmp/chrootubuntu/home/mike")
+        )
     home = metadata.get("home")
-    if isinstance(home, str) and home.strip():
-        return f"{home.rstrip('/')}/.dotfiles"
-    return "~/.dotfiles"
+    return remote_home(home) if home is not None else None
 
 
 def rsync_sync_result(host, dry_run=False, verbose=False) -> TransportResult:
@@ -481,65 +625,41 @@ def rsync_sync_result(host, dry_run=False, verbose=False) -> TransportResult:
         message = f"Error: No SSH target defined for {host} in hosts.yaml"
         console.print(f"[red]{message}[/red]")
         return TransportResult(
-            False, str(host), (), error=message, classification="config"
+            False, str(host), (), attempts=0, error=message, classification="config"
         )
 
-    remote_path = f"{ssh_target}:{_remote_dotfiles_path(metadata)}"
+    user, sep, address = ssh_target.rpartition("@")
+    if ":" in address:
+        address = f"[{address}]"
+    target = f"{user}@{address}" if sep else address
+    source = validate_source(
+        runtime_path("dotfiles", DOTFILES_DIR), runtime_home(), state=state_root()
+    )
+    destination, policy = transfer_options(_remote_transfer_home(metadata))
+    remote_path = f"{target}:{destination}"
     ssh_parts = ["ssh", *_ssh_options(metadata)]
-    port = metadata.get("port")
-    if isinstance(port, int):
+    port = _validated_port(metadata.get("port"))
+    if port is not None:
         ssh_parts.extend(["-p", str(port)])
-    cmd = ["rsync", "-avz", "-e", shlex.join(ssh_parts)]
-    if is_termux_host(host):
-        cmd.extend(["--no-owner", "--no-group"])
+    cmd = ["rsync", "-avz", "-e", shlex.join(ssh_parts), *policy]
     if dry_run:
         cmd.append("--dry-run")
     if verbose or dry_run:
         cmd.append("--verbose")
-    cmd.extend(["--", str(runtime_path("dotfiles", DOTFILES_DIR)) + "/", remote_path])
+    cmd.extend(["--", str(source) + "/", remote_path])
 
     if verbose or dry_run:
-        console.print(f"Running: {' '.join(cmd)}")
+        console.print(f"Running: {shlex.join(cmd)}", markup=False)
 
-    result = _run_transport_command(cmd, host=str(host), mutating=not dry_run)
-    if result.ok:
-        _print_transport_output(
-            result,
-            success_label=(
-                None if dry_run else f"[green]Synced dotfiles to {host}[/green]"
-            ),
-        )
-        return result
-
-    if (
-        is_termux_related_host(host)
-        and result.classification == "connectivity"
-        and not dry_run
-    ):
-        if verbose:
-            console.print(
-                f"[yellow]Host {host} appears down, attempting configured wake trigger...[/yellow]"
-            )
-        if termux_trigger(host, verbose):
-            if verbose:
-                console.print(f"[green]Host {host} woke up, retrying sync...[/green]")
-            retry = _run_transport_command(cmd, host=str(host))
-            if retry.ok:
-                retry = TransportResult(
-                    **{**retry.__dict__, "attempts": 2, "woke": True}
-                )
-                _print_transport_output(
-                    retry, success_label=f"[green]Synced dotfiles to {host}[/green]"
-                )
-                return retry
-            _print_transport_output(retry)
-            console.print(f"[red]Error syncing to {host} after trigger[/red]")
-            return TransportResult(**{**retry.__dict__, "attempts": 2, "woke": True})
-        console.print(f"[red]Failed to wake host {host}[/red]")
-        return result
-
-    _print_transport_output(result)
-    console.print(f"[red]Error syncing to {host}[/red]")
+    result = _dispatch_transport(cmd, str(host), metadata, verbose, dry_run=dry_run)
+    _print_transport_output(
+        result,
+        success_label=(
+            None
+            if dry_run or not result.ok
+            else f"[green]Synced dotfiles to {host}[/green]"
+        ),
+    )
     return result
 
 
@@ -557,7 +677,12 @@ def is_host_online(host, verbose=False):
             console.print(f"[yellow]{exc}[/yellow]")
         return False
 
-    test_cmd = _ssh_test_cmd(metadata)
+    try:
+        test_cmd = _ssh_test_cmd(metadata)
+    except ValidationError as exc:
+        if verbose:
+            console.print(str(exc), style="yellow", markup=False)
+        return False
     if not test_cmd:
         if verbose:
             console.print(f"[yellow]No SSH target for {host}, skipping[/yellow]")
@@ -583,7 +708,9 @@ def _wrap_command_for_host(metadata: dict[str, object], command: str) -> str:
     return command
 
 
-def rsync_exec_result(host, command, dry_run=False, verbose=False) -> TransportResult:
+def rsync_exec_result(
+    host, command, dry_run=False, verbose=False, *, require_online=False
+) -> TransportResult:
     """Execute a command on a remote host via SSH and preserve stdout/stderr."""
     console = Console()
     try:
@@ -592,7 +719,7 @@ def rsync_exec_result(host, command, dry_run=False, verbose=False) -> TransportR
     except ValueError as exc:
         console.print(f"[red]{exc}[/red]")
         return TransportResult(
-            False, str(host), (), error=str(exc), classification="config"
+            False, str(host), (), attempts=0, error=str(exc), classification="config"
         )
 
     ssh_target = _ssh_host_for(metadata)
@@ -600,65 +727,231 @@ def rsync_exec_result(host, command, dry_run=False, verbose=False) -> TransportR
         message = f"Error: No SSH target defined for {host} in hosts.yaml"
         console.print(f"[red]{message}[/red]")
         return TransportResult(
-            False, str(host), (), error=message, classification="config"
+            False, str(host), (), attempts=0, error=message, classification="config"
         )
 
-    wrapped_command = _wrap_command_for_host(metadata, str(command))
+    if not isinstance(command, str) or not command.strip() or "\0" in command:
+        raise ValidationError("Invalid remote command.")
+    wrapped_command = _wrap_command_for_host(metadata, command)
     cmd = _ssh_command_for(metadata, wrapped_command)
     if not cmd:
         message = f"Error: No SSH target defined for {host} in hosts.yaml"
         console.print(f"[red]{message}[/red]")
         return TransportResult(
-            False, str(host), (), error=message, classification="config"
+            False, str(host), (), attempts=0, error=message, classification="config"
         )
 
-    if verbose or dry_run:
-        console.print(f"Running on {host}: {' '.join(cmd)}")
+    if dry_run:
+        console.print(f"Running on {host}: {shlex.join(cmd)}", markup=False)
+    elif verbose:
+        console.print(f"Running remote command on {host}", markup=False)
 
     if dry_run:
-        return TransportResult(True, str(host), tuple(cmd), classification="dry-run")
+        return TransportResult(
+            True, str(host), tuple(cmd), attempts=0, classification="dry-run"
+        )
 
-    result = _run_transport_command(cmd, host=str(host))
-    if result.ok:
-        _print_transport_output(result)
-        if verbose:
-            console.print(f"[green]Executed on {host}: {command}[/green]")
-        return result
-
-    if (
-        is_termux_related_host(host)
-        and _uses_wake(host)
-        and result.classification == "connectivity"
-    ):
-        if verbose:
-            console.print(
-                f"[yellow]Host {host} appears down, attempting configured wake trigger...[/yellow]"
-            )
-        if termux_trigger(host, verbose):
-            if verbose:
-                console.print(
-                    f"[green]Host {host} woke up, retrying command...[/green]"
-                )
-            retry = _run_transport_command(cmd, host=str(host))
-            retry = TransportResult(**{**retry.__dict__, "attempts": 2, "woke": True})
-            if retry.ok:
-                _print_transport_output(retry)
-                if verbose:
-                    console.print(f"[green]Executed on {host}: {command}[/green]")
-                return retry
-            _print_transport_output(retry)
-            console.print(f"[red]Error executing on {host} after trigger[/red]")
-            return retry
-        console.print(f"[red]Failed to wake host {host}[/red]")
-        return result
-
+    result = _dispatch_transport(
+        cmd, str(host), metadata, verbose, require_online=require_online
+    )
     _print_transport_output(result)
-    console.print(f"[red]Error executing on {host}[/red]")
+    if result.ok and verbose:
+        console.print(f"Executed on {host}", markup=False)
     return result
 
 
 def rsync_exec(host, command, dry_run=False, verbose=False):
     return rsync_exec_result(host, command, dry_run=dry_run, verbose=verbose).ok
+
+
+@dataclass(frozen=True)
+class HostRoute:
+    host: str
+    metadata: str = field(repr=False)  # private canonical configuration
+
+
+_batch_route: ContextVar[HostRoute | None] = ContextVar("sync_route", default=None)
+
+
+@dataclass(frozen=True)
+class HostBatch:
+    routes: tuple[HostRoute, ...]
+    operation: str
+
+    def assert_current(self) -> None:
+        if not self.routes:
+            return
+        fresh = prepare_host_batch([r.host for r in self.routes], self.operation)
+        if fresh != self:
+            raise ValidationError("Host configuration changed after batch preflight.")
+
+    @contextmanager
+    def bind(self, host: str):
+        route = next(r for r in self.routes if r.host == host)
+        marker = _batch_route.set(route)
+        try:
+            yield
+        finally:
+            _batch_route.reset(marker)
+
+
+def prepare_host_batch(hosts, operation: str) -> HostBatch:
+    """Validate the complete selection before any network or local Git mutation.
+
+    Duplicate configured endpoint scopes are refused, not silently attributed to
+    another logical host. Explicit distinct rsync homes may share a transport.
+    OpenSSH aliases/DNS are not proof of distinct physical machines.
+    """
+    if operation not in {"sync", "exec", "git"}:
+        raise ValidationError("Unsupported synchronization operation.")
+    names = list(dict.fromkeys(hosts))
+    if not names:
+        return HostBatch((), operation)
+    config = _load_hosts_config()
+    enabled = enabled_host_names(config)
+    routes = []
+    scopes: dict[tuple, list[tuple[str, str, str | None]]] = {}
+    for host in names:
+        checkpoint()
+        if host not in enabled:
+            raise ValidationError(f"Host {host} not found or disabled.")
+        if operation == "git" and host == "local":
+            raise ValidationError(
+                "Remote host local conflicts with the local Git work unit."
+            )
+        metadata = get_host_metadata(host, config)
+        target = _ssh_host_for(metadata)
+        if not target:
+            raise ValidationError(f"No SSH target defined for {host}.")
+        user, sep, address = target.rpartition("@")
+        account = user if sep else ""
+        endpoint = (address.casefold(), _validated_port(metadata.get("port")) or 22)
+        home = _remote_transfer_home(metadata) if operation == "sync" else None
+        if operation != "sync" and is_chroot_host(metadata):
+            remote_home(
+                metadata.get("chroot_path", "/data/local/tmp/chrootubuntu/home/mike")
+            )
+        effective = {**metadata, "kind": _transport_kind(host, metadata)}
+        if is_termux_related_host(effective) and _uses_wake(effective):
+            ip = metadata.get("ip")
+            if ip is not None and (
+                not isinstance(ip, str) or not ip or "@" in _validated_ssh_target(ip)
+            ):
+                raise ValidationError(f"Invalid wake address for {host}.")
+            if (
+                _wake_method(effective) == "http_post"
+                and _validated_port(metadata.get("wake_port")) is None
+            ):
+                raise ValidationError(f"Missing wake port for {host}.")
+        for previous, previous_account, previous_home in scopes.get(endpoint, []):
+            # An omitted account may resolve to the explicitly selected user.
+            # Even different explicit users may share an explicit rsync home.
+            if (
+                operation != "sync"
+                and account
+                and previous_account
+                and account != previous_account
+            ):
+                continue
+            if (
+                operation != "sync"
+                or home is None
+                or previous_home is None
+                or Path(home).is_relative_to(previous_home)
+                or Path(previous_home).is_relative_to(home)
+            ):
+                raise ValidationError(
+                    f"Overlapping configured endpoints: {previous} and {host}."
+                )
+        scopes.setdefault(endpoint, []).append((host, account, home))
+        routes.append(
+            HostRoute(host, json.dumps(metadata, sort_keys=True, separators=(",", ":")))
+        )
+    return HostBatch(tuple(routes), operation)
+
+
+@dataclass(frozen=True)
+class BatchOutcome:
+    target: str
+    ok: bool
+    result: object = None
+    reason: str = ""
+    uncertain: bool = False
+
+
+def execute_host_batch(
+    batch: HostBatch, call, *, succeeded, local=None, local_first=False
+):
+    """Execute once, in order; stop on uncertainty or changed route authority.
+
+    Known failures on independent targets do not prevent other targets. No
+    distributed rollback is implied. Skipped units never start in the receipt.
+    """
+    units = [("remote", route.host) for route in batch.routes]
+    if local is not None:
+        units.insert(0 if local_first else len(units), ("local", "local"))
+    if not units:
+        raise ValidationError("No synchronization units selected.")
+    if local is not None:
+        stages = (
+            (("local", 1), ("remote", len(batch.routes)))
+            if local_first
+            else (("remote", len(batch.routes)), ("local", 1))
+        )
+    else:
+        stages = (("remote", len(units)),)
+    declare_plan(*stages)
+    outcomes = []
+    stopped = ""
+    with ensure_cancellation_scope():
+
+        def confirmed(result):
+            if getattr(result, "remote_effects_uncertain", False):
+                mark_uncertain()
+            if has_uncertain_effects():
+                require_batch_reconciliation()
+                return False
+            return succeeded(result)
+
+        if has_uncertain_effects():
+            require_batch_reconciliation()
+            stopped = "Not attempted: previous effects are uncertain; reconcile before continuing."
+        for kind, target in units:
+            checkpoint()
+            if stopped:
+                outcomes.append(BatchOutcome(target, False, reason=stopped))
+                continue
+            try:
+                batch.assert_current()
+            except (ValidationError, ValueError, OSError):
+                stopped = "Not attempted: host configuration changed or became invalid; review a fresh plan."
+                outcomes.append(BatchOutcome(target, False, reason=stopped))
+                continue
+            try:
+                if kind == "remote":
+                    with batch.bind(target):
+                        result = execute_unit(
+                            kind,
+                            lambda target=target: call(target),
+                            succeeded=confirmed,
+                        )
+                else:
+                    result = execute_unit(kind, local, succeeded=confirmed)
+            except BaseException:
+                if has_uncertain_effects():
+                    require_batch_reconciliation()
+                raise
+            ok = confirmed(result)
+            uncertain = has_uncertain_effects()
+            if uncertain:
+                stopped = "Not attempted: previous effects are uncertain; reconcile before continuing."
+                ok = False
+            elif kind == "local" and local_first and not ok:
+                stopped = "Not attempted: prerequisite local Git push failed."
+            if ok:
+                note_completed(f"target {target}")
+            outcomes.append(BatchOutcome(target, ok, result, uncertain=uncertain))
+    return outcomes
 
 
 def select_rsync_targets(
@@ -668,7 +961,7 @@ def select_rsync_targets(
     if not hosts:
         raise ValidationError("No enabled hosts found in hosts.yaml")
     if all_hosts:
-        targets = list(dict.fromkeys(host for host in hosts if host != current))
+        targets = sorted({host for host in hosts if host != current})
         if not targets:
             raise ValidationError(
                 "No remote hosts available after excluding current host"
@@ -694,97 +987,66 @@ def _requested_rsync_hosts(args, hosts: list[str]) -> list[str]:
 
 def selected_rsync_exec_result(host, command, dry_run=False, verbose=False):
     """Shared reachability policy for explicit rsync exec operations."""
-    if (
-        not dry_run
-        and not is_termux_related_host(host)
-        and not is_host_online(host, verbose=verbose)
-    ):
-        return TransportResult(
-            False,
-            str(host),
-            (),
-            returncode=None,
-            error="Host is offline",
-            classification="connectivity",
-        )
-    return rsync_exec_result(host, command, dry_run=dry_run, verbose=verbose)
+    return rsync_exec_result(
+        host, command, dry_run=dry_run, verbose=verbose, require_online=True
+    )
 
 
-def rsync_sync_main(args):
-    """Sync requested hosts and preserve partial failures in the result."""
-    target_hosts = _requested_rsync_hosts(args, get_hosts())
-    declare_plan(("remote", len(target_hosts)))
-    successes: list[str] = []
-    failures: list[str] = []
-    warnings: list[str] = []
-    for host in target_hosts:
-        checkpoint()
-        result = execute_unit(
-            "remote",
-            lambda host=host: rsync_sync_result(
-                host, dry_run=args.dry_run, verbose=args.verbose
-            ),
-            succeeded=lambda result: result.ok,
-        )
-        if result.ok:
-            successes.append(host)
-            if result.diagnostics:
-                warnings.append(f"{host}: {result.diagnostics}")
-        else:
-            failures.append(host)
-            if result.diagnostics:
-                warnings.append(f"{host}: {result.diagnostics}")
+def _rsync_batch_result(outcomes, label):
+    successes, failures, warnings = [], [], []
+    for outcome in outcomes:
+        (successes if outcome.ok else failures).append(outcome.target)
+        if outcome.reason:
+            warnings.append(f"{outcome.target}: {outcome.reason}")
+            Console().print(warnings[-1], markup=False)
+        elif getattr(outcome.result, "diagnostics", None):
+            warnings.append(f"{outcome.target}: {outcome.result.diagnostics}")
+        if outcome.uncertain:
+            message = f"{outcome.target}: Effects uncertain; reconcile before retrying."
+            warnings.append(message)
+            Console().print(message, markup=False)
+        if not outcome.ok and getattr(outcome.result, "error", "") == "Host is offline":
+            failures[-1] = f"{outcome.target}: offline"
     if failures:
         return OperationResult.failure(
-            "Rsync sync completed with failures",
+            f"{label} completed with failures",
             successes=successes,
             failures=failures,
             warnings=warnings,
         )
     return OperationResult.success(
-        "Rsync sync completed", successes=successes, warnings=warnings
+        f"{label} completed", successes=successes, warnings=warnings
+    )
+
+
+def rsync_sync_main(args):
+    batch = prepare_host_batch(_requested_rsync_hosts(args, get_hosts()), "sync")
+    outcomes = execute_host_batch(
+        batch,
+        lambda host: rsync_sync_result(
+            host, dry_run=args.dry_run, verbose=args.verbose
+        ),
+        succeeded=lambda result: result.ok,
+    )
+    return _rsync_batch_result(
+        outcomes, "Rsync preview" if args.dry_run else "Rsync sync"
     )
 
 
 def rsync_exec_main(args):
-    """Execute a command on requested hosts with a typed partial result."""
     remote_command = getattr(args, "remote_command", None)
-    if not isinstance(remote_command, str) or not remote_command.strip():
+    if (
+        not isinstance(remote_command, str)
+        or not remote_command.strip()
+        or "\0" in remote_command
+    ):
         raise ValidationError("Specify --command")
-    target_hosts = _requested_rsync_hosts(args, get_hosts())
-    declare_plan(("remote", len(target_hosts)))
-    successes: list[str] = []
-    failures: list[str] = []
-    warnings: list[str] = []
-    for host in target_hosts:
-        checkpoint()
-
-        result = execute_unit(
-            "remote",
-            lambda host=host: selected_rsync_exec_result(
-                host, remote_command, dry_run=args.dry_run, verbose=args.verbose
-            ),
-            succeeded=lambda result: result.ok,
-        )
-        if result.ok:
-            successes.append(host)
-            if result.diagnostics:
-                warnings.append(f"{host}: {result.diagnostics}")
-        else:
-            failures.append(
-                f"{host}: offline"
-                if getattr(result, "error", "") == "Host is offline"
-                else host
-            )
-            if result.diagnostics:
-                warnings.append(f"{host}: {result.diagnostics}")
-    if failures:
-        return OperationResult.failure(
-            "Rsync exec completed with failures",
-            successes=successes,
-            failures=failures,
-            warnings=warnings,
-        )
-    return OperationResult.success(
-        "Rsync exec completed", successes=successes, warnings=warnings
+    batch = prepare_host_batch(_requested_rsync_hosts(args, get_hosts()), "exec")
+    outcomes = execute_host_batch(
+        batch,
+        lambda host: selected_rsync_exec_result(
+            host, remote_command, dry_run=args.dry_run, verbose=args.verbose
+        ),
+        succeeded=lambda result: result.ok,
     )
+    return _rsync_batch_result(outcomes, "Rsync exec")

@@ -345,10 +345,18 @@ def _symlink_transaction_paths(
     paths: list[Path] = [tracking_base / f"{host_name}_symlinks.json"]
     for spec in specs:
         paths.append(spec.target)
-        if spec.file_type == "file" and spec.executable:
+        if (
+            spec.file_type == "file"
+            and spec.executable
+            and spec.source.stat().st_mode & 0o111 != 0o111
+        ):
             paths.append(spec.source.resolve())
         if spec.file_type == "dir" and target_is_path_directory(spec.target):
-            paths.extend(executable_payload_files(spec.source))
+            paths.extend(
+                path
+                for path in executable_payload_files(spec.source)
+                if not os.access(path, os.X_OK)
+            )
     for target_key in stale:
         paths.append(Path(target_key))
     return transaction_roots(paths)
@@ -374,6 +382,57 @@ def backup_existing_target(
     return backup_path
 
 
+@dataclass(frozen=True)
+class SymlinkIntent:
+    """Configured mapping, without inspecting either filesystem endpoint."""
+
+    host: str
+    scope: str
+    rel_path: str
+    source: Path
+    target: Path
+    file_type: str
+    executable: bool | None
+
+
+def plan_symlink_intents(
+    config: dict[str, Any],
+    *,
+    target_hosts: list[str],
+    dotfiles_dir: Path,
+    home_dir: Path,
+) -> dict[str, list[SymlinkIntent]]:
+    """Resolve the same declarations used by native apply, without probing."""
+    plan: dict[str, list[SymlinkIntent]] = {}
+    for target_host in target_hosts:
+        specs: list[SymlinkIntent] = []
+        host_config = config.get("hosts", {}).get(target_host, {})
+        for scope, files in (
+            ("common", config.get("common", {})),
+            (target_host, host_config.get("files", host_config)),
+        ):
+            for rel_path, item in files.items():
+                if not isinstance(item, dict):
+                    item = {"target": item, "type": "file"}
+                if not entry_for_host(item, target_host):
+                    continue
+                specs.append(
+                    SymlinkIntent(
+                        host=target_host,
+                        scope=scope,
+                        rel_path=str(rel_path),
+                        source=dotfiles_dir / scope / rel_path,
+                        target=home_dir / (item.get("target") or rel_path),
+                        file_type=str(item.get("type", "file")),
+                        executable=(
+                            bool(item["executable"]) if "executable" in item else None
+                        ),
+                    )
+                )
+        plan[target_host] = specs
+    return plan
+
+
 def plan_symlinks(
     config: dict[str, Any],
     *,
@@ -381,57 +440,31 @@ def plan_symlinks(
     dotfiles_dir: Path,
     home_dir: Path,
 ) -> dict[str, list[SymlinkSpec]]:
-    """Build a deterministic symlink plan from config."""
-    plan: dict[str, list[SymlinkSpec]] = {}
-    for target_host in target_hosts:
-        specs: list[SymlinkSpec] = []
-        common_files = config.get("common", {})
-        host_config = config.get("hosts", {}).get(target_host, {})
-        host_files = host_config.get("files", host_config)
-
-        for rel_path, item in common_files.items():
-            if not isinstance(item, dict):
-                item = {"target": item, "type": "file"}
-            if not entry_for_host(item, target_host):
-                continue
-            target = item.get("target")
-            source = dotfiles_dir / "common" / rel_path
-            target_path = home_dir / target if target else home_dir / rel_path
+    """Materialize configured intents using native executable inference."""
+    intents = plan_symlink_intents(
+        config,
+        target_hosts=target_hosts,
+        dotfiles_dir=dotfiles_dir,
+        home_dir=home_dir,
+    )
+    plan = {}
+    for host, rows in intents.items():
+        specs = []
+        for row in rows:
+            entry = {} if row.executable is None else {"executable": row.executable}
             specs.append(
                 SymlinkSpec(
-                    host=target_host,
-                    scope="common",
-                    rel_path=str(rel_path),
-                    source=source,
-                    target=target_path,
-                    file_type=str(item.get("type", "file")),
-                    executable=is_executable_target(item, source),
-                    executable_hint=show_executable_hint(target_path, item, source),
+                    host=row.host,
+                    scope=row.scope,
+                    rel_path=row.rel_path,
+                    source=row.source,
+                    target=row.target,
+                    file_type=row.file_type,
+                    executable=is_executable_target(entry, row.source),
+                    executable_hint=show_executable_hint(row.target, entry, row.source),
                 )
             )
-
-        for rel_path, item in host_files.items():
-            if not isinstance(item, dict):
-                item = {"target": item, "type": "file"}
-            if not entry_for_host(item, target_host):
-                continue
-            target = item.get("target")
-            source = dotfiles_dir / target_host / rel_path
-            target_path = home_dir / target if target else home_dir / rel_path
-            specs.append(
-                SymlinkSpec(
-                    host=target_host,
-                    scope=target_host,
-                    rel_path=str(rel_path),
-                    source=source,
-                    target=target_path,
-                    file_type=str(item.get("type", "file")),
-                    executable=is_executable_target(item, source),
-                    executable_hint=show_executable_hint(target_path, item, source),
-                )
-            )
-
-        plan[target_host] = specs
+        plan[host] = specs
     return plan
 
 
@@ -441,6 +474,7 @@ def apply_symlink_plan(
     tracking_base: Path,
     dry_run: bool = False,
     force: bool = False,
+    verify_ownership=None,
 ) -> dict[str, Any]:
     """Reconcile desired symlinks against canonical ownership state.
 
@@ -480,6 +514,8 @@ def apply_symlink_plan(
     def apply_host(host_name, specs):
         previous = load_tracked_records(tracking_base, host_name)
         other_records = _load_all_tracking_records(tracking_base, host_name)
+        if verify_ownership is not None:
+            verify_ownership(previous, other_records)
         desired = {str(spec.target): spec for spec in specs}
         host_errors: list[dict[str, str]] = []
 
@@ -505,6 +541,16 @@ def apply_symlink_plan(
                     except OSError:
                         pass
                 record = previous.get(target_key)
+                if _target_has_other_owner(spec.target, {}, other_records):
+                    host_errors.append(
+                        {
+                            "host": host_name,
+                            "source": str(spec.source),
+                            "target": target_key,
+                            "error": "Other host owns destination",
+                        }
+                    )
+                    continue
                 if record and _target_matches_record(spec.target, record):
                     continue
                 if not force:
@@ -607,6 +653,11 @@ def apply_symlink_plan(
                 ),
                 move_only=[spec.target for spec in specs],
             ) as transaction:
+                if verify_ownership is not None:
+                    verify_ownership(
+                        load_tracked_records(tracking_base, host_name),
+                        _load_all_tracking_records(tracking_base, host_name),
+                    )
                 for target_key in stale:
                     target = Path(target_key)
                     if not _lexists(target):
@@ -637,21 +688,31 @@ def apply_symlink_plan(
                     if error:
                         raise ExternalServiceError(error)
 
+                    matching = False
                     if spec.target.is_symlink():
                         try:
-                            if spec.target.resolve() == spec.source.resolve():
-                                row = {
-                                    "host": host_name,
-                                    "source": source_str,
-                                    "target": target_str,
-                                    "reason": "already-linked",
-                                }
-                                host_skipped.append(row)
-                                results["skipped"].append(row)
-                                desired_records.append(_record_for_spec(spec))
-                                continue
+                            matching = spec.target.resolve() == spec.source.resolve()
                         except OSError:
                             pass
+                    if matching:
+                        if spec.file_type == "dir" and target_is_path_directory(
+                            spec.target
+                        ):
+                            normalize_executable_payload(spec.source)
+                        if spec.file_type == "file" and spec.executable:
+                            mode = spec.source.stat().st_mode
+                            if mode & 0o111 != 0o111:
+                                transaction_chmod(spec.source.resolve(), mode | 0o111)
+                        row = {
+                            "host": host_name,
+                            "source": source_str,
+                            "target": target_str,
+                            "reason": "already-linked",
+                        }
+                        host_skipped.append(row)
+                        results["skipped"].append(row)
+                        desired_records.append(_record_for_spec(spec))
+                        continue
 
                     witness = verify_mutation_parent(spec.target)
                     witness.verify()
@@ -659,10 +720,16 @@ def apply_symlink_plan(
                     witness.verify()
 
                     if _lexists(spec.target):
+                        if _target_has_other_owner(spec.target, {}, other_records):
+                            raise ExternalServiceError("Other host owns destination")
                         if record and _target_matches_record(spec.target, record):
                             with BoundDirectory(witness) as parent:
                                 parent.remove(spec.target.name)
                         else:
+                            if not force:
+                                raise ExternalServiceError(
+                                    "Unmanaged target appeared during reconciliation"
+                                )
                             backup_path = backup_existing_target(
                                 spec.target, transaction=transaction
                             )
@@ -692,10 +759,14 @@ def apply_symlink_plan(
                         )
                     if spec.file_type == "file" and spec.executable:
                         original_mode = spec.source.stat().st_mode
-                        transaction_chmod(
-                            spec.source.resolve(),
-                            original_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH,
-                        )
+                        if original_mode & 0o111 != 0o111:
+                            transaction_chmod(
+                                spec.source.resolve(),
+                                original_mode
+                                | stat.S_IXUSR
+                                | stat.S_IXGRP
+                                | stat.S_IXOTH,
+                            )
                     row = {
                         "host": host_name,
                         "source": source_str,
@@ -706,7 +777,18 @@ def apply_symlink_plan(
                     desired_records.append(_record_for_spec(spec))
 
                 tracking_file = tracking_base / f"{host_name}_symlinks.json"
-                dump_json(tracking_file, _tracking_payload(host_name, desired_records))
+                if verify_ownership is not None:
+                    verify_ownership(
+                        load_tracked_records(tracking_base, host_name),
+                        _load_all_tracking_records(tracking_base, host_name),
+                    )
+                payload = _tracking_payload(host_name, desired_records)
+                from dotcli.config_io import text_matches
+
+                if not text_matches(
+                    tracking_file, json.dumps(payload, indent=2) + "\n"
+                ):
+                    dump_json(tracking_file, payload)
                 transaction.commit()
         except (OSError, ValueError, ExternalServiceError) as exc:
             for key, length in global_lengths.items():
