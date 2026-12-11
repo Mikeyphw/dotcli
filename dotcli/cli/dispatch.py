@@ -58,6 +58,11 @@ from dotcli.dotclirc_manager import (
     load_dotclirc as _load_dotclirc,
 )
 from dotcli.errors import NotFoundError
+from dotcli.execution_progress import (
+    declare_plan,
+    local_operation,
+    local_unit,
+)
 from dotcli.paths import (
     DOTFILES_DIR,
     config_file,
@@ -69,6 +74,7 @@ from dotcli.paths import (
 )
 from dotcli.results import OperationResult as _OperationResult
 from dotcli.results import operation_exit_code
+from dotcli.runtime_context import runtime_path
 from dotcli.services.hosts import (
     load_hosts_manifest,
     metadata_from_values,
@@ -118,8 +124,42 @@ def handle_config_command(
     args: argparse.Namespace, *, console: Console, parser: argparse.ArgumentParser
 ) -> int | None:
     sub = getattr(args, "config_command", None)
+    if sub in {"effective", "desired"}:
+        import json
+
+        from dotcli.exit_codes import NOT_FOUND, VALIDATION_ERROR
+
+        if sub == "desired":
+            from dotcli.desired_state import inspect_desired_state
+
+            handler = inspect_desired_state
+        else:
+            from dotcli.effective_config import inspect_effective_configuration
+
+            handler = inspect_effective_configuration
+        result = handler(args.host, args.context)
+        print(json.dumps(result, indent=2), file=console.file)
+        if result["status"] == "not_found":
+            return NOT_FOUND
+        return 0 if result["status"] == "valid" else VALIDATION_ERROR
+    if sub in {"schema", "validate"}:
+        import json
+
+        from dotcli.config_schemas import inspect_configurations, schema_catalog
+        from dotcli.exit_codes import NOT_FOUND, VALIDATION_ERROR
+
+        handler = schema_catalog if sub == "schema" else inspect_configurations
+        result = handler(args.kind, version=args.schema_version)
+        print(json.dumps(result, indent=2), file=console.file)
+        if sub == "validate":
+            if result["invalid_count"]:
+                return VALIDATION_ERROR
+            if not result["valid_count"]:
+                return NOT_FOUND
+        return 0
     if sub == "split-dotclirc":
-        result = split_dotclirc(
+        result = local_operation(
+            split_dotclirc,
             force=bool(getattr(args, "force", False)),
             path=Path(config_file()),
             legacy_paths=legacy_config_files(),
@@ -248,7 +288,7 @@ def handle_host_command(
             removed_fragment = dotclirc_dir(config_path) / "hosts" / f"{host_name}.yaml"
         console.print(f"[green]Removed host registration[/green] {host_name}")
         console.print(f"[cyan]Removed dotclirc host fragment[/cyan] {removed_fragment}")
-        host_dir = DOTFILES_DIR / host_name
+        host_dir = runtime_path("dotfiles", DOTFILES_DIR) / host_name
         if host_dir.exists():
             console.print(f"[yellow]Scaffold left intact[/yellow] {host_dir}")
         return 0
@@ -257,7 +297,12 @@ def handle_host_command(
         host_name = getattr(args, "host", None)
         if host_name and host_name not in hosts_data:
             raise NotFoundError(f"Host not found: {host_name}")
-        open_in_editor(hosts_path)
+        from dotcli.config_io import edit_yaml_config
+        from dotcli.config_validation import validate_hosts_config
+
+        local_operation(
+            edit_yaml_config, hosts_path, open_in_editor, validate_hosts_config
+        )
         return None
 
     parser.print_help()
@@ -291,9 +336,7 @@ def handle_symlinks_command(
                     console, summary=summary, mutation=mutation, verbose=True
                 )
             else:
-                render_cli_symlink_result(
-                    console, summary=summary, mutation=mutation
-                )
+                render_cli_symlink_result(console, summary=summary, mutation=mutation)
         return 0 if bool(mutation.get("ok", mutation.get("errors", 0) == 0)) else 5
     parser.print_help()
     return 0
@@ -353,7 +396,9 @@ def handle_apply_command(args: argparse.Namespace, *, apply_main_fn) -> int | No
 
 
 def handle_prune_command(args: argparse.Namespace, *, prune_backups_fn) -> int | None:
-    dotfiles_dir = Path(getattr(args, "dotfiles_dir", None) or DOTFILES_DIR)
+    dotfiles_dir = Path(
+        getattr(args, "dotfiles_dir", None) or runtime_path("dotfiles", DOTFILES_DIR)
+    )
     result = prune_backups_fn(
         dotfiles_dir,
         verbose=getattr(args, "verbose", False),
@@ -396,8 +441,31 @@ def handle_git_command(
         return operation_exit_code(git_status_main_fn(args))
     if sub == "resolve":
         return operation_exit_code(resolve_conflicts_main_fn(args))
+    if sub in {"recovery", "continue"}:
+        import json
+
+        from dotcli.execution_progress import declare_plan, execute_unit
+        from dotcli.git_recovery import continue_recovery, inspect_recovery
+
+        if sub == "recovery":
+            print(json.dumps(inspect_recovery(), indent=2))
+            return 0
+        declare_plan(("local", 1))
+        result = execute_unit(
+            "local",
+            lambda: continue_recovery(args.review, approved=args.yes),
+            succeeded=lambda value: value["status"] == "completed",
+        )
+        print(json.dumps(result, indent=2))
+        return 0 if result["status"] == "completed" else 5
+
     parser.print_help()
     return None
+
+
+def _edit_paths(editor, paths):
+    for path in paths:
+        editor(path)
 
 
 def handle_completion_command(
@@ -469,7 +537,9 @@ def handle_completion_command(
         if not args.target_name:
             console.print("[yellow]Completion add cancelled[/yellow]")
             return None
-        result = guarded(
+        declare_plan(("local", 2))
+        result = local_unit(
+            guarded,
             add_completion_fn,
             args.name,
             target_name=args.target_name,
@@ -483,7 +553,7 @@ def handle_completion_command(
             aliases=list(getattr(args, "aliases", []) or []),
             contexts=list(getattr(args, "contexts", []) or []),
         )
-        open_in_editor(result["path"])
+        local_unit(open_in_editor, result["path"])
         print_success(console, f"Added completion {result['name']} -> {result['path']}")
         return None
     if sub == "edit":
@@ -496,8 +566,9 @@ def handle_completion_command(
         if not args.name:
             console.print("[yellow]No completion selected[/yellow]")
             return None
-        for path in guarded(edit_completion_targets_fn, args.name):
-            open_in_editor(path)
+        declare_plan(("local", 2))
+        paths = local_unit(guarded, edit_completion_targets_fn, args.name)
+        local_unit(_edit_paths, open_in_editor, paths)
         return None
     if sub == "remove":
         args.name = pick_or_prompt_name(
@@ -509,7 +580,7 @@ def handle_completion_command(
         if not args.name:
             console.print("[yellow]No completion selected[/yellow]")
             return None
-        result = guarded(remove_completion_fn, args.name)
+        result = local_operation(guarded, remove_completion_fn, args.name)
         print_success(console, f"Removed completion {result['name']}")
         return None
     if sub == "move":
@@ -528,7 +599,8 @@ def handle_completion_command(
         if not args.to:
             console.print("[yellow]Completion move cancelled[/yellow]")
             return None
-        result = guarded(
+        result = local_operation(
+            guarded,
             move_completion_fn,
             args.name,
             scope=args.to,
@@ -554,7 +626,9 @@ def handle_completion_command(
         if not args.new_name:
             console.print("[yellow]Completion rename cancelled[/yellow]")
             return None
-        result = guarded(rename_completion_fn, args.name, args.new_name)
+        result = local_operation(
+            guarded, rename_completion_fn, args.name, args.new_name
+        )
         print_success(
             console, f"Renamed completion {result['name']} -> {result['new_name']}"
         )
@@ -570,11 +644,17 @@ def handle_completion_command(
             console.print("[yellow]No completion selected[/yellow]")
             return None
         if sub == "toggle":
-            result = guarded(set_completion_enabled_fn, args.name, toggle=True)
+            result = local_operation(
+                guarded, set_completion_enabled_fn, args.name, toggle=True
+            )
         elif sub == "enable":
-            result = guarded(set_completion_enabled_fn, args.name, enabled=True)
+            result = local_operation(
+                guarded, set_completion_enabled_fn, args.name, enabled=True
+            )
         else:
-            result = guarded(set_completion_enabled_fn, args.name, enabled=False)
+            result = local_operation(
+                guarded, set_completion_enabled_fn, args.name, enabled=False
+            )
         console.print(
             f"[green]Updated completion[/green] {result['name']} enabled={result['enabled']}"
         )
@@ -589,7 +669,7 @@ def handle_completion_command(
         if not args.name:
             console.print("[yellow]No completion selected[/yellow]")
             return None
-        result = guarded(generate_managed_completion_fn, args.name)
+        result = local_operation(guarded, generate_managed_completion_fn, args.name)
         print_success(
             console, f"Generated completion {result['name']} -> {result['path']}"
         )
@@ -660,11 +740,13 @@ def handle_completion_command(
                 )
                 if item in mapping
             ]
-        if set_completions_enabled_fn is not None:
-            set_completions_enabled_fn(names, toggle=True)
-        else:
-            for name in names:
-                set_completion_enabled_fn(name, toggle=True)
+        if names:
+            if set_completions_enabled_fn is not None:
+                local_operation(set_completions_enabled_fn, names, toggle=True)
+            else:
+                declare_plan(("local", len(names)))
+                for name in names:
+                    local_unit(set_completion_enabled_fn, name, toggle=True)
         console.print(f"[green]Toggled completions[/green] count={len(names)}")
         return None
     parser.print_help()
@@ -746,7 +828,9 @@ def handle_bin_command(
             )
             if selected and selected != "<none>":
                 args.interpreter = selected
-        result = guarded(
+        declare_plan(("local", 2))
+        result = local_unit(
+            guarded,
             add_binary_fn,
             args.name,
             scope=args.scope,
@@ -759,14 +843,20 @@ def handle_bin_command(
             generated_by=getattr(args, "generated_by", "") or "",
             tags=list(getattr(args, "tags", []) or []),
         )
-        open_in_editor(result["path"])
-        if result.get("completion_path"):
-            open_in_editor(result["completion_path"])
+        local_unit(
+            _edit_paths,
+            open_in_editor,
+            [
+                result["path"],
+                *([result["completion_path"]] if result.get("completion_path") else []),
+            ],
+        )
         print_success(console, f"Added binary {result['name']} -> {result['path']}")
         return None
 
     if sub == "import":
-        result = import_binary_fn(
+        result = local_operation(
+            import_binary_fn,
             Path(args.path),
             name=getattr(args, "name", None),
             description=getattr(args, "description", ""),
@@ -785,12 +875,14 @@ def handle_bin_command(
         if not args.name:
             console.print("[yellow]No binary selected[/yellow]")
             return None
-        for path in guarded(
+        declare_plan(("local", 2))
+        paths = local_unit(
+            guarded,
             edit_binary_targets_fn,
             args.name,
             completion=getattr(args, "completion", False),
-        ):
-            open_in_editor(path)
+        )
+        local_unit(_edit_paths, open_in_editor, paths)
         return None
 
     if sub == "remove":
@@ -803,7 +895,7 @@ def handle_bin_command(
         if not args.name:
             console.print("[yellow]No binary selected[/yellow]")
             return None
-        result = guarded(remove_binary_fn, args.name)
+        result = local_operation(guarded, remove_binary_fn, args.name)
         print_success(console, f"Removed binary {result['name']}")
         if result.get("git_safety_ref"):
             console.print(f"[cyan]Git safety ref[/cyan] {result['git_safety_ref']}")
@@ -824,7 +916,8 @@ def handle_bin_command(
         if not args.to:
             console.print("[yellow]Binary move cancelled[/yellow]")
             return None
-        result = guarded(
+        result = local_operation(
+            guarded,
             move_binary_fn,
             args.name,
             scope=args.to,
@@ -851,7 +944,7 @@ def handle_bin_command(
         if not args.new_name:
             console.print("[yellow]Binary rename cancelled[/yellow]")
             return None
-        result = guarded(rename_binary_fn, args.name, args.new_name)
+        result = local_operation(guarded, rename_binary_fn, args.name, args.new_name)
         print_success(
             console, f"Renamed binary {result['name']} -> {result['new_name']}"
         )
@@ -868,11 +961,17 @@ def handle_bin_command(
             console.print("[yellow]No binary selected[/yellow]")
             return None
         if sub == "toggle":
-            result = guarded(set_binary_enabled_fn, args.name, toggle=True)
+            result = local_operation(
+                guarded, set_binary_enabled_fn, args.name, toggle=True
+            )
         elif sub == "enable":
-            result = guarded(set_binary_enabled_fn, args.name, enabled=True)
+            result = local_operation(
+                guarded, set_binary_enabled_fn, args.name, enabled=True
+            )
         else:
-            result = guarded(set_binary_enabled_fn, args.name, enabled=False)
+            result = local_operation(
+                guarded, set_binary_enabled_fn, args.name, enabled=False
+            )
         console.print(
             f"[green]Updated binary[/green] {result['name']} enabled={result['enabled']}"
         )
@@ -888,7 +987,9 @@ def handle_bin_command(
         if not args.name:
             console.print("[yellow]No binary selected[/yellow]")
             return None
-        result = guarded(backup_binary_fn, args.name, include_git_safety=False)
+        result = local_operation(
+            guarded, backup_binary_fn, args.name, include_git_safety=False
+        )
         print_success(
             console, f"Backed up binary {result['name']} -> {result['backup_path']}"
         )
@@ -906,7 +1007,7 @@ def handle_bin_command(
         if not args.name:
             console.print("[yellow]No binary selected[/yellow]")
             return None
-        result = guarded(restore_binary_fn, args.name)
+        result = local_operation(guarded, restore_binary_fn, args.name)
         console.print(
             f"[green]Restored binary[/green] {result['name']} from {result['backup_path']}"
         )
@@ -1001,10 +1102,16 @@ def handle_bin_command(
                 mapping[label] = row["name"]
             selected = run_fzf_multi(options, "Toggle binaries (TAB to select): ")
             names = [mapping[item] for item in selected if item in mapping]
-        if set_binaries_enabled_fn is not None:
-            updated = set_binaries_enabled_fn(names, toggle=True)
-        else:
-            updated = [set_binary_enabled_fn(name, toggle=True) for name in names]
+        updated = []
+        if names:
+            if set_binaries_enabled_fn is not None:
+                updated = local_operation(set_binaries_enabled_fn, names, toggle=True)
+            else:
+                declare_plan(("local", len(names)))
+                updated = [
+                    local_unit(set_binary_enabled_fn, name, toggle=True)
+                    for name in names
+                ]
         console.print(f"[green]Toggled binaries[/green] count={len(updated)}")
         return None
 
@@ -1113,11 +1220,24 @@ def handle_tool_command(
             if not name:
                 console.print("[yellow]Tool add cancelled[/yellow]")
                 return None
-        result = guarded(add_tool_fn, name, interactive=bool(getattr(args, "interactive", False)))
+        result = local_operation(
+            guarded,
+            add_tool_fn,
+            name,
+            interactive=bool(getattr(args, "interactive", False)),
+        )
         console.print(f"[green]Added tool[/green] {result['name']}")
         return None
     if sub == "edit":
-        open_in_editor(Path(tools_file_fn()))
+        from dotcli.config_io import edit_yaml_config
+        from dotcli.config_validation import validate_tools_config
+
+        local_operation(
+            edit_yaml_config,
+            Path(tools_file_fn()),
+            open_in_editor,
+            validate_tools_config,
+        )
         return None
     if sub == "remove":
         args.name = pick_or_prompt_name(
@@ -1129,7 +1249,7 @@ def handle_tool_command(
         if not args.name:
             console.print("[yellow]No tool selected[/yellow]")
             return None
-        result = guarded(remove_tool_fn, args.name)
+        result = local_operation(guarded, remove_tool_fn, args.name)
         console.print(f"[green]Removed tool[/green] {result['name']}")
         return None
     if sub in {"enable", "disable", "toggle"}:
@@ -1142,7 +1262,9 @@ def handle_tool_command(
         if not args.name:
             console.print("[yellow]No tool selected[/yellow]")
             return None
-        result = guarded(
+        declare_plan(("local", 2))
+        result = local_unit(
+            guarded,
             set_tool_enabled_fn,
             args.name,
             enabled=(sub == "enable") if sub != "toggle" else None,
@@ -1150,7 +1272,7 @@ def handle_tool_command(
             host=requested_host,
             context=requested_context,
         )
-        guarded(sync_tool_init_fn)
+        local_unit(guarded, sync_tool_init_fn)
         console.print(f"[green]Updated tool[/green] {result['name']}")
         return None
     if sub in {"install", "uninstall", "update"}:
@@ -1163,7 +1285,7 @@ def handle_tool_command(
         if not args.name:
             console.print("[yellow]No tool selected[/yellow]")
             return None
-        result = guarded(run_tool_lifecycle_fn, args.name, sub)
+        result = local_operation(guarded, run_tool_lifecycle_fn, args.name, sub)
         console.print(f"[green]Ran {sub}[/green] {result['name']}")
         return None
     if sub == "doctor":
@@ -1188,7 +1310,7 @@ def handle_tool_command(
         )
         return None
     if sub == "sync-init":
-        target = guarded(sync_tool_init_fn)
+        target = local_operation(guarded, sync_tool_init_fn)
         console.print(f"[green]Generated[/green] {target}")
         return None
     if sub == "checklist":
@@ -1201,9 +1323,16 @@ def handle_tool_command(
                 for item in run_fzf_multi(options, "Toggle tools (TAB to select): ")
                 if item in mapping
             ]
+        declare_plan(("local", len(names) + 1))
         for name in names:
-            set_tool_enabled_fn(name, toggle=True, host=requested_host, context=requested_context)
-        sync_tool_init_fn()
+            local_unit(
+                set_tool_enabled_fn,
+                name,
+                toggle=True,
+                host=requested_host,
+                context=requested_context,
+            )
+        local_unit(sync_tool_init_fn)
         console.print(f"[green]Toggled tools[/green] count={len(names)}")
         return None
     parser.print_help()
@@ -1312,7 +1441,11 @@ def handle_zsh_command(
             "dry_run": getattr(args, "dry_run", False),
             "context": context_name,
         }
-        outputs = render_zsh_fn(host_name, **render_kwargs)
+        outputs = (
+            render_zsh_fn(host_name, **render_kwargs)
+            if render_kwargs["dry_run"]
+            else local_operation(render_zsh_fn, host_name, **render_kwargs)
+        )
         if getattr(args, "dry_run", False) or getattr(args, "verbose", False):
             render_zsh_render_outputs(console, outputs)
         return
@@ -1485,8 +1618,11 @@ def handle_zsh_command(
             )
             return
         if sub == "order":
-            result = set_source_order_fn(
-                args.item, args.order, scope_host=getattr(args, "scope_host", None)
+            result = local_operation(
+                set_source_order_fn,
+                args.item,
+                args.order,
+                scope_host=getattr(args, "scope_host", None),
             )
             render_action_result(
                 console,
@@ -1496,8 +1632,11 @@ def handle_zsh_command(
             )
             return
         if sub == "phase":
-            result = set_source_phase_fn(
-                args.item, args.phase, scope_host=getattr(args, "scope_host", None)
+            result = local_operation(
+                set_source_phase_fn,
+                args.item,
+                args.phase,
+                scope_host=getattr(args, "scope_host", None),
             )
             render_action_result(
                 console,
@@ -1507,7 +1646,8 @@ def handle_zsh_command(
             )
             return
         if sub == "move":
-            result = move_source_fn(
+            result = local_operation(
+                move_source_fn,
                 args.item,
                 before=getattr(args, "before", None),
                 after=getattr(args, "after", None),
@@ -1521,8 +1661,9 @@ def handle_zsh_command(
             )
             return
         if sub == "normalize":
-            changes = normalize_sources_fn(
-                write_filename_prefixes=getattr(args, "write_filename_prefixes", False)
+            changes = local_operation(
+                normalize_sources_fn,
+                write_filename_prefixes=getattr(args, "write_filename_prefixes", False),
             )
             render_action_result(
                 console, "Normalized sources", detail=f"count={len(changes)}"
@@ -1587,7 +1728,8 @@ def handle_zsh_command(
     elif getattr(args, "zsh_command", None) == "mode":
         sub = getattr(args, "zsh_mode_command", None) or "set"
         if sub == "set":
-            result = set_zsh_mode_and_render(
+            result = local_operation(
+                set_zsh_mode_and_render,
                 args.mode,
                 host_name=host_name,
                 context_name=context_name,
@@ -1603,11 +1745,15 @@ def handle_zsh_command(
             console.print(f"[cyan]{status['status']}[/cyan] {status['path']}")
             return
         if sub == "install":
-            status = install_hook_fn()
+            status = local_operation(
+                install_hook_fn,
+            )
             console.print(f"[green]{status['status']}[/green] {status['path']}")
             return
         if sub == "remove":
-            status = remove_hook_fn()
+            status = local_operation(
+                remove_hook_fn,
+            )
             console.print(f"[green]{status['status']}[/green] {status['path']}")
             return
     elif getattr(args, "zsh_command", None) == "completion":
@@ -1616,7 +1762,9 @@ def handle_zsh_command(
             console.print(completion_script_fn(), end="")
             return
         if sub == "install":
-            status = completion_install_fn()
+            status = local_operation(
+                completion_install_fn,
+            )
             console.print(f"[green]{status['status']}[/green] {status['path']}")
             return
         if sub == "candidates":
@@ -1727,7 +1875,9 @@ def handle_zsh_command(
             pattern = getattr(args, "pattern", None)
             if pattern:
                 if sub == "toggle":
-                    results = set_plugins_enabled_by_pattern_fn(
+                    declare_plan(("local", 2))
+                    results = local_unit(
+                        set_plugins_enabled_by_pattern_fn,
                         pattern,
                         toggle=True,
                         group=getattr(args, "group", None),
@@ -1735,7 +1885,9 @@ def handle_zsh_command(
                         context=requested_context,
                     )
                 elif sub == "enable":
-                    results = set_plugins_enabled_by_pattern_fn(
+                    declare_plan(("local", 2))
+                    results = local_unit(
+                        set_plugins_enabled_by_pattern_fn,
                         pattern,
                         enabled=True,
                         group=getattr(args, "group", None),
@@ -1743,14 +1895,18 @@ def handle_zsh_command(
                         context=requested_context,
                     )
                 else:
-                    results = set_plugins_enabled_by_pattern_fn(
+                    declare_plan(("local", 2))
+                    results = local_unit(
+                        set_plugins_enabled_by_pattern_fn,
                         pattern,
                         enabled=False,
                         group=getattr(args, "group", None),
                         host=requested_host,
                         context=requested_context,
                     )
-                render_zsh_fn(host_name, dry_run=False, context=context_name)
+                local_unit(
+                    render_zsh_fn, host_name, dry_run=False, context=context_name
+                )
                 render_action_result(
                     console,
                     "Updated plugins",
@@ -1758,7 +1914,9 @@ def handle_zsh_command(
                 )
                 return
             if sub == "toggle":
-                result = set_plugin_enabled_fn(
+                declare_plan(("local", 2))
+                result = local_unit(
+                    set_plugin_enabled_fn,
                     args.plugin,
                     toggle=True,
                     group=getattr(args, "group", None),
@@ -1766,7 +1924,9 @@ def handle_zsh_command(
                     context=requested_context,
                 )
             elif sub == "enable":
-                result = set_plugin_enabled_fn(
+                declare_plan(("local", 2))
+                result = local_unit(
+                    set_plugin_enabled_fn,
                     args.plugin,
                     enabled=True,
                     group=getattr(args, "group", None),
@@ -1774,14 +1934,16 @@ def handle_zsh_command(
                     context=requested_context,
                 )
             else:
-                result = set_plugin_enabled_fn(
+                declare_plan(("local", 2))
+                result = local_unit(
+                    set_plugin_enabled_fn,
                     args.plugin,
                     enabled=False,
                     group=getattr(args, "group", None),
                     host=requested_host,
                     context=requested_context,
                 )
-            render_zsh_fn(host_name, dry_run=False, context=context_name)
+            local_unit(render_zsh_fn, host_name, dry_run=False, context=context_name)
             render_action_result(
                 console,
                 "Updated plugin",
@@ -1806,7 +1968,9 @@ def handle_zsh_command(
                 if not args.plugin:
                     console.print("[yellow]Plugin add cancelled[/yellow]")
                     return
-            result = add_plugin_fn(
+            declare_plan(("local", 2))
+            result = local_unit(
+                add_plugin_fn,
                 args.plugin,
                 group=args.group,
                 phase=getattr(args, "phase", None),
@@ -1815,7 +1979,7 @@ def handle_zsh_command(
                 before=getattr(args, "before", None),
                 after=getattr(args, "after", None),
             )
-            render_zsh_fn(host_name, dry_run=False, context=context_name)
+            local_unit(render_zsh_fn, host_name, dry_run=False, context=context_name)
             render_action_result(
                 console,
                 "Added plugin",
@@ -1836,10 +2000,22 @@ def handle_zsh_command(
                     if item in mapping
                 ]
             updated = []
+            if names:
+                declare_plan(("local", len(names) + 1))
             for name in names:
-                updated.append(set_plugin_enabled_fn(name, toggle=True, host=requested_host, context=requested_context))
+                updated.append(
+                    local_unit(
+                        set_plugin_enabled_fn,
+                        name,
+                        toggle=True,
+                        host=requested_host,
+                        context=requested_context,
+                    )
+                )
             if updated:
-                render_zsh_fn(host_name, dry_run=False, context=context_name)
+                local_unit(
+                    render_zsh_fn, host_name, dry_run=False, context=context_name
+                )
                 render_action_result(
                     console, "Toggled plugins", detail=f"count={len(updated)}"
                 )
@@ -1849,23 +2025,30 @@ def handle_zsh_command(
         elif sub == "remove":
             pattern = getattr(args, "pattern", None)
             if pattern:
-                removed = remove_plugins_by_pattern_fn(
-                    pattern, group=getattr(args, "group", None)
+                declare_plan(("local", 2))
+                removed = local_unit(
+                    remove_plugins_by_pattern_fn,
+                    pattern,
+                    group=getattr(args, "group", None),
                 )
-                render_zsh_fn(host_name, dry_run=False, context=context_name)
+                local_unit(
+                    render_zsh_fn, host_name, dry_run=False, context=context_name
+                )
                 render_action_result(
                     console,
                     "Removed plugins",
                     detail=f"pattern={pattern} count={len(removed)}",
                 )
                 return
-            result = remove_plugin_fn(
+            declare_plan(("local", 2))
+            result = local_unit(
+                remove_plugin_fn,
                 args.plugin,
                 group=getattr(args, "group", None),
                 host=requested_host,
                 context=requested_context,
             )
-            render_zsh_fn(host_name, dry_run=False, context=context_name)
+            local_unit(render_zsh_fn, host_name, dry_run=False, context=context_name)
             render_action_result(
                 console,
                 "Removed plugin",
@@ -1874,14 +2057,16 @@ def handle_zsh_command(
             )
             return
         elif sub == "move":
-            result = move_plugin_fn(
+            declare_plan(("local", 2))
+            result = local_unit(
+                move_plugin_fn,
                 args.plugin,
                 destination_group=getattr(args, "destination_group", None),
                 source_group=getattr(args, "group", None),
                 before=getattr(args, "before", None),
                 after=getattr(args, "after", None),
             )
-            render_zsh_fn(host_name, dry_run=False, context=context_name)
+            local_unit(render_zsh_fn, host_name, dry_run=False, context=context_name)
             render_action_result(
                 console,
                 "Moved plugin",
@@ -1890,10 +2075,14 @@ def handle_zsh_command(
             )
             return
         elif sub == "order":
-            result = set_plugin_order_fn(
-                args.plugin, args.order, group=getattr(args, "group", None)
+            declare_plan(("local", 2))
+            result = local_unit(
+                set_plugin_order_fn,
+                args.plugin,
+                args.order,
+                group=getattr(args, "group", None),
             )
-            render_zsh_fn(host_name, dry_run=False, context=context_name)
+            local_unit(render_zsh_fn, host_name, dry_run=False, context=context_name)
             render_action_result(
                 console,
                 "Updated plugin order",
@@ -1908,19 +2097,27 @@ def handle_zsh_command(
             )
             return
         elif sub == "lucid":
-            result = set_plugin_lucid_fn(
-                args.plugin, args.state == "on", group=getattr(args, "group", None)
+            declare_plan(("local", 2))
+            result = local_unit(
+                set_plugin_lucid_fn,
+                args.plugin,
+                args.state == "on",
+                group=getattr(args, "group", None),
             )
-            render_zsh_fn(host_name, dry_run=False, context=context_name)
+            local_unit(render_zsh_fn, host_name, dry_run=False, context=context_name)
             render_action_result(
                 console, "Updated plugin lucid flag", name=result["plugin"]
             )
             return
         elif sub == "lazy":
-            result = set_plugin_lazy_fn(
-                args.plugin, args.wait, group=getattr(args, "group", None)
+            declare_plan(("local", 2))
+            result = local_unit(
+                set_plugin_lazy_fn,
+                args.plugin,
+                args.wait,
+                group=getattr(args, "group", None),
             )
-            render_zsh_fn(host_name, dry_run=False, context=context_name)
+            local_unit(render_zsh_fn, host_name, dry_run=False, context=context_name)
             render_action_result(
                 console,
                 "Updated plugin wait",
@@ -1929,10 +2126,14 @@ def handle_zsh_command(
             )
             return
         elif sub == "phase":
-            result = set_plugin_phase_fn(
-                args.plugin, args.phase, group=getattr(args, "group", None)
+            declare_plan(("local", 2))
+            result = local_unit(
+                set_plugin_phase_fn,
+                args.plugin,
+                args.phase,
+                group=getattr(args, "group", None),
             )
-            render_zsh_fn(host_name, dry_run=False, context=context_name)
+            local_unit(render_zsh_fn, host_name, dry_run=False, context=context_name)
             render_action_result(
                 console,
                 "Updated plugin phase",
@@ -1981,12 +2182,33 @@ def handle_zsh_command(
             return
         elif sub in {"enable", "disable", "toggle"}:
             if sub == "toggle":
-                result = set_group_enabled_fn(args.group, toggle=True, host=requested_host, context=requested_context)
+                declare_plan(("local", 2))
+                result = local_unit(
+                    set_group_enabled_fn,
+                    args.group,
+                    toggle=True,
+                    host=requested_host,
+                    context=requested_context,
+                )
             elif sub == "enable":
-                result = set_group_enabled_fn(args.group, enabled=True, host=requested_host, context=requested_context)
+                declare_plan(("local", 2))
+                result = local_unit(
+                    set_group_enabled_fn,
+                    args.group,
+                    enabled=True,
+                    host=requested_host,
+                    context=requested_context,
+                )
             else:
-                result = set_group_enabled_fn(args.group, enabled=False, host=requested_host, context=requested_context)
-            render_zsh_fn(host_name, dry_run=False, context=context_name)
+                declare_plan(("local", 2))
+                result = local_unit(
+                    set_group_enabled_fn,
+                    args.group,
+                    enabled=False,
+                    host=requested_host,
+                    context=requested_context,
+                )
+            local_unit(render_zsh_fn, host_name, dry_run=False, context=context_name)
             render_action_result(console, "Updated group", name=result["group"])
             return
         elif sub == "add":
@@ -1999,13 +2221,15 @@ def handle_zsh_command(
                 if not args.group:
                     console.print("[yellow]Group add cancelled[/yellow]")
                     return
-            result = add_group_fn(
+            declare_plan(("local", 2))
+            result = local_unit(
+                add_group_fn,
                 args.group,
                 phase=getattr(args, "phase", None),
                 description=getattr(args, "description", None),
                 order=getattr(args, "order", None),
             )
-            render_zsh_fn(host_name, dry_run=False, context=context_name)
+            local_unit(render_zsh_fn, host_name, dry_run=False, context=context_name)
             render_action_result(console, "Added group", name=result["group"])
             return
         elif sub == "checklist":
@@ -2021,10 +2245,22 @@ def handle_zsh_command(
                     if item in mapping
                 ]
             updated = []
+            if names:
+                declare_plan(("local", len(names) + 1))
             for name in names:
-                updated.append(set_group_enabled_fn(name, toggle=True, host=requested_host, context=requested_context))
+                updated.append(
+                    local_unit(
+                        set_group_enabled_fn,
+                        name,
+                        toggle=True,
+                        host=requested_host,
+                        context=requested_context,
+                    )
+                )
             if updated:
-                render_zsh_fn(host_name, dry_run=False, context=context_name)
+                local_unit(
+                    render_zsh_fn, host_name, dry_run=False, context=context_name
+                )
                 render_action_result(
                     console, "Toggled groups", detail=f"count={len(updated)}"
                 )
@@ -2032,13 +2268,20 @@ def handle_zsh_command(
                 console.print("[yellow]No groups selected[/yellow]")
             return
         elif sub == "remove":
-            result = remove_group_fn(args.group, host=requested_host, context=requested_context)
-            render_zsh_fn(host_name, dry_run=False, context=context_name)
+            declare_plan(("local", 2))
+            result = local_unit(
+                remove_group_fn,
+                args.group,
+                host=requested_host,
+                context=requested_context,
+            )
+            local_unit(render_zsh_fn, host_name, dry_run=False, context=context_name)
             render_action_result(console, "Removed group", name=result["group"])
             return
         elif sub == "rename":
-            result = rename_group_fn(args.group, args.new_name)
-            render_zsh_fn(host_name, dry_run=False, context=context_name)
+            declare_plan(("local", 2))
+            result = local_unit(rename_group_fn, args.group, args.new_name)
+            local_unit(render_zsh_fn, host_name, dry_run=False, context=context_name)
             render_action_result(
                 console,
                 "Renamed group",
@@ -2047,8 +2290,9 @@ def handle_zsh_command(
             )
             return
         elif sub == "order":
-            result = set_group_order_fn(args.group, args.order)
-            render_zsh_fn(host_name, dry_run=False, context=context_name)
+            declare_plan(("local", 2))
+            result = local_unit(set_group_order_fn, args.group, args.order)
+            local_unit(render_zsh_fn, host_name, dry_run=False, context=context_name)
             render_action_result(
                 console,
                 "Updated group order",
@@ -2136,6 +2380,26 @@ def handle_shell_asset_command(
             args, "host", None
         ):
             args.host = host_name
+        if command_name == "env":
+            from dotcli.shell_assets import _secret_like
+
+            if _secret_like(args.name) and not getattr(args, "secret", False):
+                raise ValueError("Secret-like environment values require --secret.")
+            if getattr(args, "secret", False):
+                import getpass
+                import sys
+
+                if getattr(args, "value", ""):
+                    raise ValueError(
+                        "Do not pass secret values through command arguments."
+                    )
+                if not sys.stdin.isatty() or not sys.stderr.isatty():
+                    raise ValueError(
+                        "Secret creation requires a private interactive prompt."
+                    )
+                args.value = getpass.getpass("Secret value: ")
+                if args.value != getpass.getpass("Confirm secret value: "):
+                    raise ValueError("Secret value confirmation differs.")
         if (
             command_name in {"alias", "env"}
             and not getattr(args, "value", "")
@@ -2144,7 +2408,9 @@ def handle_shell_asset_command(
             args.value = input(f"Enter {command_name} value: ").strip()
         if command_name == "function" and not getattr(args, "body", ""):
             args.body = input("Enter function body (single line starter): ").strip()
-        result = guarded(
+        declare_plan(("local", 2 if getattr(args, "secret", False) else 3))
+        result = local_unit(
+            guarded,
             add_shell_asset_fn,
             command_name,
             args.name,
@@ -2162,8 +2428,9 @@ def handle_shell_asset_command(
             secret=bool(getattr(args, "secret", False)),
             secret_ref=getattr(args, "secret_ref", None),
         )
-        edit_shell_asset_entry_fn(command_name, result["key"])
-        render_zsh_fn(host_name, dry_run=False, context=context_name)
+        if not getattr(args, "secret", False):
+            local_unit(edit_shell_asset_entry_fn, command_name, result["key"])
+        local_unit(render_zsh_fn, host_name, dry_run=False, context=context_name)
         render_action_result(console, f"Added {command_name}", name=result["name"])
         return 0
     if sub == "edit":
@@ -2174,13 +2441,35 @@ def handle_shell_asset_command(
             input_prompt=f"Enter {command_name} name: ",
         )
         if selected_name:
-            result = guarded(edit_shell_asset_entry_fn, command_name, selected_name)
-            render_zsh_fn(host_name, dry_run=False, context=context_name)
+            declare_plan(("local", 2))
+            result = local_unit(
+                guarded, edit_shell_asset_entry_fn, command_name, selected_name
+            )
+            local_unit(render_zsh_fn, host_name, dry_run=False, context=context_name)
             render_action_result(
                 console, f"Updated {command_name}", name=result["name"]
             )
         else:
-            open_in_editor(manifest_path_fn(command_name))
+            if command_name == "env":
+                raise ValueError(
+                    "Raw environment manifest editing is disabled; select an entry."
+                )
+            from dotcli.config_io import edit_yaml_config
+            from dotcli.config_validation import (
+                validate_aliases_config,
+                validate_functions_config,
+            )
+
+            validator = {
+                "alias": validate_aliases_config,
+                "function": validate_functions_config,
+            }[command_name]
+            local_operation(
+                edit_yaml_config,
+                manifest_path_fn(command_name),
+                open_in_editor,
+                validator,
+            )
         return 0
     if sub == "remove":
         args.name = pick_or_prompt_name(
@@ -2192,8 +2481,9 @@ def handle_shell_asset_command(
         if not args.name:
             print_cancelled(console, f"No {command_name} selected")
             return 0
-        result = guarded(remove_shell_asset_fn, command_name, args.name)
-        render_zsh_fn(host_name, dry_run=False, context=context_name)
+        declare_plan(("local", 2))
+        result = local_unit(guarded, remove_shell_asset_fn, command_name, args.name)
+        local_unit(render_zsh_fn, host_name, dry_run=False, context=context_name)
         render_action_result(console, f"Removed {command_name}", name=result["name"])
         return 0
     if sub == "move":
@@ -2213,14 +2503,16 @@ def handle_shell_asset_command(
         if not args.to:
             print_cancelled(console, f"{command_name.title()} move cancelled")
             return 0
-        result = guarded(
+        declare_plan(("local", 2))
+        result = local_unit(
+            guarded,
             move_shell_asset_fn,
             command_name,
             args.name,
             scope=args.to,
             host=host_name if args.to == "host" else getattr(args, "host", None),
         )
-        render_zsh_fn(host_name, dry_run=False, context=context_name)
+        local_unit(render_zsh_fn, host_name, dry_run=False, context=context_name)
         render_action_result(console, f"Moved {command_name}", name=result["name"])
         return 0
     if sub == "rename":
@@ -2238,8 +2530,11 @@ def handle_shell_asset_command(
         if not args.new_name:
             print_cancelled(console, f"{command_name.title()} rename cancelled")
             return 0
-        result = guarded(rename_shell_asset_fn, command_name, args.name, args.new_name)
-        render_zsh_fn(host_name, dry_run=False, context=context_name)
+        declare_plan(("local", 2))
+        result = local_unit(
+            guarded, rename_shell_asset_fn, command_name, args.name, args.new_name
+        )
+        local_unit(render_zsh_fn, host_name, dry_run=False, context=context_name)
         render_action_result(
             console,
             f"Renamed {command_name}",
@@ -2257,14 +2552,16 @@ def handle_shell_asset_command(
         if not args.name:
             print_cancelled(console, f"No {command_name} selected")
             return 0
-        result = guarded(
+        declare_plan(("local", 2))
+        result = local_unit(
+            guarded,
             set_shell_asset_enabled_fn,
             command_name,
             args.name,
             enabled=(sub == "enable") if sub != "toggle" else None,
             toggle=(sub == "toggle"),
         )
-        render_zsh_fn(host_name, dry_run=False, context=context_name)
+        local_unit(render_zsh_fn, host_name, dry_run=False, context=context_name)
         render_action_result(
             console,
             f"Updated {command_name}",
@@ -2294,9 +2591,10 @@ def handle_shell_asset_command(
                 )
                 if item in mapping
             ]
+        declare_plan(("local", len(names) + 1))
         for name in names:
-            set_shell_asset_enabled_fn(command_name, name, toggle=True)
-        render_zsh_fn(host_name, dry_run=False, context=context_name)
+            local_unit(set_shell_asset_enabled_fn, command_name, name, toggle=True)
+        local_unit(render_zsh_fn, host_name, dry_run=False, context=context_name)
         render_action_result(
             console, f"Toggled {command_name}s", detail=f"count={len(names)}"
         )

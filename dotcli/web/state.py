@@ -1,40 +1,51 @@
 from __future__ import annotations
 
+from dotcli.runtime_context import current_runtime, runtime_home, runtime_path
+
 """Web-facing view-model loaders for the dotcli web UI."""
 
-from dataclasses import asdict, dataclass, field
 import hashlib
 import json
 import math
-import re
-from pathlib import Path
 import shutil
 import threading
 import time
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
 from typing import Any, Callable
 
-from dotcli.errors import DotcliError
+from dotcli.cancellation import checkpoint
+from dotcli.errors import (
+    DotcliError,
+    ExternalServiceError,
+    NotFoundError,
+    OperationReportedFailure,
+    PermissionError,
+    ValidationError,
+    translate_legacy_error,
+)
+from dotcli.execution_progress import declare_plan, execute_unit
 from dotcli.host_resolution import get_host
 from dotcli.paths import (
     DOTFILES_DIR,
     config_file,
-    legacy_config_files,
     hosts_file,
+    legacy_config_files,
     legacy_hosts_files,
     tracking_dir,
-    repository_root,
 )
+from dotcli.results import operation_exit_code
 from dotcli.services import binaries as binaries_service
 from dotcli.services import completions as completions_service
 from dotcli.services import git as git_service
 from dotcli.services import rsync as rsync_service
+from dotcli.services import shell_assets as shell_assets_service
+from dotcli.services import zsh as zsh_service
 from dotcli.services.diagnostics import (
     DiagnosticFinding,
     findings_from_items,
     messages_from_findings,
 )
-from dotcli.services import shell_assets as shell_assets_service
-from dotcli.services import zsh as zsh_service
 from dotcli.services.hosts import load_hosts_manifest
 from dotcli.services.symlinks import (
     apply_symlink_plan,
@@ -42,10 +53,12 @@ from dotcli.services.symlinks import (
     plan_symlinks,
     resolve_target_hosts,
 )
+from dotcli.subprocess_supervision import SupervisionError
 from dotcli.web.errors import (
     build_diagnostics_warning_state,
     build_operation_failure_state,
 )
+from dotcli.web.security import redact_web_text as _redact_sensitive_text
 
 
 @dataclass(frozen=True)
@@ -187,22 +200,6 @@ class ActionResultState:
     @property
     def success_count(self) -> int:
         return sum(1 for entry in self.entries if entry.ok)
-
-
-_SECRET_PATTERNS = (
-    re.compile(r"(?i)(password|passwd|token|secret|api[_-]?key)(\s*[=:]\s*)([^\s&;]+)"),
-    re.compile(r"(?i)(bearer\s+)([a-z0-9._~+/=-]{8,})"),
-)
-
-
-def _redact_sensitive_text(value: object) -> str:
-    text = str(value)
-    for pattern in _SECRET_PATTERNS:
-        if pattern.pattern.lower().startswith("(?i)(bearer"):
-            text = pattern.sub(r"\1[redacted]", text)
-        else:
-            text = pattern.sub(r"\1\2[redacted]", text)
-    return text
 
 
 def _coerce_positive_int(value: Any, default: int) -> int:
@@ -522,6 +519,11 @@ def _safe_bool_sort(value: bool) -> tuple[int, str]:
 def resolve_runtime(
     host: str | None = None, context: str | None = None
 ) -> tuple[str, str]:
+    if current_runtime() is not None:
+        from dotcli.zsh import resolve_runtime as resolve_shell_runtime
+
+        resolved = resolve_shell_runtime(host, context)
+        return resolved["host"], resolved["context"]
     resolved_host = host or get_host()
     resolved_context = context or "default"
     return resolved_host, resolved_context
@@ -650,9 +652,7 @@ _symlink_preview_lock = threading.Lock()
 _symlink_previews: dict[str, dict[str, Any]] = {}
 
 
-def _symlink_plan_digest(
-    selected_hosts: list[str], rows: list[SymlinkPlanRow]
-) -> str:
+def _symlink_plan_digest(selected_hosts: list[str], rows: list[SymlinkPlanRow]) -> str:
     payload = {
         "selected_hosts": list(selected_hosts),
         "rows": [asdict(row) for row in rows],
@@ -746,8 +746,8 @@ def _load_symlink_plan(
     plan = plan_symlinks(
         config,
         target_hosts=selected_hosts,
-        dotfiles_dir=DOTFILES_DIR,
-        home_dir=Path.home(),
+        dotfiles_dir=runtime_path("dotfiles", DOTFILES_DIR),
+        home_dir=runtime_home(),
     )
     return current_host, selected_hosts, _build_symlink_rows(plan), plan
 
@@ -786,7 +786,7 @@ def load_symlinks_state(
             rows=[],
             total_links=0,
             summary="No plan available.",
-            error=str(exc),
+            error=_redact_sensitive_text(exc),
         )
 
 
@@ -823,7 +823,7 @@ def preview_symlinks_state(
             rows=[],
             total_links=0,
             summary="No plan available.",
-            error=str(exc),
+            error=_redact_sensitive_text(exc),
         )
 
 
@@ -882,8 +882,8 @@ def apply_symlinks_state(
         plan = plan_symlinks(
             config,
             target_hosts=state.selected_hosts,
-            dotfiles_dir=DOTFILES_DIR,
-            home_dir=Path.home(),
+            dotfiles_dir=runtime_path("dotfiles", DOTFILES_DIR),
+            home_dir=runtime_home(),
         )
     result = apply_symlink_plan(
         plan,
@@ -899,7 +899,9 @@ def apply_symlinks_state(
     )
     apply_error = None
     if result.get("errors"):
-        apply_error = "Symlink reconciliation failed; ownership state was not committed."
+        apply_error = (
+            "Symlink reconciliation failed; ownership state was not committed."
+        )
     return SymlinksPageState(
         current_host=state.current_host,
         available_hosts=state.available_hosts,
@@ -977,7 +979,7 @@ def load_zsh_state(host: str | None = None, context: str | None = None) -> ZshPa
             source_rows=[],
             tools=[],
             diagnostics=[],
-            error=str(exc),
+            error=_redact_sensitive_text(exc),
         )
 
 
@@ -1320,9 +1322,13 @@ def _operation_capabilities() -> tuple[bool, bool, list[str], list[str]]:
     if host_error:
         diagnostics.append(f"Rsync host discovery failed: {host_error}")
     elif not rsync_executable:
-        diagnostics.append("Rsync operations are unavailable: rsync executable is missing.")
+        diagnostics.append(
+            "Rsync operations are unavailable: rsync executable is missing."
+        )
     elif not hosts:
-        diagnostics.append("Rsync operations are unavailable: no configured hosts were found.")
+        diagnostics.append(
+            "Rsync operations are unavailable: no configured hosts were found."
+        )
     return git_available, rsync_available, hosts, diagnostics
 
 
@@ -1345,6 +1351,8 @@ def validate_operation_request(
     command: str | None = None,
     hosts: list[str] | None = None,
     all_hosts: bool = False,
+    host: str | None = None,
+    git_remote: bool = False,
 ) -> None:
     """Validate Web operation grammar and advertised capabilities before enqueueing.
 
@@ -1358,13 +1366,42 @@ def validate_operation_request(
     normalized = str(action or "").strip().lower()
     if normalized not in OPERATION_ACTIONS:
         allowed = ", ".join(sorted(OPERATION_ACTIONS))
-        raise ValidationError(f"Unsupported operation action '{action}'. Allowed actions: {allowed}.")
+        raise ValidationError(
+            f"Unsupported operation action '{action}'. Allowed actions: {allowed}."
+        )
     if normalized in GIT_OPERATION_ACTIONS and not state.git_available:
         raise ValidationError("Git operations are unavailable on this host.")
     if normalized in RSYNC_OPERATION_ACTIONS and not state.rsync_available:
         raise ValidationError("Rsync operations are unavailable on this host.")
     if normalized == "rsync-exec" and not str(command or "").strip():
         raise ValidationError("Remote command is required for rsync exec.")
+    if normalized in RSYNC_OPERATION_ACTIONS:
+        _resolve_rsync_operation_targets(state, hosts, host, all_hosts)
+    if git_remote:
+        _resolve_git_operation_targets(normalized, hosts, all_hosts)
+
+
+def _resolve_git_operation_targets(action, hosts, all_hosts):
+    from dotcli.errors import ValidationError
+
+    if action == "git-pull" and not all_hosts:
+        raise ValidationError("Git pull propagation requires all hosts.")
+    if action == "git-push" and not all_hosts and not hosts:
+        raise ValidationError("Select Git propagation targets or all hosts.")
+    return git_service.select_git_targets(
+        action,
+        selected=list(hosts or []) if action == "git-push" else [],
+        all_hosts=all_hosts,
+    )
+
+
+def _resolve_rsync_operation_targets(state, hosts, host, all_hosts):
+    return rsync_service.select_rsync_targets(
+        [row.host for row in state.hosts],
+        current=get_host() if all_hosts else "",
+        selected=list(hosts or ([host] if host else [state.current_host])),
+        all_hosts=all_hosts,
+    )
 
 
 def load_operations_state(
@@ -1375,7 +1412,9 @@ def load_operations_state(
 ) -> OperationsPageState:
     current_host, _ = resolve_runtime(host=host)
     hosts = []
-    git_available, rsync_available, operation_hosts, diagnostics = _operation_capabilities()
+    git_available, rsync_available, operation_hosts, diagnostics = (
+        _operation_capabilities()
+    )
     for item in operation_hosts:
         if probe_reachability:
             try:
@@ -1408,6 +1447,7 @@ def _capture_service_call(
     func,
     *args,
     emit: Callable[[str], None] | None = None,
+    confidential_output: bool = False,
     **kwargs,
 ) -> tuple[bool, str]:
     import contextlib
@@ -1424,6 +1464,8 @@ def _capture_service_call(
 
         def write(self, value: str) -> int:
             text = str(value)
+            if confidential_output:
+                return len(text)
             self._parts.append(text)
             if self.callback:
                 self._pending += text
@@ -1442,25 +1484,69 @@ def _capture_service_call(
             self.flush()
             return "".join(self._parts).strip()
 
-    writer = _QueueWriter(emit)
+    writer = _QueueWriter(None)
+    checkpoint()
     try:
         with contextlib.redirect_stdout(writer), contextlib.redirect_stderr(writer):
             result = func(*args, **kwargs)
-        output = _redact_sensitive_text(writer.render())
-        if not output:
-            output = (
-                "Completed successfully."
-                if result is not False
-                else "Command reported failure."
+        ok = (
+            bool(result.ok)
+            if hasattr(result, "ok")
+            else operation_exit_code(result) == 0
+        )
+        output = (
+            (
+                "Remote command output withheld."
+                if ok
+                else (
+                    "Remote command failed; remote effects may be uncertain; no automatic replay."
+                    if getattr(result, "remote_effects_uncertain", False)
+                    else "Remote command failed; details withheld."
+                )
             )
+            if confidential_output
+            else _redact_sensitive_text(writer.render())
+        )
+        if output and emit:
+            for line in output.splitlines():
+                emit(line)
+        if not output:
+            output = "Completed successfully." if ok else "Command reported failure."
             if emit:
                 emit(output)
-        return bool(result is not False), output
-    except DotcliError as exc:
-        message = _redact_sensitive_text(exc)
+        return ok, output
+    except OperationReportedFailure as exc:
+        message = (
+            "Remote command failed; details withheld."
+            if confidential_output
+            else _redact_sensitive_text(exc)
+        )
         if emit:
             emit(message)
         return False, message
+    except Exception as exc:
+        if confidential_output:
+            from dotcli.cancellation import OperationCancelled
+
+            if isinstance(exc, OperationCancelled):
+                raise
+            if isinstance(exc, SupervisionError):
+                raise SupervisionError(
+                    "Remote command supervision failed; details withheld.",
+                    recovery_required=exc.recovery_required,
+                ) from None
+            translated = translate_legacy_error(exc)
+            for kind in (
+                ValidationError,
+                NotFoundError,
+                PermissionError,
+                ExternalServiceError,
+                DotcliError,
+            ):
+                if isinstance(translated, kind):
+                    raise kind("Remote command failed; details withheld.") from None
+            raise DotcliError("Remote command failed; details withheld.") from None
+        raise
 
 
 def _build_operation_scope(target_hosts: list[str]) -> str:
@@ -1490,6 +1576,7 @@ def _execute_operation_action(
     command: str | None = None,
     dry_run: bool = True,
     verbose: bool = False,
+    git_remote: bool = False,
     emit: Callable[[str], None] | None = None,
 ) -> OperationsPageState:
     selected_hosts = [value for value in (hosts or []) if value]
@@ -1500,22 +1587,30 @@ def _execute_operation_action(
         command=command,
         hosts=selected_hosts,
         all_hosts=all_hosts,
+        host=host,
+        git_remote=git_remote,
     )
     normalized = str(action or "").strip().lower()
-    available_hosts = [row.host for row in state.hosts]
 
     def _emit(line: str) -> None:
         if emit and str(line) != "":
             emit(str(line))
 
-    if all_hosts:
-        target_hosts = available_hosts
-    elif selected_hosts:
-        target_hosts = [item for item in selected_hosts if item in available_hosts]
-    elif host:
-        target_hosts = [host]
-    else:
-        target_hosts = [state.current_host]
+    target_hosts = (
+        _resolve_rsync_operation_targets(state, selected_hosts, host, all_hosts)
+        if normalized in RSYNC_OPERATION_ACTIONS
+        else ["local"]
+    )
+
+    def capture_unit(kind, func, *args, **kwargs):
+        return execute_unit(
+            kind,
+            lambda: _capture_service_call(func, *args, **kwargs),
+            succeeded=lambda result: result[0],
+        )
+
+    if normalized == "git-resolve":
+        declare_plan(("local", 1))
 
     if normalized == "git-status":
         _emit("Starting git status on local repository...")
@@ -1532,32 +1627,89 @@ def _execute_operation_action(
             ["local"],
             _summarize_operation(entries),
         )
-    elif normalized == "git-pull":
-        _emit("Starting git pull on local repository...")
-        ok, output = _capture_service_call(
-            git_service.git_pull, dry_run=dry_run, verbose=verbose, emit=emit
+    elif normalized in {"git-pull", "git-push"}:
+        remote_hosts = (
+            _resolve_git_operation_targets(normalized, selected_hosts, all_hosts)
+            if git_remote
+            else []
         )
-        entries = [OperationResultEntry(target="local", ok=ok, output=output)]
+        entries = []
+
+        def local_git():
+            _emit(f"Starting {normalized.replace('-', ' ')} on local repository...")
+            if normalized == "git-push":
+                ok, output = _capture_service_call(
+                    git_service.git_push,
+                    dry_run=dry_run,
+                    verbose=verbose,
+                    auto_add=False,
+                    emit=emit,
+                )
+            else:
+                ok, output = _capture_service_call(
+                    git_service.git_pull,
+                    dry_run=dry_run,
+                    verbose=verbose,
+                    emit=emit,
+                )
+            entries.append(OperationResultEntry(target="local", ok=ok, output=output))
+            return ok
+
+        def remote_git(target, remote_command):
+            _emit(f"Starting Git propagation for {target}...")
+            ok, output = _capture_service_call(
+                rsync_service.rsync_exec,
+                target,
+                remote_command,
+                dry_run=dry_run,
+                verbose=verbose,
+                emit=emit,
+            )
+            entries.append(OperationResultEntry(target=target, ok=ok, output=output))
+            return ok
+
+        outcomes = git_service.execute_git_plan(
+            normalized, remote_hosts, local=local_git, remote=remote_git
+        )
+        by_target = {entry.target: entry for entry in entries}
+        entries = [
+            OperationResultEntry(
+                target=item.target,
+                ok=item.ok,
+                output=item.reason
+                or (
+                    by_target[item.target].output
+                    + (
+                        "\nEffects uncertain; reconcile before retrying."
+                        if item.uncertain
+                        else ""
+                    )
+                ),
+            )
+            for item in outcomes
+        ]
+        target_hosts = (
+            ["local", *remote_hosts]
+            if normalized == "git-push"
+            else [*remote_hosts, "local"]
+        )
         result = OperationActionResult(
-            "git pull", "local", ok, dry_run, entries, ["local"], _summarize_operation(entries)
-        )
-    elif normalized == "git-push":
-        _emit("Starting git push on local repository...")
-        ok, output = _capture_service_call(
-            git_service.git_push,
-            dry_run=dry_run,
-            verbose=verbose,
-            auto_add=False,
-            emit=emit,
-        )
-        entries = [OperationResultEntry(target="local", ok=ok, output=output)]
-        result = OperationActionResult(
-            "git push", "local", ok, dry_run, entries, ["local"], _summarize_operation(entries)
+            normalized.replace("-", " "),
+            _build_operation_scope(target_hosts),
+            all(entry.ok for entry in entries),
+            dry_run,
+            entries,
+            target_hosts,
+            _summarize_operation(entries),
         )
     elif normalized == "git-resolve":
         _emit("Starting git resolve on local repository...")
-        ok, output = _capture_service_call(
-            git_service.resolve_conflicts, dry_run=dry_run, verbose=verbose, emit=emit
+        ok, output = capture_unit(
+            "local",
+            git_service.resolve_conflicts,
+            dry_run=dry_run,
+            verbose=verbose,
+            emit=emit,
         )
         entries = [OperationResultEntry(target="local", ok=ok, output=output)]
         result = OperationActionResult(
@@ -1610,36 +1762,43 @@ def _execute_operation_action(
                 )
             )
         else:
-            for target_host in target_hosts:
+            batch = rsync_service.prepare_host_batch(
+                target_hosts, "sync" if normalized == "rsync-sync" else "exec"
+            )
+
+            def remote_rsync(target_host):
+                _emit(f"Starting {normalized} for {target_host}...")
                 if normalized == "rsync-sync":
-                    _emit(f"Starting rsync sync for {target_host}...")
-                    ok, output = _capture_service_call(
+                    return _capture_service_call(
                         rsync_service.rsync_sync,
                         target_host,
                         dry_run=dry_run,
                         verbose=verbose,
-                        emit=lambda line, target=target_host: _emit(
-                            f"[{target}] {line}"
-                        ),
+                        emit=lambda line: _emit(f"[{target_host}] {line}"),
                     )
-                    entries.append(
-                        OperationResultEntry(target=target_host, ok=ok, output=output)
-                    )
-                else:
-                    _emit(f"Starting rsync exec for {target_host}: {_redact_sensitive_text(rendered)}")
-                    ok, output = _capture_service_call(
-                        rsync_service.rsync_exec,
-                        target_host,
-                        rendered,
-                        dry_run=dry_run,
-                        verbose=verbose,
-                        emit=lambda line, target=target_host: _emit(
-                            f"[{target}] {line}"
-                        ),
-                    )
-                    entries.append(
-                        OperationResultEntry(target=target_host, ok=ok, output=output)
-                    )
+                return _capture_service_call(
+                    rsync_service.selected_rsync_exec_result,
+                    target_host,
+                    rendered,
+                    confidential_output=True,
+                    dry_run=dry_run,
+                    verbose=verbose,
+                    emit=lambda line: _emit(f"[{target_host}] {line}"),
+                )
+
+            outcomes = rsync_service.execute_host_batch(
+                batch, remote_rsync, succeeded=lambda result: result[0]
+            )
+            for item in outcomes:
+                output = item.reason or item.result[1]
+                if item.uncertain:
+                    output += "\nEffects uncertain; reconcile before retrying."
+                entries.append(
+                    OperationResultEntry(target=item.target, ok=item.ok, output=output)
+                )
+                _emit(
+                    f"[{item.target}] {'Completed' if item.ok else item.reason or 'Failed'}."
+                )
         result = OperationActionResult(
             "rsync sync" if normalized == "rsync-sync" else "rsync exec",
             _build_operation_scope(target_hosts),
@@ -1693,6 +1852,7 @@ def run_operation_action(
     command: str | None = None,
     dry_run: bool = True,
     verbose: bool = False,
+    git_remote: bool = False,
 ) -> OperationsPageState:
     return _execute_operation_action(
         action,
@@ -1702,6 +1862,7 @@ def run_operation_action(
         command=command,
         dry_run=dry_run,
         verbose=verbose,
+        git_remote=git_remote,
         emit=None,
     )
 
@@ -1715,6 +1876,7 @@ def run_operation_action_with_stream(
     command: str | None = None,
     dry_run: bool = True,
     verbose: bool = False,
+    git_remote: bool = False,
     emit: Callable[[str], None] | None = None,
 ) -> OperationsPageState:
     return _execute_operation_action(
@@ -1725,5 +1887,6 @@ def run_operation_action_with_stream(
         command=command,
         dry_run=dry_run,
         verbose=verbose,
+        git_remote=git_remote,
         emit=emit,
     )

@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Any, Iterable
+from typing import Any
 
 from dotcli.errors import (
     DotcliError,
@@ -18,6 +19,7 @@ from dotcli.services.diagnostics import (
     messages_from_findings,
     warning_findings,
 )
+from dotcli.web.security import redact_web_text
 
 
 @dataclass(frozen=True)
@@ -112,7 +114,7 @@ def _remediation_steps(detail: str, path: str, exc: Exception) -> list[str]:
 def build_error_state(
     exc: Exception, *, path: str, detail: str | None = None
 ) -> WebErrorState:
-    rendered_detail = str(detail or exc).strip() or exc.__class__.__name__
+    rendered_detail = redact_web_text(detail or exc).strip() or exc.__class__.__name__
 
     if isinstance(exc, ValidationError):
         return WebErrorState(

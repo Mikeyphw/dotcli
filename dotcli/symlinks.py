@@ -15,6 +15,8 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
+from dotcli.runtime_context import runtime_path
+
 from .config_validation import format_config_error
 from .dotclirc_manager import dotclirc_fragments_exist
 from .errors import NotFoundError, ValidationError
@@ -133,7 +135,7 @@ def _prepare_target_path(
     quiet: bool,
     verbose: bool,
 ) -> tuple[bool, str | None]:
-    target_str = str(target_path).replace(str(HOME_DIR), "$HOME")
+    target_str = str(target_path).replace(str(runtime_path("home", HOME_DIR)), "$HOME")
     if not (target_path.exists() or target_path.is_symlink()):
         return True, None
 
@@ -151,8 +153,13 @@ def _prepare_target_path(
     is_managed_target = str(target_path) in managed_targets
     if is_managed_target:
         if not target_path.is_symlink():
-            return False, f"Refusing to remove non-symlink managed target {target_str} without identity proof."
-        target_path.unlink()
+            return (
+                False,
+                f"Refusing to remove non-symlink managed target {target_str} without identity proof.",
+            )
+        from dotcli.asset_transactions import transaction_unlink
+
+        transaction_unlink(target_path)
         return True, None
 
     if not force:
@@ -164,7 +171,7 @@ def _prepare_target_path(
     from dotcli.services.symlinks import backup_existing_target
 
     backup_path = backup_existing_target(target_path)
-    backup_str = str(backup_path).replace(str(HOME_DIR), "$HOME")
+    backup_str = str(backup_path).replace(str(runtime_path("home", HOME_DIR)), "$HOME")
     if verbose and not quiet:
         console.print(color(f"Backed up existing target to {backup_str}", COLOR_INFO))
     return True, backup_str
@@ -233,8 +240,8 @@ def create_symlinks(
     plan = plan_symlinks(
         config,
         target_hosts=target_hosts,
-        dotfiles_dir=DOTFILES_DIR,
-        home_dir=HOME_DIR,
+        dotfiles_dir=runtime_path("dotfiles", DOTFILES_DIR),
+        home_dir=runtime_path("home", HOME_DIR),
     )
     result = apply_symlink_plan(
         plan,
@@ -252,10 +259,10 @@ def create_symlinks(
         if verbose:
             for row in created:
                 source = str(row.get("source", "")).replace(
-                    str(DOTFILES_DIR), "$DOTFILES"
+                    str(runtime_path("dotfiles", DOTFILES_DIR)), "$DOTFILES"
                 )
                 target = str(row.get("target", "")).replace(
-                    str(HOME_DIR), "$HOME"
+                    str(runtime_path("home", HOME_DIR)), "$HOME"
                 )
                 verb = "Would create symlink" if dry_run else "Created symlink"
                 console.print(
@@ -265,15 +272,15 @@ def create_symlinks(
                 )
             for row in removed:
                 target = str(row.get("target", "")).replace(
-                    str(HOME_DIR), "$HOME"
+                    str(runtime_path("home", HOME_DIR)), "$HOME"
                 )
-                verb = "Would remove stale symlink" if dry_run else "Removed stale symlink"
+                verb = (
+                    "Would remove stale symlink" if dry_run else "Removed stale symlink"
+                )
                 console.print(f"{color(verb + ':', COLOR_DIM)} {target}")
 
         if errors:
-            console.print(
-                color(f"Encountered {len(errors)} errors.", COLOR_ERROR)
-            )
+            console.print(color(f"Encountered {len(errors)} errors.", COLOR_ERROR))
             for item in errors:
                 message = (
                     str(item.get("error", item))
@@ -314,9 +321,14 @@ def create_symlinks(
             failures=failures,
         )
     return OperationResult.success(
-        "Symlink reconciliation planned" if dry_run else "Symlink reconciliation complete",
+        (
+            "Symlink reconciliation planned"
+            if dry_run
+            else "Symlink reconciliation complete"
+        ),
         successes=success_rows,
     )
+
 
 def show_symlinks_info():
     """Display symlink mappings for the current host."""
@@ -377,12 +389,14 @@ def show_symlinks_info():
     plan = plan_symlinks(
         config,
         target_hosts=[current_host],
-        dotfiles_dir=DOTFILES_DIR,
-        home_dir=HOME_DIR,
+        dotfiles_dir=runtime_path("dotfiles", DOTFILES_DIR),
+        home_dir=runtime_path("home", HOME_DIR),
     )
     for spec in plan[current_host]:
         source_rel = spec.rel_path
-        target_rel = str(spec.target).replace(str(HOME_DIR) + "/", "")
+        target_rel = str(spec.target).replace(
+            str(runtime_path("home", HOME_DIR)) + "/", ""
+        )
         table.add_row(spec.scope, source_rel, target_rel)
 
     console.print(table)

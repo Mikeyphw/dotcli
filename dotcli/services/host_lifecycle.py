@@ -57,12 +57,14 @@ def _copy_dotclirc(config: Mapping[str, Any]) -> dict[str, Any]:
     hosts = config.get("hosts", {}) or {}
     return {
         "common": dict(common) if isinstance(common, Mapping) else common,
-        "hosts": {
-            str(name): dict(value) if isinstance(value, Mapping) else value
-            for name, value in hosts.items()
-        }
-        if isinstance(hosts, Mapping)
-        else hosts,
+        "hosts": (
+            {
+                str(name): dict(value) if isinstance(value, Mapping) else value
+                for name, value in hosts.items()
+            }
+            if isinstance(hosts, Mapping)
+            else hosts
+        ),
     }
 
 
@@ -308,15 +310,25 @@ def apply_host_add(plan: HostLifecyclePlan, *, force: bool = False) -> Path:
     _preflight_parent(plan.host_root)
 
     target = dotclirc_host_file(plan.host, plan.config_path)
-    config_paths = single_fragment_mutation_paths(plan.updated_dotclirc, plan.config_path, target)
-    with FilesystemTransaction([plan.hosts_path, *config_paths], collect_nested=True) as transaction:
+    config_paths = single_fragment_mutation_paths(
+        plan.updated_dotclirc, plan.config_path, target
+    )
+    with FilesystemTransaction(
+        [plan.hosts_path, *config_paths], collect_nested=True
+    ) as transaction:
         write_hosts_manifest(plan.hosts_path, plan.updated_hosts)
         fragment = save_dotclirc_fragment(
-            plan.updated_dotclirc, "host", plan.host, plan.config_path,
+            plan.updated_dotclirc,
+            "host",
+            plan.host,
+            plan.config_path,
         )
         plan_host_scaffold(
-            plan.host, dotfiles_dir=plan.host_root.parent,
-            metadata=plan.updated_hosts.get(plan.host, {}), force=force, dry_run=False,
+            plan.host,
+            dotfiles_dir=plan.host_root.parent,
+            metadata=plan.updated_hosts.get(plan.host, {}),
+            force=force,
+            dry_run=False,
         )
         transaction.commit()
     return fragment
@@ -332,8 +344,14 @@ def apply_host_remove(plan: HostLifecyclePlan) -> Path:
 
     target = dotclirc_host_file(plan.host, plan.config_path)
     fragmented = dotclirc_fragments_exist(plan.config_path)
-    config_paths = [target] if fragmented else fragment_mutation_paths(plan.updated_dotclirc, plan.config_path)
-    with FilesystemTransaction([plan.hosts_path, *config_paths], collect_nested=True) as transaction:
+    config_paths = (
+        [target]
+        if fragmented
+        else fragment_mutation_paths(plan.updated_dotclirc, plan.config_path)
+    )
+    with FilesystemTransaction(
+        [plan.hosts_path, *config_paths], collect_nested=True
+    ) as transaction:
         write_hosts_manifest(plan.hosts_path, plan.updated_hosts)
         if fragmented:
             try:

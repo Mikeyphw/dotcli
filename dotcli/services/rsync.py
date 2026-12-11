@@ -11,6 +11,7 @@ from dotcli import rsync as legacy_rsync
 from dotcli.errors import (
     ExternalServiceError,
     NotFoundError,
+    OperationReportedFailure,
     PermissionError,
     ValidationError,
 )
@@ -20,7 +21,7 @@ T = TypeVar("T")
 
 def _require_success(value: T, operation: str) -> T:
     if value is False:
-        raise ExternalServiceError(f"{operation} failed")
+        raise OperationReportedFailure(f"{operation} failed")
     return value
 
 
@@ -127,4 +128,30 @@ def rsync_sync_result(host: str, dry_run: bool = False, verbose: bool = False):
         _require_host(host),
         dry_run,
         verbose,
+    )
+
+
+def select_rsync_targets(hosts, *, current, selected, all_hosts):
+    return legacy_rsync.select_rsync_targets(
+        hosts, current=current, selected=selected, all_hosts=all_hosts
+    )
+
+
+def selected_rsync_exec_result(host, command, dry_run=False, verbose=False):
+    return _map_legacy_errors(
+        legacy_rsync.selected_rsync_exec_result,
+        _require_host(host),
+        _require_command(command),
+        dry_run,
+        verbose,
+    )
+
+
+def prepare_host_batch(hosts, operation):
+    return _map_legacy_errors(legacy_rsync.prepare_host_batch, hosts, operation)
+
+
+def execute_host_batch(batch, call, *, succeeded):
+    return _map_legacy_errors(
+        legacy_rsync.execute_host_batch, batch, call, succeeded=succeeded
     )

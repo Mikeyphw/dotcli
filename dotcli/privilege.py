@@ -6,8 +6,10 @@ import os
 import shlex
 import shutil
 import subprocess
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from typing import Iterable, Sequence
+
+from .cancellation import run_cancellable
 
 
 def shell_quote(value: object) -> str:
@@ -57,10 +59,14 @@ class RootAdapter:
             raise RuntimeError("root access is required but `sudo` was not found")
         return [sudo, "sh", "-c", command]
 
-    def run(self, command: str, *, check: bool = True) -> subprocess.CompletedProcess[str]:
-        return subprocess.run(self.argv_for(command), text=True, check=check)
+    def run(
+        self, command: str, *, check: bool = True
+    ) -> subprocess.CompletedProcess[str]:
+        return run_cancellable(self.argv_for(command), text=True, check=check)
 
 
-def privileged_argv(argv: Sequence[object], *, adapter: RootAdapter | None = None) -> list[str]:
+def privileged_argv(
+    argv: Sequence[object], *, adapter: RootAdapter | None = None
+) -> list[str]:
     """Build argv that runs *argv* through the platform root adapter."""
     return (adapter or RootAdapter()).argv_for(shell_join(argv))

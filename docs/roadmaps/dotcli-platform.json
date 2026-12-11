@@ -54,197 +54,654 @@
       "id": "M03",
       "batch": "A",
       "title": "Persistent transactions",
-      "implementation": "not_started",
-      "acceptance": "not_accepted"
+      "implementation": "implemented",
+      "acceptance": "not_accepted",
+      "promises": [
+        "Private, integrity-checked disk-backed transaction journals and durable exact-leaf backups before managed publication",
+        "Interrupted rollback recovery and explicit inspection/recovery CLI with owner and approval guards",
+        "Recovery of staged publication, nested mutations, directory moves and interrupted no-clobber hard-link rename fallback",
+        "Refuse unknown competing state, invalid backup or parent identity, and preserve unrelated files"
+      ],
+      "regressions": [
+        "tests/test_m03_persistent_transactions.py",
+        "tests/test_m01_precise_mutation_boundaries.py",
+        "tests/test_m02_filesystem_integrity.py"
+      ],
+      "limitations": [
+        "Recovery covers managed mutations; legacy direct Python writes within a declared scope retain in-process rollback compatibility but cannot be attributed after a crash",
+        "An ambiguous crash before staging identity is recorded or an externally changed backup fails closed; manual recovery review remains necessary",
+        "Actual Android/Termux and full release qualification remain pending"
+      ]
     },
     {
       "id": "M04",
       "batch": "A",
       "title": "Resource locking",
-      "implementation": "not_started",
-      "acceptance": "not_accepted"
+      "implementation": "implemented",
+      "acceptance": "not_accepted",
+      "promises": [
+        "Durable reservations published under an admission flock before filesystem preimages; overlapping lexical/physical paths, ancestor scopes, missing parents and hard-link identities conflict",
+        "Disjoint scopes can run independently; dynamically collected child scopes remain reserved until the enclosing transaction closes",
+        "Live owner, forked child and copied thread-context safeguards; dead owner reservations remain protected until verified rollback",
+        "Managed mutation precondition checks before publication, commit and rollback preserve detected competing edits"
+      ],
+      "regressions": [
+        "tests/test_m04_resource_locks.py",
+        "tests/test_m03_persistent_transactions.py",
+        "tests/test_m02_filesystem_integrity.py"
+      ],
+      "limitations": [
+        "Cooperative POSIX arbitration between DotCLI processes sharing the same private XDG state root; it does not serialize processes using distinct state roots or non-cooperating writers",
+        "No adversarial filesystem compare-and-swap guarantee against arbitrary external processes",
+        "M05 local failure-injection implemented; native packaging and independent acceptance remain pending"
+      ]
     },
     {
       "id": "M05",
       "batch": "A",
       "title": "Transaction qualification",
-      "implementation": "not_started",
-      "acceptance": "not_accepted"
+      "implementation": "implemented",
+      "acceptance": "not_accepted",
+      "promises": [
+        "Exercise actual process interruption at pre-publication, post-publication, post-finish and terminal commit boundaries, including interrupted rollback followed by a second recovery",
+        "Exercise storage exhaustion, quota and permission failure at staging, failed durable backup before mutation and failed candidate identity persistence",
+        "Release uncreated staging reservations under verified parent identity; clean only attributable staged objects and retain ambiguous competing objects and journal evidence",
+        "Exercise cumulative transaction, CLI, Web, packaging and existing application regressions without weakening previous assertions or equating local Linux fixtures with Termux acceptance"
+      ],
+      "regressions": [
+        "tests/test_m05_transaction_qualification.py",
+        "tests/test_m03_persistent_transactions.py",
+        "tests/test_m04_resource_locks.py",
+        "tests/test_m01_precise_mutation_boundaries.py",
+        "tests/test_m02_filesystem_integrity.py"
+      ],
+      "limitations": [
+        "Injected ENOSPC/EDQUOT/EACCES/EIO faults and actual process death on Linux are not physical disk exhaustion, power loss or device acceptance",
+        "Ambiguous unrecorded staging objects intentionally retain recovery evidence and require owner review",
+        "Full native package, real Zsh, hosted CI/CI24 and device/release acceptance remain independently pending"
+      ]
     },
     {
       "id": "M06",
       "batch": "B",
       "title": "Cancellation correctness",
-      "implementation": "partial",
-      "acceptance": "not_accepted"
+      "implementation": "implemented",
+      "acceptance": "not_accepted",
+      "promises": [
+        "Cooperative cancellation checkpoints and actual owned local subprocess termination, with SIGINT/SIGTERM handling",
+        "Distinguish cancel-requested, stopping, cancelled, completion and recovery-required; cancellation does not mislabel completed work",
+        "Complete declared filesystem rollback before terminal cancellation and preserve mutation admission during stopping or uncertain external effects",
+        "Cancellation controls for streamed and non-streamed Web operations; CSRF-protected explicit manual reconciliation; prevent subsequent host execution after cancellation"
+      ],
+      "regressions": [
+        "tests/test_m06_cancellation_correctness.py",
+        "tests/test_ov09_web_backend_operation_model.py",
+        "tests/test_m03_persistent_transactions.py",
+        "tests/test_m05_transaction_qualification.py",
+        "tests/test_cli_runtime.py"
+      ],
+      "limitations": [
+        "A stopped local SSH/Git/rsync command does not prove remote rollback; manual reconciliation is explicitly operator-attested, not automatically verified",
+        "Owned noninteractive POSIX groups receive TERM and KILL; interactive terminal children retain their controlling terminal and only the direct child is guaranteed reaped; independently detached and privileged descendants may need external reconciliation",
+        "Shared cross-interface admission is implemented in M07; comprehensive subprocess supervision and durable history remain M08/M09.",
+        "Physical Termux, hosted CI and release acceptance remain pending"
+      ]
     },
     {
       "id": "M07",
       "batch": "B",
       "title": "Shared execution coordinator",
-      "implementation": "not_started",
-      "acceptance": "not_accepted"
+      "implementation": "implemented",
+      "acceptance": "not_accepted",
+      "promises": [
+        "One shared live-operation admission lease across CLI, streamed and non-streamed Web operations and Web symlink application; no second worker starts while a lease is live.",
+        "Durable private exact-ID reservations survive owner death; inspect and explicitly reconcile only a stopped owner, after unresolved filesystem rollback.",
+        "Hold lease through worker termination and transaction rollback; no permission inherited by fork; protect admission state from managed mutation.",
+        "Prevent implicit legacy migration during read-only discovery/previews, disable optional Git status index writes, and retain independent read-only routes.",
+        "Associate filesystem journals with the execution owner; Web restart must not fabricate a stopped status for another live worker."
+      ],
+      "regressions": [
+        "tests/test_m07_shared_execution_coordinator.py",
+        "tests/test_m06_cancellation_correctness.py",
+        "tests/test_ov09_web_backend_operation_model.py",
+        "tests/test_m04_resource_locks.py",
+        "tests/test_ov05_06_dry_run_host_transaction.py",
+        "tests/test_ov01_git_host_destructive_safety.py"
+      ],
+      "limitations": [
+        "Coarse per-user shared state-root admission; separate state roots, users, direct library callers and external non-cooperating writers do not share this coordinator. Some nominal CLI reads conservatively take exclusive admission.",
+        "Explicit reconciliation acknowledges operator inspection; no automatic verification of remote effects. Recovery remains separately required for incomplete filesystem journals.",
+        "Web history remains best-effort process-local presentation; cross-process history merge, foreign-worker cancellation and durable event routing remain M09/M10.",
+        "Termux, pinned source qualifier, native package and release acceptance remain pending."
+      ]
     },
     {
       "id": "M08",
       "batch": "B",
       "title": "Subprocess supervision",
-      "implementation": "not_started",
-      "acceptance": "not_accepted"
+      "implementation": "implemented",
+      "acceptance": "not_accepted",
+      "promises": [
+        "Route application subprocesses through one bounded supervisor, including direct service calls and existing CLI and Web operation contexts.",
+        "Apply explicit per-call deadlines or a 300-second default and a 16 MiB limit per captured output stream; never silently truncate machine-consumed output. Preserve explicit interactive editor/picker terminal semantics.",
+        "Use owned non-interactive POSIX process groups, including batch SSH/rsync and read-only commands invoked from a terminal; drain stdin/stdout/stderr concurrently, signal before reaping the leader, and reject surviving visible descendants, abnormal exit and capture overflow.",
+        "Retain execution recovery evidence after uncertain mutation timeout or supervision failure even if callers catch the error; block later managed work and prevent false Web success."
+      ],
+      "regressions": [
+        "tests/test_m08_subprocess_supervision.py",
+        "tests/test_m06_cancellation_correctness.py",
+        "tests/test_m07_shared_execution_coordinator.py",
+        "tests/test_ov07_transport_wake_orchestration.py",
+        "tests/test_ov09_10_git_transport.py",
+        "tests/test_ov15_16_service_secret_contracts.py"
+      ],
+      "limitations": [
+        "Linux procfs, default SIGCHLD ownership and POSIX waitid(WNOWAIT) capability required for owned groups. Interactive terminal calls have direct-child supervision; independently detached or inaccessible descendants and remote effects cannot be verified by local signals.",
+        "Capture limit applies to piped streams, not intentionally inherited terminal or caller-owned file descriptors. Interactive editors and pickers have no implicit deadline; explicit timeouts still apply.",
+        "Process spawn, uninterruptible or privileged children may outlast the deadline; ownership is retained until direct-child reaping. General shell payloads and non-cooperating external processes remain outside the application supervisor.",
+        "Physical Termux and full native delivery qualification remain pending."
+      ]
     },
     {
       "id": "M09",
       "batch": "B",
       "title": "Persistent operation history",
-      "implementation": "not_started",
-      "acceptance": "not_accepted"
+      "implementation": "implemented",
+      "acceptance": "not_accepted",
+      "promises": [
+        "Persist private, source-interface operation identity and timestamps at live admission and before terminal reservation retirement.",
+        "Expose cross-process CLI and Web history, including stopped and explicitly reconciled operation states, without claiming external effect verification.",
+        "Bound retained metadata and reject corrupt or unsafe record files, preserving unresolved evidence and avoiding credentials or raw command output.",
+        "Preserve historical Web preview/output cache and all existing cancellation, recovery and admission guards."
+      ],
+      "regressions": [
+        "tests/test_m09_operation_history.py",
+        "tests/test_m07_shared_execution_coordinator.py",
+        "tests/test_m06_cancellation_correctness.py"
+      ],
+      "limitations": [
+        "Shared history records admitted live operations only; previews and legacy Web output remain separate.",
+        "Private state must be writable, durable and shared across cooperating processes. Corrupt records are preserved; history is not remote effect or release qualification."
+      ]
     },
     {
       "id": "M10",
       "batch": "B",
       "title": "Execution contract",
-      "implementation": "not_started",
-      "acceptance": "not_accepted"
+      "implementation": "partial",
+      "acceptance": "not_accepted",
+      "summary": "Shared execution receipts, terminal exit codes, exact-ID cooperative cancellation, ordered Git/rsync plans, per-host symlink work units, and explicit local work-unit plans for generate/apply, host lifecycle, configuration, backup pruning, secret storage, binary/completion/tool and shell asset operations.",
+      "limitations": [
+        "Operation metadata is not evidence of external effects. CLI-only mutation routes record transaction and edit/render boundaries; full failure-path and exact-carrier acceptance remain pending. Git Web remote propagation requires explicit opt-in; existing local-only behavior is unchanged.",
+        "Git and rsync receipts count work units without storing target names, arguments or output. Only the most recent 12 progress events are retained; cumulative counters preserve totals."
+      ],
+      "regressions": [
+        "tests/test_m10_m12_execution_secrets.py",
+        "tests/test_m10_execution_progress.py",
+        "tests/test_m10_execution_parity.py",
+        "tests/test_m10_local_progress.py"
+      ]
     },
     {
       "id": "M11",
       "batch": "C",
       "title": "Plaintext secret containment",
-      "implementation": "partial",
-      "acceptance": "not_accepted"
+      "implementation": "implemented",
+      "acceptance": "not_accepted",
+      "summary": "Encrypted reference enforcement, atomic plaintext containment, private generated directories, redacted previews and remote Web output suppression.",
+      "limitations": [
+        "Runtime exports remain plaintext; historical Git/backup copies and unmanaged scripts are not automatically erased."
+      ],
+      "regressions": [
+        "tests/test_m10_m12_execution_secrets.py"
+      ]
     },
     {
       "id": "M12",
       "batch": "C",
       "title": "Secret storage v2",
-      "implementation": "not_started",
-      "acceptance": "not_accepted"
+      "implementation": "implemented",
+      "acceptance": "not_accepted",
+      "summary": "Versioned authenticated encryption, legacy format recognition, atomic migration and passphrase rotation.",
+      "limitations": [
+        "Legacy CBC does not authenticate historical plaintext; device and native acceptance remain pending."
+      ],
+      "regressions": [
+        "tests/test_m10_m12_execution_secrets.py"
+      ]
     },
     {
       "id": "M13",
       "batch": "C",
       "title": "Web authentication",
-      "implementation": "partial",
-      "acceptance": "not_accepted"
+      "implementation": "implemented",
+      "acceptance": "not_accepted",
+      "summary": "Optional local token authentication and mandatory opt-in remote authentication, browser sign-in and revocable expiring sessions, credential-header compatibility, session-bound CSRF and streaming authorization.",
+      "limitations": [
+        "Single-owner shared token; sessions are process-local and revoked on restart or token change.",
+        "Remote transport must be secured independently; use an SSH tunnel or trusted HTTPS reverse proxy. Broader Web security qualification belongs to M14–M15."
+      ],
+      "regressions": [
+        "tests/test_m13_web_authentication.py"
+      ]
     },
     {
       "id": "M14",
       "batch": "C",
       "title": "Web security hardening",
-      "implementation": "not_started",
-      "acceptance": "not_accepted"
+      "implementation": "implemented",
+      "acceptance": "not_accepted",
+      "summary": "Fail-closed HTTP boundary: Host/peer verification, remote HTTPS and exact trusted-proxy policy, same-origin request checks, bounded request and flash state, process-local credential throttling, strict security headers and local-only API reference, shared Web redaction.",
+      "promises": [
+        "Exact host allowlist, loopback-only plaintext and authenticated explicitly opted-in HTTPS remote access; no implicit trust of forwarded identity",
+        "Reject cross-origin, ambiguous, oversized, slow or unsupported form requests before mutation; retain same-origin CSRF and compatible header authentication",
+        "Apply strict browser security headers to success, errors, refusals and streams; no externally hosted documentation assets",
+        "Bound failed credential attempts and flash state; redact known credentials and multiline labelled secrets in Web error and stream output"
+      ],
+      "limitations": [
+        "Single-process per-peer throttling; not distributed DDoS protection. TLS termination and sanitizing forwarded headers remain deployment obligations.",
+        "Redaction does not prove arbitrary output is secret-free. Security qualification across all cumulative promises belongs to M15."
+      ],
+      "regressions": [
+        "tests/test_m14_web_security.py",
+        "tests/test_m13_web_authentication.py",
+        "tests/test_web_security_and_warnings.py"
+      ]
     },
     {
       "id": "M15",
       "batch": "C",
       "title": "Security qualification",
-      "implementation": "not_started",
-      "acceptance": "not_accepted"
+      "implementation": "partial",
+      "acceptance": "not_accepted",
+      "summary": "Cumulative security qualification regressions and repairs for legacy metadata and structured log disclosures; local boundary verification.",
+      "promises": [
+        "Exercise every read and mutation route for authentication and every mutation route for CSRF and foreign-origin refusal",
+        "Verify containment, authenticated storage, browser sessions, Web hardening and actual loopback TCP behavior with independent negative controls",
+        "Retain all prior CI24 cases and independently qualify final package, hosted and device boundaries"
+      ],
+      "limitations": [
+        "Local regressions do not establish external TLS or hosted/device security acceptance; final package and supply-chain qualification remain independent."
+      ],
+      "regressions": [
+        "tests/test_m10_m12_execution_secrets.py",
+        "tests/test_m13_web_authentication.py",
+        "tests/test_m14_web_security.py",
+        "tests/test_m15_security_qualification.py",
+        "tests/test_ov15_16_service_secret_contracts.py",
+        "tests/test_web_security_and_warnings.py"
+      ]
     },
     {
       "id": "M16",
       "batch": "D",
       "title": "Explicit runtime context",
-      "implementation": "not_started",
-      "acceptance": "not_accepted"
+      "implementation": "implemented",
+      "acceptance": "not_accepted",
+      "summary": "Immutable explicitly bound runtime context; shared repository, managed tree, home, state, manifest and host inputs across CLI, Web and owned children.",
+      "promises": [
+        "Capture repository, dotfiles, home, XDG state, manifest basename and host identity once without process-wide environment mutation",
+        "Bind CLI and production Web entry points, service paths and owned subprocess environment to the same runtime identity",
+        "Isolate async requests and streamed worker threads; refuse runtime changes during active execution or filesystem transactions",
+        "Keep compatibility for unbound callers and avoid caching prompted credentials globally in bound operations"
+      ],
+      "limitations": [
+        "State remains in existing global XDG locations; per-repository state namespace and migration belong to M17. Distinct runtime contexts must not concurrently write the same legacy history path.",
+        "Explicit library contexts are trusted local configuration, not remote Web parameters or multi-user authorization. Web auth credentials remain process-level. Development reload requires matching ambient runtime."
+      ],
+      "regressions": [
+        "tests/test_m16_runtime_context.py",
+        "tests/test_m07_shared_execution_coordinator.py",
+        "tests/test_ov23_24_web_state_streaming.py"
+      ]
     },
     {
       "id": "M17",
       "batch": "D",
       "title": "Namespaced state storage",
-      "implementation": "not_started",
-      "acceptance": "not_accepted"
+      "implementation": "implemented",
+      "acceptance": "not_accepted",
+      "summary": "Private runtime-keyed caches and operation histories; namespace-bound reservations and journals retain shared mutation safety and exact-ID legacy recovery.",
+      "promises": [
+        "Derive stable repository/tree/home/config namespace independent of host selection; CLI and Web share the same identity",
+        "Separate builder, durable execution and Web job history; private state and unsafe-path refusal",
+        "Restrict foreign receipt, cancellation, reconciliation and rollback visibility while preserving global mutation and resource admission",
+        "Preserve old history and recovery state; explicit legacy receipt/history and rebuild of ambiguous caches"
+      ],
+      "limitations": [
+        "Installed files, symlink tracking and resource safety remain shared; use one XDG root for overlapping mutations. Legacy history is preserved but not automatically attributed. Same-namespace Web writers are not a distributed log merger."
+      ],
+      "regressions": [
+        "tests/test_m17_namespaced_state.py",
+        "tests/test_m16_runtime_context.py",
+        "tests/test_m09_operation_history.py",
+        "tests/test_m04_resource_locks.py"
+      ]
     },
     {
       "id": "M18",
       "batch": "D",
       "title": "Configuration schemas",
-      "implementation": "not_started",
-      "acceptance": "not_accepted"
+      "implementation": "implemented",
+      "acceptance": "not_accepted",
+      "promises": [
+        "Versioned registry for 13 managed configuration schemas, with the existing semantic validators as authority.",
+        "Bounded unambiguous YAML/JSON/JSON5 parsing; duplicate keys, recursive or excessive aliases, non-data and nonfinite values refused.",
+        "Capability inventory version and field validation; host/context filters and nested host files validated.",
+        "Shared read-only CLI/Web validation, preserving existing YAML, legacy representations, comments, fragments and secret confidentiality."
+      ],
+      "regressions": [
+        "tests/test_m18_configuration_schemas.py",
+        "tests/test_config_io.py",
+        "tests/test_ov03_config_host_authority.py",
+        "tests/test_m15_security_qualification.py"
+      ],
+      "limitations": [
+        "v1 selection is implicit for existing document shapes; only script-capabilities carries an in-document version. Catalog is a semantic registry, not JSON Schema interchange.",
+        "Validation checks document shape, not cross-file effective state or concurrent-writer consistency (M19/M20). Encrypted payload verification remains explicit."
+      ]
     },
     {
       "id": "M19",
       "batch": "D",
       "title": "Configuration concurrency",
-      "implementation": "not_started",
-      "acceptance": "not_accepted"
+      "implementation": "implemented",
+      "acceptance": "not_accepted",
+      "promises": [
+        "Bind live CLI and Web configuration reads to optimistic byte and filesystem identity revisions, including absent files, within native transaction reservations.",
+        "Refuse stale YAML/JSON publication, migration, encrypted secret updates and split-fragment membership changes without overwriting competing content.",
+        "Advance revisions only after native publication or rollback; isolate scope across operations, serialize YAML emission and invalidate identity-sensitive caches.",
+        "Private-copy raw host/tool/alias/function editor with schema validation and revision-bound publication."
+      ],
+      "regressions": [
+        "tests/test_m19_configuration_concurrency.py",
+        "tests/test_config_io.py",
+        "tests/test_ov02_atomic_persistence.py",
+        "tests/test_ov03_config_host_authority.py",
+        "tests/test_m17_namespaced_state.py",
+        "tests/test_m18_configuration_schemas.py"
+      ],
+      "limitations": [
+        "Legacy library read/write calls outside a live operation must use configuration_revision_scope or an explicit expected_revision to opt into optimistic checking.",
+        "Existing cooperative journal/admission locks remain authoritative; non-cooperating adversarial filesystem changes within the final native compare/replace syscall window are not a general CAS guarantee.",
+        "Cross-file effective configuration inspection is M20; external writers are not required to participate in the native transaction protocol."
+      ]
     },
     {
       "id": "M20",
       "batch": "D",
       "title": "Effective configuration inspector",
-      "implementation": "not_started",
-      "acceptance": "not_accepted"
+      "implementation": "implemented",
+      "acceptance": "not_accepted",
+      "promises": [
+        "Shared read-only CLI/Web versioned effective configuration projection with host/context resolution and sanitized failures.",
+        "Native mapping, shell, startup, tool, plugin, binary and completion selectors with source provenance, legacy completion projection and collision reporting.",
+        "No migration, secret reads, configured command execution or generated-file publication; verify observed revisions and fragment membership before returning."
+      ],
+      "regressions": [
+        "tests/test_m20_effective_configuration.py",
+        "tests/test_completion_manager.py",
+        "tests/test_m19_configuration_concurrency.py",
+        "tests/test_m18_configuration_schemas.py"
+      ],
+      "limitations": [
+        "Configured intent is not installed-state verification or execution tracing. Remote availability detection is deferred.",
+        "Optimistic multi-file inspection is not an atomic snapshot against arbitrary external writers. Identifiers and paths must not contain secrets."
+      ]
     },
     {
       "id": "M21",
       "batch": "E",
       "title": "Desired-state engine",
-      "implementation": "not_started",
-      "acceptance": "not_accepted"
+      "implementation": "implemented",
+      "acceptance": "not_accepted",
+      "promises": [
+        "Canonical immutable host/context desired topology and deterministic public structural fingerprint, independent of installed state.",
+        "Shared native mapping, shell, asset and startup selection without source mode or availability probes; legacy completion projection and provenance.",
+        "Explicit duplicate/nested link and competing declaration diagnostics; sanitized invalid and changed-input results.",
+        "Read-only CLI and authenticated Web interface with native revision and admission boundaries."
+      ],
+      "regressions": [
+        "tests/test_m21_desired_state.py",
+        "tests/test_m20_effective_configuration.py",
+        "tests/test_symlinks_service.py",
+        "tests/test_zsh.py",
+        "tests/test_m19_configuration_concurrency.py"
+      ],
+      "limitations": [
+        "Public fingerprint binds structural intent only, not commands, secret values, detection values, file content, actual source modes or live deployment state; an executable plan must bind exact input revisions and observations separately.",
+        "Structural conflict reports do not alter existing mutation policy. M22 owns unified diff and plan; M23 owns transactional generation."
+      ]
     },
     {
       "id": "M22",
       "batch": "E",
       "title": "Unified plan and diff",
-      "implementation": "not_started",
-      "acceptance": "not_accepted"
+      "implementation": "implemented",
+      "acceptance": "not_accepted",
+      "promises": [
+        "Shared immutable plan and diff projection with deterministic public fingerprint and CLI/Web parity",
+        "Read-only classification of configured local links, ownership, repository assets, generated shell outputs, and parent preparation",
+        "Explicit destination preconditions, stale ownership and other-host conflicts, and backup/rollback policy",
+        "Private exact revision and bounded filesystem witnesses with stale-plan rejection without exposing secrets or authorizing writes"
+      ],
+      "regressions": [
+        "tests/test_m22_deployment_plan.py",
+        "tests/test_m21_desired_state.py",
+        "tests/test_zsh.py",
+        "tests/test_m19_configuration_concurrency.py"
+      ],
+      "limitations": [
+        "Selected local host/context only; private environment and unsafe completion rendering explicitly deferred. Public fingerprint is not an execution credential.",
+        "Native transactional execution and exact publication-time rechecks belong to M23–M25; existing mutation authority remains unchanged."
+      ]
     },
     {
       "id": "M23",
       "batch": "E",
       "title": "Transactional builder",
-      "implementation": "not_started",
-      "acceptance": "not_accepted"
+      "implementation": "implemented",
+      "acceptance": "not_accepted",
+      "promises": [
+        "Single durable native generation transaction for manifest fragments, per-host sourcing, shell assets, generated dispatchers and builder cache",
+        "Private bounded exact generation preimages, config revision and scanner rechecks; refuse unmanaged shell output, aliased leaves and external publication conflicts",
+        "Failure, cancellation and process-death rollback of all native generation stages; retain recovery on conflict",
+        "Preserve legacy dry-run, incremental generation, host selection and existing symlink reconciliation; shared CLI/Web service path"
+      ],
+      "regressions": [
+        "tests/test_m23_transactional_builder.py",
+        "tests/test_m03_persistent_transactions.py",
+        "tests/test_ov05_builder_startup_state.py",
+        "tests/test_ov05_06_dry_run_host_transaction.py",
+        "tests/test_m22_deployment_plan.py"
+      ],
+      "limitations": [
+        "Native generation journal provides rollback, not simultaneous visibility of every file to external readers. Existing private directory permission tightening is retained. M24 owns new deployment reconciliation, M25 verification. Public plan fingerprint is not mutation authority."
+      ]
     },
     {
       "id": "M24",
       "batch": "E",
       "title": "Deployment reconciliation",
-      "implementation": "not_started",
-      "acceptance": "not_accepted"
+      "implementation": "implemented",
+      "acceptance": "not_accepted",
+      "promises": [
+        "Apply a fresh or retained private M22 plan only under explicit exclusive native admission; bind exact observed preimages and restrict nested publications",
+        "Reconcile native links and ownership including existing-link adoption, stale forget/removal, shared release, other-host refusal and authorized backups",
+        "Reconcile reviewed executable-mode changes and selected-context generated outputs, with post-link completion fingerprint and no unrelated context removal",
+        "Preserve idempotent existing objects, rollback all generation and link publications on failure, retain durable process-death recovery and external changes",
+        "Share native CLI and authenticated CSRF-protected Web reconciliation; do not expose private plan or secret content"
+      ],
+      "regressions": [
+        "tests/test_m24_deployment_reconciliation.py",
+        "tests/test_m22_deployment_plan.py",
+        "tests/test_m23_transactional_builder.py",
+        "tests/test_symlinks_service.py",
+        "tests/test_m07_shared_execution_coordinator.py"
+      ],
+      "limitations": [
+        "Configured local host and selected context only; public preview not a replay credential; no independent asset installation or remote synchronization. Existing private directory mode hardening is monotonic. Independent post-apply verification belongs to M25."
+      ]
     },
     {
       "id": "M25",
       "batch": "E",
       "title": "Deployment verification",
-      "implementation": "not_started",
-      "acceptance": "not_accepted"
+      "implementation": "implemented",
+      "acceptance": "not_accepted",
+      "promises": [
+        "Independent bounded readback of selected local desired links, ownership, executable mode and generated content; classify drift, conflicts, incomplete and changed observations without mutation",
+        "Validate original stale removal, forget and shared release postconditions and exact private generated environment bytes before native commit; refuse incomplete postimage and rollback",
+        "Bind private configuration/filesystem observations in process and persist only public structural verification reference with the existing committed native journal and execution identity",
+        "Shared read-only CLI and authenticated Web verification; no secret decryption in standalone inspection, secret output or authorization from public fingerprints"
+      ],
+      "regressions": [
+        "tests/test_m25_deployment_verification.py",
+        "tests/test_m24_deployment_reconciliation.py",
+        "tests/test_m22_deployment_plan.py",
+        "tests/test_m15_security_qualification.py"
+      ],
+      "limitations": [
+        "Selected local host/context and current configured sources only. Secret-backed content is explicitly incomplete in standalone inspection; exact private render verified within approved reconciliation. No independent installation, Git content seal, remote synchronization or device/release acceptance. Native journal retains a structural point-in-time reference, not a replay credential."
+      ]
     },
     {
       "id": "M26",
       "batch": "F",
       "title": "Git correctness",
-      "implementation": "not_started",
-      "acceptance": "not_accepted"
+      "implementation": "implemented",
+      "acceptance": "not_accepted",
+      "promises": [
+        "Verify exact managed Git worktree and real per-worktree state; refuse detached, unresolved or redirected mutation routes before staging",
+        "Bind one named push remote and branch to the exact post-commit object ID; preserve staged-only semantics, reject force/mirror/broad routing and observed destination drift",
+        "Fast-forward only pull from one configured upstream without implicit rebase, stash, squash, prune, tags or submodule update; refuse unsafe fetch destinations",
+        "Use NUL-delimited literal conflict paths and native index stage 3, verify exact selected index entries and state-specific continuation; refuse unknown and submodule conflicts",
+        "Preserve shared CLI/Web Git service, cancellation and native command authority"
+      ],
+      "regressions": [
+        "tests/test_m26_git_correctness.py",
+        "tests/test_git.py",
+        "tests/test_git_service.py",
+        "tests/test_ov01_git_host_destructive_safety.py",
+        "tests/test_ov07_transport_wake_orchestration.py",
+        "tests/test_ov09_10_git_transport.py",
+        "tests/test_m06_cancellation_correctness.py",
+        "tests/test_ov09_web_backend_operation_model.py"
+      ],
+      "limitations": [
+        "Committed named branches and configured named remotes only. No implicit upstream setup or custom push refspecs. Native Git state and observed routing checks are cooperative, not adversarial CAS. Failed partial conflict resolution is retained; explicit Git recovery is M27. No external synchronization or device/release acceptance."
+      ]
     },
     {
       "id": "M27",
       "batch": "F",
       "title": "Git recovery",
-      "implementation": "not_started",
-      "acceptance": "not_accepted"
+      "implementation": "implemented",
+      "acceptance": "not_accepted",
+      "promises": [
+        "Inspect native per-worktree operation state, index stages and local change counts without writing; bind observations to exact review digest",
+        "Explicitly approve native merge/rebase/cherry-pick/revert continuation only for a stable ready review; refuse stale reviews, conflicts and unsafe local changes",
+        "Preserve unresolved state on failure or cancellation, never automatically reset, abort, skip, stash or replay; independently observe post-operation state",
+        "Share inspection and continuation across CLI and authenticated CSRF-protected Web controls; preserve coordinator and cancellation authority"
+      ],
+      "regressions": [
+        "tests/test_m27_git_recovery.py",
+        "tests/test_m26_git_correctness.py",
+        "tests/test_m15_security_qualification.py",
+        "tests/test_m06_cancellation_correctness.py",
+        "tests/test_m07_shared_execution_coordinator.py",
+        "tests/test_zsh.py"
+      ],
+      "limitations": [
+        "Cooperative point-in-time local Git observation, not an adversarial lock against other Git clients, hooks, filters or arbitrary native Git configuration. No remote acceptance or automatic recovery of uncertain publication. Unsafe or unsupported operations require manual native Git review; no destructive abort/reset/skip. Native, hosted and device acceptance pending."
+      ]
     },
     {
       "id": "M28",
       "batch": "F",
       "title": "SSH transport",
-      "implementation": "not_started",
-      "acceptance": "not_accepted"
+      "implementation": "implemented",
+      "acceptance": "not_accepted",
+      "summary": "Shared supervised SSH policy, exact configured endpoint snapshot, bounded pre-dispatch wake readiness, typed uncertainty without automatic remote mutation replay.",
+      "promises": [
+        "Share strict noninteractive SSH host-key and forwarding policy between probes, remote commands and rsync transport; validate destinations, ports and IPv6.",
+        "Load configured host metadata without migration and bind readiness, wake and command to one endpoint snapshot; refuse disabled hosts and implicit legacy wake addresses.",
+        "Only wake after explicit pre-dispatch connectivity failure; use bounded cancellation-aware readiness, distinguish authentication/identity/unknown failures, never automatically replay an already dispatched remote mutation or transfer.",
+        "Preserve native child exit, stdout/stderr and cancellation; communicate uncertain remote effects without disclosing confidential Web output.",
+        "Supervise fixed HTTP wake requests using bounded child execution and no proxy or redirect; retain explicitly configured legacy send_command helper without automatically replaying user commands."
+      ],
+      "regressions": [
+        "tests/test_m28_ssh_transport.py",
+        "tests/test_git.py",
+        "tests/test_rsync.py",
+        "tests/test_rsync_service.py",
+        "tests/test_ov07_transport_wake_orchestration.py",
+        "tests/test_ov09_10_git_transport.py",
+        "tests/test_m06_cancellation_correctness.py",
+        "tests/test_m08_subprocess_supervision.py",
+        "tests/test_m10_execution_parity.py",
+        "tests/test_m10_execution_progress.py"
+      ],
+      "limitations": [
+        "Core DotCLI uses owner-trusted OpenSSH configuration and known_hosts; no automatic key enrollment, SSH agent forwarding or multiplexing. Actual OpenSSH client/server and owner Android/Termux device not available in agent; controlled subprocess and loopback HTTP fixtures are local evidence, live SSH interoperability pending. Legacy HTTP wake and send_command are owner-configured, not authenticated by SSH; their internal behavior is not proof of SSH identity. Remote effects cannot be rolled back or proven absent by local exit, timeout or cancellation. Rsync-specific payload and synchronization policies belong to M29–M30."
+      ]
     },
     {
       "id": "M29",
       "batch": "F",
       "title": "Safe rsync engine",
-      "implementation": "partial",
-      "acceptance": "not_accepted"
+      "implementation": "implemented",
+      "acceptance": "not_accepted",
+      "summary": "Bounded non-deleting native rsync transfers, receiver preflight, protected arguments, fixed exclusions, itemized previews and explicit uncertain failures.",
+      "promises": [
+        "Bind transfer to the selected real dotfiles source and checked remote home; refuse unsafe source, destination roots, symlink ancestors and multiply-linked receiver objects.",
+        "Use protected arguments, safe links, fixed non-deleting native transfer options and receiver ownership; do not propagate special files or privileged mode bits.",
+        "Exclude known private and generated paths; retain the established encrypted store only after a bounded recognized-envelope check.",
+        "Share itemized read-only dry-run and live transfer policy across CLI and Web; preserve M28 cancellation, bounded dispatch and explicit uncertain outcomes without replay."
+      ],
+      "regressions": [
+        "tests/test_m29_safe_rsync.py",
+        "tests/test_rsync.py",
+        "tests/test_rsync_service.py",
+        "tests/test_m28_ssh_transport.py",
+        "tests/test_ov07_transport_wake_orchestration.py",
+        "tests/test_ov09_10_git_transport.py",
+        "tests/test_m10_execution_parity.py",
+        "tests/test_m10_execution_progress.py",
+        "tests/test_m06_cancellation_correctness.py"
+      ],
+      "limitations": [
+        "Actual native rsync sender/receiver tested via isolated remote-shell fixture, not live OpenSSH or owner devices. Receiver requires physical home, POSIX sh, compatible rsync and find -links/-quit for existing destinations. Fixed known-path exclusions are not arbitrary secret discovery. Native transfer is not a distributed transaction; same-name updates are allowed, and noncooperating writers, nested receiver mount aliases and remote filesystem races remain outside the guarantee. Multi-host coordination remains M30."
+      ]
     },
     {
       "id": "M30",
       "batch": "F",
       "title": "Multi-host synchronization",
-      "implementation": "not_started",
-      "acceptance": "not_accepted"
+      "implementation": "implemented",
+      "acceptance": "not_accepted",
+      "summary": "Shared ordered synchronization batches with complete preflight, endpoint overlap refusal, immutable private route binding and explicit partial-failure/uncertainty recovery.",
+      "promises": [
+        "Validate the full selected enabled host inventory before any dispatch or local Git mutation; deduplicate logical names and refuse overlapping configured endpoints.",
+        "Use deterministic all-host ordering, explicit selection order and the existing dependency order of Git push/pull; recheck selected route metadata between units and bind the original route to dispatch.",
+        "Record known failures and successful independent work; stop later units after uncertain effects or failed prerequisite local push; never automatically replay or claim distributed rollback.",
+        "Keep the existing shared CLI/Web live reservation after terminal uncertain batch effects until exact explicit reconciliation; retain progress and separate not-attempted work from attempted failures."
+      ],
+      "regressions": [
+        "tests/test_m30_multi_host_sync.py",
+        "tests/test_m29_safe_rsync.py",
+        "tests/test_m28_ssh_transport.py",
+        "tests/test_git.py",
+        "tests/test_m10_execution_parity.py",
+        "tests/test_m10_execution_progress.py",
+        "tests/test_m06_cancellation_correctness.py",
+        "tests/test_m07_shared_execution_coordinator.py",
+        "tests/test_web_phase4.py",
+        "tests/test_web_security_and_warnings.py"
+      ],
+      "limitations": [
+        "Configured endpoint comparison cannot prove physical identity across SSH aliases, DNS, effective SSH config, accounts or mount aliases. Noncooperating local payload changes or remote races are outside the cooperative route check. Native transfer/remote command success is not a distributed transaction or proof of convergence. Actual native rsync sender/receiver tested via isolated local remote-shell fixture; live OpenSSH, owner devices and hosted CI24 remain pending."
+      ]
     },
     {
       "id": "M31",

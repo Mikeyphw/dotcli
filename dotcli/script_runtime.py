@@ -1,4 +1,5 @@
 """Foundation helpers for safe script execution."""
+
 from __future__ import annotations
 
 import shlex

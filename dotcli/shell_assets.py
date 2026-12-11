@@ -1,23 +1,35 @@
 from __future__ import annotations
 
 import getpass
-import io
 import os
 import re
 import shlex
-import subprocess
+import stat
 import sys
+from contextlib import suppress
 from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
+from dotcli.runtime_context import (
+    current_runtime,
+    prompted_secret,
+    remember_prompted_secret,
+    runtime_env,
+    runtime_path,
+)
+
 from .asset_transactions import (
     FilesystemTransaction,
+    ensure_transaction_directory,
     mark_mutation_conflict,
+    mutation_scope,
     transaction_roots,
     verify_mutation_parent,
 )
-from .config_io import atomic_write_text, dump_yaml, dump_yaml_to_stream, load_yaml
+from .cancellation import run_cancellable
+from .config_io import atomic_write_text, dump_yaml, load_yaml
+from .config_revisions import configuration_exists
 from .config_validation import (
     format_config_error,
     validate_aliases_config,
@@ -69,7 +81,7 @@ def _empty_secret_manifest() -> dict[str, Any]:
 
 
 def _load_manifest(path: Path, validator: Any, empty_factory: Any) -> dict[str, Any]:
-    if not path.exists():
+    if not configuration_exists(path):
         return empty_factory()
     try:
         data = load_yaml(path)
@@ -99,6 +111,15 @@ def load_env_manifest(path: Path | None = None) -> dict[str, Any]:
 
 
 def save_env_manifest(data: dict[str, Any], path: Path | None = None) -> None:
+    for entry in (data.get("env", {}) or {}).values():
+        if (
+            isinstance(entry, dict)
+            and _secret_like(str(entry.get("name", "")))
+            and not entry.get("secret_ref")
+        ):
+            raise ValueError(
+                "Secret-like environment values must use encrypted storage."
+            )
     _save_manifest(path or env_file(), validate_env_config, data)
 
 
@@ -113,7 +134,7 @@ def save_functions_manifest(data: dict[str, Any], path: Path | None = None) -> N
 
 
 def _secret_passphrase_available() -> bool:
-    return bool(os.environ.get(SECRET_KEY_ENV, "").strip())
+    return bool(prompted_secret() or os.environ.get(SECRET_KEY_ENV, "").strip())
 
 
 def _interactive_secret_prompt_available() -> bool:
@@ -124,7 +145,7 @@ def _interactive_secret_prompt_available() -> bool:
 
 
 def _ensure_secret_passphrase(target: Path, *, operation: str) -> str:
-    current = os.environ.get(SECRET_KEY_ENV, "").strip()
+    current = prompted_secret() or os.environ.get(SECRET_KEY_ENV, "").strip()
     if current:
         return current
     if not _interactive_secret_prompt_available():
@@ -135,16 +156,21 @@ def _ensure_secret_passphrase(target: Path, *, operation: str) -> str:
         raise ValueError(
             f"{SECRET_KEY_ENV} prompt was empty; cannot {operation} {target}"
         )
-    os.environ[SECRET_KEY_ENV] = entered
+    if current_runtime() is None:
+        os.environ[SECRET_KEY_ENV] = entered  # legacy unbound caller compatibility
+    else:
+        remember_prompted_secret(entered)
     return entered
 
 
-def load_env_secrets(path: Path | None = None) -> dict[str, str]:
-    target = path or env_secrets_file()
-    if not target.exists():
-        return {}
-    _ensure_secret_passphrase(target, operation="decrypt")
-    result = subprocess.run(
+def _decode_secret_store(raw: bytes, passphrase: str) -> dict[str, str]:
+    from . import secret_store
+
+    if secret_store.store_format(raw) == "v2":
+        return secret_store.decrypt(raw, passphrase)
+    # OpenSSL legacy CBC is not authenticated. Read the already verified file
+    # descriptor bytes via stdin, never reopen a potentially changed path.
+    result = run_cancellable(
         [
             "openssl",
             "enc",
@@ -153,59 +179,149 @@ def load_env_secrets(path: Path | None = None) -> dict[str, str]:
             "-pbkdf2",
             "-pass",
             f"env:{SECRET_KEY_ENV}",
-            "-in",
-            str(target),
         ],
+        mutating=False,
         check=False,
         capture_output=True,
+        input=raw,
+        env={**os.environ, SECRET_KEY_ENV: passphrase},
+        capture_limit=secret_store.MAX_STORE,
     )
-    stderr = result.stderr.decode("utf-8", errors="replace").strip()
     if result.returncode != 0:
-        raise ValueError(
-            f"Failed to decrypt {target}: {stderr or 'openssl error'}"
-        )
-    try:
-        plaintext = result.stdout.decode("utf-8")
-    except UnicodeDecodeError as exc:
-        raise ValueError(f"Failed to decrypt {target}: invalid UTF-8 plaintext") from exc
-    data = load_yaml_from_string(plaintext)
-    validate_env_secrets_config(data, target)
-    secrets = dict(data.get("secrets", {}) or {})
-    return {str(key): str(value) for key, value in secrets.items()}
+        raise ValueError("Failed to decrypt legacy secret store.")
+    # No parser exception text may expose decrypted credentials.
+    with suppress(Exception):
+        data = load_yaml_from_string(result.stdout.decode("utf-8"))
+        if set(data) != {"secrets"} or not isinstance(data["secrets"], dict):
+            raise ValueError("Invalid legacy payload.")
+        validate_env_secrets_config(data, Path("legacy-secret-store"))
+        return dict(data["secrets"])
+    raise ValueError("Failed to decrypt legacy secret store.")
 
 
-def save_env_secrets(secrets: dict[str, str], path: Path | None = None) -> None:
+def load_env_secrets(path: Path | None = None) -> dict[str, str]:
+    from . import secret_store
+
     target = path or env_secrets_file()
-    _ensure_secret_passphrase(target, operation="encrypt")
-    if target.is_symlink():
-        raise ValueError(f"Refusing symlink secret store: {target}")
-    if target.exists():
-        # Never overwrite an encrypted store that the active key cannot decrypt.
-        load_env_secrets(target)
-    data = {"secrets": dict(secrets)}
-    validate_env_secrets_config(data, target)
-    buffer = io.StringIO()
-    dump_yaml_to_stream(data, buffer)
+    raw = secret_store.read_ciphertext(target)
+    if raw is None:
+        return {}
+    key = _ensure_secret_passphrase(target, operation="decrypt")
+    return _decode_secret_store(raw, key)
+
+
+def _publish_secret_store(
+    target: Path, values: dict[str, str], key: str, previous: bytes | None
+) -> None:
+    from . import secret_store
+
+    validate_env_secrets_config({"secrets": values}, target)
+    ciphertext = secret_store.encrypt(values, key)
+    if secret_store.decrypt(ciphertext, key) != values:
+        raise ValueError("Secret store self-verification failed.")
     witness = verify_mutation_parent(target)
 
-    def encrypt(fd: int) -> None:
-        result = subprocess.run(
-            ["openssl", "enc", "-aes-256-cbc", "-pbkdf2", "-salt", "-pass",
-             f"env:{SECRET_KEY_ENV}"],
-            check=False, input=buffer.getvalue().encode("utf-8"),
-            stdout=fd, stderr=subprocess.PIPE,
-        )
-        if result.returncode != 0:
-            diagnostic = result.stderr.decode("utf-8", errors="replace") if isinstance(result.stderr, bytes) else result.stderr
-            raise ValueError(f"Failed to encrypt {target}: {diagnostic.strip() or 'openssl error'}")
-        if os.fstat(fd).st_size == 0:
-            raise ValueError(f"Failed to encrypt {target}: empty ciphertext")
+    def write(fd: int) -> None:
+        with os.fdopen(os.dup(fd), "wb") as stream:
+            stream.write(ciphertext)
+            stream.flush()
+        if secret_store.read_ciphertext(target) != previous:
+            raise PublicationConflict(target)
 
     try:
-        publish_file(target, encrypt, mode=0o600, witness=witness)
+        publish_file(
+            target, write, mode=0o600, witness=witness, create_only=previous is None
+        )
     except PublicationConflict as exc:
         mark_mutation_conflict(exc.path)
         raise
+
+
+def save_env_secrets(secrets: dict[str, str], path: Path | None = None) -> None:
+    from . import secret_store
+
+    target = path or env_secrets_file()
+    # Recheck under the same existing transaction/lock boundary as publication.
+    with mutation_scope([target]):
+        previous = secret_store.read_ciphertext(target)
+        key = _ensure_secret_passphrase(target, operation="encrypt")
+        if previous is not None:
+            _decode_secret_store(previous, key)
+        _publish_secret_store(target, secrets, key, previous)
+
+
+def secret_storage(action: str, *, new_passphrase: str | None = None) -> dict:
+    """Metadata-only status, verification, migration and credential rotation."""
+    from . import secret_store
+
+    target = env_secrets_file()
+    if action == "status":
+        raw = secret_store.read_ciphertext(target)
+        return {"format": secret_store.store_format(raw), "verified": False}
+    if action == "verify":
+        raw = secret_store.read_ciphertext(target)
+        if raw is None:
+            raise ValueError("No secret store exists.")
+        fmt = secret_store.store_format(raw)
+        key = _ensure_secret_passphrase(target, operation="decrypt")
+        _decode_secret_store(raw, key)
+        return {"format": fmt, "verified": fmt == "v2", "readable": True}
+    if action == "contain":
+        return contain_plaintext_secrets()
+    if action not in {"migrate", "rotate"}:
+        raise ValueError("Unsupported secret storage action.")
+    with mutation_scope([target]):
+        raw = secret_store.read_ciphertext(target)
+        if raw is None:
+            raise ValueError("No secret store exists.")
+        fmt = secret_store.store_format(raw)
+        key = _ensure_secret_passphrase(target, operation="decrypt")
+        values = _decode_secret_store(raw, key)
+        if action == "rotate":
+            new_passphrase = (new_passphrase or "").strip()
+            if not new_passphrase or new_passphrase == key:
+                raise ValueError("A distinct nonempty new passphrase is required.")
+            key = new_passphrase
+        changed = fmt != "v2" or action == "rotate"
+        if changed:
+            _publish_secret_store(target, values, key, raw)
+            final = secret_store.read_ciphertext(target)
+            if final is None or secret_store.decrypt(final, key) != values:
+                raise ValueError("Secret store publication verification failed.")
+    return {
+        "format": "v2",
+        "verified": True,
+        "changed": changed,
+        "legacy_authenticity_verified": False if fmt == "legacy-cbc" else None,
+    }
+
+
+def contain_plaintext_secrets() -> dict:
+    """Explicitly migrate all named plaintext credentials in one transaction."""
+    with mutation_scope([env_file(), env_secrets_file()]):
+        data = load_env_manifest()
+        entries = data.get("env", {})
+        pending = [
+            (key, entry)
+            for key, entry in entries.items()
+            if _secret_like(str(entry.get("name", ""))) and not entry.get("secret_ref")
+        ]
+        if not pending:
+            return {"changed": False, "converted": 0}
+        secrets = _load_secret_store_for_mutation()
+        owners = _secret_ref_owners(data)
+        for key, entry in pending:
+            ref = key.lower()
+            if ref in secrets or ref in owners:
+                raise ValueError("Cannot migrate an occupied secret reference.")
+            secrets[ref] = str(entry.pop("value", ""))
+            entry["secret_ref"] = ref
+            # Previously inferred metadata can contain credential fragments.
+            entry["tags"] = []
+            entry["description"] = ""
+        save_env_secrets(secrets)
+        save_env_manifest(data)
+    return {"changed": True, "converted": len(pending)}
 
 
 def _secret_ref_owners(env_data: dict[str, Any]) -> dict[str, list[str]]:
@@ -227,14 +343,9 @@ def _load_secret_store_for_mutation() -> dict[str, str]:
 
 
 def load_yaml_from_string(text: str) -> dict[str, Any]:
-    from .config_io import _yaml  # type: ignore[attr-defined]
+    from .config_io import parse_yaml
 
-    data = _yaml.load(io.StringIO(text))
-    if data is None:
-        return {}
-    if not isinstance(data, dict):
-        raise TypeError("Expected decrypted secret payload to be a mapping")
-    return dict(data)
+    return dict(parse_yaml(text, Path("legacy-secret-store")))
 
 
 def _entry_key(name: str, scope: str, host: str | None = None) -> str:
@@ -248,13 +359,13 @@ def _entry_key(name: str, scope: str, host: str | None = None) -> str:
 def _resolve_runtime(
     host: str | None = None, context: str | None = None
 ) -> dict[str, str]:
-    resolved_host = host or os.environ.get("DOTCLI_PARENT_HOST") or get_host()
-    explicit_context = context or os.environ.get("DOTCLI_SHELL_CONTEXT", "").strip()
+    resolved_host = host or runtime_env("DOTCLI_PARENT_HOST") or get_host()
+    explicit_context = context or runtime_env("DOTCLI_SHELL_CONTEXT", "").strip()
     if explicit_context:
         resolved_context = explicit_context
-    elif os.geteuid() == 0 and os.environ.get("TERMUX_VERSION"):
+    elif os.geteuid() == 0 and runtime_env("TERMUX_VERSION"):
         resolved_context = "termux-root"
-    elif os.geteuid() == 0 and os.environ.get("SUDO_USER"):
+    elif os.geteuid() == 0 and runtime_env("SUDO_USER"):
         resolved_context = "sudo"
     elif os.geteuid() == 0:
         resolved_context = "root-login"
@@ -333,7 +444,7 @@ def _save_manifest_for_kind(kind: str, data: dict[str, Any]) -> None:
 def _source_file_for(kind: str, scope: str, host: str | None = None) -> Path:
     if scope == "common":
         return (
-            DOTFILES_DIR
+            runtime_path("dotfiles", DOTFILES_DIR)
             / "common"
             / "sourcing"
             / f"{'aliases' if kind == 'alias' else 'exports' if kind == 'env' else 'functions'}.sh"
@@ -344,11 +455,16 @@ def _source_file_for(kind: str, scope: str, host: str | None = None) -> Path:
             if kind == "alias"
             else "exports" if kind == "env" else "functions"
         )
-        return DOTFILES_DIR / "common" / "sourcing" / f"{PC_COMMON_SCOPE}-{suffix}.sh"
+        return (
+            runtime_path("dotfiles", DOTFILES_DIR)
+            / "common"
+            / "sourcing"
+            / f"{PC_COMMON_SCOPE}-{suffix}.sh"
+        )
     if not host:
         raise ValueError("host-scoped source files require host")
     return (
-        DOTFILES_DIR
+        runtime_path("dotfiles", DOTFILES_DIR)
         / host
         / "home_sourcing"
         / f"{'aliases' if kind == 'alias' else 'exports' if kind == 'env' else 'functions'}.sh"
@@ -446,6 +562,12 @@ def env_rows(
     runtime = _resolve_runtime(host, context)
     rows: list[dict[str, Any]] = []
     for key, entry in _env_entries():
+        entry = deepcopy(entry)
+        if _secret_like(str(entry.get("name", ""))) and not entry.get("secret_ref"):
+            entry["value"] = "[redacted]"
+            # Legacy metadata may have been derived from the plaintext.
+            entry["tags"] = []
+            entry["description"] = ""
         rows.append(
             {
                 "key": key,
@@ -541,10 +663,32 @@ def _render_env_lines(
                         f"Missing secret value for secret_ref '{secret_ref}' ({name})"
                     )
                 rendered_value = _shell_quote(secrets[secret_ref])
+        elif _secret_like(name):
+            if not redact_secrets:
+                raise ValueError(
+                    "Convert secret-like plaintext entries before rendering."
+                )
+            rendered_value = _shell_quote("[redacted]")
         else:
             rendered_value = _render_env_value(str(entry.get("value", "")))
         prefix = "export " if bool(entry.get("export", True)) else ""
-        lines.append(f"{prefix}{name}={rendered_value}")
+        assignment = f"{prefix}{name}={rendered_value}"
+        if entry.get("secret_ref") and not redact_secrets:
+            # Zsh reads the assignment from the private file. The conditional
+            # is evaluated before any secret is expanded by xtrace.
+            lines.extend(
+                [
+                    "if [[ -o xtrace ]]; then",
+                    "  unsetopt xtrace",
+                    f"  {assignment}",
+                    "  setopt xtrace",
+                    "else",
+                    f"  {assignment}",
+                    "fi",
+                ]
+            )
+        else:
+            lines.append(assignment)
     return lines + [""]
 
 
@@ -573,7 +717,7 @@ def _render_function_lines(
 
 
 def render_shell_assets(
-    host: str, context: str, *, write: bool = True
+    host: str, context: str, *, write: bool = True, only_changed: bool = False
 ) -> dict[str, str]:
     host = validate_host_id(host)
     context = validate_context_id(context)
@@ -621,16 +765,37 @@ def render_shell_assets(
             target = _generated_asset_file(host, context, scope, kind)
             targets.append(target)
             if kind == "env":
-                content = "\n".join(_render_env_lines(
-                    env_entries, host, context, scope, secrets
-                )).rstrip() + "\n"
+                content = (
+                    "\n".join(
+                        _render_env_lines(env_entries, host, context, scope, secrets)
+                    ).rstrip()
+                    + "\n"
+                )
             resolved.append((target, content))
         with FilesystemTransaction(transaction_roots(targets)) as transaction:
             for target, content in resolved:
-                target.parent.mkdir(parents=True, exist_ok=True)
+                root = generated_shell_assets_dir()
+                for directory in (root, root / host, root / host / context):
+                    ensure_transaction_directory(directory)
+                    fd = os.open(
+                        directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+                    )
+                    try:
+                        info = os.fstat(fd)
+                        if info.st_uid != os.geteuid() or not stat.S_ISDIR(
+                            info.st_mode
+                        ):
+                            raise ValueError("Unsafe generated assets directory.")
+                        if stat.S_IMODE(info.st_mode) != 0o700:
+                            os.fchmod(fd, 0o700)
+                    finally:
+                        os.close(fd)
                 # Atomically publish private files. mkstemp starts at 0600;
                 # never carry forward an insecure mode from a previous render.
-                atomic_write_text(target, content, mode=0o600)
+                from .config_io import text_matches
+
+                if not only_changed or not text_matches(target, content, mode=0o600):
+                    atomic_write_text(target, content, mode=0o600)
             transaction.commit()
     return outputs
 
@@ -776,9 +941,7 @@ def _consume_function_block(lines: list[str], start: int) -> tuple[list[str], in
         if depth <= 0 and block and quote is None and parameter_depth == 0:
             break
     if depth != 0 or parameter_depth != 0 or quote is not None:
-        raise ValueError(
-            f"unterminated shell function beginning at line {start + 1}"
-        )
+        raise ValueError(f"unterminated shell function beginning at line {start + 1}")
     return block, index
 
 
@@ -933,9 +1096,10 @@ def _migration_equivalent(
     if kind == "alias":
         return str(existing.get("value", "")) == str(candidate.get("value", ""))
     if kind == "function":
-        return str(existing.get("body", "")).strip() == str(
-            candidate.get("body", "")
-        ).strip()
+        return (
+            str(existing.get("body", "")).strip()
+            == str(candidate.get("body", "")).strip()
+        )
     if bool(existing.get("export", True)) != bool(candidate.get("export", True)):
         return False
     existing_ref = str(existing.get("secret_ref", "") or "")
@@ -945,9 +1109,10 @@ def _migration_equivalent(
             return False
         values = secrets or {}
         return values.get(existing_ref) == values.get(candidate_ref)
-    return str(existing.get("value", "")).strip() == str(
-        candidate.get("value", "")
-    ).strip()
+    return (
+        str(existing.get("value", "")).strip()
+        == str(candidate.get("value", "")).strip()
+    )
 
 
 def _merge_migrated_entry(
@@ -982,11 +1147,13 @@ def migrate_shell_assets() -> dict[str, Any]:
     secret_target = env_secrets_file()
     # Existing encrypted state must be readable before any source file is rewritten.
     secrets: dict[str, str] = load_env_secrets() if secret_target.exists() else {}
-    can_import_secrets = _secret_passphrase_available() or _interactive_secret_prompt_available()
+    can_import_secrets = (
+        _secret_passphrase_available() or _interactive_secret_prompt_available()
+    )
 
     hosts = [
         path.name
-        for path in DOTFILES_DIR.iterdir()
+        for path in runtime_path("dotfiles", DOTFILES_DIR).iterdir()
         if path.is_dir()
         and (path / "home_sourcing").exists()
         and path.name not in {"common", "bin"}
@@ -1012,15 +1179,15 @@ def migrate_shell_assets() -> dict[str, Any]:
                 "scope": scope,
                 "name": alias["name"],
                 "value": alias["value"],
-                "description": _default_description("alias", alias["name"], scope, host),
+                "description": _default_description(
+                    "alias", alias["name"], scope, host
+                ),
                 "tags": _derive_tags(alias["name"], scope, host, alias["value"]),
                 "order": order,
             }
             if host:
                 record["host"] = host
-            if _merge_migrated_entry(
-                aliases_section, key, record, kind="alias"
-            ):
+            if _merge_migrated_entry(aliases_section, key, record, kind="alias"):
                 imported["aliases"] += 1
 
         preserved_secret_lines: list[str] = []
@@ -1030,8 +1197,15 @@ def migrate_shell_assets() -> dict[str, Any]:
                 "enabled": True,
                 "scope": scope,
                 "name": env_entry["name"],
-                "description": _default_description("env", env_entry["name"], scope, host),
-                "tags": _derive_tags(env_entry["name"], scope, host, env_entry["value"]),
+                "description": _default_description(
+                    "env", env_entry["name"], scope, host
+                ),
+                "tags": _derive_tags(
+                    env_entry["name"],
+                    scope,
+                    host,
+                    "" if _secret_like(env_entry["name"]) else env_entry["value"],
+                ),
                 "order": order,
                 "export": True,
             }
@@ -1058,7 +1232,9 @@ def migrate_shell_assets() -> dict[str, Any]:
         if preserved_secret_lines:
             preserved = "\n".join(line for line in preserved_secret_lines if line)
             if preserved:
-                env_leftovers = (env_leftovers.rstrip() + "\n" + preserved + "\n").lstrip("\n")
+                env_leftovers = (
+                    env_leftovers.rstrip() + "\n" + preserved + "\n"
+                ).lstrip("\n")
 
         combined_functions = parsed_functions + alias_functions
         for order, fn in enumerate(combined_functions, start=10):
@@ -1070,20 +1246,22 @@ def migrate_shell_assets() -> dict[str, Any]:
                 "body": fn["body"],
                 "style": "block",
                 "shell": "zsh",
-                "description": _default_description("function", fn["name"], scope, host),
+                "description": _default_description(
+                    "function", fn["name"], scope, host
+                ),
                 "tags": _derive_tags(fn["name"], scope, host, fn["body"]),
                 "order": order,
             }
             if host:
                 record["host"] = host
-            if _merge_migrated_entry(
-                functions_section, key, record, kind="function"
-            ):
+            if _merge_migrated_entry(functions_section, key, record, kind="function"):
                 imported["functions"] += 1
 
         planned_rewrites[alias_file] = _stub_content(scope, "alias", alias_leftovers)
         planned_rewrites[env_file_path] = _stub_content(scope, "env", env_leftovers)
-        planned_rewrites[function_file] = _stub_content(scope, "function", function_leftovers)
+        planned_rewrites[function_file] = _stub_content(
+            scope, "function", function_leftovers
+        )
 
     # Validate every staged manifest before touching any live file.
     validate_aliases_config(aliases_data, aliases_file())
@@ -1106,7 +1284,7 @@ def migrate_shell_assets() -> dict[str, Any]:
         save_env_manifest(env_data)
         save_functions_manifest(functions_data)
         for path, content in planned_rewrites.items():
-            path.parent.mkdir(parents=True, exist_ok=True)
+            ensure_transaction_directory(path.parent)
             atomic_write_text(path, content)
         transaction.commit()
 
@@ -1133,7 +1311,14 @@ def _find_entry(kind: str, key_or_name: str) -> tuple[str, dict[str, Any]]:
 
 def show_shell_asset(kind: str, key_or_name: str) -> dict[str, Any]:
     key, entry = _find_entry(kind, key_or_name)
-    return {"key": key, "entry": deepcopy(entry)}
+    entry = deepcopy(entry)
+    if (
+        kind == "env"
+        and _secret_like(str(entry.get("name", "")))
+        and not entry.get("secret_ref")
+    ):
+        entry["value"] = "[redacted]"
+    return {"key": key, "entry": entry}
 
 
 def shell_asset_editor_state(kind: str, key_or_name: str) -> dict[str, Any]:
@@ -1144,9 +1329,11 @@ def shell_asset_editor_state(kind: str, key_or_name: str) -> dict[str, Any]:
     elif kind == "env":
         suffix = ".env"
         if entry.get("secret_ref"):
-            secret_ref = str(entry.get("secret_ref"))
-            secrets = load_env_secrets() if env_secrets_file().exists() else {}
-            content = str(secrets.get(secret_ref, ""))
+            # An editor may write swap or backup files. Replace secret values
+            # through a hidden prompt, never a plaintext editor buffer.
+            content = ""
+        elif _secret_like(str(entry.get("name", ""))):
+            content = ""
         else:
             content = str(entry.get("value", ""))
     else:
@@ -1157,7 +1344,8 @@ def shell_asset_editor_state(kind: str, key_or_name: str) -> dict[str, Any]:
         "name": str(entry.get("name", key)),
         "content": content,
         "suffix": suffix,
-        "is_secret": bool(entry.get("secret_ref")),
+        "is_secret": kind == "env"
+        and (bool(entry.get("secret_ref")) or _secret_like(str(entry.get("name", "")))),
         "secret_ref": str(entry.get("secret_ref", "") or ""),
     }
 
@@ -1170,15 +1358,21 @@ def update_shell_asset_content(
     if kind == "alias":
         entry["value"] = content
     elif kind == "env":
-        if entry.get("secret_ref"):
-            secret_ref = str(entry.get("secret_ref"))
-            secrets = _load_secret_store_for_mutation()
-            secrets[secret_ref] = content
-            with FilesystemTransaction([env_secrets_file()]) as transaction:
+        if entry.get("secret_ref") or _secret_like(str(entry.get("name", ""))):
+            secret_ref = str(entry.get("secret_ref") or key.lower())
+            with mutation_scope([env_file(), env_secrets_file()]):
+                owners = _secret_ref_owners(data).get(secret_ref, [])
+                if any(owner != key for owner in owners):
+                    raise ValueError("Secret reference is already owned.")
+                secrets = _load_secret_store_for_mutation()
+                secrets[secret_ref] = content
+                entry.pop("value", None)
+                entry["secret_ref"] = secret_ref
+                data["env"][key] = entry
                 save_env_secrets(secrets)
-                transaction.commit()
-        else:
-            entry["value"] = content
+                _save_manifest_for_kind(kind, data)
+            return {"key": key, "name": str(entry.get("name", key))}
+        entry["value"] = content
     else:
         entry["body"] = content
     data[_manifest_section(kind)][key] = entry
@@ -1217,7 +1411,12 @@ def add_shell_asset(
         "scope": scope,
         "name": name,
         "description": description or _default_description(kind, name, scope, host),
-        "tags": list(tags or _derive_tags(name, scope, host, value or body)),
+        "tags": list(
+            tags
+            or _derive_tags(
+                name, scope, host, "" if kind == "env" and secret else value or body
+            )
+        ),
         "order": 50,
     }
     if host:
@@ -1228,6 +1427,10 @@ def add_shell_asset(
         entry["value"] = value
     elif kind == "env":
         entry["export"] = bool(export)
+        if _secret_like(name) and not secret:
+            raise ValueError(
+                "Secret-like environment values require encrypted storage."
+            )
         if secret:
             ref = str(secret_ref or key.lower()).strip()
             if not ref:
@@ -1352,7 +1555,7 @@ def _inventory_for_kind(kind: str) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     scopes = [("common", None), (PC_COMMON_SCOPE, None)] + [
         ("host", path.name)
-        for path in DOTFILES_DIR.iterdir()
+        for path in runtime_path("dotfiles", DOTFILES_DIR).iterdir()
         if path.is_dir()
         and (path / "home_sourcing").exists()
         and path.name not in {"common", "bin"}
@@ -1374,7 +1577,11 @@ def _inventory_for_kind(kind: str) -> list[dict[str, Any]]:
                     "host": host or "",
                     "path": path,
                     "kind": "unmanaged-shell-block",
-                    "leftover": leftovers.strip(),
+                    "leftover": (
+                        "[unmanaged environment block withheld]"
+                        if kind == "env"
+                        else leftovers.strip()
+                    ),
                 }
             )
     return rows

@@ -4,10 +4,9 @@ import argparse
 import sys
 from dataclasses import dataclass
 
+from dotcli.completion_kinds import COMPLETION_KINDS
 from dotcli.invariants import HOST_KIND_VALUES, WAKE_METHOD_VALUES
 from dotcli.version import get_version
-
-from ..completion_manager import DEFAULT_COMPLETION_KINDS
 
 
 class RichArgumentParser(argparse.ArgumentParser):
@@ -148,6 +147,97 @@ def build_parser() -> ParserBundle:
     )
     subparsers = parser.add_subparsers(dest="command", help="Available commands")
 
+    for command, description in (
+        ("plan", "Inspect the configured local deployment and its preconditions"),
+        ("diff", "Show deployment changes and conflicts without applying them"),
+    ):
+        preview = subparsers.add_parser(command, help=description)
+        preview.add_argument("--host")
+        preview.add_argument("--context")
+        preview.add_argument(
+            "--force",
+            action="store_true",
+            help="Preview native backup-and-replace policy; never apply",
+        )
+
+    verify = subparsers.add_parser(
+        "verify", help="Verify the selected local deployment without writing"
+    )
+    verify.add_argument("--host")
+    verify.add_argument("--context")
+
+    reconcile = subparsers.add_parser(
+        "reconcile", help="Reconcile a fresh local deployment plan transactionally"
+    )
+    reconcile.add_argument("--host")
+    reconcile.add_argument("--context")
+    reconcile.add_argument(
+        "--force",
+        action="store_true",
+        help="Back up unmanaged destinations before replacement",
+    )
+    reconcile.add_argument(
+        "--yes", action="store_true", help="Approve native local reconciliation"
+    )
+
+    transactions = subparsers.add_parser(
+        "transaction", help="Inspect and recover interrupted filesystem transactions"
+    )
+    transaction_commands = transactions.add_subparsers(
+        dest="transaction_command", required=True
+    )
+    transaction_commands.add_parser("list", help="List transaction journal status")
+    recover = transaction_commands.add_parser(
+        "recover", help="Resume rollback of an interrupted transaction"
+    )
+    recover.add_argument("id", help="Exact transaction ID")
+    recover.add_argument(
+        "--yes",
+        action="store_true",
+        required=True,
+        help="Approve rollback of the recorded mutation scope",
+    )
+
+    execution = subparsers.add_parser(
+        "execution",
+        help="Inspect shared live-operation admission and reconcile stopped operations",
+    )
+    execution_commands = execution.add_subparsers(
+        dest="execution_command", required=True
+    )
+    execution_commands.add_parser(
+        "status", help="Inspect the current execution reservation"
+    )
+    history = execution_commands.add_parser(
+        "history", help="List durable CLI and Web live-operation metadata"
+    )
+    history.add_argument("--limit", type=int, default=20)
+    history.add_argument(
+        "--legacy",
+        action="store_true",
+        help="Inspect preserved unassigned pre-M17 history (read-only)",
+    )
+    for action, help_text in (
+        ("receipt", "Inspect a shared execution receipt"),
+        ("cancel", "Request cancellation of a live operation"),
+    ):
+        command = execution_commands.add_parser(action, help=help_text)
+        command.add_argument("id", help="Exact execution reservation ID")
+        if action == "receipt":
+            command.add_argument(
+                "--legacy", action="store_true", help="Inspect an exact pre-M17 receipt"
+            )
+    reconcile = execution_commands.add_parser(
+        "reconcile", help="Acknowledge externally inspected stopped operation"
+    )
+    reconcile.add_argument("id", help="Exact execution reservation ID")
+    reconcile.add_argument(
+        "--yes",
+        action="store_true",
+        required=True,
+        help="Confirm effects inspected and filesystem recovery completed",
+    )
+
     # Host-info subcommand
     subparsers.add_parser(
         "host-info",
@@ -261,6 +351,28 @@ def build_parser() -> ParserBundle:
     config_subparsers = config_parser.add_subparsers(
         dest="config_command", help="Config commands"
     )
+    from dotcli.config_schemas import SCHEMA_KINDS
+
+    for command, description in (
+        ("schema", "Describe supported versioned configuration schemas"),
+        ("validate", "Validate active configuration without migration or writes"),
+    ):
+        command_parser = config_subparsers.add_parser(command, help=description)
+        command_parser.add_argument("kind", nargs="?", choices=SCHEMA_KINDS)
+        command_parser.add_argument("--schema-version", type=int, default=1)
+
+    effective_parser = config_subparsers.add_parser(
+        "effective", help="Inspect effective runtime configuration without writes"
+    )
+    effective_parser.add_argument("--host")
+    effective_parser.add_argument("--context")
+
+    desired_parser = config_subparsers.add_parser(
+        "desired", help="Compile canonical desired state without live probes or writes"
+    )
+    desired_parser.add_argument("--host")
+    desired_parser.add_argument("--context")
+
     split_parser = config_subparsers.add_parser(
         "split-dotclirc", help="Split dotclirc.yaml into canonical fragments"
     )
@@ -333,7 +445,7 @@ def build_parser() -> ParserBundle:
     )
     bin_add_parser.add_argument(
         "--completion-kind",
-        choices=tuple(DEFAULT_COMPLETION_KINDS),
+        choices=COMPLETION_KINDS,
         default="zsh",
         help="Completion script kind",
     )
@@ -506,6 +618,22 @@ def build_parser() -> ParserBundle:
             add_parser.add_argument(
                 "--secret-ref", help="Explicit secret reference key"
             )
+        if command_name == "env":
+            storage = sub.add_parser(
+                "secrets", help="Inspect or update encrypted secret storage"
+            )
+            commands = storage.add_subparsers(
+                dest="secret_storage_command", required=True
+            )
+            for action in ("status", "verify", "migrate", "rotate", "contain"):
+                command = commands.add_parser(action)
+                if action in {"migrate", "rotate", "contain"}:
+                    command.add_argument(
+                        "--yes",
+                        action="store_true",
+                        required=True,
+                        help="Approve atomic encrypted-store replacement",
+                    )
         edit_parser = sub.add_parser(
             "edit", help=f"Edit a managed {command_name} entry or open the manifest"
         )
@@ -642,7 +770,7 @@ def build_parser() -> ParserBundle:
     )
     completion_add_parser.add_argument(
         "--kind",
-        choices=tuple(DEFAULT_COMPLETION_KINDS),
+        choices=COMPLETION_KINDS,
         default="zsh",
         help="Completion script kind",
     )
@@ -1623,7 +1751,7 @@ def build_parser() -> ParserBundle:
 
     # Git push subcommand
     git_push_parser = git_subparsers.add_parser(
-        "push", help="Push changes to the remote git repository"
+        "push", help="Publish the current branch to one configured remote"
     )
     git_push_parser.add_argument(
         "-d",
@@ -1652,9 +1780,7 @@ def build_parser() -> ParserBundle:
         "--auto-add",
         dest="auto_add",
         action="store_true",
-        help=(
-            "Stage all unstaged and untracked files before committing and pushing"
-        ),
+        help=("Stage all unstaged and untracked files before committing and pushing"),
     )
     git_push_parser.add_argument(
         "-a",
@@ -1666,7 +1792,7 @@ def build_parser() -> ParserBundle:
 
     # Git pull subcommand
     git_pull_parser = git_subparsers.add_parser(
-        "pull", help="Pull changes from the remote git repository"
+        "pull", help="Fast-forward from the configured upstream branch"
     )
     git_pull_parser.add_argument(
         "-a",
@@ -1687,7 +1813,7 @@ def build_parser() -> ParserBundle:
 
     # Git status subcommand
     git_status_parser = git_subparsers.add_parser(
-        "status", help="Check git status and discrepancies between local and remote"
+        "status", help="Show local Git status without contacting remotes"
     )
     git_status_parser.add_argument(
         "-d",
@@ -1701,7 +1827,7 @@ def build_parser() -> ParserBundle:
 
     # Git resolve subcommand
     git_resolve_parser = git_subparsers.add_parser(
-        "resolve", help="Resolve merge conflicts by accepting incoming changes"
+        "resolve", help="Resolve conflicts using Git index stage 3 (theirs)"
     )
     git_resolve_parser.add_argument(
         "-d",
@@ -1711,6 +1837,19 @@ def build_parser() -> ParserBundle:
     )
     git_resolve_parser.add_argument(
         "-v", "--verbose", action="store_true", help="Verbose output"
+    )
+
+    git_subparsers.add_parser(
+        "recovery", help="Inspect interrupted Git operations without writing"
+    )
+    git_continue = git_subparsers.add_parser(
+        "continue", help="Continue an explicitly reviewed Git operation"
+    )
+    git_continue.add_argument(
+        "--review", required=True, help="Exact review digest from git recovery"
+    )
+    git_continue.add_argument(
+        "--yes", action="store_true", required=True, help="Approve native continuation"
     )
 
     web_parser = subparsers.add_parser("web", help="Launch the local web UI")

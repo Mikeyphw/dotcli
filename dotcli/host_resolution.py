@@ -1,9 +1,11 @@
 from __future__ import annotations
 
-import os
 import subprocess
 from typing import Any
 
+from dotcli.runtime_context import current_runtime, runtime_env
+
+from .cancellation import run_cancellable
 from .invariants import (
     configured_host_names,
     enabled_host_names,
@@ -26,9 +28,12 @@ def normalize_host_name(value: str | None) -> str:
 
 
 def _hostname_command() -> str:
+    active = current_runtime()
+    if active is not None:
+        return active.hostname
     try:
-        result = subprocess.run(
-            ["hostname"], check=True, capture_output=True, text=True
+        result = run_cancellable(
+            ["hostname"], mutating=False, check=True, capture_output=True, text=True
         )
     except (OSError, subprocess.SubprocessError):
         return ""
@@ -65,8 +70,8 @@ def host_detection_details() -> dict[str, Any]:
     hosts = _configured_hosts()
     configured = configured_host_names(hosts) if hosts else []
     enabled = enabled_host_names(hosts) if hosts else []
-    env_override_raw = os.environ.get("DOTCLI_HOST", "").strip()
-    hostname_env_raw = os.environ.get("HOSTNAME", "").strip()
+    env_override_raw = runtime_env("DOTCLI_HOST", "").strip()
+    hostname_env_raw = runtime_env("HOSTNAME", "").strip()
     hostname_cmd_raw = _hostname_command()
 
     env_override = normalize_host_name(env_override_raw)
@@ -82,7 +87,7 @@ def host_detection_details() -> dict[str, Any]:
     termux_match = (
         _resolve_detected("termux", hosts)
         if hosts
-        else ("termux" if os.environ.get("TERMUX_VERSION") else None)
+        else ("termux" if runtime_env("TERMUX_VERSION") else None)
     )
 
     if env_override_raw and explicit:
@@ -94,7 +99,7 @@ def host_detection_details() -> dict[str, Any]:
     elif cmd_match:
         resolved = cmd_match
         reason = "hostname command"
-    elif os.environ.get("TERMUX_VERSION") and termux_match:
+    elif runtime_env("TERMUX_VERSION") and termux_match:
         resolved = termux_match
         reason = "TERMUX_VERSION"
     elif env_override_raw:
@@ -111,7 +116,7 @@ def host_detection_details() -> dict[str, Any]:
         "env_override_normalized": env_override,
         "hostname_env_normalized": hostname_env,
         "hostname_cmd_normalized": hostname_cmd,
-        "termux_version": os.environ.get("TERMUX_VERSION", ""),
+        "termux_version": runtime_env("TERMUX_VERSION", ""),
     }
 
 

@@ -10,6 +10,7 @@ from rich.console import Console
 from dotcli.cli.presenters import print_success, render_issue_list
 from dotcli.host_resolution import get_host
 from dotcli.paths import DOTFILES_DIR, config_file, legacy_config_files, tracking_dir
+from dotcli.runtime_context import runtime_home, runtime_path
 from dotcli.services.symlinks import (
     apply_symlink_plan,
     load_symlink_config,
@@ -39,8 +40,8 @@ def plan_cli_symlinks(
     plan = plan_symlinks(
         config,
         target_hosts=target_hosts,
-        dotfiles_dir=dotfiles_dir or DOTFILES_DIR,
-        home_dir=home_dir or Path.home(),
+        dotfiles_dir=dotfiles_dir or runtime_path("dotfiles", DOTFILES_DIR),
+        home_dir=home_dir or runtime_home(),
     )
     total_links = sum(len(items) for items in plan.values())
     return (

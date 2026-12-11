@@ -1,26 +1,48 @@
 from __future__ import annotations
 
 import json
-import os
-import re
 import threading
 import time
 import uuid
 from collections import deque
+from contextlib import nullcontext
+from contextvars import Context
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Callable
 
+from dotcli.cancellation import (
+    CancellationToken,
+    OperationCancelled,
+    cancellation_scope,
+    checkpoint,
+    cleanup_scope,
+    require_supervision_complete,
+)
 from dotcli.config_io import atomic_write_text
-from dotcli.errors import ValidationError
+from dotcli.errors import ValidationError, translate_legacy_error
+from dotcli.execution_coordinator import (
+    ExecutionLease,
+    execution_scope,
+    execution_status,
+    inspection_scope,
+    reconcile_execution,
+    unresolved_transactions,
+)
+from dotcli.execution_progress import ACTIONS
+from dotcli.exit_codes import map_exception_to_exit_code
 from dotcli.host_resolution import get_host
 from dotcli.paths import HOME_DIR
+from dotcli.runtime_context import current_runtime, runtime_scope
 from dotcli.services import rsync as rsync_service
+from dotcli.state_storage import context_directory, read_private_state
+from dotcli.subprocess_supervision import SupervisionError
+from dotcli.web.security import redact_web_text as redact_sensitive_text
 from dotcli.web.state import (
     ActionResultEntry,
     ActionResultState,
     OperationsPageState,
+    _resolve_git_operation_targets,
     run_operation_action_with_stream,
 )
 
@@ -45,24 +67,10 @@ def format_duration(duration_seconds: float | None) -> str:
     return f"{hours}h {minutes}m {seconds}s"
 
 
-SECRET_PATTERNS = (
-    re.compile(r"(?i)(password|passwd|token|secret|api[_-]?key)(\s*[=:]\s*)([^\s&;]+)"),
-    re.compile(r"(?i)(bearer\s+)([a-z0-9._~+/=-]{8,})"),
-)
 MAX_JOB_LINES = 400
 MAX_LINE_CHARS = 4_000
 MAX_HISTORY_BYTES = 512 * 1024
 MUTATING_ACTIONS = {"git-pull", "git-push", "git-resolve", "rsync-sync", "rsync-exec"}
-
-
-def redact_sensitive_text(value: object) -> str:
-    text = str(value)
-    for pattern in SECRET_PATTERNS:
-        if pattern.pattern.lower().startswith("(?i)(bearer"):
-            text = pattern.sub(r"\1[redacted]", text)
-        else:
-            text = pattern.sub(r"\1\2[redacted]", text)
-    return text
 
 
 def _bounded_line(value: object) -> str:
@@ -87,6 +95,12 @@ class OperationStreamJob:
     result_state: OperationsPageState | None = None
     cancel_requested: bool = False
     worker_started: bool = False
+    terminal_pending: bool = False
+    recovery_acknowledged: bool = False
+    coordinated: bool = False
+    cancellation: CancellationToken = field(
+        default_factory=CancellationToken, repr=False, compare=False
+    )
 
     @property
     def started_at(self) -> str:
@@ -142,6 +156,8 @@ class OperationStreamJob:
             "duration_seconds": self.duration_seconds,
             "duration_text": format_duration(self.duration_seconds),
             "cancel_requested": self.cancel_requested,
+            "recovery_acknowledged": self.recovery_acknowledged,
+            "coordinated": self.coordinated,
             "result": (
                 {
                     "ok": bool(result.ok) if result else None,
@@ -173,7 +189,8 @@ def _ensure_history_parent() -> None:
 
 
 class OperationStreamManager:
-    def __init__(self) -> None:
+    def __init__(self, *, runtime=None) -> None:
+        self._runtime = runtime
         self._jobs: dict[str, OperationStreamJob] = {}
         self._events: dict[str, deque[tuple[int, str]]] = {}
         self._next_event_id: dict[str, int] = {}
@@ -181,19 +198,40 @@ class OperationStreamManager:
         self._lock = threading.Lock()
         self._history_lock = threading.Lock()
         self.history_diagnostics: list[str] = []
-        self._load_history()
+        self._history_unwritable = False
+        with runtime_scope(runtime) if runtime is not None else nullcontext():
+            self._load_history()
+
+    def _require_runtime(self):
+        if current_runtime() != self._runtime:
+            raise ValidationError(
+                "Operation manager belongs to a different runtime context."
+            )
+
+    @property
+    def _history_path(self):
+        if self._runtime is None:
+            return OPERATIONS_HISTORY_PATH
+        return context_directory(self._runtime, "web") / "operations-history.json"
 
     @staticmethod
     def _is_mutating(action: str) -> bool:
-        return str(action or "").strip().lower() in MUTATING_ACTIONS
+        return str(action or "").strip().lower().replace(" ", "-") in MUTATING_ACTIONS
 
     def _has_running_mutation_locked(self) -> OperationStreamJob | None:
         for job in self._jobs.values():
             if (
-                job.completed_at is None
-                and job.status in {"running", "queued", "starting", "cancel-requested"}
-                and self._is_mutating(job.action)
+                self._is_mutating(job.action)
                 and not job.dry_run
+                and (
+                    job.terminal_pending
+                    or job.completed_at is None
+                    or (
+                        job.status == "recovery-required"
+                        and not job.recovery_acknowledged
+                        and not job.coordinated
+                    )
+                )
             ):
                 return job
         return None
@@ -204,9 +242,18 @@ class OperationStreamManager:
             key=lambda job: (job.completed_at or job.created_at),
             reverse=True,
         )
-        active = [job for job in jobs if job.completed_at is None]
-        finished = [job for job in jobs if job.completed_at is not None]
-        keep_ids = {job.job_id for job in active + finished[:max(0, MAX_PERSISTED_JOBS - len(active))]}
+        active = [
+            job
+            for job in jobs
+            if job.completed_at is None
+            or job.terminal_pending
+            or (job.status == "recovery-required" and not job.recovery_acknowledged)
+        ]
+        finished = [job for job in jobs if job not in active]
+        keep_ids = {
+            job.job_id
+            for job in active + finished[: max(0, MAX_PERSISTED_JOBS - len(active))]
+        }
         for job_id in list(self._jobs):
             if job_id not in keep_ids:
                 self._jobs.pop(job_id, None)
@@ -233,7 +280,16 @@ class OperationStreamManager:
             self._jobs.values(),
             key=lambda job: (job.completed_at or job.created_at),
             reverse=True,
-        )[:MAX_PERSISTED_JOBS]
+        )
+        protected = [
+            job
+            for job in jobs
+            if job.completed_at is None
+            or job.terminal_pending
+            or (job.status == "recovery-required" and not job.recovery_acknowledged)
+        ]
+        others = [job for job in jobs if job not in protected]
+        jobs = protected + others[: max(0, MAX_PERSISTED_JOBS - len(protected))]
         return {
             "schema_version": HISTORY_SCHEMA_VERSION,
             "jobs": [job.snapshot() for job in jobs],
@@ -245,30 +301,65 @@ class OperationStreamManager:
     def _persist_history(self) -> None:
         try:
             with self._history_lock:
-                _ensure_history_parent()
+                if self._history_unwritable:
+                    return
+                if self._runtime is None:
+                    self._history_path.parent.mkdir(parents=True, exist_ok=True)
+                else:
+                    context_directory(self._runtime, "web", create=True)
+                    try:
+                        read_private_state(self._history_path, limit=MAX_HISTORY_BYTES)
+                    except FileNotFoundError:
+                        pass
                 with self._lock:
                     self._enforce_history_bounds_locked()
                     payload = self._history_payload_unbounded()
                 rendered = json.dumps(payload, indent=2) + "\n"
-                atomic_write_text(OPERATIONS_HISTORY_PATH, rendered)
-        except Exception as exc:
+
+                # History is bookkeeping, not part of the operation's own
+                # filesystem transaction or cancellation context.
+                def write_history():
+                    with (
+                        runtime_scope(self._runtime)
+                        if self._runtime is not None
+                        else nullcontext()
+                    ), cleanup_scope():
+                        atomic_write_text(self._history_path, rendered, mode=0o600)
+
+                Context().run(write_history)
+        # history failure must not strand worker finalization
+        except Exception as exc:  # noqa: BLE001
             message = f"Operation history could not be saved atomically: {exc}"
             if message not in self.history_diagnostics:
                 self.history_diagnostics.append(message)
 
     def _backup_corrupt_history(self, exc: Exception) -> None:
-        if not OPERATIONS_HISTORY_PATH.exists():
+        if not self._history_path.exists():
             return
+        if self._runtime is not None:
+            try:
+                read_private_state(self._history_path, limit=MAX_HISTORY_BYTES)
+            except (OSError, ValueError):
+                self._history_unwritable = True
+                self.history_diagnostics.append(
+                    "Unsafe operation history preserved without modification"
+                )
+                return
         stamp = datetime.now(tz=timezone.utc).strftime("%Y%m%dT%H%M%S")
-        backup = OPERATIONS_HISTORY_PATH.with_name(
-            f"{OPERATIONS_HISTORY_PATH.name}.corrupt-{stamp}-{uuid.uuid4().hex[:8]}"
+        backup = self._history_path.with_name(
+            f"{self._history_path.name}.corrupt-{stamp}-{uuid.uuid4().hex[:8]}"
         )
         try:
-            os.replace(OPERATIONS_HISTORY_PATH, backup)
+            from dotcli.asset_transactions import transaction_move
+
+            transaction_move(self._history_path, backup)
             self.history_diagnostics.append(
                 f"Corrupt operation history was preserved at {backup}: {exc}"
             )
-        except Exception as backup_exc:
+        # preserve both failure diagnostics
+        except Exception as backup_exc:  # noqa: BLE001
+            if self._runtime is not None:
+                self._history_unwritable = True
             self.history_diagnostics.append(
                 "Operation history is corrupt and could not be backed up: "
                 f"{exc}; backup failed: {backup_exc}"
@@ -309,23 +400,29 @@ class OperationStreamManager:
         )
 
     def _load_history(self) -> None:
-        if not OPERATIONS_HISTORY_PATH.exists():
+        if not self._history_path.exists():
             return
         try:
-            payload = json.loads(OPERATIONS_HISTORY_PATH.read_text(encoding="utf-8"))
+            if self._runtime is None:
+                raw = self._history_path.read_text(encoding="utf-8")
+            else:
+                raw = read_private_state(self._history_path, limit=MAX_HISTORY_BYTES)
+            payload = json.loads(raw)
             if not isinstance(payload, dict):
-                raise ValueError("history root must be an object")
+                raise TypeError("history root must be an object")
             version = int(payload.get("schema_version", 1))
             if version not in {1, HISTORY_SCHEMA_VERSION}:
                 raise ValueError(f"unsupported history schema version {version}")
             raw_jobs = payload.get("jobs", [])
             if not isinstance(raw_jobs, list):
-                raise ValueError("history jobs must be a list")
+                raise TypeError("history jobs must be a list")
 
             converted_running = False
+            skipped_external = False
+            shared = None
             for item in raw_jobs:
                 if not isinstance(item, dict):
-                    raise ValueError("history job entries must be objects")
+                    raise TypeError("history job entries must be objects")
                 status = str(item.get("status") or "completed")
                 completed_at = (
                     float(item.get("completed_at"))
@@ -333,8 +430,25 @@ class OperationStreamManager:
                     else None
                 )
                 summary = str(item.get("summary") or "")
-                if status in {"running", "queued", "starting", "cancel-requested"} and completed_at is None:
-                    status = "interrupted"
+                if (
+                    status
+                    in {"running", "queued", "starting", "cancel-requested", "stopping"}
+                    and completed_at is None
+                ):
+                    if item.get("coordinated"):
+                        if shared is None:
+                            shared = execution_status()
+                        if shared["status"] == "running":
+                            # Another manager may own this job. Do not fabricate
+                            # a terminal interruption or expose a local cancel action.
+                            skipped_external = True
+                            continue
+                    status = (
+                        "recovery-required"
+                        if self._is_mutating(str(item.get("action")))
+                        and not bool(item.get("dry_run", True))
+                        else "interrupted"
+                    )
                     completed_at = time.time()
                     summary = summary or "Operation interrupted by server restart."
                     if "restart" not in summary.lower():
@@ -353,15 +467,21 @@ class OperationStreamManager:
                     lines=[_bounded_line(line) for line in item.get("lines", [])],
                     created_at=float(item.get("created_at") or time.time()),
                     completed_at=completed_at,
+                    cancel_requested=bool(item.get("cancel_requested", False)),
+                    recovery_acknowledged=bool(
+                        item.get("recovery_acknowledged", False)
+                    ),
+                    coordinated=bool(item.get("coordinated", False)),
                 )
                 job.result_state = self._result_state_from_snapshot(job, item)
                 self._jobs[job.job_id] = job
                 self._events[job.job_id] = deque()
                 self._next_event_id[job.job_id] = 1
                 self._conditions[job.job_id] = threading.Condition()
-            if version == 1 or converted_running:
+            if (version == 1 or converted_running) and not skipped_external:
                 self._persist_history()
-        except Exception as exc:
+        # corrupt history must not prevent recovery UI startup
+        except Exception as exc:  # noqa: BLE001
             self._jobs.clear()
             self._events.clear()
             self._next_event_id.clear()
@@ -382,25 +502,56 @@ class OperationStreamManager:
             return self._jobs.get(job_id)
 
     def cancel_job(self, job_id: str) -> OperationStreamJob | None:
+        self._require_runtime()
         with self._lock:
             job = self._jobs.get(job_id)
             if job is None:
                 return None
-            if job.completed_at is None:
+            if job.completed_at is None and not job.cancel_requested:
                 job.cancel_requested = True
+                job.cancellation.request()
                 job.status = "cancel-requested"
                 job.summary = (
                     "Cancellation requested; the active worker must finish safely."
-                    if job.worker_started else "Cancellation requested before execution."
+                    if job.worker_started
+                    else "Cancellation requested before execution."
                 )
                 condition = self._conditions.get(job_id)
                 if condition:
                     with condition:
                         self._append_event_locked(
                             job_id,
-                            json.dumps({"type": "cancel-requested", "snapshot": job.snapshot()}),
+                            json.dumps(
+                                {"type": "cancel-requested", "snapshot": job.snapshot()}
+                            ),
                         )
                         condition.notify_all()
+        self._persist_history()
+        return job
+
+    def acknowledge_recovery(self, job_id: str) -> OperationStreamJob:
+        """Record explicit operator reconciliation; never infer external rollback."""
+        self._require_runtime()
+        with self._lock:
+            job = self._jobs.get(job_id)
+            if (
+                job is None
+                or job.completed_at is None
+                or job.terminal_pending
+                or job.status != "recovery-required"
+            ):
+                raise ValidationError(
+                    "No stopped recovery-required job matches that ID."
+                )
+            if not job.recovery_acknowledged:
+                if job.coordinated:
+                    # The shared authority, not history, determines whether a
+                    # stopped operation can release its reservation.
+                    status = execution_status()
+                    if status["status"] != "idle":
+                        reconcile_execution(job_id)
+                job.recovery_acknowledged = True
+                job.summary += " Operator confirmed external reconciliation; not automatically verified."
         self._persist_history()
         return job
 
@@ -412,27 +563,56 @@ class OperationStreamManager:
         dry_run: bool,
         selected_hosts: list[str],
         runner: Callable[[Callable[[str], None]], OperationsPageState],
+        inline: bool = False,
     ) -> OperationStreamJob:
+        self._require_runtime()
         job = OperationStreamJob(
             job_id=uuid.uuid4().hex,
             action=action,
             scope=scope,
             dry_run=dry_run,
             selected_hosts=list(selected_hosts),
+            terminal_pending=True,
         )
+        lease = None
         with self._lock:
             if self._is_mutating(action) and not dry_run:
                 running = self._has_running_mutation_locked()
                 if running is not None:
+                    if running.status == "recovery-required":
+                        raise ValidationError(
+                            f"Operation {running.job_id} requires reconciliation before another live mutation."
+                        )
                     raise ValidationError(
                         "Another live mutating operation is already running: "
-                        f"{running.job_id}. Wait for it to finish or cancel it before starting a new live mutation."
+                        f"{running.job_id}. Wait for it to stop and reconcile before starting a new live mutation."
                     )
+                lease = ExecutionLease.acquire(
+                    "web",
+                    str(action).strip().lower().replace(" ", "-"),
+                    identifier=job.job_id,
+                    contract_action=(
+                        str(action).strip().lower().replace(" ", "-")
+                        if str(action).strip().lower().replace(" ", "-") in ACTIONS
+                        else None
+                    ),
+                )
+                job.coordinated = True
             self._jobs[job.job_id] = job
             self._events[job.job_id] = deque()
             self._next_event_id[job.job_id] = 1
             self._conditions[job.job_id] = threading.Condition()
-        self._persist_history()
+        try:
+            self._persist_history()
+        except BaseException:
+            if lease is not None:
+                lease.finish(outcome="error")
+            with self._lock:
+                job.status = "error"
+                job.summary = "Operation registration interrupted before worker launch."
+                job.completed_at = time.time()
+                job.terminal_pending = False
+            raise
 
         def emit(line: str) -> None:
             rendered = _bounded_line(line)
@@ -444,6 +624,17 @@ class OperationStreamManager:
                 self._append_event_locked(job.job_id, payload)
                 self._conditions[job.job_id].notify_all()
             self._persist_history()
+
+        def mark_stopping() -> None:
+            with self._lock:
+                job.status = "stopping"
+                job.summary = "Stopping execution and reconciling effects; mutation guard retained."
+            self._push_event(
+                job.job_id, json.dumps({"type": "stopping", "snapshot": job.snapshot()})
+            )
+            self._persist_history()
+
+        job.cancellation.on_stopping = mark_stopping
 
         def run() -> None:
             event_payload: str | None = None
@@ -457,9 +648,17 @@ class OperationStreamManager:
                         job.status = "cancelled"
                         job.summary = "Cancelled before execution; no worker ran."
                         job.completed_at = time.time()
-                    event_payload = json.dumps({"type": "done", "snapshot": job.snapshot()})
+                    event_payload = json.dumps(
+                        {"type": "done", "snapshot": job.snapshot()}
+                    )
                     return
-                state = runner(emit)
+                with (
+                    cancellation_scope(job.cancellation),
+                    inspection_scope() if lease is None else execution_scope(lease),
+                ):
+                    checkpoint()
+                    state = runner(emit)
+                    require_supervision_complete()
                 job.result_state = state
                 if state.result:
                     sanitized_entries = [
@@ -496,6 +695,8 @@ class OperationStreamManager:
                     if state.result.selected_hosts:
                         job.selected_hosts = list(state.result.selected_hosts)
                     status = "success" if state.result.ok else "error"
+                    if lease is not None:
+                        lease.exit_code = 0 if state.result.ok else 5
                 else:
                     status = "success"
                     job.summary = "Operation finished."
@@ -505,23 +706,130 @@ class OperationStreamManager:
                     job.status = status
                     job.completed_at = time.time()
                 event_payload = json.dumps({"type": "done", "snapshot": job.snapshot()})
-            except Exception as exc:  # pragma: no cover
+            # worker boundary must finalize even on interrupt/SystemExit
+            except BaseException as exc:  # noqa: BLE001
+                if lease is not None:
+                    lease.exit_code = (
+                        130
+                        if isinstance(exc, OperationCancelled)
+                        else (
+                            map_exception_to_exit_code(translate_legacy_error(exc))
+                            if isinstance(exc, Exception)
+                            else 1
+                        )
+                    )
+                # Rollback failure can replace the cancellation exception. Do
+                # not turn a failed recovery into a successful cancellation.
                 with self._lock:
-                    job.status = "error"
-                    job.summary = redact_sensitive_text(exc)
+                    if isinstance(exc, OperationCancelled):
+                        job.status = (
+                            "recovery-required"
+                            if exc.recovery_required
+                            else "cancelled"
+                        )
+                    elif job.cancellation.supervision_failure is not None or (
+                        isinstance(exc, SupervisionError) and exc.recovery_required
+                    ):
+                        job.status = "recovery-required"
+                    elif not isinstance(exc, Exception) or job.cancel_requested:
+                        job.status = (
+                            "recovery-required"
+                            if self._is_mutating(job.action) and not job.dry_run
+                            else "error"
+                        )
+                    else:
+                        job.status = "error"
+                    job.summary = redact_sensitive_text(exc) or type(exc).__name__
+                    if job.status == "recovery-required":
+                        job.summary += " Inspect affected resources before acknowledging reconciliation."
                     job.append_line(job.summary)
                     job.completed_at = time.time()
                 event_payload = json.dumps(
                     {"type": "error", "line": job.summary, "snapshot": job.snapshot()}
                 )
             finally:
+                if lease is not None:
+                    try:
+                        unresolved = unresolved_transactions(
+                            identifier=lease.identifier
+                        )
+                        if (
+                            unresolved
+                            or lease.progress_failure
+                            or job.cancellation.batch_reconciliation_required
+                        ):
+                            with self._lock:
+                                job.status = "recovery-required"
+                                if job.cancellation.batch_reconciliation_required:
+                                    job.summary += " Synchronization effects are uncertain. Inspect affected hosts before acknowledging reconciliation."
+                                else:
+                                    job.summary += " Unresolved execution evidence requires recovery."
+                                if lease.exit_code in (None, 0):
+                                    lease.exit_code = 5
+                            event_payload = json.dumps(
+                                {"type": "error", "snapshot": job.snapshot()}
+                            )
+                        lease.finish(
+                            uncertain=job.status == "recovery-required",
+                            outcome=job.status,
+                        )
+                    # any lease-finalization failure requires reconciliation
+                    except Exception as exc:  # noqa: BLE001
+                        with self._lock:
+                            job.status = "recovery-required"
+                            job.summary = (
+                                "Execution reservation could not be finalized: "
+                                + redact_sensitive_text(exc)
+                            )
+                        event_payload = json.dumps(
+                            {"type": "error", "snapshot": job.snapshot()}
+                        )
                 self._persist_history()
-                if event_payload is not None:
-                    self._push_event(job.job_id, event_payload)
                 with self._conditions[job.job_id]:
+                    if event_payload is not None:
+                        self._append_event_locked(job.job_id, event_payload)
+                    job.terminal_pending = False
                     self._conditions[job.job_id].notify_all()
 
-        threading.Thread(target=run, daemon=True).start()
+        if inline:
+            run()
+        else:
+            launch = threading.Event()
+            allowed = False
+
+            runtime = current_runtime()
+
+            def worker():
+                launch.wait()
+                if allowed:
+                    with (
+                        runtime_scope(runtime) if runtime is not None else nullcontext()
+                    ):
+                        run()
+
+            try:
+                threading.Thread(target=worker, daemon=True).start()
+                allowed = True
+            except BaseException as exc:
+                if lease is not None:
+                    lease.finish(outcome="error")
+                with self._lock:
+                    job.status = "error"
+                    job.summary = "Worker could not start: " + redact_sensitive_text(
+                        exc
+                    )
+                    job.completed_at = time.time()
+                self._persist_history()
+                with self._conditions[job.job_id]:
+                    self._append_event_locked(
+                        job.job_id,
+                        json.dumps({"type": "error", "snapshot": job.snapshot()}),
+                    )
+                    job.terminal_pending = False
+                    self._conditions[job.job_id].notify_all()
+                raise
+            finally:
+                launch.set()
         return job
 
     def _append_event_locked(self, job_id: str, payload: str) -> int:
@@ -560,27 +868,44 @@ class OperationStreamManager:
                     for event_id, payload in self._events[job_id]
                     if event_id > cursor
                 ]
-                if not pending and self._jobs[job_id].completed_at is None:
+                if not pending and (
+                    self._jobs[job_id].completed_at is None
+                    or self._jobs[job_id].terminal_pending
+                ):
                     condition.wait(timeout=5.0)
                     pending = [
                         (event_id, payload)
                         for event_id, payload in self._events[job_id]
                         if event_id > cursor
                     ]
-                completed = self._jobs[job_id].completed_at is not None
+                completed = (
+                    self._jobs[job_id].completed_at is not None
+                    and not self._jobs[job_id].terminal_pending
+                )
             for event_id, payload in pending:
                 cursor = event_id
-                yield (
-                    f"id: {event_id}\n"
-                    f"event: message\ndata: {payload}\n\n"
-                )
+                yield (f"id: {event_id}\n" f"event: message\ndata: {payload}\n\n")
             if completed:
                 break
         end_id = self._push_event(job_id, json.dumps({"type": "end"}))
         yield f"id: {end_id}\n" + 'event: end\ndata: {"type": "end"}\n\n'
 
 
-stream_manager = OperationStreamManager()
+class _LegacyStreamManager:
+    """Defer legacy global history access until an unbound caller needs it."""
+
+    def __init__(self):
+        self._instance = None
+        self._init_lock = threading.Lock()
+
+    def __getattr__(self, name):
+        with self._init_lock:
+            if self._instance is None:
+                self._instance = Context().run(OperationStreamManager)
+            return getattr(self._instance, name)
+
+
+stream_manager = _LegacyStreamManager()
 
 
 def start_streamed_operation(
@@ -592,26 +917,44 @@ def start_streamed_operation(
     command: str | None = None,
     dry_run: bool = True,
     verbose: bool = False,
+    git_remote: bool = False,
+    manager: OperationStreamManager | None = None,
 ):
     normalized_action = str(action or "").strip().lower()
-    if normalized_action.startswith("git-"):
+    if git_remote:
+        with inspection_scope():
+            remote_hosts = _resolve_git_operation_targets(
+                normalized_action, hosts, all_hosts
+            )
+        selected_hosts = (
+            ["local", *remote_hosts]
+            if normalized_action == "git-push"
+            else [*remote_hosts, "local"]
+        )
+    elif normalized_action.startswith("git-"):
         selected_hosts = ["local"]
     elif all_hosts:
         try:
-            selected_hosts = sorted(str(value) for value in rsync_service.get_hosts())
-        except Exception:
+            with inspection_scope():
+                selected_hosts = rsync_service.select_rsync_targets(
+                    sorted(str(value) for value in rsync_service.get_hosts()),
+                    current=get_host(),
+                    selected=[],
+                    all_hosts=True,
+                )
+        # downstream validation still rejects an invalid host inventory
+        except Exception:  # noqa: BLE001
             selected_hosts = []
     elif hosts:
         selected_hosts = [str(value) for value in hosts if str(value)]
     elif host:
         selected_hosts = [str(host)]
     else:
-        selected_hosts = [get_host()]
-    selected_scope = (
-        ", ".join(selected_hosts) if selected_hosts else "no targets"
-    )
+        with inspection_scope():
+            selected_hosts = [get_host()]
+    selected_scope = ", ".join(selected_hosts) if selected_hosts else "no targets"
 
-    return stream_manager.start_job(
+    return (manager or stream_manager).start_job(
         action=action,
         scope=selected_scope,
         dry_run=dry_run,
@@ -625,5 +968,6 @@ def start_streamed_operation(
             dry_run=dry_run,
             verbose=verbose,
             emit=emit,
+            **({"git_remote": True} if git_remote else {}),
         ),
     )

@@ -1,4 +1,5 @@
 """M02: exercise actual filesystem behavior, not source-pattern assertions."""
+
 from __future__ import annotations
 
 import ctypes
@@ -27,8 +28,19 @@ def test_rollback_restores_bytes_mode_owner_timestamps(tmp_path):
         config_io.atomic_write_text(target, "candidate", mode=0o700)
         raise RuntimeError("late")
     after = target.stat()
-    assert (after.st_mode, after.st_uid, after.st_gid, after.st_atime_ns, after.st_mtime_ns) == (
-        before.st_mode, before.st_uid, before.st_gid, before.st_atime_ns, before.st_mtime_ns)
+    assert (
+        after.st_mode,
+        after.st_uid,
+        after.st_gid,
+        after.st_atime_ns,
+        after.st_mtime_ns,
+    ) == (
+        before.st_mode,
+        before.st_uid,
+        before.st_gid,
+        before.st_atime_ns,
+        before.st_mtime_ns,
+    )
     assert target.read_bytes() == b"original"
     assert not list(tmp_path.glob(".*.tmp"))
 
@@ -60,7 +72,11 @@ def test_symlink_rollback_keeps_target_unmodified_and_restores_link_time(tmp_pat
     original.write_text("do not touch")
     target = tmp_path / "link"
     target.symlink_to("original")
-    os.utime(target, ns=(1_600_000_000_000_000_000, 1_600_000_001_000_000_000), follow_symlinks=False)
+    os.utime(
+        target,
+        ns=(1_600_000_000_000_000_000, 1_600_000_001_000_000_000),
+        follow_symlinks=False,
+    )
     before = target.lstat()
     with pytest.raises(RuntimeError), FilesystemTransaction([target]):
         target.unlink()
@@ -94,7 +110,10 @@ def test_parent_replacement_cannot_redirect_rollback(tmp_path):
     target = parent / "file"
     target.write_text("before")
     moved = tmp_path / "moved"
-    with pytest.raises(OSError, match="rollback incomplete.*parent identity changed"), FilesystemTransaction([target]):
+    with (
+        pytest.raises(OSError, match="rollback incomplete.*parent identity changed"),
+        FilesystemTransaction([target]),
+    ):
         config_io.atomic_write_text(target, "candidate")
         parent.rename(moved)
         parent.mkdir()
@@ -109,7 +128,10 @@ def test_new_parent_symlink_is_not_followed_or_removed(tmp_path):
     outside.mkdir()
     (outside / "file").write_text("independent")
     missing = tmp_path / "missing"
-    with pytest.raises(OSError, match="rollback incomplete"), FilesystemTransaction([missing / "file"]):
+    with (
+        pytest.raises(OSError, match="rollback incomplete"),
+        FilesystemTransaction([missing / "file"]),
+    ):
         missing.symlink_to(outside)
         config_io.atomic_write_text(missing / "file", "candidate")
     assert missing.is_symlink()
@@ -122,7 +144,10 @@ def test_physical_alias_overlap_refused_before_mutation(tmp_path):
     alias = tmp_path / "alias"
     alias.symlink_to(real, target_is_directory=True)
     (real / "leaf").write_text("before")
-    with pytest.raises(ValueError, match="Overlapping physical"), FilesystemTransaction([real / "leaf", alias / "leaf"]):
+    with (
+        pytest.raises(ValueError, match="Overlapping physical"),
+        FilesystemTransaction([real / "leaf", alias / "leaf"]),
+    ):
         pytest.fail("ambiguous physical mutation admitted")
     assert (real / "leaf").read_text() == "before"
 
@@ -132,7 +157,10 @@ def test_changed_backup_preserved_and_rollback_refused(tmp_path, tamper):
     target = tmp_path / "file"
     target.write_text("original")
     backup = tmp_path / "backup"
-    with pytest.raises(OSError, match="rollback incomplete.*Original backup changed"), FilesystemTransaction([target]) as transaction:
+    with (
+        pytest.raises(OSError, match="rollback incomplete.*Original backup changed"),
+        FilesystemTransaction([target]) as transaction,
+    ):
         transaction.move_aside(target, backup)
         target.write_text("candidate")
         if tamper == "content":
@@ -186,7 +214,9 @@ def _create_hardlink_fixture(target: Path, alias: Path) -> None:
 
 
 @pytest.mark.parametrize("missing_python_link", [False, True])
-def test_hardlink_nonmove_refuses_without_splitting_alias(tmp_path, monkeypatch, missing_python_link):
+def test_hardlink_nonmove_refuses_without_splitting_alias(
+    tmp_path, monkeypatch, missing_python_link
+):
     target = tmp_path / "file"
     target.write_text("original")
     alias = tmp_path / "alias"
@@ -195,7 +225,10 @@ def test_hardlink_nonmove_refuses_without_splitting_alias(tmp_path, monkeypatch,
     _create_hardlink_fixture(target, alias)
     assert target.stat().st_nlink >= 2
     assert target.stat().st_ino == alias.stat().st_ino
-    with pytest.raises(ValueError, match="Hard-linked"), FilesystemTransaction([target]):
+    with (
+        pytest.raises(ValueError, match="Hard-linked"),
+        FilesystemTransaction([target]),
+    ):
         pytest.fail("hard-link reconstruction admitted")
     with pytest.raises(ValueError, match="hard-linked"):
         config_io.atomic_write_text(target, "candidate")
@@ -204,12 +237,22 @@ def test_hardlink_nonmove_refuses_without_splitting_alias(tmp_path, monkeypatch,
 
 
 @pytest.mark.parametrize("missing_python_link", [False, True])
-@pytest.mark.parametrize("failure_errno", [errno.EACCES, errno.EPERM, errno.ENOTSUP,
-                                           errno.ENOSYS, errno.EIO, errno.ENOENT,
-                                           errno.EEXIST])
+@pytest.mark.parametrize(
+    "failure_errno",
+    [
+        errno.EACCES,
+        errno.EPERM,
+        errno.ENOTSUP,
+        errno.ENOSYS,
+        errno.EIO,
+        errno.ENOENT,
+        errno.EEXIST,
+    ],
+)
 @pytest.mark.parametrize("android", [False, True])
-def test_hardlink_fixture_capability_errors(tmp_path, monkeypatch, missing_python_link,
-                                            failure_errno, android):
+def test_hardlink_fixture_capability_errors(
+    tmp_path, monkeypatch, missing_python_link, failure_errno, android
+):
     """Exercise the real fixture's policy without depending on link permission."""
     target = tmp_path / "file"
     target.write_text("original")
@@ -225,11 +268,14 @@ def test_hardlink_fixture_capability_errors(tmp_path, monkeypatch, missing_pytho
 
     if missing_python_link:
         monkeypatch.delattr(os, "link", raising=False)
-        monkeypatch.setattr(ctypes, "CDLL", lambda *args, **kwargs: SimpleNamespace(link=libc_denied))
+        monkeypatch.setattr(
+            ctypes, "CDLL", lambda *args, **kwargs: SimpleNamespace(link=libc_denied)
+        )
     else:
         monkeypatch.setattr(os, "link", denied, raising=False)
     expected_skip = failure_errno in (errno.ENOTSUP, errno.ENOSYS) or (
-        android and failure_errno in (errno.EACCES, errno.EPERM))
+        android and failure_errno in (errno.EACCES, errno.EPERM)
+    )
     with pytest.raises(pytest.skip.Exception if expected_skip else OSError) as caught:
         _create_hardlink_fixture(target, alias)
     if not expected_skip:
@@ -238,7 +284,9 @@ def test_hardlink_fixture_capability_errors(tmp_path, monkeypatch, missing_pytho
     assert not alias.exists()
 
 
-def test_hardlink_policy_refuses_reported_multiple_links_without_mutation(tmp_path, monkeypatch):
+def test_hardlink_policy_refuses_reported_multiple_links_without_mutation(
+    tmp_path, monkeypatch
+):
     """Mandatory portable policy test; not proof of a real hard-link alias."""
     target = tmp_path / "file"
     target.write_text("original")
@@ -249,9 +297,14 @@ def test_hardlink_policy_refuses_reported_multiple_links_without_mutation(tmp_pa
     def multiple_links(info):
         values = list(info)
         values[3] = 2  # st_nlink; all other stat fields retain real values.
-        return os.stat_result(values, {"st_atime_ns": info.st_atime_ns,
-                                      "st_mtime_ns": info.st_mtime_ns,
-                                      "st_ctime_ns": info.st_ctime_ns})
+        return os.stat_result(
+            values,
+            {
+                "st_atime_ns": info.st_atime_ns,
+                "st_mtime_ns": info.st_mtime_ns,
+                "st_ctime_ns": info.st_ctime_ns,
+            },
+        )
 
     def lstat(path, *args, **kwargs):
         info = original_lstat(path, *args, **kwargs)
@@ -267,23 +320,38 @@ def test_hardlink_policy_refuses_reported_multiple_links_without_mutation(tmp_pa
     with monkeypatch.context() as patch:
         patch.setattr(Path, "lstat", lstat)
         patch.setattr(integrity.BoundDirectory, "stat", parent_stat)
-        with pytest.raises(ValueError, match="Hard-linked"), FilesystemTransaction([target]):
+        with (
+            pytest.raises(ValueError, match="Hard-linked"),
+            FilesystemTransaction([target]),
+        ):
             pytest.fail("hard-link reconstruction admitted")
         with pytest.raises(ValueError, match="hard-linked"):
             config_io.atomic_write_text(target, "candidate")
     after = target.stat()
-    assert (after.st_dev, after.st_ino, after.st_mode, after.st_nlink,
-            after.st_size, after.st_mtime_ns) == (
-                before.st_dev, before.st_ino, before.st_mode, before.st_nlink,
-                before.st_size, before.st_mtime_ns)
+    assert (
+        after.st_dev,
+        after.st_ino,
+        after.st_mode,
+        after.st_nlink,
+        after.st_size,
+        after.st_mtime_ns,
+    ) == (
+        before.st_dev,
+        before.st_ino,
+        before.st_mode,
+        before.st_nlink,
+        before.st_size,
+        before.st_mtime_ns,
+    )
     assert target.read_text() == "original"
     assert list(tmp_path.iterdir()) == [target]
 
 
 @pytest.mark.parametrize("destination_exists", [False, True])
 @pytest.mark.parametrize("failure_errno", [errno.EACCES, errno.EPERM])
-def test_denied_atomic_link_fallback_fails_closed(tmp_path, monkeypatch, destination_exists,
-                                                 failure_errno):
+def test_denied_atomic_link_fallback_fails_closed(
+    tmp_path, monkeypatch, destination_exists, failure_errno
+):
     source = tmp_path / "staged"
     destination = tmp_path / "destination"
     source.write_text("candidate")
@@ -295,7 +363,9 @@ def test_denied_atomic_link_fallback_fails_closed(tmp_path, monkeypatch, destina
         raise OSError(failure_errno, os.strerror(failure_errno))
 
     with monkeypatch.context() as patch:
-        patch.setattr(integrity.ctypes, "CDLL", lambda *args, **kwargs: SimpleNamespace())
+        patch.setattr(
+            integrity.ctypes, "CDLL", lambda *args, **kwargs: SimpleNamespace()
+        )
         patch.setattr(os, "link", denied, raising=False)
         fd = os.open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
         try:
@@ -313,7 +383,9 @@ def test_denied_atomic_link_fallback_fails_closed(tmp_path, monkeypatch, destina
 
 
 @pytest.mark.parametrize("destination_exists", [False, True])
-def test_no_atomic_noreplace_primitive_fails_closed(tmp_path, monkeypatch, destination_exists):
+def test_no_atomic_noreplace_primitive_fails_closed(
+    tmp_path, monkeypatch, destination_exists
+):
     source = tmp_path / "staged"
     destination = tmp_path / "destination"
     source.write_text("candidate")
@@ -321,7 +393,9 @@ def test_no_atomic_noreplace_primitive_fails_closed(tmp_path, monkeypatch, desti
         destination.write_text("independent")
     with monkeypatch.context() as patch:
         patch.delattr(os, "link", raising=False)
-        patch.setattr(integrity.ctypes, "CDLL", lambda *args, **kwargs: SimpleNamespace())
+        patch.setattr(
+            integrity.ctypes, "CDLL", lambda *args, **kwargs: SimpleNamespace()
+        )
         fd = os.open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
         try:
             with pytest.raises(OSError) as exc:
@@ -339,10 +413,12 @@ def test_no_atomic_noreplace_primitive_fails_closed(tmp_path, monkeypatch, desti
 def test_candidate_create_collision_is_not_overwritten(tmp_path, monkeypatch):
     target = tmp_path / "new"
     original = integrity.rename_noreplace
+
     def collide(fd, source, destination):
         if destination == target.name:
             target.write_text("independent")
         return original(fd, source, destination)
+
     monkeypatch.setattr(integrity, "rename_noreplace", collide)
     with pytest.raises(FileExistsError):
         config_io.atomic_write_text(target, "candidate")
@@ -353,10 +429,13 @@ def test_candidate_create_collision_is_not_overwritten(tmp_path, monkeypatch):
 def test_directory_sync_only_tolerates_specific_capability_errors(monkeypatch):
     def unsupported(fd):
         raise OSError(errno.EINVAL, "unsupported")
+
     monkeypatch.setattr(integrity.os, "fsync", unsupported)
     integrity.sync_directory(3)
+
     def io_failure(fd):
         raise OSError(errno.EIO, "io failure")
+
     monkeypatch.setattr(integrity.os, "fsync", io_failure)
     with pytest.raises(OSError, match="io failure"):
         integrity.sync_directory(3)
@@ -368,12 +447,20 @@ def test_fsync_after_metadata_failure_keeps_original(tmp_path, monkeypatch):
     target.chmod(0o640)
     original = integrity.os.fsync
     seen = []
+
     def fail(fd):
         info = os.fstat(fd)
-        seen.append(stat.S_IMODE(info.st_mode))
+        # Journal fsyncs are independent durability operations. Observe the
+        # actual publication candidate in the destination directory only.
+        fd_path = Path(os.readlink(f"/proc/self/fd/{fd}"))
+        if fd_path.parent == target.parent and fd_path.name.startswith(
+            f".{target.name}."
+        ):
+            seen.append(stat.S_IMODE(info.st_mode))
         if stat.S_ISREG(info.st_mode) and stat.S_IMODE(info.st_mode) == 0o640:
             raise OSError(errno.EIO, "final metadata sync failed")
         return original(fd)
+
     monkeypatch.setattr(integrity.os, "fsync", fail)
     with pytest.raises(OSError, match="final metadata sync failed"):
         config_io.atomic_write_text(target, "new")
@@ -403,8 +490,10 @@ def test_symlink_service_revalidates_published_destination(tmp_path, monkeypatch
     other = tmp_path / "other"
     other.write_text("independent")
     original = Path.symlink_to
+
     def misdirect(self, target, *args, **kwargs):
         return original(self, other, *args, **kwargs)
+
     monkeypatch.setattr(Path, "symlink_to", misdirect)
     spec = SymlinkSpec("host", "common", "source", source, target, "file", False, False)
     result = apply_symlink_plan({"host": [spec]}, tracking_base=tmp_path / "tracking")
@@ -419,13 +508,22 @@ def test_concurrent_publication_collision_survives_rollback(tmp_path, monkeypatc
     original = integrity.rename_noreplace
 
     def race(fd, source, destination):
-        with os.fdopen(os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL,
-                               0o600, dir_fd=fd), "wb") as stream:
+        with os.fdopen(
+            os.open(
+                destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=fd
+            ),
+            "wb",
+        ) as stream:
             stream.write(b"external")
         original(fd, source, destination)
 
     monkeypatch.setattr(integrity, "rename_noreplace", race)
-    with pytest.raises(OSError, match="rollback incomplete.*External publication conflict"), FilesystemTransaction([target]):
+    with (
+        pytest.raises(
+            OSError, match="rollback incomplete.*External publication conflict"
+        ),
+        FilesystemTransaction([target]),
+    ):
         config_io.atomic_write_text(target, "ours")
     assert target.read_bytes() == b"external"
     assert not list(tmp_path.glob(".*.tmp"))

@@ -9,7 +9,7 @@
   <article class="card">
     <h2>Git service</h2>
     <p class="metric">{{ "ready" if state.git_available else "missing" }}</p>
-    <p class="muted">Local repo operations are routed through dotcli.services.git</p>
+    <p class="muted">Local Git operations use shared services; remote propagation is opt-in.</p>
   </article>
   <article class="card">
     <h2>Selected targets</h2>
@@ -64,6 +64,10 @@
         <span>All hosts</span>
       </label>
       <label class="checkbox">
+        <input type="checkbox" name="git_remote" value="1">
+        <span>Propagate Git (push: target hosts or all; pull: all hosts only)</span>
+      </label>
+      <label class="checkbox">
         <input type="checkbox" name="dry_run" value="1" checked>
         <span>Dry run</span>
       </label>
@@ -87,6 +91,21 @@
   </form>
 </section>
 
+<section class="panel">
+  <div class="panel-header">
+    <h2>Git recovery</h2>
+    <span>explicit continuation</span>
+  </div>
+  <p class="muted">Inspect the interrupted local Git operation. Review the staged resolution with native Git before approving. A new review is required after any change.</p>
+  <p><a href="/api/git/recovery" target="_blank" rel="noopener">Inspect Git recovery state (JSON)</a></p>
+  <form class="stack" method="post" action="/api/git/continue">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label class="field"><span>Exact review digest</span><input name="review" type="text" required pattern="[0-9a-f]{64}" maxlength="64" autocomplete="off" spellcheck="false"></label>
+    <label class="checkbox"><input name="confirm_continue" type="checkbox" value="yes" required><span>I reviewed the staged resolution and approve native Git continuation</span></label>
+    <button class="button button-danger" type="submit" {% if not state.git_available %}disabled{% endif %}>Continue reviewed Git operation</button>
+  </form>
+</section>
+
 {% set page_error_state = error_state if error_state else state.error_state %}
 {% if page_error_state %}
 {% set error_state = page_error_state %}
@@ -100,6 +119,13 @@
     <span id="stream-status" class="status-pill status-{{ stream_job.status }}" role="status" aria-live="polite">{{ stream_job.status }}</span>
   </div>
   <p class="muted">Streaming {{ stream_job.action }} for {{ stream_job.scope }}.</p>
+  {% if not stream_job.completed_at %}
+  <form method="post" action="/operations/jobs/{{ stream_job.job_id }}/cancel" id="stream-cancel-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button class="button button-secondary" type="submit" {% if stream_job.cancel_requested %}disabled{% endif %}>Request cancellation</button>
+  </form>
+  {% endif %}
+  <p><a href="/operations/jobs/{{ stream_job.job_id }}">Inspect job and reconciliation status</a></p>
   <div class="result-grid">
     <article class="subpanel">
       <h3>Mode</h3>
@@ -207,6 +233,29 @@
   {% set empty_state_href = none %}
   {% set empty_state_label = none %}
   {% include "partials/empty_state.html" %}
+  {% endif %}
+</section>
+
+<section class="panel">
+  <div class="panel-header"><h2>Shared live operation history</h2></div>
+  <p>Private CLI and Web execution metadata. Recorded outcomes do not verify remote effects.</p>
+  {% if shared_history_error %}
+  <p>Shared history unavailable. Preserve the state store for inspection.</p>
+  {% elif shared_history %}
+  <div class="table-wrap"><table class="table">
+    <thead><tr><th>Operation ID</th><th>Interface</th><th>Action</th><th>Status</th><th>Started</th><th>Finished</th></tr></thead>
+    <tbody>{% for operation in shared_history %}
+      <tr><td><a href="/operations/execution/{{ operation.id }}/receipt">{{ operation.id }}</a>
+        {% if operation.status == "running" %}
+        <form method="post" action="/operations/execution/{{ operation.id }}/cancel">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <button type="submit" class="button">Request cancellation</button>
+        </form>
+        {% endif %}</td><td>{{ operation.interface }}</td><td>{{ operation.action }}</td><td>{{ operation.status }}</td><td>{{ operation.started_at or "—" }}</td><td>{{ operation.finished_at or "—" }}</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+  {% else %}
+  <p>No recorded shared live operations.</p>
   {% endif %}
 </section>
 

@@ -1,10 +1,12 @@
 """M01 behavioral controls: no unrelated tree snapshots or recursive rollback."""
+
 from pathlib import Path
 
 import pytest
 
 from dotcli import builder
 from dotcli.asset_transactions import FilesystemTransaction
+from dotcli.config_io import atomic_write_text
 from dotcli.services import dotclirc, host_lifecycle, hosts, symlinks
 from dotcli.services.symlinks import SymlinkSpec, apply_symlink_plan
 from tests.test_ov05_06_dry_run_host_transaction import _add_plan
@@ -15,10 +17,16 @@ def test_refuse_directory_parent_and_root_before_any_mutation(tmp_path):
     directory.mkdir()
     leaf = directory / "keep"
     leaf.write_text("keep")
-    with pytest.raises(ValueError, match="Unsupported filesystem object"), FilesystemTransaction([directory]):
+    with (
+        pytest.raises(ValueError, match="Unsupported filesystem object"),
+        FilesystemTransaction([directory]),
+    ):
         pytest.fail("unbounded directory transaction entered")
     for root in (Path("/"), Path.home(), Path.home().parent):
-        with pytest.raises(ValueError, match="unbounded"), FilesystemTransaction([root], move_only=[root]):
+        with (
+            pytest.raises(ValueError, match="unbounded"),
+            FilesystemTransaction([root], move_only=[root]),
+        ):
             pytest.fail("protected root transaction entered")
     assert leaf.read_text() == "keep"
 
@@ -26,7 +34,10 @@ def test_refuse_directory_parent_and_root_before_any_mutation(tmp_path):
 def test_refuse_overlapping_directory_replacement_and_child_write(tmp_path):
     root = tmp_path / "dir"
     root.mkdir()
-    with pytest.raises(ValueError, match="Overlapping"), FilesystemTransaction([root, root / "leaf"], move_only=[root]):
+    with (
+        pytest.raises(ValueError, match="Overlapping"),
+        FilesystemTransaction([root, root / "leaf"], move_only=[root]),
+    ):
         pytest.fail("ambiguous transaction entered")
 
 
@@ -62,8 +73,12 @@ def test_explicit_directory_move_never_reads_descendants(tmp_path, monkeypatch):
 
     monkeypatch.setattr(Path, "read_bytes", reject_reads)
     spec = SymlinkSpec("host", "common", "source", source, target, "dir", False, False)
-    monkeypatch.setattr(symlinks, "dump_json", lambda *a: (_ for _ in ()).throw(OSError("late failure")))
-    result = apply_symlink_plan({"host": [spec]}, tracking_base=tmp_path / "tracking", force=True)
+    monkeypatch.setattr(
+        symlinks, "dump_json", lambda *a: (_ for _ in ()).throw(OSError("late failure"))
+    )
+    result = apply_symlink_plan(
+        {"host": [spec]}, tracking_base=tmp_path / "tracking", force=True
+    )
     assert not result["ok"]
     assert "late failure" in result["errors"][0]["error"]
     assert not target.is_symlink()
@@ -72,12 +87,17 @@ def test_explicit_directory_move_never_reads_descendants(tmp_path, monkeypatch):
     assert not list(tmp_path.glob("target.backup-*"))
 
 
-def test_directory_rollback_preserves_backup_when_replacement_contains_unrelated_data(tmp_path):
+def test_directory_rollback_preserves_backup_when_replacement_contains_unrelated_data(
+    tmp_path,
+):
     target = tmp_path / "target"
     target.mkdir()
     (target / "original").write_text("original")
     backup = tmp_path / "backup"
-    with pytest.raises(OSError, match="rollback incomplete"), FilesystemTransaction([target], move_only=[target]) as transaction:
+    with (
+        pytest.raises(OSError, match="rollback incomplete"),
+        FilesystemTransaction([target], move_only=[target]) as transaction,
+    ):
         transaction.move_aside(target, backup)
         target.mkdir()
         (target / "unrelated").write_text("keep")
@@ -92,11 +112,14 @@ def test_nested_commit_propagates_exact_leaves_and_backup_moves(tmp_path):
     inode = target.stat().st_ino
     backup = tmp_path / "backup"
     side = tmp_path / "side"
-    with pytest.raises(RuntimeError, match="outer failure"), FilesystemTransaction([], collect_nested=True):
+    with (
+        pytest.raises(RuntimeError, match="outer failure"),
+        FilesystemTransaction([], collect_nested=True),
+    ):
         with FilesystemTransaction([], collect_nested=True) as middle:
             with FilesystemTransaction([target]) as inner:
                 inner.move_aside(target, backup)
-                target.write_text("candidate")
+                atomic_write_text(target, "candidate")
                 side.write_text("unrelated")
                 inner.commit()
             middle.commit()
@@ -128,7 +151,9 @@ def test_fragment_failure_preserves_sibling_update(tmp_path, monkeypatch):
     assert beta.read_text().endswith("# independent edit\n")
 
 
-def test_full_fragment_write_does_not_delete_new_unplanned_fragment(tmp_path, monkeypatch):
+def test_full_fragment_write_does_not_delete_new_unplanned_fragment(
+    tmp_path, monkeypatch
+):
     config_path = tmp_path / "dotclirc.yaml"
     dotclirc.save_dotclirc({"common": {}, "hosts": {"old": {"files": {}}}}, config_path)
     created = dotclirc.dotclirc_host_file("new", config_path)
@@ -145,7 +170,9 @@ def test_full_fragment_write_does_not_delete_new_unplanned_fragment(tmp_path, mo
     assert created.read_text().endswith("# independent\n")
 
 
-def test_failed_host_add_preserves_new_siblings_and_existing_fragment(tmp_path, monkeypatch):
+def test_failed_host_add_preserves_new_siblings_and_existing_fragment(
+    tmp_path, monkeypatch
+):
     dotfiles, manifest, config, plan = _add_plan(tmp_path)
     prior = manifest.read_bytes()
     host = dotfiles / "newhost"

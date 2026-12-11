@@ -45,6 +45,11 @@
     setSummary(snapshot.summary || "");
     setDuration(snapshot);
     setFinishedAt(snapshot);
+    const cancelForm = document.getElementById("stream-cancel-form");
+    if (cancelForm) {
+      const button = cancelForm.querySelector("button");
+      if (button) button.disabled = Boolean(snapshot.cancel_requested || snapshot.completed_at);
+    }
   }
 
   function bindOperationStream() {

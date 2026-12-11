@@ -9,6 +9,7 @@ from rich.console import Console
 
 from dotcli.cli.dispatch import handle_host_command as _legacy_handle_host_command
 from dotcli.cli.presenters import render_host_scaffold_result
+from dotcli.execution_progress import local_operation
 from dotcli.paths import config_file, legacy_config_files
 from dotcli.services.host_lifecycle import (
     apply_host_add,
@@ -88,7 +89,9 @@ def handle_host_command(
             render_host_scaffold_result(console, plan.scaffold or {}, dry_run=True)
             return 0
 
-        fragment = apply_host_add(plan, force=bool(getattr(args, "force", False)))
+        fragment = local_operation(
+            apply_host_add, plan, force=bool(getattr(args, "force", False))
+        )
         console.print(f"[green]Registered host[/green] {plan.host}")
         if bool(getattr(args, "verbose", False)):
             console.print(f"[cyan]Updated[/cyan] {plan.hosts_path}")
@@ -119,7 +122,11 @@ def handle_host_command(
             )
         return 0
 
-    removed_fragment = apply_host_remove(plan)
+    removed_fragment = (
+        local_operation(apply_host_remove, plan)
+        if plan.changed
+        else apply_host_remove(plan)
+    )
     if plan.changed:
         console.print(f"[green]Removed host registration[/green] {plan.host}")
         console.print(f"[cyan]Removed dotclirc host fragment[/cyan] {removed_fragment}")

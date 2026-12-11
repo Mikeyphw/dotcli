@@ -55,3 +55,49 @@ def mock_environment_variables():
     # Restore original environment
     os.environ.clear()
     os.environ.update(original_env)
+
+
+@pytest.fixture(autouse=True)
+def isolated_transaction_journals(monkeypatch, tmp_path_factory):
+    from dotcli import transaction_journal
+
+    journal_path = tmp_path_factory.mktemp("transaction-state") / "journals"
+    monkeypatch.setattr(transaction_journal, "journal_root", lambda: journal_path)
+
+
+@pytest.fixture
+def crash_environment(tmp_path, monkeypatch):
+    from dotcli import transaction_journal as journal
+
+    root = tmp_path / "state" / "dotcli" / "transactions"
+    monkeypatch.setattr(journal, "journal_root", lambda: root)
+    env = dict(
+        os.environ,
+        XDG_STATE_HOME=str(tmp_path / "state"),
+        PYTHONPATH=str(Path(__file__).resolve().parents[1]),
+    )
+    work = tmp_path / "work"
+    work.mkdir()
+    return work, env, root
+
+
+@pytest.fixture
+def reviewed_git_route(monkeypatch):
+    """Isolate command-sequencing tests from the real read-only route probe.
+
+    M26 exercises the native probe against actual repositories separately.
+    """
+    from dotcli import git
+
+    before = git.GitContext("refs/heads/main", "1" * 40, Path("/test/git"))
+    after = git.GitContext(before.branch, "2" * 40, before.git_dir)
+    target = git.GitTarget("origin", before.branch, b"/test/remote")
+    monkeypatch.setattr(git, "_mutation_context", lambda repo: before)
+    monkeypatch.setattr(
+        git,
+        "_assert_context",
+        lambda repo, ctx, *, committed=False: after if committed else before,
+    )
+    monkeypatch.setattr(git, "_push_target", lambda repo, ctx: target)
+    monkeypatch.setattr(git, "_pull_target", lambda repo, ctx: target)
+    return before, after, target

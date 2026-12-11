@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import inspect
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
@@ -131,9 +130,7 @@ def test_ov16_duplicate_secret_ref_ownership_is_rejected(tmp_path):
         validate_env_config(data, tmp_path / "env.yaml")
 
 
-def test_ov16_add_secret_manifest_failure_rolls_back_store(
-    tmp_path, monkeypatch
-):
+def test_ov16_add_secret_manifest_failure_rolls_back_store(tmp_path, monkeypatch):
     _patch_shell_paths(monkeypatch, tmp_path)
     monkeypatch.setenv(shell_assets.SECRET_KEY_ENV, "test-passphrase")
     store = shell_assets.env_secrets_file()
@@ -158,9 +155,7 @@ def test_ov16_add_secret_manifest_failure_rolls_back_store(
     assert not shell_assets.env_file().exists()
 
 
-def test_ov16_wrong_key_cannot_overwrite_existing_secret_store(
-    tmp_path, monkeypatch
-):
+def test_ov16_wrong_key_cannot_overwrite_existing_secret_store(tmp_path, monkeypatch):
     _patch_shell_paths(monkeypatch, tmp_path)
     store = shell_assets.env_secrets_file()
     monkeypatch.setenv(shell_assets.SECRET_KEY_ENV, "correct-key")
@@ -174,9 +169,7 @@ def test_ov16_wrong_key_cannot_overwrite_existing_secret_store(
     assert store.read_bytes() == before
 
 
-def test_ov16_missing_key_migration_preserves_secret_source_line(
-    tmp_path, monkeypatch
-):
+def test_ov16_missing_key_migration_preserves_secret_source_line(tmp_path, monkeypatch):
     dotfiles = _patch_shell_paths(monkeypatch, tmp_path)
     monkeypatch.delenv(shell_assets.SECRET_KEY_ENV, raising=False)
     monkeypatch.setattr(shell_assets.sys.stdin, "isatty", lambda: False)
@@ -197,9 +190,7 @@ def test_ov16_missing_key_migration_preserves_secret_source_line(
     assert "API_TOKEN" not in env_data["env"]
 
 
-def test_ov16_wrong_key_migration_preserves_sources_and_store(
-    tmp_path, monkeypatch
-):
+def test_ov16_wrong_key_migration_preserves_sources_and_store(tmp_path, monkeypatch):
     dotfiles = _patch_shell_paths(monkeypatch, tmp_path)
     source = dotfiles / "common" / "sourcing" / "exports.sh"
     source.write_text('export API_TOKEN="new-secret"\n', encoding="utf-8")
@@ -218,9 +209,7 @@ def test_ov16_wrong_key_migration_preserves_sources_and_store(
     assert store.read_bytes() == store_before
 
 
-def test_ov16_render_without_key_preserves_known_good_output(
-    tmp_path, monkeypatch
-):
+def test_ov16_render_without_key_preserves_known_good_output(tmp_path, monkeypatch):
     _patch_shell_paths(monkeypatch, tmp_path)
     monkeypatch.setenv(shell_assets.SECRET_KEY_ENV, "correct-key")
     shell_assets.add_shell_asset(
@@ -230,13 +219,7 @@ def test_ov16_render_without_key_preserves_known_good_output(
         secret=True,
     )
     shell_assets.render_shell_assets("host1", "user", write=True)
-    output = (
-        tmp_path
-        / "generated-assets"
-        / "host1"
-        / "user"
-        / "common-exports.sh"
-    )
+    output = tmp_path / "generated-assets" / "host1" / "user" / "common-exports.sh"
     before = output.read_bytes()
 
     monkeypatch.delenv(shell_assets.SECRET_KEY_ENV, raising=False)
@@ -256,14 +239,12 @@ def test_ov16_secret_store_encrypt_failure_preserves_previous_bytes(
     shell_assets.save_env_secrets({"token": "before"})
     store = shell_assets.env_secrets_file()
     before = store.read_bytes()
-    real_run = shell_assets.subprocess.run
+    from dotcli import secret_store
 
-    def selective_run(argv, **kwargs):
-        if "-d" not in argv:
-            return SimpleNamespace(returncode=1, stderr="encrypt failed", stdout="")
-        return real_run(argv, **kwargs)
+    def fail_encrypt(*args):
+        raise ValueError("encrypt failed")
 
-    monkeypatch.setattr(shell_assets.subprocess, "run", selective_run)
+    monkeypatch.setattr(secret_store, "encrypt", fail_encrypt)
     with pytest.raises(ValueError, match="encrypt failed"):
         shell_assets.save_env_secrets({"token": "after"})
 

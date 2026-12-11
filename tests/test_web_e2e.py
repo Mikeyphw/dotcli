@@ -56,7 +56,9 @@ def test_symlinks_preview_post_renders_plan(monkeypatch):
         lambda host=None, all_hosts=False: _symlink_state(),
     )
 
-    client = TestClient(create_app())
+    client = TestClient(
+        create_app(), base_url="http://localhost", client=("127.0.0.1", 50000)
+    )
     token = client.get("/symlinks").cookies.get("dotcli_csrf_token")
     response = client.post(
         "/symlinks/preview", data={"host": "termux", "csrf_token": token}
@@ -73,7 +75,9 @@ def test_symlinks_apply_requires_confirmation(monkeypatch):
         lambda host=None, all_hosts=False: _symlink_state(),
     )
 
-    client = TestClient(create_app())
+    client = TestClient(
+        create_app(), base_url="http://localhost", client=("127.0.0.1", 50000)
+    )
     token = client.get("/symlinks").cookies.get("dotcli_csrf_token")
     response = client.post(
         "/symlinks/apply", data={"host": "termux", "csrf_token": token}
@@ -102,7 +106,9 @@ def test_symlinks_apply_with_confirmation_renders_result(monkeypatch):
         ),
     )
 
-    client = TestClient(create_app())
+    client = TestClient(
+        create_app(), base_url="http://localhost", client=("127.0.0.1", 50000)
+    )
     token = client.get("/symlinks").cookies.get("dotcli_csrf_token")
     response = client.post(
         "/symlinks/apply",
@@ -121,6 +127,8 @@ def test_symlinks_apply_with_confirmation_renders_result(monkeypatch):
 
 
 def test_operations_dry_run_renders_result_without_confirmation(monkeypatch):
+    # The mocked execution target must also exist in the preflight inventory.
+    monkeypatch.setattr("dotcli.web.state._operation_hosts", lambda: ["alpha"])
     result = OperationActionResult(
         action="rsync sync",
         scope="alpha",
@@ -138,7 +146,9 @@ def test_operations_dry_run_renders_result_without_confirmation(monkeypatch):
         ),
     )
 
-    client = TestClient(create_app())
+    client = TestClient(
+        create_app(), base_url="http://localhost", client=("127.0.0.1", 50000)
+    )
     token = client.get("/operations").cookies.get("dotcli_csrf_token")
     response = client.post(
         "/operations/run",
@@ -163,7 +173,9 @@ def test_operations_live_run_without_dry_run_requires_confirmation(monkeypatch):
         ),
     )
 
-    client = TestClient(create_app())
+    client = TestClient(
+        create_app(), base_url="http://localhost", client=("127.0.0.1", 50000)
+    )
     token = client.get("/operations").cookies.get("dotcli_csrf_token")
     response = client.post(
         "/operations/run",
@@ -181,6 +193,8 @@ def test_operations_live_run_without_dry_run_requires_confirmation(monkeypatch):
 
 
 def test_operations_live_run_with_confirmation_renders_result(monkeypatch):
+    # The mocked execution target must also exist in the preflight inventory.
+    monkeypatch.setattr("dotcli.web.state._operation_hosts", lambda: ["alpha"])
     result = OperationActionResult(
         action="rsync sync",
         scope="alpha",
@@ -198,7 +212,9 @@ def test_operations_live_run_with_confirmation_renders_result(monkeypatch):
         ),
     )
 
-    client = TestClient(create_app())
+    client = TestClient(
+        create_app(), base_url="http://localhost", client=("127.0.0.1", 50000)
+    )
     token = client.get("/operations").cookies.get("dotcli_csrf_token")
     response = client.post(
         "/operations/run",

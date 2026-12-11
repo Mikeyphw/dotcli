@@ -7,12 +7,13 @@ configuration without triggering migration side effects.
 
 from __future__ import annotations
 
+from collections.abc import Iterable, MutableMapping
 from pathlib import Path
-from typing import Any, Callable, Iterable, MutableMapping
+from typing import Any, Callable
 
 from .config_io import load_json, load_json5, load_yaml
-from .config_validation import validate_dotclirc_config
-from .services.dotclirc import dotclirc_dir, dotclirc_fragments_exist, load_dotclirc
+from .config_revisions import configuration_exists
+from .services.dotclirc import load_dotclirc
 
 MappingLike = MutableMapping[str, Any]
 Validator = Callable[[MappingLike, Path], Any]
@@ -31,7 +32,7 @@ def load_mapping_read_only(
 ) -> MappingLike:
     """Load canonical or legacy config without migrating either representation."""
     target = Path(yaml_path)
-    if target.exists():
+    if configuration_exists(target):
         data = load_yaml(target)
         validation_path = target
     else:
@@ -39,7 +40,7 @@ def load_mapping_read_only(
         validation_path = target
         for candidate in legacy_paths:
             legacy = Path(candidate)
-            if not legacy.exists():
+            if not configuration_exists(legacy):
                 continue
             data = _load_legacy_mapping(legacy)
             validation_path = legacy
@@ -55,22 +56,9 @@ def load_dotclirc_read_only(
     legacy_paths: Iterable[Path],
 ) -> dict[str, Any]:
     """Load Dotclirc without converting a legacy monolithic file to YAML."""
-    config_path = Path(path)
-    if config_path.exists() or dotclirc_fragments_exist(config_path):
-        # With either canonical representation already present, load_dotclirc
-        # performs no legacy migration. Pass an empty legacy list as a second
-        # guard against an accidental migration if its implementation changes.
-        data = load_dotclirc(config_path, [])
-        return dict(data)
+    from .execution_coordinator import inspection_scope
 
-    for candidate in legacy_paths:
-        legacy = Path(candidate)
-        if not legacy.exists():
-            continue
-        data = dict(_load_legacy_mapping(legacy))
-        validate_dotclirc_config(data, legacy)
-        return data
-
-    empty: dict[str, Any] = {"common": {}, "hosts": {}}
-    validate_dotclirc_config(empty, dotclirc_dir(config_path))
-    return empty
+    # Use the same normalization/validation path as live loading, with the
+    # inspection guard preventing publication and archival of legacy inputs.
+    with inspection_scope():
+        return dict(load_dotclirc(Path(path), list(legacy_paths)))

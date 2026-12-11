@@ -6,7 +6,10 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from dotcli.asset_transactions import FilesystemTransaction
+from dotcli.asset_transactions import (
+    FilesystemTransaction,
+    ensure_transaction_directory,
+)
 from dotcli.config_io import (
     atomic_write_text,
     dump_yaml,
@@ -26,6 +29,7 @@ from dotcli.invariants import (
     validate_port,
 )
 from dotcli.paths import DOTFILES_DIR, hosts_file, legacy_hosts_files
+from dotcli.runtime_context import runtime_path
 
 # Preserve established module-level imports for existing callers.
 dotclirc_dir = _dotclirc_dir
@@ -39,7 +43,9 @@ def _is_termux_kind(host: str, metadata: Mapping[str, Any] | None = None) -> boo
     return canonical_host_kind(host, metadata) == "termux"
 
 
-def _host_functions_template(host: str, metadata: Mapping[str, Any] | None = None) -> str:
+def _host_functions_template(
+    host: str, metadata: Mapping[str, Any] | None = None
+) -> str:
     if _is_termux_kind(host, metadata):
         return """# Host functions for {host}.
 
@@ -254,7 +260,7 @@ def plan_host_scaffold(
     if kind is not None:
         scaffold_metadata["kind"] = kind
     host_kind = canonical_host_kind(host, scaffold_metadata)
-    host_root = (dotfiles_dir or DOTFILES_DIR) / host
+    host_root = (dotfiles_dir or runtime_path("dotfiles", DOTFILES_DIR)) / host
     created: list[Path] = []
     pending_dirs: list[Path] = []
     pending_files: dict[Path, str] = {}
@@ -303,9 +309,11 @@ def plan_host_scaffold(
         pending_files[target] = content
         created.append(target)
     if not dry_run:
-        with FilesystemTransaction(pending_files, directories=pending_dirs) as transaction:
+        with FilesystemTransaction(
+            pending_files, directories=pending_dirs
+        ) as transaction:
             for directory in pending_dirs:
-                directory.mkdir(parents=True, exist_ok=True)
+                ensure_transaction_directory(directory)
             for target, content in pending_files.items():
                 atomic_write_text(target, content)
             transaction.commit()

@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block content %}
+<p><a href="/openapi.json">Download the OpenAPI JSON schema</a>.</p>
+<p>These endpoints are served locally. No external scripts or styles are loaded.</p>
+<table>
+  <thead><tr><th>Method</th><th>Path</th><th>Description</th></tr></thead>
+  <tbody>
+  {% for path, methods in paths.items() %}
+    {% for method, entry in methods.items() %}
+    <tr><td>{{ method|upper }}</td><td><code>{{ path }}</code></td><td>{{ entry.get('summary', '') }}</td></tr>
+    {% endfor %}
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

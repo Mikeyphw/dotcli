@@ -4,21 +4,24 @@ Schema validation helpers for user-authored configuration files.
 
 from __future__ import annotations
 
+from collections.abc import MutableMapping, Sequence
+from functools import wraps
 from pathlib import Path
-from typing import Any, MutableMapping, Sequence
+from typing import Any
 
+from .config_io import validate_document_tree
 from .invariants import (
     safe_relative_path,
     validate_context_id,
     validate_host_id,
-    validate_host_kind,
     validate_host_identities,
+    validate_host_kind,
     validate_name_component,
     validate_plugin_id,
     validate_port,
-    validate_wake_method,
     validate_shell_variable,
     validate_tool_id,
+    validate_wake_method,
 )
 
 MappingLike = MutableMapping[str, Any]
@@ -52,6 +55,7 @@ DOTCLIRC_ALLOWED_FILE_KEYS = {
     "sourced",
     "order",
     "phase",
+    "provenance",
 }
 
 DOTCLIRC_CATEGORY_VALUES = {"sourcing", "home_sourcing"}
@@ -67,9 +71,27 @@ DOTCLIRC_PHASE_VALUES = {
 }
 
 
+def _schema_document(validator):
+    @wraps(validator)
+    def validate(data: MappingLike, path: Path) -> MappingLike:
+        _mapping(data, str(path))
+        validate_document_tree(data, path)
+        return validator(data, path)
+
+    return validate
+
+
+def _require_document_type(condition: bool, message: str) -> None:
+    """Schema type errors are invalid document values, not caller type errors."""
+    if not condition:
+        raise ValueError(message)
+
+
 def _mapping(value: Any, where: str) -> MappingLike:
-    if not isinstance(value, MutableMapping):
-        raise ValueError(f"{where} must be a mapping, got {type(value).__name__}")
+    _require_document_type(
+        isinstance(value, MutableMapping),
+        f"{where} must be a mapping, got {type(value).__name__}",
+    )
     return value
 
 
@@ -82,8 +104,10 @@ def _optional_mapping(value: Any, where: str) -> MappingLike:
 def _string_list(value: Any, where: str) -> list[str]:
     if value is None:
         return []
-    if not isinstance(value, Sequence) or isinstance(value, (str, bytes)):
-        raise ValueError(f"{where} must be a list of strings")
+    _require_document_type(
+        isinstance(value, Sequence) and not isinstance(value, (str, bytes)),
+        f"{where} must be a list of strings",
+    )
     items = list(value)
     if not all(isinstance(item, str) for item in items):
         raise ValueError(f"{where} must contain only strings")
@@ -112,7 +136,7 @@ def _optional_port(value: Any, where: str) -> None:
 def _reject_unknown_keys(
     mapping: MappingLike, allowed_keys: set[str], where: str
 ) -> None:
-    unknown = sorted(str(key) for key in mapping.keys() if key not in allowed_keys)
+    unknown = sorted(str(key) for key in mapping if key not in allowed_keys)
     if unknown:
         allowed = ", ".join(sorted(allowed_keys))
         raise ValueError(
@@ -126,6 +150,7 @@ def format_config_error(exc: Exception, path: Path | None = None) -> str:
     return f"Invalid configuration{location}: {message}"
 
 
+@_schema_document
 def validate_hosts_config(data: MappingLike, path: Path) -> MappingLike:
     validate_host_identities(data, str(path))
     for host_name, host_value in data.items():
@@ -150,10 +175,11 @@ def validate_hosts_config(data: MappingLike, path: Path) -> MappingLike:
         _optional_string(host_mapping.get("home"), f"{path}:{host_name}.home")
         files = host_mapping.get("files")
         if files is not None:
-            _mapping(files, f"{path}:{host_name}.files")
+            _validate_file_map(files, f"{path}:{host_name}.files")
     return data
 
 
+@_schema_document
 def validate_dotignore_config(data: MappingLike, path: Path) -> MappingLike:
     _reject_unknown_keys(data, DOTIGNORE_ALLOWED_TOP_LEVEL_KEYS, str(path))
 
@@ -213,7 +239,9 @@ def _validate_file_entry(entry: Any, where: str) -> None:
             raise ValueError(f"{where}.target must be a string or null")
         safe_relative_path(target, f"{where}.target")
     entry_type = entry_mapping.get("type")
-    if entry_type is not None and entry_type not in {"file", "dir"}:
+    if entry_type is not None and (
+        not isinstance(entry_type, str) or entry_type not in {"file", "dir"}
+    ):
         raise ValueError(f"{where}.type must be 'file' or 'dir'")
     _validate_host_list(entry_mapping.get("ignore_hosts"), f"{where}.ignore_hosts")
     _validate_host_list(entry_mapping.get("only_hosts"), f"{where}.only_hosts")
@@ -227,17 +255,24 @@ def _validate_file_entry(entry: Any, where: str) -> None:
     _optional_category(entry_mapping.get("category"), f"{where}.category")
     _optional_int(entry_mapping.get("order"), f"{where}.order")
     _optional_dotclirc_phase(entry_mapping.get("phase"), f"{where}.phase")
+    if "provenance" in entry_mapping and entry_mapping["provenance"] not in (
+        "generated",
+        "explicit",
+    ):
+        raise ValueError(f"{where}.provenance must be generated or explicit")
 
 
 def _validate_file_map(files: Any, where: str) -> None:
     files_mapping = _mapping(files, where)
     for rel_path, entry in files_mapping.items():
-        if not isinstance(rel_path, str):
-            raise ValueError(f"{where} keys must be strings")
+        _require_document_type(
+            isinstance(rel_path, str), f"{where} keys must be strings"
+        )
         safe_relative_path(rel_path, f"{where} key")
         _validate_file_entry(entry, f"{where}.{rel_path}")
 
 
+@_schema_document
 def validate_dotclirc_config(data: MappingLike, path: Path) -> MappingLike:
     _reject_unknown_keys(data, DOTCLIRC_ALLOWED_TOP_LEVEL_KEYS, str(path))
 
@@ -462,6 +497,7 @@ def _validate_zinit_mapping(value: Any, where: str) -> None:
         _string_list(mapping.get("ice"), f"{where}.ice")
 
 
+@_schema_document
 def validate_zsh_plugins_config(data: MappingLike, path: Path) -> MappingLike:
     _reject_unknown_keys(data, ZSH_TOP_LEVEL_KEYS, str(path))
     mode = data.get("mode")
@@ -493,25 +529,27 @@ def validate_zsh_plugins_config(data: MappingLike, path: Path) -> MappingLike:
         if "order" not in group_mapping:
             raise ValueError(f"{path}:groups.{group_name}.order is required")
         _optional_int(group_mapping.get("order"), f"{path}:groups.{group_name}.order")
-        _string_list(
+        _validate_host_list(
             group_mapping.get("only_hosts"), f"{path}:groups.{group_name}.only_hosts"
         )
-        _string_list(
+        _validate_host_list(
             group_mapping.get("exclude_hosts"),
             f"{path}:groups.{group_name}.exclude_hosts",
         )
-        _string_list(
+        _validate_context_list(
             group_mapping.get("contexts"), f"{path}:groups.{group_name}.contexts"
         )
-        _string_list(
+        _validate_context_list(
             group_mapping.get("exclude_contexts"),
             f"{path}:groups.{group_name}.exclude_contexts",
         )
         plugins = group_mapping.get("plugins")
         if plugins is None:
             continue
-        if not isinstance(plugins, Sequence) or isinstance(plugins, (str, bytes)):
-            raise ValueError(f"{path}:groups.{group_name}.plugins must be a list")
+        _require_document_type(
+            isinstance(plugins, Sequence) and not isinstance(plugins, (str, bytes)),
+            f"{path}:groups.{group_name}.plugins must be a list",
+        )
         for index, plugin_value in enumerate(plugins):
             plugin_mapping = _mapping(
                 plugin_value, f"{path}:groups.{group_name}.plugins[{index}]"
@@ -543,19 +581,19 @@ def validate_zsh_plugins_config(data: MappingLike, path: Path) -> MappingLike:
                 plugin_mapping.get("order"),
                 f"{path}:groups.{group_name}.plugins[{index}].order",
             )
-            _string_list(
+            _validate_host_list(
                 plugin_mapping.get("only_hosts"),
                 f"{path}:groups.{group_name}.plugins[{index}].only_hosts",
             )
-            _string_list(
+            _validate_host_list(
                 plugin_mapping.get("exclude_hosts"),
                 f"{path}:groups.{group_name}.plugins[{index}].exclude_hosts",
             )
-            _string_list(
+            _validate_context_list(
                 plugin_mapping.get("contexts"),
                 f"{path}:groups.{group_name}.plugins[{index}].contexts",
             )
-            _string_list(
+            _validate_context_list(
                 plugin_mapping.get("exclude_contexts"),
                 f"{path}:groups.{group_name}.plugins[{index}].exclude_contexts",
             )
@@ -613,6 +651,7 @@ def validate_zsh_plugins_config(data: MappingLike, path: Path) -> MappingLike:
     return data
 
 
+@_schema_document
 def validate_tools_config(data: MappingLike, path: Path) -> MappingLike:
     _reject_unknown_keys(data, TOOLS_TOP_LEVEL_KEYS, str(path))
     tools = _optional_mapping(data.get("tools"), f"{path}:tools")
@@ -626,12 +665,16 @@ def validate_tools_config(data: MappingLike, path: Path) -> MappingLike:
         _optional_string(
             tool.get("description"), f"{path}:tools.{tool_name}.description"
         )
-        _string_list(tool.get("only_hosts"), f"{path}:tools.{tool_name}.only_hosts")
-        _string_list(
+        _validate_host_list(
+            tool.get("only_hosts"), f"{path}:tools.{tool_name}.only_hosts"
+        )
+        _validate_host_list(
             tool.get("exclude_hosts"), f"{path}:tools.{tool_name}.exclude_hosts"
         )
-        _string_list(tool.get("contexts"), f"{path}:tools.{tool_name}.contexts")
-        _string_list(
+        _validate_context_list(
+            tool.get("contexts"), f"{path}:tools.{tool_name}.contexts"
+        )
+        _validate_context_list(
             tool.get("exclude_contexts"), f"{path}:tools.{tool_name}.exclude_contexts"
         )
         _optional_phase(tool.get("phase"), f"{path}:tools.{tool_name}.phase")
@@ -699,10 +742,10 @@ def validate_tools_config(data: MappingLike, path: Path) -> MappingLike:
                     validate_shell_variable(
                         key, f"{path}:tools.{tool_name}.init.exports key"
                     )
-                    if not isinstance(value, str):
-                        raise ValueError(
-                            f"{path}:tools.{tool_name}.init.exports must be a string mapping"
-                        )
+                    _require_document_type(
+                        isinstance(value, str),
+                        f"{path}:tools.{tool_name}.init.exports must be a string mapping",
+                    )
             _optional_bool(
                 init_mapping.get("use_smartcache"),
                 f"{path}:tools.{tool_name}.init.use_smartcache",
@@ -713,6 +756,7 @@ def validate_tools_config(data: MappingLike, path: Path) -> MappingLike:
     return data
 
 
+@_schema_document
 def validate_binaries_config(data: MappingLike, path: Path) -> MappingLike:
     _reject_unknown_keys(data, BINARIES_TOP_LEVEL_KEYS, str(path))
     binaries = _optional_mapping(data.get("binaries"), f"{path}:binaries")
@@ -738,9 +782,14 @@ def validate_binaries_config(data: MappingLike, path: Path) -> MappingLike:
             )
         _optional_string(binary.get("host"), f"{path}:binaries.{binary_name}.host")
         _optional_string(
-            binary.get("disabled_reason"), f"{path}:binaries.{binary_name}.disabled_reason"
+            binary.get("disabled_reason"),
+            f"{path}:binaries.{binary_name}.disabled_reason",
         )
-        for capability_key in ("requires_commands", "optional_commands", "requires_python"):
+        for capability_key in (
+            "requires_commands",
+            "optional_commands",
+            "requires_python",
+        ):
             if binary.get(capability_key) is not None:
                 _string_list(
                     binary.get(capability_key),
@@ -868,6 +917,7 @@ def validate_binaries_config(data: MappingLike, path: Path) -> MappingLike:
     return data
 
 
+@_schema_document
 def validate_completions_config(data: MappingLike, path: Path) -> MappingLike:
     _reject_unknown_keys(data, COMPLETIONS_TOP_LEVEL_KEYS, str(path))
     completions = _optional_mapping(data.get("completions"), f"{path}:completions")
@@ -906,8 +956,10 @@ def validate_completions_config(data: MappingLike, path: Path) -> MappingLike:
             entry.get("generated_by"), f"{path}:completions.{entry_name}.generated_by"
         )
         _optional_string(entry.get("binary"), f"{path}:completions.{entry_name}.binary")
-        _string_list(entry.get("contexts"), f"{path}:completions.{entry_name}.contexts")
-        _string_list(
+        _validate_context_list(
+            entry.get("contexts"), f"{path}:completions.{entry_name}.contexts"
+        )
+        _validate_context_list(
             entry.get("exclude_contexts"),
             f"{path}:completions.{entry_name}.exclude_contexts",
         )
@@ -935,6 +987,7 @@ def _validate_shell_asset_common(entry: MappingLike, where: str) -> None:
     _optional_int(entry.get("order"), f"{where}.order")
 
 
+@_schema_document
 def validate_aliases_config(data: MappingLike, path: Path) -> MappingLike:
     _reject_unknown_keys(data, ALIASES_TOP_LEVEL_KEYS, str(path))
     aliases = _optional_mapping(data.get("aliases"), f"{path}:aliases")
@@ -948,11 +1001,14 @@ def validate_aliases_config(data: MappingLike, path: Path) -> MappingLike:
                 f"{path}:aliases.{entry_name}.name must be a non-empty string"
             )
         value = entry.get("value")
-        if not isinstance(value, str):
-            raise ValueError(f"{path}:aliases.{entry_name}.value must be a string")
+        _require_document_type(
+            isinstance(value, str),
+            f"{path}:aliases.{entry_name}.value must be a string",
+        )
     return data
 
 
+@_schema_document
 def validate_env_config(data: MappingLike, path: Path) -> MappingLike:
     _reject_unknown_keys(data, ENV_TOP_LEVEL_KEYS, str(path))
     entries = _optional_mapping(data.get("env"), f"{path}:env")
@@ -985,6 +1041,7 @@ def validate_env_config(data: MappingLike, path: Path) -> MappingLike:
     return data
 
 
+@_schema_document
 def validate_functions_config(data: MappingLike, path: Path) -> MappingLike:
     _reject_unknown_keys(data, FUNCTIONS_TOP_LEVEL_KEYS, str(path))
     entries = _optional_mapping(data.get("functions"), f"{path}:functions")
@@ -1000,8 +1057,10 @@ def validate_functions_config(data: MappingLike, path: Path) -> MappingLike:
                 f"{path}:functions.{entry_name}.name must be a non-empty string"
             )
         body = entry.get("body")
-        if not isinstance(body, str):
-            raise ValueError(f"{path}:functions.{entry_name}.body must be a string")
+        _require_document_type(
+            isinstance(body, str),
+            f"{path}:functions.{entry_name}.body must be a string",
+        )
         style = entry.get("style")
         if style is not None and (
             not isinstance(style, str) or style not in FUNCTION_STYLE_VALUES
@@ -1015,17 +1074,20 @@ def validate_functions_config(data: MappingLike, path: Path) -> MappingLike:
     return data
 
 
+@_schema_document
 def validate_env_secrets_config(data: MappingLike, path: Path) -> MappingLike:
     _reject_unknown_keys(data, ENV_SECRETS_TOP_LEVEL_KEYS, str(path))
     secrets = _optional_mapping(data.get("secrets"), f"{path}:secrets")
     for key, value in secrets.items():
         if not isinstance(key, str) or not key.strip():
             raise ValueError(f"{path}:secrets keys must be non-empty strings")
-        if not isinstance(value, str):
-            raise ValueError(f"{path}:secrets.{key} must be a string")
+        _require_document_type(
+            isinstance(value, str), f"{path}:secrets.{key} must be a string"
+        )
     return data
 
 
+@_schema_document
 def validate_warnings_config(data: MappingLike, path: Path) -> MappingLike:
     _reject_unknown_keys(data, WARNINGS_TOP_LEVEL_KEYS, str(path))
     warnings = _optional_mapping(data.get("warnings"), f"{path}:warnings")
@@ -1049,4 +1111,70 @@ def validate_warnings_config(data: MappingLike, path: Path) -> MappingLike:
                 raise ValueError(
                     f"{path}:warnings.{source_name}.{code} must be one of: {', '.join(sorted(WARNINGS_LEVEL_VALUES))}"
                 )
+    return data
+
+
+CAPABILITIES_TOP_LEVEL_KEYS = {"schema_version", "policy", "python_packages", "assets"}
+CAPABILITIES_ENTRY_KEYS = {
+    "commands",
+    "optional_commands",
+    "python_modules",
+    "commands_by_mode",
+    "hosts",
+    "platforms",
+    "scope",
+}
+CAPABILITIES_POLICY = {
+    "capability_failure": "fail-before-mutation",
+    "unknown_platform": "do-not-auto-activate",
+}
+
+
+def _capability_names(value: Any, where: str) -> list[str]:
+    # Historical inventories admit a single command/module as shorthand.
+    values = [value] if isinstance(value, str) else _string_list(value, where)
+    if any(
+        not item.strip() or any(ch.isspace() or ord(ch) < 32 for ch in item)
+        for item in values
+    ):
+        raise ValueError(f"{where} must contain nonempty names without whitespace")
+    return values
+
+
+@_schema_document
+def validate_capabilities_config(data: MappingLike, path: Path) -> MappingLike:
+    _reject_unknown_keys(data, CAPABILITIES_TOP_LEVEL_KEYS, str(path))
+    version = data.get("schema_version", 1)
+    if type(version) is not int or version != 1:
+        raise ValueError(f"{path}: unsupported capability schema version")
+    policy = _optional_mapping(data.get("policy"), f"{path}:policy")
+    _reject_unknown_keys(policy, set(CAPABILITIES_POLICY), f"{path}:policy")
+    for key, value in policy.items():
+        if value != CAPABILITIES_POLICY[key]:
+            raise ValueError(f"{path}:policy.{key} unsupported policy")
+    packages = _optional_mapping(data.get("python_packages"), f"{path}:python_packages")
+    for key, value in packages.items():
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(f"{path}:python_packages values must be nonempty strings")
+    assets = _mapping(data.get("assets", {}), f"{path}:assets")
+    for name, raw in assets.items():
+        validate_name_component(name, f"{path}:assets key")
+        where = f"{path}:assets.{name}"
+        entry = _mapping(raw, where)
+        _reject_unknown_keys(entry, CAPABILITIES_ENTRY_KEYS, where)
+        for field in ("commands", "optional_commands", "python_modules", "platforms"):
+            _capability_names(entry.get(field), f"{where}.{field}")
+        for host in _capability_names(entry.get("hosts"), f"{where}.hosts"):
+            validate_host_id(host, f"{where}.hosts")
+        scope = entry.get("scope")
+        if scope is not None and (
+            not isinstance(scope, str) or scope not in {"common", "host"}
+        ):
+            raise ValueError(f"{where}.scope must be common or host")
+        modes = _optional_mapping(
+            entry.get("commands_by_mode"), f"{where}.commands_by_mode"
+        )
+        for mode, commands in modes.items():
+            validate_name_component(mode, f"{where}.commands_by_mode key")
+            _capability_names(commands, f"{where}.commands_by_mode.{mode}")
     return data

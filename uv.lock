@@ -1172,6 +1172,8 @@ wheels = [
 name = "dotcli"
 source = { editable = "." }
 dependencies = [
+    { name = "cryptography", version = "47.0.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version <= '3.9'" },
+    { name = "cryptography", version = "50.0.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version > '3.9'" },
     { name = "json5" },
     { name = "rich" },
     { name = "ruamel-yaml" },
@@ -1191,7 +1193,9 @@ dev = [
     { name = "pytest", version = "8.4.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.10'" },
     { name = "pytest", version = "9.1.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.10'" },
     { name = "pyyaml" },
+    { name = "setuptools" },
     { name = "tqdm" },
+    { name = "wheel" },
 ]
 managed-scripts = [
     { name = "aiofiles" },
@@ -1240,6 +1244,7 @@ requires-dist = [
     { name = "black", marker = "extra == 'dev'", specifier = ">=25.0.0" },
     { name = "build", marker = "extra == 'dev'", specifier = ">=1.2.0" },
     { name = "charset-normalizer", marker = "extra == 'managed-scripts'" },
+    { name = "cryptography", specifier = ">=42.0.0" },
     { name = "cryptography", marker = "extra == 'managed-scripts'" },
     { name = "fastapi", marker = "extra == 'web'", specifier = ">=0.115.0,<1.0" },
     { name = "filetype", marker = "extra == 'managed-scripts'" },
@@ -1264,9 +1269,11 @@ requires-dist = [
     { name = "rich", specifier = ">=10.0.0" },
     { name = "rsa", marker = "extra == 'managed-scripts'" },
     { name = "ruamel-yaml", specifier = ">=0.18.0" },
+    { name = "setuptools", marker = "extra == 'dev'", specifier = ">=69" },
     { name = "tabulate", marker = "extra == 'managed-scripts'" },
     { name = "tqdm", marker = "extra == 'dev'", specifier = ">=4.66.0" },
     { name = "uvicorn", marker = "extra == 'web'", specifier = ">=0.30.0,<1.0" },
+    { name = "wheel", marker = "extra == 'dev'" },
 ]
 provides-extras = ["web", "dev", "managed-scripts"]
 
@@ -3859,6 +3866,15 @@ wheels = [
 ]
 
 [[package]]
+name = "setuptools"
+version = "82.0.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/4f/db/cfac1baf10650ab4d1c111714410d2fbb77ac5a616db26775db562c8fab2/setuptools-82.0.1.tar.gz", hash = "sha256:7d872682c5d01cfde07da7bccc7b65469d3dca203318515ada1de5eda35efbf9" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/9d/76/f789f7a86709c6b087c5a2f52f911838cad707cc613162401badc665acfe/setuptools-82.0.1-py3-none-any.whl", hash = "sha256:a59e362652f08dcd477c78bb6e7bd9d80a7995bc73ce773050228a348ce2e5bb" },
+]
+
+[[package]]
 name = "soupsieve"
 version = "2.8.4"
 source = { registry = "https://pypi.org/simple" }
@@ -4102,6 +4118,15 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/dd/b2/381be8cfdee792dd117872481b6e378f85c957dd7c5bca38897b08f765fd/werkzeug-3.1.8.tar.gz", hash = "sha256:9bad61a4268dac112f1c5cd4630a56ede601b6ed420300677a869083d70a4c44", size = 875852, upload-time = "2026-04-02T18:49:14.268Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/93/8c/2e650f2afeb7ee576912636c23ddb621c91ac6a98e66dc8d29c3c69446e1/werkzeug-3.1.8-py3-none-any.whl", hash = "sha256:63a77fb8892bf28ebc3178683445222aa500e48ebad5ec77b0ad80f8726b1f50", size = 226459, upload-time = "2026-04-02T18:49:12.72Z" },
+]
+
+[[package]]
+name = "wheel"
+version = "0.45.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/8a/98/2d9906746cdc6a6ef809ae6338005b3f21bb568bea3165cfc6a243fdc25c/wheel-0.45.1.tar.gz", hash = "sha256:661e1abd9198507b1409a20c02106d9670b2576e916d58f520316666abca6729" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/0b/2c/87f3254fd8ffd29e4c02732eee68a83a1d3c346ae39bc6822dcbcb697f2b/wheel-0.45.1-py3-none-any.whl", hash = "sha256:708e7481cc80179af0e556bbf0cc00b8444c7321e2700b8d8580231d13017248" },
 ]
 
 [[package]]

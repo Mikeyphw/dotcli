@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import subprocess
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -44,10 +45,31 @@ def test_git_push_auto_add_false_leaves_unstaged_and_untracked_files_untouched(
     (repo / "tracked.txt").write_text("local unstaged edit\n", encoding="utf-8")
     (repo / "untracked.txt").write_text("must not be staged\n", encoding="utf-8")
 
+    trace = tmp_path / "supervised-git-trace.jsonl"
+    monkeypatch.setenv("GIT_TRACE2_EVENT", str(trace))
     assert git.git_push(auto_add=False, message="commit staged only") is True
+    events = [json.loads(line) for line in trace.read_text().splitlines()]
+    clients = [
+        event
+        for event in events
+        if event.get("event") == "start"
+        and event.get("argv", [])[:5]
+        == ["git", "-c", "maintenance.auto=false", "-c", "gc.auto=0"]
+    ]
+    assert {event["argv"][5] for event in clients} == {"commit", "push"}
+    client_sessions = {event["sid"] for event in clients}
+    # The receiving repository has independent maintenance policy, even
+    # when a local file transport is used. Only the clients are controlled.
+    assert not any(
+        event.get("event") == "child_start"
+        and event.get("sid") in client_sessions
+        and "maintenance" in event.get("argv", [])
+        and "--auto" in event.get("argv", [])
+        for event in events
+    ), "supervised Git clients must not spawn implicit maintenance"
 
     status = subprocess.run(
-        ["git", "status", "--porcelain"],
+        ["git", "--no-optional-locks", "status", "--porcelain"],
         cwd=repo,
         check=True,
         capture_output=True,
@@ -67,8 +89,10 @@ def test_git_push_auto_add_false_leaves_unstaged_and_untracked_files_untouched(
 
 
 @patch("dotcli.git.Console")
-@patch("dotcli.git.subprocess.run")
-def test_git_push_default_never_runs_git_add(mock_run, mock_console):
+@patch("dotcli.git.run_cancellable")
+def test_git_push_default_never_runs_git_add(
+    mock_run, mock_console, reviewed_git_route
+):
     mock_run.side_effect = [
         MagicMock(returncode=1),
         MagicMock(returncode=0),
@@ -79,22 +103,47 @@ def test_git_push_default_never_runs_git_add(mock_run, mock_console):
 
     assert [args.args[0] for args in mock_run.call_args_list] == [
         ["git", "diff", "--cached", "--quiet", "--exit-code"],
-        ["git", "commit", "-m", "dotcli update"],
-        ["git", "push"],
+        [
+            "git",
+            "-c",
+            "maintenance.auto=false",
+            "-c",
+            "gc.auto=0",
+            "commit",
+            "-m",
+            "dotcli update",
+        ],
+        [
+            "git",
+            "-c",
+            "maintenance.auto=false",
+            "-c",
+            "gc.auto=0",
+            "push",
+            "--no-force",
+            "--no-mirror",
+            "--no-follow-tags",
+            "--recurse-submodules=check",
+            "--",
+            "origin",
+            "2" * 40 + ":refs/heads/main",
+        ],
     ]
 
 
 @patch("dotcli.git.Console")
-@patch("dotcli.git.subprocess.run")
+@patch("dotcli.git.run_cancellable")
 def test_git_status_dry_run_still_executes_status_and_prints_output(
-    mock_run, mock_console
+    mock_run, mock_console, monkeypatch
 ):
+    monkeypatch.setattr(git, "_verified_git_dir", lambda repo: repo / ".git")
     mock_run.return_value = MagicMock(stdout=" M tracked.txt\n?? new.txt\n")
 
     assert git.git_status(dry_run=True, verbose=False) is True
 
     mock_run.assert_called_once_with(
-        ["git", "status", "--short"],
+        ["git", "--no-optional-locks", "status", "--short"],
+        mutating=False,
         cwd=git.DOTCLI_DIR,
         check=True,
         capture_output=True,
